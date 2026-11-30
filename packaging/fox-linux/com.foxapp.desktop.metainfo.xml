@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.foxapp.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Fox</name>
+  <summary>Desktop GUI for coding agents</summary>
+  <description>
+    <p>Use your existing agent subscriptions to review code and run commands in your projects.</p>
+  </description>
+  <launchable type="desktop-id">fox-desktop.desktop</launchable>
+  <icon type="stock">fox-desktop</icon>
+  <provides>
+    <binary>fox-desktop</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+</component>
