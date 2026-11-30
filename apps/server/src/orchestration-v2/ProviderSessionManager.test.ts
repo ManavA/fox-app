@@ -981,7 +981,10 @@ function runBrowserAccessScenario(input: {
           ),
         }),
       ),
-      Effect.provideService(SpawnExecutableResolution, input.resolveExecutable ?? (() => undefined)),
+      Effect.provideService(
+        SpawnExecutableResolution,
+        input.resolveExecutable ?? (() => undefined),
+      ),
     );
 
     return (yield* Ref.get(mcpConfigs))[0];
@@ -2931,20 +2934,23 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
 
 it.effect("registers foxdb for native Claude and Codex sessions when fox is on PATH", () =>
   Effect.gen(function* () {
+    const hostPlatform = yield* HostProcess.Platform;
+    const cwd = hostPlatform === "win32" ? "C:\\fox-host" : "/fox-host";
+    const separator = hostPlatform === "win32" ? "\\" : "/";
     for (const driver of ["claudeAgent", "codex"]) {
       const captured = yield* runBrowserAccessScenario({
         driver: ProviderDriverKind.make(driver),
         enableAgentBrowserAccess: true,
         projectOverride: false,
         resolveExecutable: (name, platform, environment) =>
-          name === "fox" && platform === "linux" && environment.PATH === "/opt/Fox Tools"
-            ? "/opt/Fox Tools/fox"
+          name === "fox" && platform === hostPlatform && environment.PATH === "Fox Tools"
+            ? `Fox Tools${separator}fox`
             : undefined,
       }).pipe(
-        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.WorkingDirectory, cwd),
         Effect.provideService(HostProcess.Environment, {
-          PATH: "/opt/Fox Tools",
-          FOXDB_HOME: "/var/lib/foxdb",
+          PATH: "Fox Tools",
+          FOXDB_HOME: "data",
         }),
       );
       assert.deepEqual(captured?.tools?.servers, [
@@ -2952,9 +2958,9 @@ it.effect("registers foxdb for native Claude and Codex sessions when fox is on P
           name: "foxdb",
           transport: {
             type: "stdio",
-            command: "/opt/Fox Tools/fox",
+            command: `${cwd}${separator}Fox Tools${separator}fox`,
             args: ["mcp"],
-            env: [{ name: "FOXDB_HOME", value: "/var/lib/foxdb", sensitive: false }],
+            env: [{ name: "FOXDB_HOME", value: `${cwd}${separator}data`, sensitive: false }],
           },
         },
       ]);

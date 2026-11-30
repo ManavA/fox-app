@@ -16,9 +16,15 @@ import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agent
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
-import * as NodePath from "node:path";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+
+class FoxExecutableResolutionError extends Schema.TaggedError<FoxExecutableResolutionError>()(
+  "FoxExecutableResolutionError",
+  { cause: Schema.Defect() },
+) {}
 
 export const withFoxdbMcpDefault = Effect.fn("AgentTools.withFoxdbMcpDefault")(function* (
   settings: ServerSettings,
@@ -34,12 +40,13 @@ export const withFoxdbMcpDefault = Effect.fn("AgentTools.withFoxdbMcpDefault")(f
   const resolveExecutable = yield* SpawnExecutableResolution;
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
-  const executable = yield* Effect.tryPromise(async () =>
-    resolveExecutable("fox", platform, environment),
-  ).pipe(Effect.orElseSucceed(() => undefined));
+  const executable = yield* Effect.tryPromise({
+    try: async () => resolveExecutable("fox", platform, environment),
+    catch: (cause) => new FoxExecutableResolutionError({ cause }),
+  }).pipe(Effect.orElseSucceed(() => undefined));
   if (executable === undefined) return settings;
 
-  const path = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  const path = yield* Path.Path;
   const cwd = yield* HostProcess.WorkingDirectory;
   const home = environment.FOXDB_HOME ?? path.join(yield* HostProcess.HomeDirectory, ".foxdb");
   return {

@@ -737,8 +737,10 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
   }
 
   for (const override of DEVELOPMENT_PUBLIC_ICON_OVERRIDES) {
-    const sourceContents = yield* fs.readFile(path.join(repositoryRoot, override.sourceRelativePath));
-    generated.set(override.targetRelativePath, sourceContents);
+    const sourceContents = yield* fs.readFile(
+      path.join(repositoryRoot, override.sourceRelativePath),
+    );
+    generated.set(override.targetRelativePath, Buffer.from(sourceContents));
   }
 
   if (checkOnly) {

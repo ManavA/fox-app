@@ -35,6 +35,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -476,6 +477,7 @@ export const layerWithOptions = (
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | McpSessionRegistry.McpSessionRegistry
+  | Path.Path
   | ProjectionStore.ProjectionStoreV2
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
@@ -486,6 +488,7 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
@@ -558,7 +561,7 @@ export const layerWithOptions = (
             const settings = yield* withFoxdbMcpDefault(
               yield* serverSettings.value.getSettings,
               driver,
-            );
+            ).pipe(Effect.provideService(Path.Path, path));
             const thread = yield* projectionStore.getThread(threadId);
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -702,25 +705,25 @@ export const layerWithOptions = (
               threadId,
               Effect.gen(function* () {
                 // Live providers build MCP clients once; reuse credentials across workspace handoffs.
-                  const adapter = yield* registry.get(providerInstanceId).pipe(Effect.option);
+                const adapter = yield* registry.get(providerInstanceId).pipe(Effect.option);
                 const {
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
-                  } = yield* agentAccessSettings(threadId, Option.getOrUndefined(adapter)?.driver);
+                } = yield* agentAccessSettings(threadId, Option.getOrUndefined(adapter)?.driver);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
                 if (browserToolsAvailable) capabilities.add("preview");
                 if (deviceToolsAvailable) capabilities.add("device");
-                  const backgroundWait = Option.isNone(adapter)
-                    ? Option.none()
-                    : yield* adapter.value.getCapabilities().pipe(
-                        Effect.map(
-                          (capabilities) => capabilities.tools.supportsBackgroundWait === true,
-                        ),
-                        Effect.option,
-                      );
+                const backgroundWait = Option.isNone(adapter)
+                  ? Option.none()
+                  : yield* adapter.value.getCapabilities().pipe(
+                      Effect.map(
+                        (capabilities) => capabilities.tools.supportsBackgroundWait === true,
+                      ),
+                      Effect.option,
+                    );
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
