@@ -631,6 +631,44 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("packages Fox Linux releases with MIT attribution and no upstream update feed", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.37",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "x64",
+        true,
+      );
+
+      assert.equal(config.appId, "com.foxapp.desktop");
+      assert.equal(config.productName, "Fox");
+      assert.equal(config.artifactName, "Fox-${version}-${arch}.${ext}");
+      assert.nestedPropertyVal(config, "linux.executableName", "fox-desktop");
+      assert.nestedPropertyVal(config, "linux.icon", "icons");
+      assert.deepEqual((config.linux as { target: string[] }).target, ["AppImage", "deb"]);
+      assert.isNull(config.publish);
+      assert.includeDeepMembers(
+        config.extraResources as Array<{ from: string; to: string }>,
+        ["LICENSE", "NOTICE"].map((file) => ({
+          from: NodePath.resolve(import.meta.dirname, "..", file),
+          to: file,
+        })),
+      );
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
