@@ -427,6 +427,26 @@ it("offers the host install command and waits for the opened project to index", 
   });
 });
 
+it("retries indexing the same project after its folder path was normalized", async () => {
+  using _now = setup();
+  state.foxdbPermission = Atom.make(true);
+  state.foxdbStatus = Atom.make(AsyncResult.success({ fox: true, foxd: true }));
+  state.createProject.mockImplementation(async ({ environmentId, input }: CreateProjectInput) =>
+    recordProject({ environmentId, input: { ...input, workspaceRoot: "/home/fox/repo" } }),
+  );
+  state.foxdbIndex.mockResolvedValueOnce(AsyncResult.fail(new Error("Index failed")));
+
+  await using screen = await mountWelcome({ findProjects: false });
+  await screen.getByRole("textbox", { name: "Project folder path" }).fill("~/repo");
+  await click("Open and index");
+  expect(pageText()).toContain("Could not index this project");
+  await click("Open and index");
+
+  expect(state.createProject).toHaveBeenCalledTimes(1);
+  expect(state.foxdbIndex.mock.calls[1]).toEqual(state.foxdbIndex.mock.calls[0]);
+  expect(state.onDone).toHaveBeenCalledOnce();
+});
+
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();
   appAtomRegistry.set(state.config as Atom.Writable<unknown>, {

@@ -5,7 +5,6 @@ import {
   CodeGraphResult,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,6 +17,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProcessRunner from "../processRunner.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { parseFoxCodeGraph, parseFoxSymbolMatches } from "./FoxCodeGraphOutput.ts";
+import * as Foxdb from "./Foxdb.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const OUTPUT_BYTES = 64 * 1024;
@@ -35,11 +35,6 @@ const empty = (status: CodeGraphResult["status"]): CodeGraphResult => ({
   stale: false,
 });
 
-class FoxCodeGraphProcessError extends Schema.TaggedError<
-  FoxCodeGraphProcessError,
-  { readonly brand: unique symbol }
->()("FoxCodeGraphProcessError", { cause: Schema.Defect() }) {}
-
 export class FoxCodeGraph extends Context.Service<
   FoxCodeGraph,
   {
@@ -54,11 +49,10 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const resolveExecutable = yield* SpawnExecutableResolution;
-  const platform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostCwd = yield* HostProcess.WorkingDirectory;
   const home = yield* HostProcess.HomeDirectory;
+  const findFoxExecutable = yield* Foxdb.makeExecutableFinder;
   const env = {
     FOXDB_HOME: path.resolve(hostCwd, hostEnvironment.FOXDB_HOME ?? path.join(home, ".foxdb")),
     FOXDB_NO_DAEMON: "1",
@@ -85,14 +79,11 @@ const make = Effect.gen(function* () {
     cwd: string,
     input: CodeGraphInput,
   ) {
-    const executable = yield* Effect.tryPromise({
-      try: async () => resolveExecutable("fox", platform, hostEnvironment),
-      catch: (cause) => new FoxCodeGraphProcessError({ cause }),
-    });
+    const executable = yield* findFoxExecutable("fox");
     if (!executable) return empty("unavailable");
     const run = (args: ReadonlyArray<string>) =>
       runner.run({
-        command: path.resolve(hostCwd, executable),
+        command: executable,
         args,
         cwd,
         env,

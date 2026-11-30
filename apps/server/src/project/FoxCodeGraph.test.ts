@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,7 +22,8 @@ const input = { projectId, symbol: "target", relation: "callers" } as const;
 const graphLayers = (
   workspaceRoot: string,
   run: ProcessRunner.ProcessRunner["Service"]["run"],
-  executable = "/usr/bin/fox",
+  resolveExecutable: typeof SpawnExecutableResolution.Service = (name) =>
+    name === "fox" ? "/usr/bin/fox" : undefined,
 ) => {
   const time = "2026-01-01T00:00:00.000Z";
   return FoxCodeGraph.layer.pipe(
@@ -29,7 +31,8 @@ const graphLayers = (
       Layer.mergeAll(
         WorkspacePaths.layer,
         Layer.succeed(ProcessRunner.ProcessRunner, { run }),
-        Layer.succeed(SpawnExecutableResolution, () => executable || undefined),
+        Layer.succeed(SpawnExecutableResolution, resolveExecutable),
+        Layer.succeed(HostProcess.Environment, { FOXDB_HOME: workspaceRoot }),
         Layer.mock(ProjectService.ProjectService)({
           getById: (id) =>
             Effect.succeed(
@@ -67,12 +70,13 @@ const exited = (stdout: string): ProcessRunner.ProcessRunOutput => ({
   stderrInvalidUtf8: false,
 });
 
-it.effect("filters graph locations that leave the resolved workspace", () =>
+it.effect("uses the FoxDB installation directory and filters locations outside the workspace", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const temp = yield* fs.makeTempDirectoryScoped();
     const workspace = path.join(yield* fs.realPath(temp), "workspace");
+    const installedFox = path.join(workspace, "bin", "fox");
     yield* fs.makeDirectory(workspace);
     const outside = path.join(temp, "elsewhere.ts");
     yield* fs.writeFileString(outside, "target()");
@@ -83,13 +87,16 @@ it.effect("filters graph locations that leave the resolved workspace", () =>
       graph.query(input),
     ).pipe(
       Effect.provide(
-        graphLayers(workspace, ({ args, cwd }) => {
-          expect(cwd).toBe(workspace);
-          return Effect.succeed(
-            exited(
-              args[0] === "status"
-                ? `* project [repo] ${workspace}  files=3 sections=0 milestones=0 summary_dirs=1 memory=0  indexed 0s ago in 2ms\n`
-                : `callers of ~c:d2 function target  local.ts:1
+        graphLayers(
+          workspace,
+          ({ command, args, cwd }) => {
+            expect(command).toBe(installedFox);
+            expect(cwd).toBe(workspace);
+            return Effect.succeed(
+              exited(
+                args[0] === "status"
+                  ? `* project [repo] ${workspace}  files=3 sections=0 milestones=0 summary_dirs=1 memory=0  indexed 0s ago in 2ms\n`
+                  : `callers of ~c:d2 function target  local.ts:1
 3 call sites in 3 files, certain
 ../elsewhere.ts (1)
   :1 escaped c:d3
@@ -99,9 +106,11 @@ local.ts (1)
   :1 local c:d5
 ~ tree-sitter, name-resolved
 `,
-            ),
-          );
-        }),
+              ),
+            );
+          },
+          (name) => (name === installedFox ? name : undefined),
+        ),
       ),
     );
 
@@ -129,7 +138,13 @@ it.effect("never queries a fallback repository and degrades without Fox", () =>
       ),
     );
     const noFox = yield* query.pipe(
-      Effect.provide(graphLayers(workspace, () => Effect.die("unexpected Fox subprocess"), "")),
+      Effect.provide(
+        graphLayers(
+          workspace,
+          () => Effect.die("unexpected Fox subprocess"),
+          () => undefined,
+        ),
+      ),
     );
     expect([unindexed.status, noFox.status]).toEqual(["unindexed", "unavailable"]);
   }).pipe(Effect.provide(NodeServices.layer)),

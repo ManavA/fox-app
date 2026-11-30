@@ -6,7 +6,6 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -17,6 +16,7 @@ import * as Schema from "effect/Schema";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- execFile bounds stdout and stderr for this CLI.
 import * as NodeChildProcess from "node:child_process";
 import { ProjectStoreV2, type ProjectStoreV2Error } from "../orchestration-v2/ProjectStore.ts";
+import * as Foxdb from "../project/Foxdb.ts";
 
 export class FoxRead extends Context.Service<
   FoxRead,
@@ -180,23 +180,19 @@ export const makeRead = (
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectStoreV2;
-  const resolveExecutable = yield* SpawnExecutableResolution;
   const environment = yield* HostProcess.Environment;
-  const platform = yield* HostProcess.Platform;
   const hostCwd = yield* HostProcess.WorkingDirectory;
   const home = yield* HostProcess.HomeDirectory;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
+  const findFoxExecutable = yield* Foxdb.makeExecutableFinder;
   const env = {
     ...environment,
     FOXDB_HOME: path.resolve(hostCwd, environment.FOXDB_HOME ?? path.join(home, ".foxdb")),
   };
 
   const run = Effect.fn("FoxRead.run")(function* (cwd: string, args: ReadonlyArray<string>) {
-    const executable = yield* Effect.tryPromise({
-      try: async () => resolveExecutable("fox", platform, environment),
-      catch: () => new FoxCommandError({ reason: "unavailable" }),
-    });
+    const executable = yield* findFoxExecutable("fox");
     if (!executable) return yield* new FoxCommandError({ reason: "unavailable" });
 
     // Legacy mem read opens the store read-write and creates it if missing.
@@ -211,7 +207,7 @@ const make = Effect.gen(function* () {
       try: (signal) =>
         new Promise<string>((resolve, reject) => {
           NodeChildProcess.execFile(
-            path.resolve(hostCwd, executable),
+            executable,
             args,
             {
               cwd,

@@ -43,8 +43,34 @@ Pin a fox-dev release and stage its Claude and Codex plugin layouts, MIT license
 
 ## Milestones
 
-1. **Local Fox baseline.** Rebrand the desktop/web app name, preserve upstream attribution, and add native Claude Code and Codex MCP registration when `fox` is on PATH. Cover present and absent executables, explicit configuration, and provider scope with the existing test framework.
-2. **Bundled foxdb.** Ship pinned binaries and notices, support additional provider transports, and verify local and remote provider startup, resume, and failure recovery without global configuration writes.
-3. **Code graph.** Release structured CLI output and connect the callers/impact panel to the project host.
-4. **Memory and handoffs.** Ship the read-only views, then add authorized write actions and thread links.
-5. **Skills and first distribution.** Preinstall fox-dev, finish branding and release isolation, and smoke-test clean install, update, and rollback before publishing.
+The five milestone branches are integrated in `fox/main` from upstream merge-base `66cc44d75b`.
+
+| Branch | Integrated feature |
+| --- | --- |
+| `fox/m1` | Fox desktop and web branding with automatic foxdb MCP registration in native Claude Code and Codex sessions. Explicit Fox MCP settings take precedence. |
+| `fox/m2` | The chat header opens the project host's callers and impact graph. Results link to workspace files and lines. |
+| `fox/m3` | Project Settings opens the read-only memory feed and handoff board with filtering, pagination, and packet links. |
+| `fox/m4` | Welcome checks and indexes FoxDB on the selected host. Fox ships the fox-dev plugin for Claude Code with a per-provider opt-out. |
+| `fox/m5` | Linux packaging targets and a manually triggered workflow build Fox AppImage and Debian artifacts. |
+
+Setup, the graph, memory reads, and MCP registration use the same host executable lookup. The web
+and Electron clients use the same navigation and translation catalogs. Indexing the project root
+enables the graph for threads in that root. For a worktree thread, run `fox index .` from the worktree
+on the project host to create its own index.
+
+Pinned foxdb binaries, additional provider integrations, board writes, and distribution smoke tests
+remain follow-up work.
+
+## Integration checks
+
+- Offline install with pnpm 12.14.0, recursive typecheck, lint, and translation catalog validation
+  passed. Contracts, client runtime, and desktop suites passed.
+- Scripts had one failure on both revisions in the installer test that checks launcher replacement
+  and PATH output. The Fox Linux artifact configuration test passed.
+- The web suite reproduced two upstream failures in thread retention and attachment scroll
+  restoration. Fifteen additional browser failures passed in single-worker reruns. Focused reruns
+  also passed after fixing FoxDB onboarding and updating the MCP app tests to use the app name.
+- Server verification covered all 579 files, with 10,819 tests passing and 17 skipped. An ACP
+  idle-error test that failed in the initial run passed when rerun on both revisions. Focused Fox
+  checks covered graph queries, setup, memory and handoff reads, MCP registration, and WebSocket
+  negotiation.

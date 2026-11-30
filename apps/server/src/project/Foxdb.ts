@@ -42,23 +42,33 @@ export class Foxdb extends Context.Service<
   }
 >()("t3/project/Foxdb") {}
 
-export const findExecutable = Effect.fn("Foxdb.findExecutable")(function* (name: "fox" | "foxd") {
+export const makeExecutableFinder = Effect.gen(function* () {
   const resolve = yield* SpawnExecutableResolution;
   const env = yield* HostProcess.Environment;
   const cwd = yield* HostProcess.WorkingDirectory;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
   const path = yield* Path.Path;
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const installed = path.resolve(cwd, env.FOXDB_HOME ?? path.join(home, ".foxdb"), "bin", name);
-      const executable =
-        (await resolve(name, platform, env)) ?? (await resolve(installed, platform, env));
-      return executable === undefined ? undefined : path.resolve(cwd, executable);
-    },
-    catch: (cause) => new FoxdbExecutableLookupError({ cause }),
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  return Effect.fn("Foxdb.findExecutable")((name: "fox" | "foxd") =>
+    Effect.tryPromise({
+      try: async () => {
+        const installed = path.resolve(
+          cwd,
+          env.FOXDB_HOME ?? path.join(home, ".foxdb"),
+          "bin",
+          name,
+        );
+        const executable =
+          (await resolve(name, platform, env)) ?? (await resolve(installed, platform, env));
+        return executable === undefined ? undefined : path.resolve(cwd, executable);
+      },
+      catch: (cause) => new FoxdbExecutableLookupError({ cause }),
+    }).pipe(Effect.orElseSucceed(() => undefined)),
+  );
 });
+
+export const findExecutable = (name: "fox" | "foxd") =>
+  Effect.flatMap(makeExecutableFinder, (find) => find(name));
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -68,9 +78,8 @@ const make = Effect.gen(function* () {
   const env = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
-  const executables = Effect.all({ fox: findExecutable("fox"), foxd: findExecutable("foxd") }).pipe(
-    Effect.provideService(Path.Path, path),
-  );
+  const find = yield* makeExecutableFinder;
+  const executables = Effect.all({ fox: find("fox"), foxd: find("foxd") });
   const indexProject = Effect.fn("Foxdb.indexProject")(function* (projectId: ProjectId) {
     const project = yield* projects
       .get(projectId)

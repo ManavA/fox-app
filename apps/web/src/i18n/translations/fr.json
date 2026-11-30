@@ -6314,7 +6314,14 @@
   "a0fd24f965eb070b": "Impossible d’importer l’historique des fils.",
   "a506c135c2183ac3": "{count, plural, one {{count} dossier} other {{count} dossiers}}",
   "efc48b9736a534bc": "maintenant",
-  "edf393ff951b533a": "Bienvenue dans T3 Code",
+  "ee8d164144fc4b9d": [
+    "Bienvenue dans ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "3cc77f9daa7eeafd": [
     "Configuration de",
     " ",
@@ -12154,7 +12161,6 @@
   "9c73aa0c2e2b4e7d": "Choisir un raccourci",
   "300a948f90c4d75c": "Revenir en arrière",
   "2a50e229df85d553": "Avancer",
-  "8aa6404c8018ea67": "Accueil T3 Code",
   "8e9626aa27cb188a": "Tickets",
   "9d2fc1003e82feb1": "Utilisation",
   "20283eb1dd6119f9": "{count, plural, one {{count} pièce jointe} other {{count} pièces jointes}}",
@@ -13157,11 +13163,16 @@
   "a7990527035b13c7": "Demande à Cursor l’utilisation de votre compte, avec la clé d’API fournie à T3 Code.",
   "dd05e52097323d6a": "Lit son historique de sessions.",
   "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
-  "16d657e5243b12c1": [
-    "T3 Code peut lire votre historique de sessions ",
+  "122bee4c2138b61b": [
     {
       "i": 1,
       "k": "_gt_value_1",
+      "v": "v"
+    },
+    " peut lire votre historique de sessions ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
       "v": "v"
     },
     " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."

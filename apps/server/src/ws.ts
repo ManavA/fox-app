@@ -1489,6 +1489,7 @@ export const layerWsRpc = (
       const projectStore = yield* ProjectStore.ProjectStoreV2;
       const projectService = yield* ProjectService.ProjectService;
       const foxdb = yield* Foxdb.Foxdb;
+      const foxRead = yield* FoxRead.FoxRead;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
@@ -2054,8 +2055,7 @@ export const layerWsRpc = (
       });
 
       const handlers = ServerWsRpcGroup.of({
-        [WS_METHODS.foxRead]: (input) =>
-          FoxRead.FoxRead.use((fox) => fox.read(input)).pipe(Effect.provide(FoxRead.layer)),
+        [WS_METHODS.foxRead]: foxRead.read,
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

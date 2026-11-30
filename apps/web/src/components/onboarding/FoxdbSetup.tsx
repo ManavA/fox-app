@@ -1,12 +1,18 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
-import { CommandId, type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  CommandId,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 
 import { newProjectId } from "../../lib/utils";
+import { onboardingProjectKey } from "../../onboarding/projectImport.logic";
 import { readProjects, waitForProject } from "../../state/entities";
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -41,54 +47,55 @@ export function FoxdbSetup({
   const indexProject = useAtomCommand(projectEnvironment.foxdbIndex, { reportFailure: false });
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const openedProjects = useRef(new Map<string, ProjectId>());
 
-  const openProject = async (event: FormEvent<HTMLFormElement>) => {
+  const openAndIndex = async (workspaceRoot: string) => {
+    const key = onboardingProjectKey(environmentId, workspaceRoot);
+    const existing = readProjects().find(
+      (project) =>
+        project.environmentId === environmentId && project.workspaceRoot === workspaceRoot,
+    );
+    let projectId = existing?.id ?? openedProjects.current.get(key);
+    if (projectId === undefined) {
+      const newId = newProjectId();
+      const created = await createProject({
+        environmentId,
+        input: {
+          projectId: newId,
+          commandId: CommandId.make(`onboarding:foxdb:open:${newId}`),
+          title: inferProjectTitleFromPath(workspaceRoot),
+          workspaceRoot,
+          createWorkspaceRootIfMissing: false,
+          defaultModelSelection: null,
+        },
+      });
+      if (created._tag !== "Success") {
+        setError(gt("Could not open this folder. Check the path and try again."));
+        return;
+      }
+      projectId = newId;
+      openedProjects.current.set(key, projectId);
+    }
+    const ref = scopeProjectRef(environmentId, projectId);
+    await waitForProject(ref);
+    const indexed = await indexProject({ environmentId, input: { projectId } });
+    if (indexed._tag !== "Success") {
+      setError(gt("Could not index this project. Check FoxDB on the project host and try again."));
+      return;
+    }
+    await onOpen(ref);
+  };
+
+  const openProject = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const workspaceRoot = folder.trim();
     if (workspaceRoot === "" || disabled || indexing) return;
 
     setError(null);
     setIndexing(true);
-    try {
-      const existing = readProjects().find(
-        (project) =>
-          project.environmentId === environmentId && project.workspaceRoot === workspaceRoot,
-      );
-      let projectId = existing?.id;
-      if (projectId === undefined) {
-        const newId = newProjectId();
-        const created = await createProject({
-          environmentId,
-          input: {
-            projectId: newId,
-            commandId: CommandId.make(`onboarding:foxdb:open:${newId}`),
-            title: inferProjectTitleFromPath(workspaceRoot),
-            workspaceRoot,
-            createWorkspaceRootIfMissing: false,
-            defaultModelSelection: null,
-          },
-        });
-        if (created._tag !== "Success") {
-          setError(gt("Could not open this folder. Check the path and try again."));
-          return;
-        }
-        projectId = newId;
-      }
-      const ref = scopeProjectRef(environmentId, projectId);
-      await waitForProject(ref);
-      const indexed = await indexProject({ environmentId, input: { projectId } });
-      if (indexed._tag !== "Success") {
-        setError(
-          gt("Could not index this project. Check FoxDB on the project host and try again."),
-        );
-        return;
-      }
-      await onOpen(ref);
-    } catch {
-      setError(gt("Could not open this project. Try again."));
-    } finally {
-      setIndexing(false);
-    }
+    void openAndIndex(workspaceRoot)
+      .catch(() => setError(gt("Could not open this project. Try again.")))
+      .finally(() => setIndexing(false));
   };
 
   if (status === null) {
@@ -125,7 +132,7 @@ export function FoxdbSetup({
   }
 
   return (
-    <form className="space-y-3" onSubmit={(event) => void openProject(event)}>
+    <form className="space-y-3" onSubmit={openProject}>
       <p className="text-sm text-muted-foreground">
         <T>FoxDB is ready. Open a project folder on this computer to index its code.</T>
       </p>
