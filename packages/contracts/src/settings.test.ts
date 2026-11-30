@@ -43,6 +43,15 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+it("enables the bundled Claude skill pack for existing settings and preserves opting out", () => {
+  expect(decodeServerSettings({}).claudeFoxDevEnabled).toBe(true);
+  const disabled = decodeServerSettings({ claudeFoxDevEnabled: false });
+  expect(decodeServerSettings(encodeServerSettings(disabled)).claudeFoxDevEnabled).toBe(false);
+  expect(decodeClientServerSettingsPatch({ claudeFoxDevEnabled: false })).toEqual({
+    claudeFoxDevEnabled: false,
+  });
+});
+
 it("drops theme defaults from a client's settings patch", () => {
   expect(
     decodeClientServerSettingsPatch({

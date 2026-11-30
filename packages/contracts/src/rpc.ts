@@ -518,6 +518,8 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
+  foxdbStatus: "foxdb.status",
+  foxdbIndexProject: "foxdb.indexProject",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
 
@@ -1776,6 +1778,23 @@ const WsProjectsEnsureScratchRpc = Rpc.make(WS_METHODS.projectsEnsureScratch, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsFoxdbStatusRpc = Rpc.make(WS_METHODS.foxdbStatus, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ fox: Schema.Boolean, foxd: Schema.Boolean }),
+  error: EnvironmentAuthorizationError,
+});
+
+export class FoxdbIndexProjectError extends Schema.TaggedError<FoxdbIndexProjectError>()(
+  "FoxdbIndexProjectError",
+  { message: Schema.String, cause: Schema.Defect() },
+) {}
+
+const WsFoxdbIndexProjectRpc = Rpc.make(WS_METHODS.foxdbIndexProject, {
+  payload: Schema.Struct({ projectId: ProjectId }),
+  success: Schema.Void,
+  error: Schema.Union([FoxdbIndexProjectError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsCreateNewRpc = Rpc.make(WS_METHODS.projectsCreateNew, {
   payload: ProjectCreateNewInput,
   success: ProjectCreateNewResult,
@@ -2763,6 +2782,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsSearchEntriesRpc,
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
+  WsFoxdbStatusRpc,
+  WsFoxdbIndexProjectRpc,
   WsProjectsCreateFromThreadRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,

@@ -1,5 +1,6 @@
 import {
   AgentToolsListError,
+  FoxdbIndexProjectError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
@@ -250,6 +251,7 @@ import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts
 import * as ProjectService from "./project/ProjectService.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
+import * as Foxdb from "./project/Foxdb.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
@@ -1486,6 +1488,7 @@ export const layerWsRpc = (
       const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
       const projectStore = yield* ProjectStore.ProjectStoreV2;
       const projectService = yield* ProjectService.ProjectService;
+      const foxdb = yield* Foxdb.Foxdb;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
@@ -3168,6 +3171,15 @@ export const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
+        [WS_METHODS.foxdbStatus]: () => foxdb.status,
+        [WS_METHODS.foxdbIndexProject]: ({ projectId }) =>
+          foxdb
+            .indexProject(projectId)
+            .pipe(
+              Effect.mapError(
+                (error) => new FoxdbIndexProjectError({ message: error.message, cause: error }),
+              ),
+            ),
         [WS_METHODS.projectsCreateNew]: (input) =>
           managedFolders
             .createNamedProject(input)

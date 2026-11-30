@@ -1,4 +1,6 @@
 import "vite-plus/test/config";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Server packaging reads vendored assets.
+import * as NodeFSP from "node:fs/promises";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
@@ -20,6 +22,11 @@ export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
+const foxDevPluginFilesModule = NodePath.join(
+  import.meta.dirname,
+  "src/provider/foxDevPluginFiles.ts",
+);
+const foxDevPluginDirectory = NodePath.join(import.meta.dirname, "resources/fox-dev");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
@@ -98,6 +105,29 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        {
+          name: "fox:bundle-claude-plugin",
+          async load(id) {
+            if (NodePath.resolve(id) !== foxDevPluginFilesModule) return;
+            const entries = await NodeFSP.readdir(foxDevPluginDirectory, {
+              recursive: true,
+              withFileTypes: true,
+            });
+            const files = await Promise.all(
+              entries
+                .filter((entry) => entry.isFile())
+                .map(async (entry) => {
+                  const file = NodePath.join(entry.parentPath, entry.name);
+                  this.addWatchFile(file);
+                  return [
+                    NodePath.relative(foxDevPluginDirectory, file).split(NodePath.sep).join("/"),
+                    await NodeFSP.readFile(file, "base64"),
+                  ] as const;
+                }),
+            );
+            return `export const foxDevPluginFiles = ${JSON.stringify(Object.fromEntries(files))};`;
+          },
+        },
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

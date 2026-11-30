@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- workflow fixtures use files and the fake Claude CLI uses Node streams
+import * as NodeURL from "node:url";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -407,6 +408,31 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["permission-mode"]);
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
+
+  it.each([false, true])(
+    "adds Fox Dev alongside configured plugins when resume is %s",
+    (resume) => {
+      const input = {
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-plugin",
+        resume,
+        cwd: "/workspace",
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--plugin-dir ./user-plugin" },
+      };
+      const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+        ...input,
+        foxDevPluginPath: "/bundled/fox-dev",
+      });
+      assert.deepEqual(options.plugins, [
+        { type: "local", path: "./user-plugin" },
+        { type: "local", path: "/bundled/fox-dev" },
+      ]);
+      assert.deepEqual(ClaudeAdapterV2.makeClaudeQueryOptions(input).plugins, [
+        { type: "local", path: "./user-plugin" },
+      ]);
+      assert.equal(options.resume, resume ? input.nativeThreadId : undefined);
+    },
+  );
 
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
@@ -3817,6 +3843,12 @@ describe("ClaudeAdapterV2 native session identity", () => {
         const openedQueries = yield* openTurnWithOrdinal(2);
         assert.equal(openedQueries.length, 1);
         assert.equal(openedQueries[0]?.options.resume, "native-session-identity");
+        assert.deepEqual(openedQueries[0]?.options.plugins, [
+          {
+            type: "local",
+            path: NodeURL.fileURLToPath(new URL("../../../resources/fox-dev", import.meta.url)),
+          },
+        ]);
         assert.equal(openedQueries[0]?.options.sessionId, undefined);
         assert.equal(openedQueries[0]?.options.title, "Claude attachment test");
       }),

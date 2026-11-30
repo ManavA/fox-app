@@ -742,6 +742,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "claude-fox-dev",
+    title: msg("Fox Dev skills for Claude"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("fox-dev Claude Code bundled plugin workflow skills")],
+  },
+
+  {
     id: "compact-idle-threads",
     title: msg("Compact idle threads"),
     to: "/settings/providers",

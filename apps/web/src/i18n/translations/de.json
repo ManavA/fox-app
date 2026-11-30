@@ -13321,5 +13321,19 @@
   "a3799f9730d6a44e": "Entscheidungen",
   "26fd2dba1aa7dec3": "Fragen",
   "d972dfeb16897b6a": "Vorherige Seite",
-  "d109f7bbda29eaab": "Nächste Seite"
+  "d109f7bbda29eaab": "Nächste Seite",
+  "4067c82c83767ef2": "Could not open this folder. Check the path and try again.",
+  "9773416b234efecd": "Could not index this project. Check FoxDB on the project host and try again.",
+  "91b3ff9a58e18b92": "Could not open this project. Try again.",
+  "f7e1ec3e950f7d92": "Project folder path",
+  "fee286fcedf1986f": "Could not check for FoxDB on this computer.",
+  "459e5314025a4245": "Checking for FoxDB…",
+  "d61dffb4b0d3a6ca": "Run this command on the computer that hosts your project to install FoxDB.",
+  "7069799191ff8ddf": "FoxDB is ready. Open a project folder on this computer to index its code.",
+  "3eb07d1af1206253": "Project folder path",
+  "e196d8c82f13e2bb": "Indexing…",
+  "0a47158f895a556a": "Open and index",
+  "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
+  "64956f3ad061b79f": "Fox Dev skills for Claude",
+  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills"
 }

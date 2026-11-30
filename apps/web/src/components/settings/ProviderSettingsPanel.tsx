@@ -110,6 +110,7 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
+import { Switch } from "../ui/switch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
@@ -1239,6 +1240,18 @@ export function EnvironmentProviderSettings({
           }
         />
         <CompactIdleThreadsRow />
+        <SettingsRow
+          {...searchableSetting("claude-fox-dev")}
+          description={gt("Load the bundled Fox Dev skills when Claude starts a session.")}
+          control={
+            <Switch
+              checked={settings.claudeFoxDevEnabled}
+              disabled={readOnly || !canWriteSettings}
+              onCheckedChange={(checked) => updateSettings({ claudeFoxDevEnabled: checked })}
+              aria-label={gt("Fox Dev skills for Claude")}
+            />
+          }
+        />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (
