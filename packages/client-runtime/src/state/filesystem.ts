@@ -254,6 +254,11 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workspaceListFolders,
       staleTimeMs: 0,
     }),
+    codeGraph: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:code-graph",
+      tag: WS_METHODS.projectsCodeGraph,
+      staleTimeMs: 0,
+    }),
     /** The task folder a thread's `worktreePath` belongs to, with each repository's worktree. */
     taskFolder: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:task-folder",

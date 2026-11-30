@@ -13287,5 +13287,21 @@
   "38785e57e9d383b9": "Lägg till projekt och flytta",
   "47d674b1232b75b5": "{count, plural, =1 {Sökte efter pull requests} other {Sökte efter pull requests {count} gånger}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Försökte söka efter pull requests} other {Försökte söka efter pull requests {count} gånger}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}",
+  "ce1e7a7551fdabd0": "Kodgraf",
+  "30754e3a82b28c84": "Hitta anropare eller följ konsekvenserna av att ändra en symbol.",
+  "cf065140cb05b80d": "Symbol",
+  "f79e4b7c064dff9b": "Relation",
+  "9041c3f519950424": "Anropare",
+  "d03b9c7162592814": "Påverkan",
+  "586503f8193e8c86": "Söker i kodgrafen…",
+  "3c84399a029303d4": "Indexet kan vara inaktuellt.",
+  "9c3d009663862618": "Fox är inte tillgängligt i den här miljön.",
+  "094f756fd03f8708": "Använd ett kvalificerat namn för att identifiera symbolen.",
+  "d7c5c86a32cde4a6": "Ingen matchande symbol hittades.",
+  "e8f0cd7f6fb88910": "Inga relationer hittades.",
+  "03110a3f717db064": "Säker",
+  "3812234f11f87b2e": "Sannolik",
+  "48f6bf145b19d1f9": "Grafen kan vara ofullständig.",
+  "d6c045424a71cb19": "Arbetsytan behöver ett eget Fox-index."
 }
