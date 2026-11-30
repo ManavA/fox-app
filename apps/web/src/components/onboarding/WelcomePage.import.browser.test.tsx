@@ -34,6 +34,9 @@ const state = vi.hoisted(() => ({
   config: null as unknown,
   candidates: null as unknown,
   createProject: vi.fn(),
+  foxdbIndex: vi.fn(),
+  foxdbPermission: null as unknown,
+  foxdbStatus: null as unknown,
   importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
@@ -128,7 +131,13 @@ vi.mock(import("../../state/entities"), async (original) => {
 });
 vi.mock(import("../../state/projects"), async (original) => ({
   ...(await original()),
-  projectEnvironment: { create: "createProject" } as never,
+  foxdbStatus: (() => state.foxdbStatus) as never,
+  projectEnvironment: {
+    create: "createProject",
+    foxdbIndex: {
+      permissionAtom: () => state.foxdbPermission,
+    },
+  } as never,
 }));
 vi.mock(import("../../state/agentSessions"), async (original) => ({
   ...(await original()),
@@ -183,6 +192,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((
     command:
+      | { permissionAtom: () => unknown }
       | "createProject"
       | "importThreads"
       | "refreshProviders"
@@ -190,7 +200,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
-  ) => state[command]) as never,
+  ) => (typeof command === "string" ? state[command] : state.foxdbIndex)) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -348,6 +358,9 @@ function setup() {
     );
   }
   state.projects = Atom.make<ReadonlyArray<Project>>([]).pipe(Atom.keepAlive);
+  state.foxdbPermission = Atom.make(false);
+  state.foxdbStatus = Atom.make(AsyncResult.success({ fox: true, foxd: false }));
+  state.foxdbIndex.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([readyClaude]).pipe(Atom.keepAlive);
   state.config = Atom.make(null).pipe(Atom.keepAlive);
   state.candidates = Atom.make<ReadonlyArray<AgentSessionProjectCandidate>>([
@@ -381,6 +394,38 @@ function setup() {
   localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
+
+it("offers the host install command and waits for the opened project to index", async () => {
+  using _now = setup();
+  state.foxdbPermission = Atom.make(true);
+  const indexing = deferred<AsyncResult.AsyncResult<void, never>>();
+  state.foxdbIndex.mockReturnValue(indexing.promise);
+  await using screen = await mountWelcome({ findProjects: false });
+
+  expect(pageText()).toContain("https://raw.githubusercontent.com/ManavA/fox-db/");
+  await act(() => {
+    appAtomRegistry.set(
+      state.foxdbStatus as Atom.Writable<AsyncResult.AsyncResult<{ fox: boolean; foxd: boolean }>>,
+      AsyncResult.success({ fox: true, foxd: true }),
+    );
+  });
+  await screen.getByRole("textbox", { name: "Project folder path" }).fill("/projects/existing");
+  await click("Open and index");
+  const created = state.createProject.mock.calls[0]?.[0] as CreateProjectInput;
+  expect(created.input.workspaceRoot).toBe("/projects/existing");
+  expect(state.foxdbIndex).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { projectId: created.input.projectId },
+  });
+  expect(button("Start").disabled).toBe(true);
+  expect(state.onDone).not.toHaveBeenCalled();
+
+  await act(() => indexing.resolve(AsyncResult.success(undefined)));
+  expect(state.onDone).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    projectId: created.input.projectId,
+  });
+});
 
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();

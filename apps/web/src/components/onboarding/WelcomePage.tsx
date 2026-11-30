@@ -116,6 +116,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
+import { FoxdbSetup } from "./FoxdbSetup";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -171,6 +172,9 @@ export function WelcomePage({
     storeSelection(next);
   };
   const [isImporting, setIsImporting] = useState(false);
+  const [isFoxdbIndexing, setIsFoxdbIndexing] = useState(false);
+  const canRunFoxdb = useAtomValue(projectEnvironment.foxdbIndex.permissionAtom(environmentId));
+  const canOpenProject = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   // True from Start until the landing; leaving earlier would drop the import or the landing.
   const holdPageRef = useRef(false);
   useBlocker({
@@ -266,6 +270,7 @@ export function WelcomePage({
   const selected = projectImport.canWrite ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
+    if (isFoxdbIndexing) return;
     keepChoicesRef.current = scans.some((scan) => scan.data === null);
     if (selected.length === 0) {
       projectImport.finishAfterImport();
@@ -288,9 +293,9 @@ export function WelcomePage({
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                <T>
-                  Welcome to <Var>{APP_BASE_NAME}</Var>
-                </T>
+              <T>
+                Welcome to <Var>{APP_BASE_NAME}</Var>
+              </T>
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               <T>
@@ -325,13 +330,28 @@ export function WelcomePage({
                   />
                 )}
               </div>
+              {reviewProjects || !canRunFoxdb || !canOpenProject ? null : (
+                <WelcomeSection title="FoxDB">
+                  <FoxdbSetup
+                    environmentId={environmentId}
+                    disabled={isImporting}
+                    indexing={isFoxdbIndexing}
+                    setIndexing={setIsFoxdbIndexing}
+                    onOpen={finish}
+                  />
+                </WelcomeSection>
+              )}
               {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (
                 <span />
               ) : (
-                <Button variant="ghost-muted" disabled={isImporting} onClick={start}>
+                <Button
+                  variant="ghost-muted"
+                  disabled={isImporting || isFoxdbIndexing}
+                  onClick={start}
+                >
                   <T>Start without an agent</T>
                 </Button>
               )}
@@ -341,7 +361,7 @@ export function WelcomePage({
                     <T>Set up one agent to start.</T>
                   </span>
                 )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
+                <Button disabled={!agentReady || isImporting || isFoxdbIndexing} onClick={start}>
                   {isImporting
                     ? selected.length > 0
                       ? gt("Importing…")
