@@ -701,6 +701,7 @@ const isCurrent = Effect.fn("iconExport.isCurrent")(function* (
 
 export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOnly: boolean) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const repositoryRoot = yield* RepositoryRoot;
   const tool = yield* resolveIconComposerTool();
   const temporaryDirectory = yield* fs
@@ -736,12 +737,7 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
   }
 
   for (const override of DEVELOPMENT_PUBLIC_ICON_OVERRIDES) {
-    const sourceContents = generated.get(override.sourceRelativePath);
-    if (sourceContents === undefined) {
-      return yield* Effect.die(
-        new Error(`Generated development web icon is missing: ${override.sourceRelativePath}`),
-      );
-    }
+    const sourceContents = yield* fs.readFile(path.join(repositoryRoot, override.sourceRelativePath));
     generated.set(override.targetRelativePath, sourceContents);
   }
 

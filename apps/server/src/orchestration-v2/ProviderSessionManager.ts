@@ -61,7 +61,7 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools, resolveAgentTools, withFoxdbMcpDefault } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -544,7 +544,10 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => "off" as const),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
-        function* (threadId: ThreadId) {
+        function* (
+          threadId: ThreadId,
+          driver: ProviderAdapter.ProviderAdapterV2["Service"]["driver"] | undefined,
+        ) {
           if (Option.isNone(serverSettings))
             return {
               browser: true,
@@ -552,7 +555,10 @@ export const layerWithOptions = (
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
           return yield* Effect.gen(function* () {
-            const settings = yield* serverSettings.value.getSettings;
+            const settings = yield* withFoxdbMcpDefault(
+              yield* serverSettings.value.getSettings,
+              driver,
+            );
             const thread = yield* projectionStore.getThread(threadId);
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -696,21 +702,25 @@ export const layerWithOptions = (
               threadId,
               Effect.gen(function* () {
                 // Live providers build MCP clients once; reuse credentials across workspace handoffs.
+                  const adapter = yield* registry.get(providerInstanceId).pipe(Effect.option);
                 const {
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
-                } = yield* agentAccessSettings(threadId);
+                  } = yield* agentAccessSettings(threadId, Option.getOrUndefined(adapter)?.driver);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
                 if (browserToolsAvailable) capabilities.add("preview");
                 if (deviceToolsAvailable) capabilities.add("device");
-                const backgroundWait = yield* registry.get(providerInstanceId).pipe(
-                  Effect.flatMap((adapter) => adapter.getCapabilities()),
-                  Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
-                  Effect.option,
-                );
+                  const backgroundWait = Option.isNone(adapter)
+                    ? Option.none()
+                    : yield* adapter.value.getCapabilities().pipe(
+                        Effect.map(
+                          (capabilities) => capabilities.tools.supportsBackgroundWait === true,
+                        ),
+                        Effect.option,
+                      );
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }

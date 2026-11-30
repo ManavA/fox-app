@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution, type SpawnExecutableResolver } from "@t3tools/shared/shell";
 import {
   EnvironmentId,
   MessageId,
@@ -660,6 +661,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
 
 function layerTest(input: {
   readonly state: Ref.Ref<TestProviderRuntimeState>;
+  readonly driver?: ProviderDriverKind;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
   readonly failEventStream?: boolean;
@@ -752,7 +754,14 @@ function layerTest(input: {
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
-    }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
+    }).pipe(
+      Effect.map((adapter) =>
+        ProviderAdapterRegistry.layerSingle({
+          ...adapter,
+          driver: input.driver ?? adapter.driver,
+        }),
+      ),
+    ),
   );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined
@@ -882,6 +891,7 @@ const unreadableSettings = (layer: ReturnType<typeof ServerSettings.layerTest>) 
 function runBrowserAccessScenario(input: {
   readonly enableAgentBrowserAccess: boolean;
   readonly projectOverride: boolean;
+  readonly driver?: ProviderDriverKind;
   readonly deviceOverride?: boolean;
   readonly enableAgentDeviceAccess?: boolean;
   readonly enableDeviceSupport?: boolean;
@@ -892,6 +902,7 @@ function runBrowserAccessScenario(input: {
   readonly settingsUnreadable?: boolean;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
   readonly projectMcpServers?: McpServerProjectOverrides;
+  readonly resolveExecutable?: SpawnExecutableResolver;
 }) {
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -941,6 +952,7 @@ function runBrowserAccessScenario(input: {
           state,
           idleTimeoutMs: 1_000,
           mcpConfigs,
+          ...(input.driver === undefined ? {} : { driver: input.driver }),
           projectServiceLayer: layerProjectService,
           serverSettingsLayer: (input.settingsUnreadable === true
             ? unreadableSettings
@@ -969,6 +981,7 @@ function runBrowserAccessScenario(input: {
           ),
         }),
       ),
+      Effect.provideService(SpawnExecutableResolution, input.resolveExecutable ?? (() => undefined)),
     );
 
     return (yield* Ref.get(mcpConfigs))[0];
@@ -2913,6 +2926,90 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+it.effect("registers foxdb for native Claude and Codex sessions when fox is on PATH", () =>
+  Effect.gen(function* () {
+    for (const driver of ["claudeAgent", "codex"]) {
+      const captured = yield* runBrowserAccessScenario({
+        driver: ProviderDriverKind.make(driver),
+        enableAgentBrowserAccess: true,
+        projectOverride: false,
+        resolveExecutable: (name, platform, environment) =>
+          name === "fox" && platform === "linux" && environment.PATH === "/opt/Fox Tools"
+            ? "/opt/Fox Tools/fox"
+            : undefined,
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, {
+          PATH: "/opt/Fox Tools",
+          FOXDB_HOME: "/var/lib/foxdb",
+        }),
+      );
+      assert.deepEqual(captured?.tools?.servers, [
+        {
+          name: "foxdb",
+          transport: {
+            type: "stdio",
+            command: "/opt/Fox Tools/fox",
+            args: ["mcp"],
+            env: [{ name: "FOXDB_HOME", value: "/var/lib/foxdb", sensitive: false }],
+          },
+        },
+      ]);
+    }
+  }),
+);
+
+it.effect("skips the foxdb default when fox is absent or the provider is unsupported", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: false,
+    });
+    assert.deepEqual(captured?.tools?.servers, []);
+
+    const lookups: string[] = [];
+    const unsupported = yield* runBrowserAccessScenario({
+      driver: ProviderDriverKind.make("opencode"),
+      enableAgentBrowserAccess: true,
+      projectOverride: false,
+      resolveExecutable: (name) => {
+        lookups.push(name);
+        return "/opt/fox";
+      },
+    });
+    assert.deepEqual(unsupported?.tools?.servers, []);
+    assert.deepEqual(lookups, []);
+  }),
+);
+
+it.effect("keeps an explicitly configured foxdb server and honors project opt-outs", () =>
+  Effect.gen(function* () {
+    const options = {
+      enableAgentBrowserAccess: true,
+      projectOverride: false,
+      resolveExecutable: () => "/opt/fox",
+    };
+    const transport = { type: "stdio", command: "/custom/fox", args: ["mcp"], env: [] } as const;
+    const configured = yield* runBrowserAccessScenario({
+      ...options,
+      mcpServers: { foxdb: { enabled: true, transport } },
+    });
+    assert.deepEqual(configured?.tools?.servers, [{ name: "foxdb", transport }]);
+
+    const disabled = yield* runBrowserAccessScenario({
+      ...options,
+      projectMcpServers: { foxdb: { enabled: false } },
+    });
+    assert.deepEqual(disabled?.tools?.servers, []);
+
+    const threadDisabled = yield* runBrowserAccessScenario({
+      ...options,
+      toolOverrides: { mcpServers: { foxdb: false } },
+    });
+    assert.deepEqual(threadDisabled?.tools?.servers, []);
   }),
 );
 

@@ -4,16 +4,60 @@ import {
   type AgentToolsSkill,
   mcpServerTransportSummary,
   type ProjectId,
+  type ProviderDriverKind,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ServerProvider,
   type ServerSettings,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as Effect from "effect/Effect";
+import * as NodePath from "node:path";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+
+export const withFoxdbMcpDefault = Effect.fn("AgentTools.withFoxdbMcpDefault")(function* (
+  settings: ServerSettings,
+  driver: ProviderDriverKind | undefined,
+) {
+  if (
+    (driver !== "claudeAgent" && driver !== "codex") ||
+    Object.hasOwn(settings.mcpServers, "foxdb")
+  ) {
+    return settings;
+  }
+
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const environment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
+  const executable = yield* Effect.tryPromise(async () =>
+    resolveExecutable("fox", platform, environment),
+  ).pipe(Effect.orElseSucceed(() => undefined));
+  if (executable === undefined) return settings;
+
+  const path = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  const cwd = yield* HostProcess.WorkingDirectory;
+  const home = environment.FOXDB_HOME ?? path.join(yield* HostProcess.HomeDirectory, ".foxdb");
+  return {
+    ...settings,
+    mcpServers: {
+      ...settings.mcpServers,
+      foxdb: {
+        enabled: true,
+        transport: {
+          type: "stdio" as const,
+          command: path.resolve(cwd, executable),
+          args: ["mcp"],
+          env: [{ name: "FOXDB_HOME", value: path.resolve(cwd, home), sensitive: false }],
+        },
+      },
+    },
+  };
+});
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
