@@ -1,3 +1,4 @@
+import { FoxReadError, FoxReadInput, FoxReadResult } from "./fox.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -507,6 +508,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  foxRead: "fox.read",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
@@ -2587,7 +2589,14 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
+  payload: FoxReadInput,
+  success: FoxReadResult,
+  error: FoxReadError,
+});
+
 export const WsRpcGroup = RpcGroup.make(
+  WsFoxReadRpc,
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
