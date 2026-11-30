@@ -617,3 +617,48 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
     } as any);
   }
 }
+
+export const CodeGraphRelation = Schema.Literals(["callers", "impact"]);
+export type CodeGraphRelation = typeof CodeGraphRelation.Type;
+
+export const CodeGraphInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
+  symbol: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(256),
+    Schema.isPattern(/^(?![cs]:)[^-\u0000-\u001f\u007f][^\u0000-\u001f\u007f]*$/u),
+  ),
+  relation: CodeGraphRelation,
+  cursor: Schema.optionalKey(NonNegativeInt),
+});
+export type CodeGraphInput = typeof CodeGraphInput.Type;
+
+export const CodeGraphEdge = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  path: TrimmedNonEmptyString,
+  line: PositiveInt,
+  confidence: Schema.Literals(["certain", "likely"]),
+});
+export type CodeGraphEdge = typeof CodeGraphEdge.Type;
+
+export const CodeGraphMatch = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  path: TrimmedNonEmptyString,
+  line: PositiveInt,
+});
+export type CodeGraphMatch = typeof CodeGraphMatch.Type;
+
+export const CodeGraphResult = Schema.Struct({
+  version: Schema.Literal(1),
+  status: Schema.Literals(["ok", "not-found", "ambiguous", "unindexed", "unavailable"]),
+  edges: Schema.Array(CodeGraphEdge),
+  matches: Schema.Array(CodeGraphMatch),
+  stale: Schema.Boolean,
+  truncated: Schema.optionalKey(Schema.Boolean),
+  nextCursor: Schema.optionalKey(NonNegativeInt),
+});
+export type CodeGraphResult = typeof CodeGraphResult.Type;
+
+export class CodeGraphError extends Schema.TaggedError<CodeGraphError>()("CodeGraphError", {
+  message: Schema.String,
+}) {}

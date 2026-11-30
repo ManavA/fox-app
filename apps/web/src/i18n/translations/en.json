@@ -13288,5 +13288,21 @@
   "38785e57e9d383b9": "Add project and move",
   "47d674b1232b75b5": "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}",
+  "ce1e7a7551fdabd0": "Code graph",
+  "30754e3a82b28c84": "Find callers or trace the impact of changing a symbol.",
+  "cf065140cb05b80d": "Symbol",
+  "f79e4b7c064dff9b": "Relationship",
+  "9041c3f519950424": "Callers",
+  "d03b9c7162592814": "Impact",
+  "586503f8193e8c86": "Searching code graph…",
+  "3c84399a029303d4": "The index may be stale.",
+  "9c3d009663862618": "Fox is unavailable on this environment.",
+  "094f756fd03f8708": "Use a qualified name to identify the symbol.",
+  "d7c5c86a32cde4a6": "No matching symbol found.",
+  "e8f0cd7f6fb88910": "No relationships found.",
+  "03110a3f717db064": "Certain",
+  "3812234f11f87b2e": "Likely",
+  "48f6bf145b19d1f9": "The graph may be incomplete.",
+  "d6c045424a71cb19": "This workspace needs its own Fox index."
 }

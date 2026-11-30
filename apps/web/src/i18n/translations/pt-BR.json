@@ -13280,5 +13280,21 @@
   "38785e57e9d383b9": "Adicionar projeto e mover",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests buscados} other {Pull requests buscados {count} vezes}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
+  "ce1e7a7551fdabd0": "Grafo de código",
+  "30754e3a82b28c84": "Encontre quem chama um símbolo ou rastreie o impacto de alterá-lo.",
+  "cf065140cb05b80d": "Símbolo",
+  "f79e4b7c064dff9b": "Relação",
+  "9041c3f519950424": "Chamadores",
+  "d03b9c7162592814": "Impacto",
+  "586503f8193e8c86": "Buscando no grafo de código…",
+  "3c84399a029303d4": "O índice pode estar desatualizado.",
+  "9c3d009663862618": "O Fox está indisponível neste ambiente.",
+  "094f756fd03f8708": "Use um nome qualificado para identificar o símbolo.",
+  "d7c5c86a32cde4a6": "Nenhum símbolo correspondente encontrado.",
+  "e8f0cd7f6fb88910": "Nenhuma relação encontrada.",
+  "03110a3f717db064": "Confirmado",
+  "3812234f11f87b2e": "Provável",
+  "48f6bf145b19d1f9": "O grafo pode estar incompleto.",
+  "d6c045424a71cb19": "Este espaço de trabalho precisa de um índice próprio do Fox."
 }

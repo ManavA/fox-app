@@ -13280,5 +13280,21 @@
   "38785e57e9d383b9": "Ajouter le projet et déplacer",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests recherchées} other {Recherche de pull requests effectuée {count} fois}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentative de recherche de pull requests} other {{count} tentatives de recherche de pull requests}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}",
+  "ce1e7a7551fdabd0": "Graphe de code",
+  "30754e3a82b28c84": "Trouvez les appelants d’un symbole ou suivez les effets d’une modification.",
+  "cf065140cb05b80d": "Symbole",
+  "f79e4b7c064dff9b": "Relation",
+  "9041c3f519950424": "Appelants",
+  "d03b9c7162592814": "Impact",
+  "586503f8193e8c86": "Recherche dans le graphe de code…",
+  "3c84399a029303d4": "L’index est peut-être obsolète.",
+  "9c3d009663862618": "Fox est indisponible dans cet environnement.",
+  "094f756fd03f8708": "Utilisez un nom qualifié pour identifier le symbole.",
+  "d7c5c86a32cde4a6": "Aucun symbole correspondant trouvé.",
+  "e8f0cd7f6fb88910": "Aucune relation trouvée.",
+  "03110a3f717db064": "Certain",
+  "3812234f11f87b2e": "Probable",
+  "48f6bf145b19d1f9": "Le graphe est peut-être incomplet.",
+  "d6c045424a71cb19": "Cet espace de travail nécessite son propre index Fox."
 }
