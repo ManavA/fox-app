@@ -5858,6 +5858,78 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("uses the host language for branch totals and C for working-tree totals", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        yield* writeTextFile(cwd, ".gitattributes", "README.md filter=localized\n");
+        yield* git(cwd, [
+          "config",
+          "filter.localized.clean",
+          'cat; if test "$LANGUAGE" = fr; then printf "translated\\n"; fi',
+        ]);
+        yield* git(cwd, ["add", ".gitattributes"], { LANGUAGE: "C" });
+        yield* git(cwd, ["commit", "-m", "add clean filter"], { LANGUAGE: "C" });
+        yield* writeTextFile(cwd, "README.md", "changed line\n");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const hostEnv = yield* HostProcess.Environment;
+        const status = yield* driver
+          .statusDetailsLocal(cwd, { includeBranchChanges: true })
+          .pipe(Effect.provideService(HostProcess.Environment, { ...hostEnv, LANGUAGE: "fr" }));
+
+        assert.deepStrictEqual(status.workingTree.files, [
+          { path: "README.md", insertions: 1, deletions: 1 },
+        ]);
+        assert.deepStrictEqual(status.branchChanges, {
+          baseRef: null,
+          insertions: 2,
+          deletions: 1,
+        });
+      }),
+    );
+
+    it.effect("reports both line counts on a detached HEAD", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const rootPath = yield* (yield* FileSystem.FileSystem).realPath(cwd);
+        const clean = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        assert.deepStrictEqual(clean, {
+          isRepo: true,
+          hasOriginRemote: false,
+          isDefaultBranch: false,
+          branch: null,
+          upstreamRef: null,
+          hasWorkingTreeChanges: false,
+          workingTree: { rootPath, files: [], insertions: 0, deletions: 0 },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+          hasUpstream: false,
+          aheadCount: 0,
+          behindCount: 0,
+          aheadOfDefaultCount: 0,
+        });
+
+        yield* writeTextFile(cwd, "README.md", "first\n");
+        yield* git(cwd, ["add", "README.md"]);
+        yield* writeTextFile(cwd, "README.md", "first\nsecond\n");
+        const dirty = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        assert.deepStrictEqual(dirty, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            rootPath,
+            files: [{ path: "README.md", insertions: 2, deletions: 1 }],
+            insertions: 2,
+            deletions: 1,
+          },
+          branchChanges: { baseRef: null, insertions: 2, deletions: 1 },
+        });
+      }),
+    );
+
     it.effect(
       "counts many untracked files exactly while collapsing their directory in status",
       () =>
@@ -5866,7 +5938,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* initRepoWithCommit(cwd);
           const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
           const untrackedScanRoots: string[][] = [];
+          let stagedDeletionScans = 0;
           const spawner = ChildProcessSpawner.make((command) => {
+            if (
+              ChildProcess.isStandardCommand(command) &&
+              command.args.includes("--cached") &&
+              command.args.includes("--diff-filter=D")
+            ) {
+              stagedDeletionScans++;
+            }
             if (
               ChildProcess.isStandardCommand(command) &&
               command.args.includes("ls-files") &&
@@ -5898,6 +5978,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             { concurrency: 32, discard: true },
           );
 
+          yield* writeTextFile(cwd, "README.md", "# test\nadded\n");
+          yield* git(cwd, ["add", "README.md"]);
           for (const scenario of ["normal", "all", "no", "long names"]) {
             if (scenario === "long names") {
               yield* Effect.forEach(
@@ -5912,7 +5994,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             const status = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
             assert.deepStrictEqual(status.branchChanges, {
               baseRef: "main",
-              insertions: scenario === "long names" ? 2_052 : 2_002,
+              insertions: scenario === "long names" ? 2_053 : 2_003,
               deletions: 0,
             });
             assert.deepStrictEqual(untrackedScanRoots, [
@@ -5921,12 +6003,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             if (scenario === "normal" || scenario === "no") {
               assert.deepStrictEqual(
                 status.workingTree.files.map((file) => file.path),
-                ["bulk[1]/"],
+                ["bulk[1]/", "README.md"],
               );
             } else if (scenario === "all") {
-              assert.lengthOf(status.workingTree.files, 1_001);
+              assert.lengthOf(status.workingTree.files, 1_002);
             }
           }
+          assert.strictEqual(stagedDeletionScans, 0);
         }),
     );
 
@@ -6039,6 +6122,109 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             },
           ],
         );
+      }),
+    );
+
+    it.effect("excludes a recreated staged rename source from branch totals", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        yield* git(cwd, ["config", "status.renames", "true"]);
+        yield* writeTextFile(cwd, "original.txt", "first\nsecond\nthird\n");
+        yield* git(cwd, ["add", "original.txt"]);
+        yield* git(cwd, ["commit", "-m", "add original"]);
+        yield* git(cwd, ["mv", "original.txt", "renamed.txt"]);
+        yield* writeTextFile(cwd, "original.txt", "unrelated\n");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const status = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+
+        assert.deepStrictEqual(status.branchChanges, {
+          baseRef: null,
+          insertions: 0,
+          deletions: 0,
+        });
+      }),
+    );
+
+    it.effect("reports binary files and dirty submodules with zero line counts", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const submodule = yield* makeTmpDir("git-submodule-");
+        yield* initRepoWithCommit(cwd);
+        yield* initRepoWithCommit(submodule);
+        yield* withGitFileProtocol(git(cwd, ["submodule", "add", submodule, "shared"]));
+        yield* writeTextFile(cwd, "asset.bin", "\0original");
+        yield* git(cwd, ["add", "asset.bin"]);
+        yield* git(cwd, ["commit", "-m", "add submodule and binary asset"]);
+        yield* git(cwd, ["checkout", "--detach"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const read = driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        const clean = yield* read;
+
+        yield* writeTextFile(cwd, "asset.bin", "\0modified asset");
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "asset.bin", insertions: 0, deletions: 0 }],
+            insertions: 0,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+        });
+
+        yield* git(cwd, ["restore", "asset.bin"]);
+        yield* writeTextFile(cwd, "shared/README.md", "modified submodule\n");
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "shared", insertions: 0, deletions: 0 }],
+            insertions: 0,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+        });
+      }),
+    );
+
+    it.effect("reports conflict marker lines in working-tree and branch totals", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        yield* writeTextFile(cwd, "README.md", "other\n");
+        yield* git(cwd, ["commit", "-am", "change README on other branch"]);
+        yield* git(cwd, ["branch", "other"]);
+        yield* git(cwd, ["reset", "--hard", "HEAD^"]);
+        yield* writeTextFile(cwd, "README.md", "current\n");
+        yield* git(cwd, ["commit", "-am", "change README on current branch"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const read = driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        const clean = yield* read;
+
+        const merge = yield* driver.execute({
+          operation: "GitVcsDriver.test.merge",
+          cwd,
+          args: ["-c", "merge.conflictStyle=merge", "merge", "other"],
+          allowNonZeroExit: true,
+        });
+        assert.strictEqual(merge.exitCode, 1);
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "README.md", insertions: 4, deletions: 0 }],
+            insertions: 4,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 4, deletions: 0 },
+        });
       }),
     );
 
