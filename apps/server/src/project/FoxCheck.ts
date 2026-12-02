@@ -25,15 +25,14 @@ const make = Effect.gen(function* () {
     const executable = yield* findFoxExecutable("fox");
     if (!executable) return emptyFoxCheck("unavailable");
 
-    const status = yield* run(executable, cwd, ["status"]);
-    if (status.stdoutInvalidUtf8 || status.stderrInvalidUtf8) return emptyFoxCheck("error");
-    if (status.code !== 0) {
-      return /^no store yet\b/u.test(status.stdout)
-        ? emptyFoxCheck("unindexed")
-        : emptyFoxCheck("error");
+    // Fox reports repository-relative paths even when launched in a subdirectory.
+    const prefix = yield* run("git", cwd, ["rev-parse", "--show-prefix"]);
+    if (prefix.stdoutInvalidUtf8 || prefix.stderrInvalidUtf8) return emptyFoxCheck("error");
+    if (prefix.code !== 0 || (prefix.stdout !== "\n" && prefix.stdout !== "\r\n")) {
+      return emptyFoxCheck("unindexed");
     }
-    if (FoxWorkspace.parseIndexRoot(status.stdout) !== cwd) return emptyFoxCheck("unindexed");
 
+    // Without --project, Fox verifies the current checkout before analyzing its diff.
     const output = yield* run(executable, cwd, ["check"]);
     if (output.stdoutInvalidUtf8 || output.stderrInvalidUtf8) return emptyFoxCheck("error");
     const report = parseFoxCheck(output.code, output.stdout, output.stderr);

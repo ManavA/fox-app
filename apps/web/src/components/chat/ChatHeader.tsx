@@ -54,6 +54,7 @@ interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  workspaceRoot: string | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -79,6 +80,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  workspaceRoot,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -425,7 +427,12 @@ export const ChatHeader = memo(function ChatHeader({
       ) : null}
       {activeProject && !activeProject.isScratch && canReadFiles && canRunFox && isServerThread ? (
         <CheckCallersPanel
-          key={JSON.stringify([activeThreadEnvironmentId, activeThreadId, activeProject.id])}
+          key={JSON.stringify([
+            activeThreadEnvironmentId,
+            activeThreadId,
+            activeProject.id,
+            workspaceRoot,
+          ])}
           projectId={activeProject.id}
           threadRef={activeThreadRef}
         />
