@@ -6125,6 +6125,109 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("excludes a recreated staged rename source from branch totals", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        yield* git(cwd, ["config", "status.renames", "true"]);
+        yield* writeTextFile(cwd, "original.txt", "first\nsecond\nthird\n");
+        yield* git(cwd, ["add", "original.txt"]);
+        yield* git(cwd, ["commit", "-m", "add original"]);
+        yield* git(cwd, ["mv", "original.txt", "renamed.txt"]);
+        yield* writeTextFile(cwd, "original.txt", "unrelated\n");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const status = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+
+        assert.deepStrictEqual(status.branchChanges, {
+          baseRef: null,
+          insertions: 0,
+          deletions: 0,
+        });
+      }),
+    );
+
+    it.effect("reports binary files and dirty submodules with zero line counts", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const submodule = yield* makeTmpDir("git-submodule-");
+        yield* initRepoWithCommit(cwd);
+        yield* initRepoWithCommit(submodule);
+        yield* withGitFileProtocol(git(cwd, ["submodule", "add", submodule, "shared"]));
+        yield* writeTextFile(cwd, "asset.bin", "\0original");
+        yield* git(cwd, ["add", "asset.bin"]);
+        yield* git(cwd, ["commit", "-m", "add submodule and binary asset"]);
+        yield* git(cwd, ["checkout", "--detach"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const read = driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        const clean = yield* read;
+
+        yield* writeTextFile(cwd, "asset.bin", "\0modified asset");
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "asset.bin", insertions: 0, deletions: 0 }],
+            insertions: 0,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+        });
+
+        yield* git(cwd, ["restore", "asset.bin"]);
+        yield* writeTextFile(cwd, "shared/README.md", "modified submodule\n");
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "shared", insertions: 0, deletions: 0 }],
+            insertions: 0,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+        });
+      }),
+    );
+
+    it.effect("reports conflict marker lines in working-tree and branch totals", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        yield* writeTextFile(cwd, "README.md", "other\n");
+        yield* git(cwd, ["commit", "-am", "change README on other branch"]);
+        yield* git(cwd, ["branch", "other"]);
+        yield* git(cwd, ["reset", "--hard", "HEAD^"]);
+        yield* writeTextFile(cwd, "README.md", "current\n");
+        yield* git(cwd, ["commit", "-am", "change README on current branch"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const read = driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        const clean = yield* read;
+
+        const merge = yield* driver.execute({
+          operation: "GitVcsDriver.test.merge",
+          cwd,
+          args: ["-c", "merge.conflictStyle=merge", "merge", "other"],
+          allowNonZeroExit: true,
+        });
+        assert.strictEqual(merge.exitCode, 1);
+        assert.deepStrictEqual(yield* read, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            ...clean.workingTree,
+            files: [{ path: "README.md", insertions: 4, deletions: 0 }],
+            insertions: 4,
+            deletions: 0,
+          },
+          branchChanges: { baseRef: null, insertions: 4, deletions: 0 },
+        });
+      }),
+    );
+
     it.effect("keeps an oversized untracked file out of the review diff", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
