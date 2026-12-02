@@ -13282,5 +13282,12 @@
   "0a47158f895a556a": "Open and index",
   "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
   "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills"
+  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
+  "ec52d817ee329efd": "呼び出し元を確認",
+  "46c53924fced3639": "このワークスペースで変更されたシンボルについて、確実に確認できる未変更の呼び出し元を探します。",
+  "9c2e457f820911df": "呼び出し元を確認中…",
+  "9d64042346d79471": "呼び出し元を確認できませんでした。",
+  "17eb91008de15dd0": "確実に確認できる未変更の呼び出し元はありませんでした。",
+  "7acc51927bc03b2a": "{caller} は {target} を呼び出します",
+  "4f85a2cb78120d8f": "他に {count} 件の呼び出し元が省略されています。"
 }

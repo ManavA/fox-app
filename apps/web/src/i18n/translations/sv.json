@@ -13353,5 +13353,12 @@
   "0a47158f895a556a": "Open and index",
   "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
   "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills"
+  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
+  "ec52d817ee329efd": "Kontrollera anrop",
+  "46c53924fced3639": "Hitta oförändrade, bekräftade anrop till symboler som har ändrats i den här arbetsytan.",
+  "9c2e457f820911df": "Kontrollerar anrop…",
+  "9d64042346d79471": "Det gick inte att kontrollera anropen.",
+  "17eb91008de15dd0": "Inga oförändrade, bekräftade anrop hittades.",
+  "7acc51927bc03b2a": "{caller} anropar {target}",
+  "4f85a2cb78120d8f": "{count, plural, one {{count} ytterligare anrop visas inte.} other {{count} ytterligare anrop visas inte.}}"
 }

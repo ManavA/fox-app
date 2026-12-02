@@ -1,5 +1,6 @@
 import {
   AuthFilesystemReadScope,
+  AuthTerminalOperateScope,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -46,6 +47,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CheckCallersPanel } from "./CheckCallersPanel";
 import { CodeGraphPanel } from "./CodeGraphPanel";
 
 interface ChatHeaderProps {
@@ -99,6 +101,7 @@ export const ChatHeader = memo(function ChatHeader({
     AuthOrchestrationOperateScope,
   );
   const canReadFiles = useEnvironmentScope(activeThreadEnvironmentId, AuthFilesystemReadScope);
+  const canRunFox = useEnvironmentScope(activeThreadEnvironmentId, AuthTerminalOperateScope);
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -418,6 +421,13 @@ export const ChatHeader = memo(function ChatHeader({
           projectId={activeProject.id}
           threadRef={activeThreadRef}
           isServerThread={isServerThread}
+        />
+      ) : null}
+      {activeProject && !activeProject.isScratch && canReadFiles && canRunFox && isServerThread ? (
+        <CheckCallersPanel
+          key={JSON.stringify([activeThreadEnvironmentId, activeThreadId, activeProject.id])}
+          projectId={activeProject.id}
+          threadRef={activeThreadRef}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

@@ -662,3 +662,28 @@ export type CodeGraphResult = typeof CodeGraphResult.Type;
 export class CodeGraphError extends Schema.TaggedError<CodeGraphError>()("CodeGraphError", {
   message: Schema.String,
 }) {}
+
+export const CheckCallersInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+});
+export type CheckCallersInput = typeof CheckCallersInput.Type;
+
+export const CheckCallersResult = Schema.Struct({
+  status: Schema.Literals(["clean", "misses", "unavailable", "unindexed", "error"]),
+  callers: Schema.Array(
+    Schema.Struct({
+      path: TrimmedNonEmptyString,
+      line: PositiveInt,
+      caller: TrimmedNonEmptyString,
+      target: TrimmedNonEmptyString,
+    }),
+  ),
+  omitted: NonNegativeInt,
+});
+export type CheckCallersResult = typeof CheckCallersResult.Type;
+
+export class CheckCallersError extends Schema.TaggedError<CheckCallersError>()(
+  "CheckCallersError",
+  { message: Schema.String },
+) {}

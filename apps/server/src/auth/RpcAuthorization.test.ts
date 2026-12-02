@@ -915,6 +915,41 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
   }),
 );
 
+it.effect("requires both workspace read and terminal operate to check callers", () =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.projectsCheckCallers;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const result = { status: "clean", callers: [], omitted: 0 } as const;
+    const input = { projectId: ProjectId.make("project"), threadId: ThreadId.make("thread") };
+    const handlers = group.toLayerHandler(method, () => Effect.succeed(result));
+
+    for (const [granted, missing] of [
+      [AuthFilesystemReadScope, AuthTerminalOperateScope],
+      [AuthTerminalOperateScope, AuthFilesystemReadScope],
+    ] as const) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([granted]))),
+      );
+      expect(yield* client[method](input).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: missing,
+      });
+    }
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([AuthFilesystemReadScope, AuthTerminalOperateScope]),
+        ),
+      ),
+    );
+    expect(yield* client[method](input)).toEqual(result);
+  }),
+);
+
 it.effect("denies manual cleanup before the handler without settings permission", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(
