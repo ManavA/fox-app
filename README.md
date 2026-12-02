@@ -5,7 +5,9 @@ Fox is a desktop and web app for coding agents. It runs agents on your project h
 - **Code graph.** Open the graph from the chat header to find callers proven by the index and inspect the impact of changing a symbol. The graph labels confidence and links to source files and lines.
 - **Shared memory and handoffs.** Open Project Settings to browse the project's read-only memory feed and handoff board. Filter the results and open individual handoff packets.
 - **Preinstalled fox-dev skills.** Fox bundles the fox-dev plugin for Claude Code. You can opt out in provider settings.
-- **Automatic FoxDB MCP registration.** Fox registers FoxDB for native Claude Code and Codex sessions when it finds the `fox` executable on the project host's PATH. An explicit MCP configuration named `foxdb` takes precedence.
+- **Automatic FoxDB MCP registration.** Fox registers FoxDB for native Claude Code and Codex sessions when it finds `fox` on the project host's PATH or in `$FOXDB_HOME/bin` (defaults to `~/.foxdb/bin`). An explicit MCP configuration named `foxdb` takes precedence.
+
+**Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
 
 ## Install
 
@@ -22,9 +24,9 @@ chmod +x Fox-*.AppImage
 sudo apt install ./Fox-*.deb
 ```
 
-Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project and make sure `fox` is on the Fox server's PATH. Use the welcome flow to check for FoxDB and index your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project. The welcome flow checks for both `fox` and `foxd` in the locations above before indexing your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
-Install and sign in to the CLI for each provider you use. For Claude Code, run `claude auth login`. For Codex, run `codex login`. See the [provider setup guide](./docs/user/install.md#providers) for more providers.
+For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
 
 ## Build from source
 
@@ -55,4 +57,4 @@ The [development runbook](./docs/operations/00_development.md) covers dev server
 
 ## Attribution and license
 
-Fox is an independent fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. The upstream code and Fox changes are licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for attribution and [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark policy.
+Fox is based on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. The upstream code and Fox changes are licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for attribution and [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark policy.
