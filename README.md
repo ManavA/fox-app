@@ -1,41 +1,58 @@
 # Fox
 
-Fox is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), an open-source interface for coding agents. T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it. See [NOTICE](./NOTICE) for attribution.
+Fox is a desktop and web app for coding agents. It runs agents on your project host and brings the FoxDB code graph, shared memory, and handoffs into the workspace.
 
-Fox runs the coding agents on your machine and gives them one interface for working with threads, reviewing changes, and running commands. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and [ACP](./docs/user/providers-acp.md) agents.
+- **Code graph.** Open the graph from the chat header to find callers proven by the index and inspect the impact of changing a symbol. The graph labels confidence and links to source files and lines.
+- **Shared memory and handoffs.** Open Project Settings to browse the project's read-only memory feed and handoff board. Filter the results and open individual handoff packets.
+- **Preinstalled fox-dev skills.** Fox bundles the fox-dev plugin for Claude Code. You can opt out in provider settings.
+- **Automatic FoxDB MCP registration.** Fox registers FoxDB for native Claude Code and Codex sessions when it finds the `fox` executable on the project host's PATH. An explicit MCP configuration named `foxdb` takes precedence.
 
-## Build Fox from source
+## Install
 
-Follow the [development runbook](./docs/operations/00_development.md#first-checkout). Fox keeps the existing `t3` command. To use a provider, install and sign in to its CLI. For example, run `claude auth login` for Claude Code or `codex login` for Codex. See [provider setup](./docs/user/install.md#providers) for details.
+Fox is an early preview. The manually triggered [Fox Linux release workflow](https://github.com/ManavA/fox-app/actions/workflows/fox-release.yml) builds x86-64 AppImage and Debian packages and uploads them as a workflow artifact named `fox-linux-x64`. Download and extract that artifact from a successful run when one is available.
 
-## Upstream T3 Code downloads
+For the AppImage, make it executable and launch it. For the Debian package, install it with APT and launch Fox from your application menu.
 
-The [T3 Code desktop downloads](https://t3.codes/download), [GitHub releases](https://github.com/pingdotgg/t3code/releases), [iOS app](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android app](https://play.google.com/store/apps/details?id=com.t3tools.t3code), [hosted web app](https://app.t3.codes), and [npm package](https://www.npmjs.com/package/t3) are official upstream distributions.
+```sh
+chmod +x Fox-*.AppImage
+./Fox-*.AppImage
+```
 
-## Documentation
+```sh
+sudo apt install ./Fox-*.deb
+```
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project and make sure `fox` is on the Fox server's PATH. Use the welcome flow to check for FoxDB and index your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
-[All docs](./docs/README.md) has the full list.
+Install and sign in to the CLI for each provider you use. For Claude Code, run `claude auth login`. For Codex, run `codex login`. See the [provider setup guide](./docs/user/install.md#providers) for more providers.
 
-## Upstream contributions
+## Build from source
 
-T3 Code maintainers prioritize small, focused fixes. Upstream features need an approved discussion first.
+Install [Vite+](https://viteplus.dev/guide/) to use the repository's pinned Node and pnpm toolchain. Then clone Fox and install its dependencies.
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+```sh
+git clone https://github.com/ManavA/fox-app.git
+cd fox-app
+vp i
+```
 
-## License
+Run `vp run dev` for the web client and open the pairing URL printed by the dev runner. For Electron development, run `vp run dev:desktop`.
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+To build the desktop app and server, run `vp run build:desktop`. On Linux, install Rust stable and the [Linux build prerequisites](./docs/operations/00_development.md#linux-appimage-prerequisites), plus `patchelf` as in the release workflow. Build both Linux packages locally with this command.
 
-## Trademarks
+```sh
+vp run dist:desktop:linux --output-dir release/fox-linux
+```
 
-T3 Code trademarks and branding belong to T3 Tools, Inc. See the [upstream trademark policy](./TRADEMARK.md).
+The [development runbook](./docs/operations/00_development.md) covers dev servers, state, and checks. The [architecture overview](./docs/internals/01_architecture.md) explains how the app fits together.
+
+## The fox package
+
+| Project | What it provides |
+| --- | --- |
+| [fox-db](https://github.com/ManavA/fox-db) | The code index, callers and impact queries, shared memory, and handoff storage. |
+| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles the Claude Code plugin. |
+
+## Attribution and license
+
+Fox is an independent fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. The upstream code and Fox changes are licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for attribution and [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark policy.
