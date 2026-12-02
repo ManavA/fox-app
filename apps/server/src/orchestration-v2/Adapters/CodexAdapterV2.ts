@@ -1741,6 +1741,10 @@ function codexNativeMcpConfig(
   };
 }
 
+function hasNativeFoxdb(config: CodexNativeMcpConfig | undefined): boolean {
+  return config?.serverNames.includes("foxdb") === true || config?.foxdbPluginConfigured === true;
+}
+
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -1769,7 +1773,7 @@ function codexThreadRuntimeParams(input: {
   const nativeFoxdbConfigured = input.nativeMcpConfig?.serverNames.includes("foxdb") === true;
   const nativeFoxdbPluginConfigured = input.nativeMcpConfig?.foxdbPluginConfigured === true;
   const preserveNativeFoxdb =
-    tools.foxdbRegistration === "default" && (nativeFoxdbConfigured || nativeFoxdbPluginConfigured);
+    tools.foxdbRegistration === "default" && hasNativeFoxdb(input.nativeMcpConfig);
   const servers = preserveNativeFoxdb
     ? tools.servers.filter((server) => server.name !== "foxdb")
     : tools.servers;
@@ -1807,10 +1811,11 @@ function codexThreadRuntimeParams(input: {
             // Override only T3's servers so launch-argument MCP servers survive;
             // the user's servers go in the same way, one key each.
             ...codexUserMcpServers(servers, foxdbEnabled, foxdbName),
-            ...((foxdbDisabled || foxdbEnabled) && nativeFoxdbConfigured
+            ...((foxdbDisabled && input.nativeMcpConfig === undefined) ||
+            ((foxdbDisabled || foxdbEnabled) && nativeFoxdbConfigured)
               ? { "mcp_servers.foxdb.enabled": false }
               : {}),
-            ...((foxdbDisabled || foxdbEnabled) && nativeFoxdbPluginConfigured
+            ...(foxdbDisabled || (foxdbEnabled && nativeFoxdbPluginConfigured)
               ? { "plugins.foxdb@foxdb.enabled": false }
               : {}),
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
@@ -1836,6 +1841,32 @@ function codexThreadRuntimeParams(input: {
           }),
     },
   };
+}
+
+function withCodexFoxdbDisableFallback<
+  Params extends ReturnType<typeof codexThreadRuntimeParams>,
+  A,
+  E,
+  R,
+>(params: Params, request: (params: Params) => Effect.Effect<A, E, R>) {
+  const { "mcp_servers.foxdb.enabled": foxdbEnabled, ...config } = params.config;
+  return request(params).pipe(
+    Effect.catchIf(
+      (error) =>
+        foxdbEnabled === false &&
+        isCodexAppServerRequestError(error) &&
+        error.code === -32600 &&
+        error.errorMessage.trimEnd() ===
+          "failed to load configuration: invalid transport\nin `mcp_servers.foxdb`",
+      // A missing native entry needs a transport even when disabled. This error is returned
+      // during validation, before Codex starts loading the thread.
+      () =>
+        request({
+          ...params,
+          config: { ...config, "mcp_servers.foxdb": { enabled: false, command: "" } },
+        }),
+    ),
+  );
 }
 
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
@@ -2535,14 +2566,30 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         );
         /** Completed by thread/closed after this connection unsubscribes from the native thread. */
         const threadClosings = new Map<string, Deferred.Deferred<void>>();
-        // Codex keeps a loaded thread's config overrides across an in-place thread/resume, and
-        // fails every turn once one names a stdio MCP server the config no longer defines.
-        const pinnedStdioMcpServers = new Map<string, ReadonlySet<string>>();
-        const pinStdioMcpServers = (nativeThreadId: string, names: ReadonlyArray<string>) => {
-          pinnedStdioMcpServers.set(
-            nativeThreadId,
-            new Set([...(pinnedStdioMcpServers.get(nativeThreadId) ?? []), ...names]),
-          );
+        // An in-place resume keeps earlier overrides, including removed stdio servers and the
+        // app's automatic FoxDB fallback after a native registration takes precedence.
+        const pinnedMcpOverrides = new Map<
+          string,
+          { readonly stdioServers: ReadonlySet<string>; readonly automaticFoxdb: boolean }
+        >();
+        const pinMcpOverrides = (
+          nativeThreadId: string,
+          nativeConfig: CodexNativeMcpConfig | undefined,
+          mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+        ) => {
+          const pinned = pinnedMcpOverrides.get(nativeThreadId);
+          const tools = mcpSession?.tools;
+          pinnedMcpOverrides.set(nativeThreadId, {
+            stdioServers: new Set([
+              ...(pinned?.stdioServers ?? []),
+              ...(nativeConfig?.stdioServerNames ?? []),
+            ]),
+            automaticFoxdb:
+              pinned?.automaticFoxdb === true ||
+              (tools?.foxdbRegistration === "default" &&
+                !hasNativeFoxdb(nativeConfig) &&
+                tools.servers.some((server) => server.name === "foxdb")),
+          });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
         const sessionApprovals = new Map<
@@ -5923,7 +5970,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           Effect.gen(function* () {
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
-            pinnedStdioMcpServers.delete(payload.threadId);
+            pinnedMcpOverrides.delete(payload.threadId);
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
           }).pipe(
             Effect.andThen(
@@ -8221,9 +8268,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const resumeNativeThread = Effect.fn("CodexAdapterV2.resumeNativeThread")(function* (
           threadId: string,
           nativeMcpConfig: CodexNativeMcpConfig | undefined,
-          params: Record<string, unknown>,
+          mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+          params: ReturnType<typeof codexThreadRuntimeParams> & { readonly excludeTurns: true },
         ) {
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          const resume = withCodexFoxdbDisableFallback(params, (params) =>
+            client.raw.request("thread/resume", { threadId, ...params }),
+          );
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -8244,9 +8294,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               },
             }),
             Effect.tap(() =>
-              Effect.sync(() =>
-                pinStdioMcpServers(threadId, nativeMcpConfig?.stdioServerNames ?? []),
-              ),
+              Effect.sync(() => pinMcpOverrides(threadId, nativeMcpConfig, mcpSession)),
             ),
           );
         });
@@ -8265,7 +8313,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (threadClosings.get(nativeThreadId) === closing) {
                 threadClosings.delete(nativeThreadId);
               }
-              pinnedStdioMcpServers.delete(nativeThreadId);
+              pinnedMcpOverrides.delete(nativeThreadId);
               yield* Deferred.succeed(closing, undefined);
             }
             return closing;
@@ -8297,17 +8345,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
             const nativeMcpConfig = config === undefined ? undefined : codexNativeMcpConfig(config);
             const stdioMcpServers = nativeMcpConfig?.stdioServerNames;
-            const pinned = pinnedStdioMcpServers.get(threadId);
+            const pinned = pinnedMcpOverrides.get(threadId);
             if (
-              stdioMcpServers !== undefined &&
               pinned !== undefined &&
-              [...pinned].some((name) => !stdioMcpServers.includes(name))
+              ((stdioMcpServers !== undefined &&
+                [...pinned.stdioServers].some((name) => !stdioMcpServers.includes(name))) ||
+                (pinned.automaticFoxdb && hasNativeFoxdb(nativeMcpConfig)))
             ) {
-              // Only a fresh load drops the removed server's override. Like withLoadedThread,
+              // Only a fresh load drops stale overrides. Like withLoadedThread,
               // resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
-              pinnedStdioMcpServers.delete(threadId);
-              yield* resumeNativeThread(threadId, nativeMcpConfig, {
+              pinnedMcpOverrides.delete(threadId);
+              yield* resumeNativeThread(threadId, nativeMcpConfig, mcpSession, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: turnInput.threadId,
@@ -8548,7 +8597,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 readNativeMcpConfig(undefined),
               ]).pipe(
                 Effect.flatMap(([mcpSession, nativeMcpConfig]) =>
-                  resumeNativeThread(threadId, nativeMcpConfig, {
+                  resumeNativeThread(threadId, nativeMcpConfig, mcpSession, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       threadId: providerThread.appThreadId,
@@ -8730,8 +8779,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ]),
               ),
               Effect.flatMap(([mcpSession, nativeMcpConfig]) =>
-                client
-                  .request("thread/start", {
+                withCodexFoxdbDisableFallback(
+                  {
                     ...codexThreadRuntimeParams({
                       threadId: threadInput.threadId,
                       mcpSession,
@@ -8741,19 +8790,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                     // Codex tags the child's MCP calls with thread_source "subagent".
                     ...(IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? { threadSource: "subagent" }
+                      ? { threadSource: "subagent" as const }
                       : {}),
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() =>
-                        pinStdioMcpServers(
-                          response.thread.id,
-                          nativeMcpConfig?.stdioServerNames ?? [],
-                        ),
-                      ),
+                  },
+                  (params) => client.request("thread/start", params),
+                ).pipe(
+                  Effect.tap((response) =>
+                    Effect.sync(() =>
+                      pinMcpOverrides(response.thread.id, nativeMcpConfig, mcpSession),
                     ),
                   ),
+                ),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -8786,11 +8833,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const nativeMcpConfig = yield* readNativeMcpConfig(threadInput.runtimePolicy?.cwd);
-              const resume = resumeNativeThread(nativeThreadId, nativeMcpConfig, {
+              const mcpSession = yield* readMcpSession(appThreadId);
+              const resume = resumeNativeThread(nativeThreadId, nativeMcpConfig, mcpSession, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: appThreadId,
-                  mcpSession: yield* readMcpSession(appThreadId),
+                  mcpSession,
                   nativeMcpConfig,
                   ...(threadInput.modelSelection === undefined
                     ? {}
@@ -9046,7 +9094,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // unarchives it on the next turn.
               if (unloadInput.archive === true) {
                 yield* client.request("thread/archive", { threadId: nativeThreadId });
-                pinnedStdioMcpServers.delete(nativeThreadId);
+                pinnedMcpOverrides.delete(nativeThreadId);
               } else {
                 const closing = yield* unsubscribeNativeThread(nativeThreadId);
                 if (unloadInput.awaitClosed === true) yield* Deferred.await(closing);
@@ -9809,11 +9857,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
                 const nativeMcpConfig = yield* readNativeMcpConfig(undefined);
-                yield* resumeNativeThread(threadId, nativeMcpConfig, {
+                const mcpSession = yield* readMcpSession(threadInput.providerThread.appThreadId);
+                yield* resumeNativeThread(threadId, nativeMcpConfig, mcpSession, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     threadId: threadInput.providerThread.appThreadId,
-                    mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
+                    mcpSession,
                     nativeMcpConfig,
                   }),
                 });
@@ -9860,22 +9909,26 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
               const boundary = yield* resolveCodexForkBoundary(threadInput);
               const nativeMcpConfig = yield* readNativeMcpConfig(threadInput.runtimePolicy?.cwd);
-              const fork = client.request("thread/fork", {
-                threadId,
-                excludeTurns: true,
-                ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
-                ...codexThreadRuntimeParams({
-                  threadId: threadInput.targetThreadId,
-                  mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
-                  nativeMcpConfig,
-                  ...(threadInput.modelSelection === undefined
-                    ? {}
-                    : { modelSelection: threadInput.modelSelection }),
-                  ...(threadInput.runtimePolicy === undefined
-                    ? {}
-                    : { runtimePolicy: threadInput.runtimePolicy }),
-                }),
-              });
+              const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
+              const fork = withCodexFoxdbDisableFallback(
+                {
+                  threadId,
+                  excludeTurns: true,
+                  ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
+                  ...codexThreadRuntimeParams({
+                    threadId: threadInput.targetThreadId,
+                    mcpSession,
+                    nativeMcpConfig,
+                    ...(threadInput.modelSelection === undefined
+                      ? {}
+                      : { modelSelection: threadInput.modelSelection }),
+                    ...(threadInput.runtimePolicy === undefined
+                      ? {}
+                      : { runtimePolicy: threadInput.runtimePolicy }),
+                  }),
+                },
+                (params) => client.request("thread/fork", params),
+              );
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(
                   fork.pipe(
@@ -9898,7 +9951,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
-              pinStdioMcpServers(response.thread.id, nativeMcpConfig?.stdioServerNames ?? []);
+              pinMcpOverrides(response.thread.id, nativeMcpConfig, mcpSession);
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
                 const { historyMode } = yield* ensureInitialized.pipe(

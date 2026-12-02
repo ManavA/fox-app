@@ -2964,6 +2964,7 @@ it.effect("registers foxdb for native Claude and Codex sessions when fox is on P
           },
         },
       ]);
+      assert.equal(captured?.tools?.foxdbRegistration, "default");
     }
   }),
 );
@@ -2991,7 +2992,7 @@ it.effect("skips the foxdb default when fox is absent or the provider is unsuppo
   }),
 );
 
-it.effect("keeps an explicitly configured foxdb server and honors project opt-outs", () =>
+it.effect("applies environment, project, and thread FoxDB settings in order", () =>
   Effect.gen(function* () {
     const options = {
       enableAgentBrowserAccess: true,
@@ -3004,18 +3005,48 @@ it.effect("keeps an explicitly configured foxdb server and honors project opt-ou
       mcpServers: { foxdb: { enabled: true, transport } },
     });
     assert.deepEqual(configured?.tools?.servers, [{ name: "foxdb", transport }]);
+    assert.equal(configured?.tools?.foxdbRegistration, "enabled");
 
-    const disabled = yield* runBrowserAccessScenario({
+    const environmentDisabled = yield* runBrowserAccessScenario({
       ...options,
+      mcpServers: { foxdb: { enabled: false, transport } },
+    });
+    assert.deepEqual(environmentDisabled?.tools?.servers, []);
+    assert.equal(environmentDisabled?.tools?.foxdbRegistration, "disabled");
+
+    const projectEnabled = yield* runBrowserAccessScenario({
+      ...options,
+      mcpServers: { foxdb: { enabled: false, transport } },
+      projectMcpServers: { foxdb: { enabled: true } },
+    });
+    assert.deepEqual(projectEnabled?.tools?.servers, [{ name: "foxdb", transport }]);
+    assert.equal(projectEnabled?.tools?.foxdbRegistration, "enabled");
+
+    const projectDisabled = yield* runBrowserAccessScenario({
+      ...options,
+      mcpServers: { foxdb: { enabled: true, transport } },
       projectMcpServers: { foxdb: { enabled: false } },
     });
-    assert.deepEqual(disabled?.tools?.servers, []);
+    assert.deepEqual(projectDisabled?.tools?.servers, []);
+    assert.equal(projectDisabled?.tools?.foxdbRegistration, "disabled");
 
     const threadDisabled = yield* runBrowserAccessScenario({
       ...options,
+      mcpServers: { foxdb: { enabled: false, transport } },
+      projectMcpServers: { foxdb: { enabled: true } },
       toolOverrides: { mcpServers: { foxdb: false } },
     });
     assert.deepEqual(threadDisabled?.tools?.servers, []);
+    assert.equal(threadDisabled?.tools?.foxdbRegistration, "disabled");
+
+    const threadEnabled = yield* runBrowserAccessScenario({
+      ...options,
+      mcpServers: { foxdb: { enabled: true, transport } },
+      projectMcpServers: { foxdb: { enabled: false } },
+      toolOverrides: { mcpServers: { foxdb: true } },
+    });
+    assert.deepEqual(threadEnabled?.tools?.servers, [{ name: "foxdb", transport }]);
+    assert.equal(threadEnabled?.tools?.foxdbRegistration, "enabled");
   }),
 );
 

@@ -4213,9 +4213,11 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
+  foxDevPluginPath?: string,
 ): string {
   return JSON.stringify({
     workspace,
+    foxDevPluginPath,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -14246,11 +14248,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
-          );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations drain existing output without prompting; retain the live process regardless of selection.
@@ -14262,6 +14259,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             return existing;
           }
+          const foxDevEnabled = Option.isSome(serverSettings)
+            ? yield* serverSettings.value.getSettings.pipe(
+                Effect.map((settings) => settings.claudeFoxDevEnabled),
+                Effect.orElseSucceed(() => false),
+              )
+            : true;
+          const foxDevPath =
+            foxDevEnabled && !nativeFox.foxDev ? yield* foxDevPluginPath : undefined;
+          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
+            queryPolicy,
+            mcpOverrides,
+            turnInput.runtimePolicy.workspace,
+            foxDevPath,
+          );
           let replaceStaleProcess = false;
           if (
             !turnInput.resume &&
@@ -14426,14 +14437,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const foxDevEnabled = Option.isSome(serverSettings)
-            ? yield* serverSettings.value.getSettings.pipe(
-                Effect.map((settings) => settings.claudeFoxDevEnabled),
-                Effect.orElseSucceed(() => false),
-              )
-            : true;
-          const foxDevPath =
-            foxDevEnabled && !nativeFox.foxDev ? yield* foxDevPluginPath : undefined;
           const queryOptions = makeClaudeQueryOptions({
             ...(foxDevPath === undefined ? {} : { foxDevPluginPath: foxDevPath }),
             agentFeedback: turnInput.agentFeedback ?? "off",

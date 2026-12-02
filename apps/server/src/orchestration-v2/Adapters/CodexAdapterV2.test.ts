@@ -3108,6 +3108,31 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       },
     },
     {
+      scenario: "app-opt-out-after-config-error",
+      registration: "disabled",
+      native: null,
+      overrides: {
+        "mcp_servers.foxdb.enabled": false,
+        "plugins.foxdb@foxdb.enabled": false,
+      },
+    },
+    {
+      scenario: "app-opt-out-without-native-server",
+      registration: "disabled",
+      native: {},
+      overrides: { "plugins.foxdb@foxdb.enabled": false },
+    },
+    {
+      scenario: "app-opt-out-after-config-error-without-native-server",
+      registration: "disabled",
+      native: null,
+      overrides: {
+        "mcp_servers.foxdb.enabled": false,
+        "plugins.foxdb@foxdb.enabled": false,
+      },
+      missingTransport: true,
+    },
+    {
       scenario: "app-override",
       registration: "enabled",
       native: {
@@ -3155,6 +3180,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           nativeTurnId: "unused",
           prompt: "unused",
         });
+        const missingTransport = "missingTransport" in fixture;
+        const fallbackOverrides = {
+          "mcp_servers.foxdb": { enabled: false, command: "" },
+          "plugins.foxdb@foxdb.enabled": false,
+        };
+        const threadStart = (id: number, overrides: object) => ({
+          type: "expect_outbound" as const,
+          label: "thread/start",
+          frame: {
+            id,
+            method: "thread/start",
+            params: { config: { ...CodexAdapterV2.CODEX_THREAD_CONFIG, ...overrides } },
+          },
+        });
         yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
             scenario,
@@ -3168,36 +3207,48 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               {
                 type: "emit_inbound",
                 label: "config/read",
-                frame: {
-                  id: 2,
-                  result: {
-                    config: {
-                      ...fixture.native,
-                      mcp_servers: {
-                        ...("mcp_servers" in fixture.native ? fixture.native.mcp_servers : {}),
-                        envprobe: { command: "python3", env: { FOO: "bar" } },
-                        remote: { url: "https://example.com/mcp" },
-                        "dotted.name": { command: "node" },
-                      },
-                    },
-                    origins: {},
-                  },
-                },
-              },
-              ...preamble.slice(3, 5).map((entry) =>
-                entry.type === "expect_outbound" && entry.label === "thread/start"
-                  ? {
-                      ...entry,
-                      frame: {
-                        id: 3,
-                        method: "thread/start",
-                        params: {
-                          config: { ...CodexAdapterV2.CODEX_THREAD_CONFIG, ...fixture.overrides },
+                frame:
+                  fixture.native === null
+                    ? { id: 2, error: { code: -32603, message: "Config read failed" } }
+                    : {
+                        id: 2,
+                        result: {
+                          config: {
+                            ...fixture.native,
+                            mcp_servers: {
+                              ...("mcp_servers" in fixture.native
+                                ? fixture.native.mcp_servers
+                                : {}),
+                              envprobe: { command: "python3", env: { FOO: "bar" } },
+                              remote: { url: "https://example.com/mcp" },
+                              "dotted.name": { command: "node" },
+                            },
+                          },
+                          origins: {},
                         },
                       },
-                    }
-                  : withReplayRequestId(entry, 3),
-              ),
+              },
+              threadStart(3, fixture.overrides),
+              ...(missingTransport
+                ? [
+                    {
+                      type: "emit_inbound" as const,
+                      label: "thread/start",
+                      frame: {
+                        id: 3,
+                        error: {
+                          code: -32600,
+                          message:
+                            "failed to load configuration: invalid transport\nin `mcp_servers.foxdb`\n",
+                        },
+                      },
+                    },
+                    threadStart(4, fallbackOverrides),
+                  ]
+                : []),
+              ...preamble
+                .slice(4, 5)
+                .map((entry) => withReplayRequestId(entry, missingTransport ? 4 : 3)),
             ],
           }),
           () => Effect.void,
@@ -3206,33 +3257,46 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               if (method === "thread/start") requests.push(params);
             }),
         );
-        assert.deepEqual(requests, [
-          {
-            cwd: "/workspace",
-            model: "gpt-5.4",
-            config: {
-              "tools.update_plan.enabled": true,
-              mcp_optional_startup_grace_ms: 10_000,
-              "features.concurrent_reasoning_summaries": true,
-              "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
-              "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
-              ...fixture.overrides,
-              "mcp_servers.t3-code": {
-                url: "http://127.0.0.1:43123/mcp",
-                tool_timeout_sec: 3_900,
-                http_headers: { Authorization: "Bearer secret-codex-token" },
-                disabled_tools: ["t3_thread_wait", "delegate_task"],
-              },
-              "mcp_servers.t3-code-direct": {
-                url: "http://127.0.0.1:43123/mcp",
-                tool_timeout_sec: 3_900,
-                http_headers: { Authorization: "Bearer secret-codex-token" },
-                enabled_tools: ["t3_thread_wait", "delegate_task"],
-                omit_tools_from: ["code_mode", "deferred"],
-              },
+        const expectedRequest: {
+          cwd: string;
+          model: string;
+          config: Record<string, unknown>;
+        } = {
+          cwd: "/workspace",
+          model: "gpt-5.4",
+          config: {
+            "tools.update_plan.enabled": true,
+            mcp_optional_startup_grace_ms: 10_000,
+            "features.concurrent_reasoning_summaries": true,
+            "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
+            ...(fixture.native === null
+              ? {}
+              : { "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}` }),
+            ...fixture.overrides,
+            "mcp_servers.t3-code": {
+              url: "http://127.0.0.1:43123/mcp",
+              tool_timeout_sec: 3_900,
+              http_headers: { Authorization: "Bearer secret-codex-token" },
+              disabled_tools: ["t3_thread_wait", "delegate_task"],
+            },
+            "mcp_servers.t3-code-direct": {
+              url: "http://127.0.0.1:43123/mcp",
+              tool_timeout_sec: 3_900,
+              http_headers: { Authorization: "Bearer secret-codex-token" },
+              enabled_tools: ["t3_thread_wait", "delegate_task"],
+              omit_tools_from: ["code_mode", "deferred"],
             },
           },
-        ]);
+        };
+        if (missingTransport) {
+          const { "mcp_servers.foxdb.enabled": _, ...config } = expectedRequest.config;
+          assert.deepEqual(requests, [
+            expectedRequest,
+            { ...expectedRequest, config: { ...config, ...fallbackOverrides } },
+          ]);
+        } else {
+          assert.deepEqual(requests, [expectedRequest]);
+        }
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -3246,16 +3310,38 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  // regression: #40756 removing a stdio MCP server from a loaded chat must not break its next turn
-  it.effect("keeps a loaded thread usable after a stdio MCP server is removed", () =>
+  const mcpReloadCases = ["removed-stdio-mcp", "added-foxdb-http", "added-foxdb-plugin"] as const;
+  const verifyMcpReload = (scenario: (typeof mcpReloadCases)[number]) =>
     Effect.gen(function* () {
-      const scenario = "removed-stdio-mcp";
       const nativeThreadId = `native-${scenario}`;
       const threadId = ThreadId.make(`thread-${scenario}`);
       const input = yield* Queue.unbounded<Uint8Array, Cause.Done>();
       const emit = (frame: unknown) =>
         Queue.offer(input, new TextEncoder().encode(JSON.stringify(frame) + "\n"));
 
+      if (scenario !== "removed-stdio-mcp") {
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-mcp"),
+          threadId,
+          providerSessionId: `session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          tools: {
+            servers: [
+              {
+                name: "foxdb",
+                transport: { type: "stdio", command: "/bundled/fox", args: ["mcp"], env: [] },
+              },
+            ],
+            disabledSkills: [],
+            foxdbRegistration: "default",
+            fingerprint: "default",
+          },
+        });
+      }
+      let configuredPlugins: Record<string, unknown> = {};
       let configuredMcpServers: Record<string, unknown> = {
         alpha: { command: "python3" },
         beta: { command: "node" },
@@ -3309,7 +3395,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   case "config/read":
                     return yield* emit({
                       id: frame.id,
-                      result: { config: { mcp_servers: configuredMcpServers }, origins: {} },
+                      result: {
+                        config: { mcp_servers: configuredMcpServers, plugins: configuredPlugins },
+                        origins: {},
+                      },
                     });
                   case "thread/start":
                     loadConfig(params);
@@ -3402,10 +3491,24 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         });
 
       yield* turn("attempt-1");
-      configuredMcpServers = { alpha: { command: "python3" } };
+      if (scenario !== "removed-stdio-mcp") {
+        assert.property(loadedConfig, "mcp_servers.foxdb");
+      }
+      switch (scenario) {
+        case "removed-stdio-mcp":
+          configuredMcpServers = { alpha: { command: "python3" } };
+          break;
+        case "added-foxdb-http":
+          configuredMcpServers.foxdb = { url: "https://example.com/fox" };
+          break;
+        case "added-foxdb-plugin":
+          configuredPlugins = { "foxdb@foxdb": { enabled: true } };
+          break;
+      }
       yield* turn("attempt-2");
 
       assert.equal(turnSeq, 2);
+      assert.notProperty(loadedConfig, "mcp_servers.foxdb");
       assert.equal(loadedConfig["mcp_servers.alpha.env.T3CODE_THREAD_ID"], threadId);
     }).pipe(
       Effect.scoped,
@@ -3417,8 +3520,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           NodeCrypto.layer,
         ),
       ),
-    ),
-  );
+    );
+
+  it.effect.each(mcpReloadCases)("refreshes loaded thread MCP overrides for %s", verifyMcpReload);
 
   // regression: #36520 MCP servers can tell a delegate_task child from a user thread
   it.effect("starts delegate_task children with the subagent thread source", () =>
