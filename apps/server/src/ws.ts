@@ -250,6 +250,7 @@ import * as ReviewService from "./review/ReviewService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
+import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as Foxdb from "./project/Foxdb.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
@@ -1612,6 +1613,7 @@ export const layerWsRpc = (
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
+      const foxCheck = yield* FoxCheck.FoxCheck;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
       const taskFolders = yield* TaskFolders.TaskFolders;
       const layoutCommandApprovalWrites =
@@ -3237,6 +3239,7 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsCodeGraph]: codeGraph.query,
+        [WS_METHODS.projectsCheckCallers]: foxCheck.query,
         [WS_METHODS.projectsListEntries]: (input) =>
           workspaceEntries.list(input).pipe(
             Effect.mapError(

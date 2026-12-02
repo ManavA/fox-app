@@ -305,6 +305,9 @@ import {
   OrchestrationV2ThreadLaunchError,
 } from "./orchestrationV2.ts";
 import {
+  CheckCallersError,
+  CheckCallersInput,
+  CheckCallersResult,
   CodeGraphError,
   CodeGraphInput,
   CodeGraphResult,
@@ -511,6 +514,7 @@ export const WS_METHODS = {
   foxRead: "fox.read",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
+  projectsCheckCallers: "projects.checkCallers",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
   projectsSearchContents: "projects.searchContents",
@@ -1742,6 +1746,12 @@ const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
   error: Schema.Union([ProjectListEntriesError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsCheckCallersRpc = Rpc.make(WS_METHODS.projectsCheckCallers, {
+  payload: CheckCallersInput,
+  success: CheckCallersResult,
+  error: Schema.Union([CheckCallersError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsCodeGraphRpc = Rpc.make(WS_METHODS.projectsCodeGraph, {
   payload: CodeGraphInput,
   success: CodeGraphResult,
@@ -2776,6 +2786,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeProjectClonesRpc,
   WsProjectsListEntriesRpc,
   WsProjectsCodeGraphRpc,
+  WsProjectsCheckCallersRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,
   WsProjectsSearchContentsRpc,

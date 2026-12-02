@@ -13281,5 +13281,12 @@
   "0a47158f895a556a": "Open and index",
   "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
   "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills"
+  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
+  "ec52d817ee329efd": "호출자 확인",
+  "46c53924fced3639": "이 작업 공간에서 변경된 심볼을 호출하는 것으로 확인되었지만 수정되지 않은 호출자를 찾습니다.",
+  "9c2e457f820911df": "호출자 확인 중…",
+  "9d64042346d79471": "호출자를 확인할 수 없습니다.",
+  "17eb91008de15dd0": "수정되지 않은 확실한 호출자를 찾지 못했습니다.",
+  "7acc51927bc03b2a": "{caller}에서 {target} 호출",
+  "4f85a2cb78120d8f": "다른 호출자 {count}개가 생략되었습니다."
 }

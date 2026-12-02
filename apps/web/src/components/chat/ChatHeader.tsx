@@ -1,5 +1,6 @@
 import {
   AuthFilesystemReadScope,
+  AuthTerminalOperateScope,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -46,12 +47,14 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CheckCallersPanel } from "./CheckCallersPanel";
 import { CodeGraphPanel } from "./CodeGraphPanel";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  workspaceRoot: string | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -78,6 +81,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  workspaceRoot,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -101,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
     AuthOrchestrationOperateScope,
   );
   const canReadFiles = useEnvironmentScope(activeThreadEnvironmentId, AuthFilesystemReadScope);
+  const canRunFox = useEnvironmentScope(activeThreadEnvironmentId, AuthTerminalOperateScope);
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -421,6 +426,18 @@ export const ChatHeader = memo(function ChatHeader({
           threadRef={activeThreadRef}
           isServerThread={isServerThread}
           onInsertContext={onInsertGraphContext}
+        />
+      ) : null}
+      {activeProject && !activeProject.isScratch && canReadFiles && canRunFox && isServerThread ? (
+        <CheckCallersPanel
+          key={JSON.stringify([
+            activeThreadEnvironmentId,
+            activeThreadId,
+            activeProject.id,
+            workspaceRoot,
+          ])}
+          projectId={activeProject.id}
+          threadRef={activeThreadRef}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

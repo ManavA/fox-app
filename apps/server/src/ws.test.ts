@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -48,6 +49,8 @@ import {
   type ServerConfigStreamEvent,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
 import * as Deferred from "effect/Deferred";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -101,6 +104,8 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
+import * as ProcessRunner from "./processRunner.ts";
+import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
@@ -982,6 +987,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
   Layer.mock(FoxCodeGraph.FoxCodeGraph)({}),
+  Layer.mock(FoxCheck.FoxCheck)({}),
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
   Layer.mock(TaskFolders.TaskFolders)({}),
   Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
@@ -1005,6 +1011,166 @@ const layerConfigSources = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "checks the thread checkout through Fox without listing indexed projects",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const temp = yield* fs.makeTempDirectoryScoped();
+      const root = yield* fs.realPath(temp);
+      const workspaceRoot = path.join(root, "repo");
+      const worktreePath = path.join(root, "linked");
+      const nestedPath = path.join(workspaceRoot, "nested");
+      const executable = path.join(root, "fox");
+      yield* fs.makeDirectory(nestedPath, { recursive: true });
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const git = Effect.fnUntraced(function* (...args: ReadonlyArray<string>) {
+        const result = yield* runner.run({ command: "git", cwd: workspaceRoot, args });
+        assert.strictEqual(result.code, 0, result.stderr);
+      });
+      yield* git("init", "--quiet");
+      yield* git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "--allow-empty",
+        "--quiet",
+        "-m",
+        "Initial",
+      );
+      yield* git("worktree", "add", "--quiet", "--detach", worktreePath);
+      yield* fs.writeFileString(
+        executable,
+        `#!/bin/sh
+if [ "$1" = status ]; then
+  head -c 70000 /dev/zero
+  exit 0
+fi
+[ "$#" = 1 ] && [ "$1" = check ] || exit 2
+case "$PWD" in
+  "$FOXDB_HOME/repo"|"$FOXDB_HOME/repo/nested") printf '%s\n' 'fox check: ok; the diff changes no function signature' ;;
+  "$FOXDB_HOME/linked")
+    printf '%s' "$PWD" > "$FOXDB_HOME/linked-check"
+    printf 'fox: %s is a linked worktree; fox indexes %s/repo only, so run fox check there\n' "$PWD" "$FOXDB_HOME" >&2
+    exit 1 ;;
+  *) exit 2 ;;
+esac
+`,
+      );
+      yield* fs.chmod(executable, 0o700);
+
+      const projectId = ProjectId.make("project");
+      const threadId = ThreadId.make("linked-thread");
+      const rootThreadId = ThreadId.make("root-thread");
+      const nestedThreadId = ThreadId.make("nested-thread");
+      const time = "2026-01-01T00:00:00.000Z";
+      const resolveExecutable = yield* SpawnExecutableResolution;
+      const check = FoxCheck.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            WorkspacePaths.layer,
+            ProcessRunner.layer,
+            Layer.succeed(HostProcess.Environment, { FOXDB_HOME: root }),
+            Layer.succeed(SpawnExecutableResolution, (name, ...options) =>
+              name === "fox" ? executable : resolveExecutable(name, ...options),
+            ),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () =>
+                Effect.succeedSome({
+                  id: projectId,
+                  title: "Project",
+                  workspaceRoot,
+                  defaultModelSelection: null,
+                  scripts: [],
+                  createdAt: time,
+                  updatedAt: time,
+                  deletedAt: null,
+                }),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (id) =>
+                Effect.succeed({
+                  id,
+                  projectId,
+                  worktreePath:
+                    id === threadId ? worktreePath : id === nestedThreadId ? nestedPath : null,
+                } as OrchestrationV2ThreadShell),
+            }),
+          ),
+        ),
+      );
+      const scopes = [AuthFilesystemReadScope, AuthTerminalOperateScope];
+      const client = yield* RpcTest.makeClient(
+        WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (
+              tag,
+            ): tag is Exclude<
+              keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+              typeof WS_METHODS.projectsCheckCallers
+            > => tag !== WS_METHODS.projectsCheckCallers,
+          ),
+        ),
+      ).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("fox-check-test"),
+              subject: "fox-check-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            {},
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(
+            Layer.provide(check),
+            Layer.provide(
+              Layer.mergeAll(
+                layerUnusedConfigRpcServices,
+                Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+                Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+                Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+                Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+                Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+                Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+                  namedProjectsRoot: root,
+                }),
+                Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+                Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+                Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+              ),
+            ),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+          ),
+        ),
+      );
+      const statuses = yield* Effect.all([
+        client[WS_METHODS.projectsCheckCallers]({ projectId, threadId: rootThreadId }),
+        client[WS_METHODS.projectsCheckCallers]({ projectId, threadId }),
+        client[WS_METHODS.projectsCheckCallers]({ projectId, threadId: nestedThreadId }),
+      ]);
+      assert.deepEqual(
+        statuses.map(({ status }) => status),
+        ["clean", "unindexed", "unindexed"],
+      );
+      assert.strictEqual(yield* fs.readFileString(path.join(root, "linked-check")), worktreePath);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerWorkflowRpcTest,
+          ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+        ),
+      ),
+    ),
 );
 
 it.live.each([

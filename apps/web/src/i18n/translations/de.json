@@ -13348,5 +13348,12 @@
   "0a47158f895a556a": "Open and index",
   "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
   "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills"
+  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
+  "ec52d817ee329efd": "Aufrufer prüfen",
+  "46c53924fced3639": "Finde unveränderte, eindeutig identifizierte Aufrufer von Symbolen, die in diesem Arbeitsbereich geändert wurden.",
+  "9c2e457f820911df": "Aufrufer werden geprüft…",
+  "9d64042346d79471": "Aufrufer konnten nicht geprüft werden.",
+  "17eb91008de15dd0": "Keine unveränderten, eindeutig identifizierten Aufrufer gefunden.",
+  "7acc51927bc03b2a": "{caller} ruft {target} auf",
+  "4f85a2cb78120d8f": "{count, plural, one {{count} weiterer Aufrufer ausgeblendet.} other {{count} weitere Aufrufer ausgeblendet.}}"
 }

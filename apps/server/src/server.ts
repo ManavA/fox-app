@@ -147,6 +147,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -886,12 +887,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerCodeGraph = FoxCodeGraph.layer.pipe(
+const layerFoxProjectQueries = Layer.merge(FoxCodeGraph.layer, FoxCheck.layer).pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
 );
 
-const layerRuntimeDependencies = layerCodeGraph.pipe(
+const layerRuntimeDependencies = layerFoxProjectQueries.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

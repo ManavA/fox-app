@@ -254,6 +254,12 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workspaceListFolders,
       staleTimeMs: 0,
     }),
+    checkCallers: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:check-callers",
+      tag: WS_METHODS.projectsCheckCallers,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     codeGraph: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:projects:code-graph",
       tag: WS_METHODS.projectsCodeGraph,
