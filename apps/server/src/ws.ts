@@ -1,6 +1,8 @@
+import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
   AgentToolsListError,
   FoxdbIndexProjectError,
+  FoxdbDiagnosticsError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
@@ -114,6 +116,7 @@ import {
   RpcClientId,
   EnvironmentAuthorizationError,
   ThreadId,
+  type ProjectId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
@@ -3174,6 +3177,44 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.foxdbStatus]: () => foxdb.status,
+        [WS_METHODS.foxdbDiagnostics]: Effect.fn("Rpc.foxdbDiagnostics")(function* ({
+          projectId,
+          threadId,
+        }: {
+          readonly projectId: ProjectId;
+          readonly threadId?: ThreadId;
+        }) {
+          const unavailable = new FoxdbDiagnosticsError({
+            message: "Could not diagnose this project.",
+          });
+          const project = yield* projectService
+            .getById(projectId)
+            .pipe(Effect.mapError(() => unavailable));
+          if (Option.isNone(project)) return yield* unavailable;
+          const thread =
+            threadId === undefined
+              ? null
+              : yield* threadManagement
+                  .getThreadShell(threadId)
+                  .pipe(Effect.mapError(() => unavailable));
+          if (threadId !== undefined && (thread === null || thread.projectId !== projectId)) {
+            return yield* unavailable;
+          }
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(() => unavailable),
+          );
+          const { workspaceRoot } = project.value;
+          const worktreePath = thread?.worktreePath ?? null;
+          const diagnostics = yield* foxdb.probe(workspaceRoot, worktreePath);
+          const providerDiagnostics = yield* diagnoseFoxProviders({
+            settings,
+            projectId,
+            thread,
+            cwd: worktreePath ?? workspaceRoot,
+            hasFox: diagnostics.version.path !== null,
+          }).pipe(Effect.mapError(() => unavailable));
+          return { ...diagnostics, ...providerDiagnostics };
+        }),
         [WS_METHODS.foxdbIndexProject]: ({ projectId }) =>
           foxdb
             .indexProject(projectId)

@@ -31,6 +31,8 @@ export function parseMcpToolExposureMode(
 export interface McpProviderSessionTools {
   /** Enabled servers with secrets materialized, sorted by name. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
+  /** Whether Fox MCP is a fallback or an explicit app setting. */
+  readonly foxdbRegistration?: "default" | "enabled" | "disabled";
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
   /**

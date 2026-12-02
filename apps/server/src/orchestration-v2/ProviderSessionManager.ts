@@ -519,7 +519,7 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills);
+        return agentTools(expanded.servers, tools.disabledSkills, tools.foxdbRegistration);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -558,10 +558,10 @@ export const layerWithOptions = (
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
           return yield* Effect.gen(function* () {
-            const settings = yield* withFoxdbMcpDefault(
-              yield* serverSettings.value.getSettings,
-              driver,
-            ).pipe(Effect.provideService(Path.Path, path));
+            const storedSettings = yield* serverSettings.value.getSettings;
+            const settings = yield* withFoxdbMcpDefault(storedSettings, driver).pipe(
+              Effect.provideService(Path.Path, path),
+            );
             const thread = yield* projectionStore.getThread(threadId);
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -584,7 +584,12 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(
+                      settings,
+                      thread.projectId,
+                      thread.toolOverrides,
+                      storedSettings !== settings,
+                    ),
                   ),
                 };
             }
@@ -594,7 +599,12 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(
+                  settings,
+                  thread.projectId,
+                  thread.toolOverrides,
+                  storedSettings !== settings,
+                ),
               ),
             };
           }).pipe(

@@ -1,0 +1,106 @@
+import {
+  ClaudeSettings,
+  CodexSettings,
+  ProviderInstanceId,
+  type OrchestrationV2ThreadShell,
+  type ProjectId,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parseCliArgs } from "@t3tools/shared/cliArgs";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { resolveClaudeHomePath } from "./Drivers/ClaudeHome.ts";
+import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
+import { readClaudeFoxConfiguration } from "./claudeFoxConfiguration.ts";
+import { readCodexFoxConfiguration } from "./codexFoxConfiguration.ts";
+
+const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
+const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
+
+export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(function* ({
+  settings,
+  projectId,
+  thread,
+  cwd,
+  hasFox,
+}: {
+  settings: ServerSettings;
+  projectId: ProjectId;
+  thread: OrchestrationV2ThreadShell | null;
+  cwd: string;
+  hasFox: boolean;
+}) {
+  const hostEnvironment = yield* HostProcess.Environment;
+  const activeInstance =
+    thread === null ? undefined : settings.providerInstances[thread.modelSelection.instanceId];
+  const claude =
+    activeInstance?.driver === "claudeAgent"
+      ? activeInstance
+      : settings.providerInstances[ProviderInstanceId.make("claudeAgent")];
+  const codex =
+    activeInstance?.driver === "codex"
+      ? activeInstance
+      : settings.providerInstances[ProviderInstanceId.make("codex")];
+  const claudeSettings = yield* decodeClaudeSettings(claude?.config ?? {});
+  const codexSettings = yield* decodeCodexSettings(codex?.config ?? {});
+  const claudeEnv = yield* mergeProviderInstanceEnvironment(claude?.environment, hostEnvironment);
+  const codexEnv = yield* mergeProviderInstanceEnvironment(codex?.environment, hostEnvironment);
+  const claudeHome =
+    claudeSettings.homePath.trim() || claudeEnv.CLAUDE_CONFIG_DIR?.trim()
+      ? yield* resolveClaudeHomePath(claudeSettings, claudeEnv)
+      : undefined;
+  const codexHome = yield* resolveCodexHomeLayout(
+    !codexSettings.homePath && codexEnv.CODEX_HOME?.trim()
+      ? { ...codexSettings, homePath: codexEnv.CODEX_HOME }
+      : codexSettings,
+  );
+  const flags = parseCliArgs(codexSettings.launchArgs);
+  const shortProfileIndex = flags.positionals.indexOf("-p");
+  const profile =
+    flags.flags.profile ??
+    (shortProfileIndex >= 0 ? flags.positionals[shortProfileIndex + 1] : undefined);
+  const { claudeNative, codexNative } = yield* Effect.all(
+    {
+      claudeNative: readClaudeFoxConfiguration({
+        configDir: claudeHome,
+        cwd,
+      }),
+      codexNative: readCodexFoxConfiguration({
+        homeDirectory: codexHome.sharedHomePath,
+        ...(profile === undefined ? {} : { profile }),
+      }),
+    },
+    { concurrency: "unbounded" },
+  );
+  const configured = resolveProjectSettings(settings, projectId).settings.mcpServers.foxdb;
+  const projectOverride =
+    thread?.toolOverrides?.mcpServers?.foxdb ??
+    settings.projectSettingsOverrides[projectId]?.mcpServers?.foxdb?.enabled;
+  const mcpState = (native: { foxdb: boolean; foxdbDisabled: boolean }) => {
+    if ((projectOverride ?? configured?.enabled) === false) return "disabled" as const;
+    if (configured && (projectOverride ?? configured.enabled)) return "configured" as const;
+    if (native.foxdbDisabled) return "disabled" as const;
+    if (native.foxdb) return "configured" as const;
+    return hasFox ? ("automatic" as const) : ("unavailable" as const);
+  };
+  return {
+    claudeMcp: mcpState(claudeNative),
+    codexMcp: mcpState(codexNative),
+    foxDev: claudeNative.foxDevDisabled
+      ? ("disabled" as const)
+      : claudeNative.foxDev
+        ? ("installed" as const)
+        : settings.claudeFoxDevEnabled
+          ? ("enabled" as const)
+          : ("disabled" as const),
+    codexFoxDev: codexNative.foxDevDisabled
+      ? ("disabled" as const)
+      : codexNative.foxDev
+        ? ("installed" as const)
+        : ("missing" as const),
+  };
+});

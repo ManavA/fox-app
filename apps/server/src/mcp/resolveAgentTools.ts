@@ -64,6 +64,7 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
+  foxdbDefaultAdded = false,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
@@ -73,19 +74,43 @@ export function resolveAgentTools(
     .filter(([, server]) => server.enabled)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  return agentTools(servers, effective.disabledSkills);
+  const projectFoxdb =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.foxdb;
+  const foxdbSwitch =
+    threadOverrides?.mcpServers?.foxdb ??
+    projectFoxdb?.enabled ??
+    effective.mcpServers.foxdb?.enabled;
+  const foxdbRegistration =
+    foxdbSwitch === false
+      ? "disabled"
+      : effective.mcpServers.foxdb === undefined
+        ? undefined
+        : foxdbDefaultAdded &&
+            projectFoxdb === undefined &&
+            threadOverrides?.mcpServers?.foxdb === undefined
+          ? "default"
+          : "enabled";
+  return agentTools(servers, effective.disabledSkills, foxdbRegistration);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  foxdbRegistration?: McpProviderSessionTools["foxdbRegistration"],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0
+    servers.length === 0 && disabledSkills.length === 0 && foxdbRegistration === undefined
       ? ""
-      : JSON.stringify({ servers, disabledSkills });
-  return { servers, disabledSkills, fingerprint };
+      : JSON.stringify({ servers, disabledSkills, foxdbRegistration });
+  return {
+    servers,
+    disabledSkills,
+    ...(foxdbRegistration === undefined ? {} : { foxdbRegistration }),
+    fingerprint,
+  };
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>

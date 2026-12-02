@@ -524,6 +524,7 @@ export const WS_METHODS = {
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
   foxdbIndexProject: "foxdb.indexProject",
+  foxdbDiagnostics: "foxdb.diagnostics",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
 
@@ -1788,9 +1789,46 @@ const WsProjectsEnsureScratchRpc = Rpc.make(WS_METHODS.projectsEnsureScratch, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+export const FoxdbVersion = Schema.Struct({
+  state: Schema.Literals(["ok", "too-old", "missing", "unreadable"]),
+  path: Schema.NullOr(Schema.String),
+  version: Schema.NullOr(Schema.String),
+});
+export type FoxdbVersion = typeof FoxdbVersion.Type;
+
+const FoxdbIndexState = Schema.Literals(["indexed", "unindexed", "unavailable"]);
+const FoxdbMcpState = Schema.Literals(["automatic", "configured", "disabled", "unavailable"]);
+
+export const FoxdbDiagnostics = Schema.Struct({
+  version: FoxdbVersion,
+  daemon: Schema.Literals(["running", "stopped", "missing", "unavailable"]),
+  projectIndex: FoxdbIndexState,
+  worktreeIndex: Schema.NullOr(FoxdbIndexState),
+  claudeMcp: FoxdbMcpState,
+  codexMcp: FoxdbMcpState,
+  foxDev: Schema.Literals(["enabled", "installed", "disabled"]),
+  codexFoxDev: Schema.Literals(["installed", "disabled", "missing"]),
+});
+export type FoxdbDiagnostics = typeof FoxdbDiagnostics.Type;
+
+export class FoxdbDiagnosticsError extends Schema.TaggedError<FoxdbDiagnosticsError>()(
+  "FoxdbDiagnosticsError",
+  { message: Schema.String },
+) {}
+
+const WsFoxdbDiagnosticsRpc = Rpc.make(WS_METHODS.foxdbDiagnostics, {
+  payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
+  success: FoxdbDiagnostics,
+  error: Schema.Union([FoxdbDiagnosticsError, EnvironmentAuthorizationError]),
+});
+
 const WsFoxdbStatusRpc = Rpc.make(WS_METHODS.foxdbStatus, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ fox: Schema.Boolean, foxd: Schema.Boolean }),
+  success: Schema.Struct({
+    fox: Schema.Boolean,
+    foxd: Schema.Boolean,
+    version: Schema.optionalKey(FoxdbVersion),
+  }),
   error: EnvironmentAuthorizationError,
 });
 
@@ -2794,6 +2832,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsFoxdbStatusRpc,
+  WsFoxdbDiagnosticsRpc,
   WsFoxdbIndexProjectRpc,
   WsProjectsCreateFromThreadRpc,
   WsProjectsWriteFileRpc,

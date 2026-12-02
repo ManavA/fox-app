@@ -202,6 +202,7 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { readClaudeFoxConfiguration } from "../../provider/claudeFoxConfiguration.ts";
 import { resolveFoxDevPluginPath } from "../../provider/foxDevPlugin.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -2920,10 +2921,12 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
+  readonly nativeFoxdbConfigured?: boolean;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly disallowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
@@ -2932,6 +2935,16 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const servers =
+    tools.foxdbRegistration === "default" && input.nativeFoxdbConfigured
+      ? tools.servers.filter((server) => server.name !== "foxdb")
+      : tools.servers;
+  const disallowedTools =
+    tools.foxdbRegistration === "disabled"
+      ? ["mcp__foxdb__*", "mcp__plugin_foxdb_foxdb__*"]
+      : tools.foxdbRegistration === "enabled" && servers.some((server) => server.name === "foxdb")
+        ? ["mcp__plugin_foxdb_foxdb__*"]
+        : undefined;
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
@@ -2939,8 +2952,9 @@ export function claudeMcpQueryOverrides(input: {
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
+    ...(disallowedTools === undefined ? {} : { disallowedTools }),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
+      ...claudeUserMcpServers(servers),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -4193,6 +4207,7 @@ export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
   mcpOverrides: {
     readonly allowedTools?: ReadonlyArray<string>;
+    readonly disallowedTools?: ReadonlyArray<string>;
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
     readonly sdkSettings?: ClaudeSdkSettings;
   },
@@ -4208,6 +4223,7 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
+    disallowedTools: mcpOverrides.disallowedTools,
     // Skill switches load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
   });
@@ -14214,8 +14230,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          const nativeFox = yield* readClaudeFoxConfiguration({
+            configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+            cwd: turnInput.runtimePolicy.cwd,
+          }).pipe(
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+          );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            nativeFoxdbConfigured: nativeFox.foxdb,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -14408,7 +14432,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Effect.orElseSucceed(() => false),
               )
             : true;
-          const foxDevPath = foxDevEnabled ? yield* foxDevPluginPath : undefined;
+          const foxDevPath =
+            foxDevEnabled && !nativeFox.foxDev ? yield* foxDevPluginPath : undefined;
           const queryOptions = makeClaudeQueryOptions({
             ...(foxDevPath === undefined ? {} : { foxDevPluginPath: foxDevPath }),
             agentFeedback: turnInput.agentFeedback ?? "off",
@@ -14440,6 +14465,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),
+            ...(mcpOverrides.disallowedTools === undefined
+              ? {}
+              : { disallowedTools: mcpOverrides.disallowedTools }),
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),

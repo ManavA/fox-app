@@ -783,6 +783,29 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     browserToolsAvailable: true,
   });
 
+  it("keeps native Fox MCP when the app supplies only a fallback", () => {
+    const mcpSession = mcpSessionFor(ThreadId.make("thread-claude-native-foxdb"));
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        ...mcpSession,
+        tools: {
+          servers: [
+            {
+              name: "foxdb",
+              transport: { type: "stdio", command: "/bundled/fox", args: ["mcp"], env: [] },
+            },
+          ],
+          disabledSkills: [],
+          foxdbRegistration: "default",
+          fingerprint: "foxdb-default",
+        },
+      },
+      readOnlySandbox: false,
+      nativeFoxdbConfigured: true,
+    });
+    assert.deepEqual(overrides.mcpServers, T3_MCP_SERVERS);
+  });
+
   it("pre-approves only read-only t3-code tools in a read-only sandbox", () => {
     const threadId = ThreadId.make("thread-claude-mcp-read-only");
     const mcpSession = mcpSessionFor(threadId);

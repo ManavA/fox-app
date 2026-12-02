@@ -1,3 +1,6 @@
+import { AuthTerminalOperateScope } from "@t3tools/contracts";
+import { getAppModalReturnThreadTarget } from "../sidebar/mainAppLocation";
+import { FoxdbCheckoutDiagnostics } from "./FoxdbDiagnostics";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -287,6 +290,22 @@ function ProjectDetail({
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
   const threads = useThreadShells();
+  const diagnosticEnvironmentIds = useEnvironmentsWithScope(
+    group.memberProjects,
+    AuthTerminalOperateScope,
+  );
+  const modalTarget = getAppModalReturnThreadTarget();
+  const currentThread =
+    modalTarget?.kind === "server"
+      ? threads.find(
+          (thread) =>
+            thread.id === modalTarget.threadRef.threadId &&
+            thread.environmentId === modalTarget.threadRef.environmentId,
+        )
+      : undefined;
+  const diagnosticMembers = group.memberProjects.filter((member) =>
+    diagnosticEnvironmentIds.has(member.environmentId),
+  );
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
@@ -701,6 +720,24 @@ function ProjectDetail({
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}
+        {diagnosticMembers.length > 0 ? (
+          <SettingsSection id="foxdb-diagnostics" title={gt("FoxDB diagnostics")}>
+            {diagnosticMembers.map((member) => (
+              <FoxdbCheckoutDiagnostics
+                key={member.physicalProjectKey}
+                environmentId={member.environmentId}
+                projectId={member.id}
+                threadId={
+                  currentThread?.environmentId === member.environmentId &&
+                  currentThread.projectId === member.id
+                    ? currentThread.id
+                    : undefined
+                }
+                workspaceRoot={member.workspaceRoot}
+              />
+            ))}
+          </SettingsSection>
+        ) : null}
         <SettingsSection title={gt("Danger")}>
           <SettingsRow
             title={

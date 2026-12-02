@@ -208,6 +208,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsEnsureScratch]: "orchestration",
   [WS_METHODS.projectsCreateNew]: "orchestration",
   [WS_METHODS.foxdbStatus]: "orchestration",
+  [WS_METHODS.foxdbDiagnostics]: "orchestration",
   [WS_METHODS.foxdbIndexProject]: "orchestration",
   [WS_METHODS.projectsCreateFromThread]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",

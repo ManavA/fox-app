@@ -1,0 +1,151 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, FoxdbDiagnostics, ProjectId, ThreadId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
+
+import { foxdbDiagnostics } from "../../state/projects";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnostics }) {
+  const gt = useGT();
+  const unavailable = gt("Unavailable");
+  const install = gt("Install fox and foxd on this host.");
+  const retry = gt("Check FoxDB on this host and refresh.");
+  const indexLabel = { indexed: gt("Indexed"), unindexed: gt("Not indexed"), unavailable };
+  const mcpLabel = {
+    automatic: gt("Automatic"),
+    configured: gt("Configured"),
+    disabled: gt("Disabled"),
+    unavailable,
+  };
+  const mcpHint = {
+    automatic: null,
+    configured: null,
+    disabled: gt("Enable foxdb in MCP settings."),
+    unavailable: install,
+  };
+  const versionHint = {
+    ok: null,
+    "too-old": gt("Update fox to version 0.3.0 or later."),
+    missing: install,
+    unreadable: gt("Run fox --version on this host to check the executable."),
+  };
+  const daemonLabel = {
+    running: gt("Running"),
+    stopped: gt("Stopped"),
+    missing: gt("Missing"),
+    unavailable,
+  };
+  const daemonHint = {
+    running: null,
+    stopped: gt("Start foxd on this host."),
+    missing: install,
+    unavailable: retry,
+  };
+  const { version, daemon, projectIndex, worktreeIndex, claudeMcp, codexMcp, foxDev, codexFoxDev } =
+    diagnostics;
+  const rows = [
+    [gt("Fox executable"), version.path ?? gt("Missing"), version.path === null ? install : null],
+    [gt("Fox version"), version.version ?? unavailable, versionHint[version.state]],
+    [gt("Fox daemon"), daemonLabel[daemon], daemonHint[daemon]],
+    [
+      gt("Project index"),
+      indexLabel[projectIndex],
+      projectIndex === "unindexed"
+        ? gt("Run fox index . in the project root.")
+        : projectIndex === "unavailable"
+          ? retry
+          : null,
+    ],
+    [
+      gt("Current worktree index"),
+      worktreeIndex === null ? gt("No worktree selected") : indexLabel[worktreeIndex],
+      worktreeIndex === null
+        ? gt("Open Settings from a thread in a worktree.")
+        : worktreeIndex === "unindexed"
+          ? gt("Use a FoxDB MCP tool from this worktree to index it.")
+          : worktreeIndex === "unavailable"
+            ? retry
+            : null,
+    ],
+    [gt("Claude Code MCP"), mcpLabel[claudeMcp], mcpHint[claudeMcp]],
+    [gt("Codex MCP"), mcpLabel[codexMcp], mcpHint[codexMcp]],
+    [
+      gt("Claude Code fox-dev plugin"),
+      foxDev === "enabled"
+        ? gt("Enabled")
+        : foxDev === "installed"
+          ? gt("Installed")
+          : gt("Disabled"),
+      foxDev === "disabled" ? gt("Enable fox-dev in Claude Code settings.") : null,
+    ],
+    [
+      gt("Codex fox-dev plugin"),
+      codexFoxDev === "installed"
+        ? gt("Installed")
+        : codexFoxDev === "disabled"
+          ? gt("Disabled")
+          : gt("Not installed"),
+      codexFoxDev === "installed" ? null : gt("Manage fox-dev in Codex plugin settings."),
+    ],
+  ];
+  return (
+    <dl className="grid gap-2 text-sm">
+      {rows.map(([label, value, hint]) => (
+        <div key={label} className="grid gap-1 sm:grid-cols-[minmax(10rem,1fr)_2fr]">
+          <dt>{label}</dt>
+          <dd className="min-w-0 break-all text-muted-foreground">
+            <span>{value}</span>
+            {hint ? <p className="break-normal">{hint}</p> : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function FoxdbCheckoutDiagnostics({
+  environmentId,
+  projectId,
+  threadId,
+  workspaceRoot,
+}: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId;
+  threadId?: ThreadId | undefined;
+  workspaceRoot: string;
+}) {
+  const gt = useGT();
+  const atom = foxdbDiagnostics({
+    environmentId,
+    input: { projectId, ...(threadId ? { threadId } : {}) },
+  });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const diagnostics = AsyncResult.getOrElse(result, () => null);
+  return (
+    <div className="space-y-3 px-3 py-3 sm:px-4">
+      <div className="flex items-center justify-between gap-2">
+        <SharedTooltipTrigger
+          label={workspaceRoot}
+          render={<h3 className="min-w-0 truncate text-sm font-medium" />}
+        >
+          {workspaceRoot}
+        </SharedTooltipTrigger>
+        <Button size="xs" variant="outline" disabled={result.waiting} onClick={refresh}>
+          {gt("Refresh")}
+        </Button>
+      </div>
+      {diagnostics ? (
+        <FoxdbDiagnosticRows diagnostics={diagnostics} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {result._tag === "Failure"
+            ? gt("Could not load FoxDB diagnostics. Refresh to try again.")
+            : gt("Checking FoxDB on this host…")}
+        </p>
+      )}
+    </div>
+  );
+}
