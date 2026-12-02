@@ -16,7 +16,11 @@ import * as Schema from "effect/Schema";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { parseFoxCodeGraph, parseFoxSymbolMatches } from "./FoxCodeGraphOutput.ts";
+import {
+  parseFoxCodeGraph,
+  parseFoxJsonCodeGraph,
+  parseFoxSymbolMatches,
+} from "./FoxCodeGraphOutput.ts";
 import * as Foxdb from "./Foxdb.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -102,6 +106,7 @@ const make = Effect.gen(function* () {
 
     const args = ["code", input.symbol, "--rel", input.relation, "--json", "--budget", "4000"];
     let output = "";
+    const jsonPages: CodeGraphResult[] = [];
     let cliCursor = 0;
     let truncated = false;
     for (let page = 0; page < MAX_CLI_PAGES; page++) {
@@ -112,6 +117,18 @@ const make = Effect.gen(function* () {
           /no store yet|project not indexed/u.test(code.stderr) ? "unindexed" : "unavailable",
         );
       }
+      if (code.stdout.trimStart().startsWith("{")) {
+        if (output) return empty("unavailable");
+        const pageResult = parseFoxJsonCodeGraph(input.relation, code.stdout);
+        if (!pageResult) return empty("unavailable");
+        jsonPages.push(pageResult);
+        const next = pageResult.nextCursor;
+        truncated = next !== undefined;
+        if (next === undefined || next <= cliCursor) break;
+        cliCursor = next;
+        continue;
+      }
+      if (jsonPages.length > 0) return empty("unavailable");
       const cut = /^\+\d+ more \(answer cut\) · cursor=(\d+)\s*$/mu.exec(code.stdout);
       output += cut ? code.stdout.slice(0, cut.index) : code.stdout;
       const next = Number(cut?.[1]);
@@ -120,7 +137,15 @@ const make = Effect.gen(function* () {
       cliCursor = next;
     }
 
-    const graph = parseFoxCodeGraph(input.relation, output);
+    const [firstPage] = jsonPages;
+    const graph = firstPage
+      ? {
+          ...firstPage,
+          edges: jsonPages.flatMap((page) => page.edges),
+          stale: jsonPages.some((page) => page.stale),
+          incomplete: jsonPages.some((page) => page.incomplete),
+        }
+      : parseFoxCodeGraph(input.relation, output);
     if (!graph) return empty("unavailable");
 
     const localize = <T extends { readonly path: string }>(row: T) =>
@@ -142,7 +167,7 @@ const make = Effect.gen(function* () {
         );
 
     let matches: ReadonlyArray<CodeGraphMatch> = graph.matches;
-    if (graph.status === "not-found" || graph.status === "ambiguous") {
+    if (graph.status === "not-found" || (!firstPage && graph.status === "ambiguous")) {
       const found = yield* run([
         "find",
         input.symbol,
@@ -168,8 +193,11 @@ const make = Effect.gen(function* () {
     const edges = safeEdges.filter((edge) => edge !== null);
     const cursor = input.cursor ?? 0;
     const nextCursor = cursor + PAGE_SIZE;
+    const { target, nextCursor: _cliCursor, ...result } = graph;
+    const safeTarget = target ? yield* localize(target) : null;
     return yield* decodeGraphResult({
-      ...graph,
+      ...result,
+      ...(safeTarget ? { target: safeTarget } : {}),
       edges: edges.slice(cursor, nextCursor),
       matches: [...definitions.values()],
       ...(truncated ? { truncated } : {}),

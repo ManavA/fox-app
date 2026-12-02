@@ -59,6 +59,7 @@ interface ChatHeaderProps {
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
   onNewThreadInProject: () => void;
+  onInsertGraphContext?: ((text: string) => boolean) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
@@ -84,6 +85,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenThread,
   rightPanelOpen,
   onNewThreadInProject,
+  onInsertGraphContext,
   onOpenProjectSettings,
   onFindInThread,
 }: ChatHeaderProps) {
@@ -418,6 +420,7 @@ export const ChatHeader = memo(function ChatHeader({
           projectId={activeProject.id}
           threadRef={activeThreadRef}
           isServerThread={isServerThread}
+          onInsertContext={onInsertGraphContext}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

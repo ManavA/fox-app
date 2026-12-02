@@ -13301,6 +13301,8 @@
   "e8f0cd7f6fb88910": "No se encontraron relaciones.",
   "03110a3f717db064": "Confirmado",
   "3812234f11f87b2e": "Probable",
+  "860bee3ca023a670": "Inferido (tree-sitter)",
+  "adcbf16ba6a01005": "Insertar en el cuadro de mensaje",
   "48f6bf145b19d1f9": "El grafo puede estar incompleto.",
   "d6c045424a71cb19": "Este espacio de trabajo necesita su propio índice de Fox.",
   "c504797599ad5763": "Vistas del proyecto en Fox",

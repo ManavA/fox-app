@@ -638,6 +638,7 @@ export const CodeGraphEdge = Schema.Struct({
   path: TrimmedNonEmptyString,
   line: PositiveInt,
   confidence: Schema.Literals(["certain", "likely"]),
+  evidence: Schema.optionalKey(Schema.Literal("tree-sitter-guess")),
 });
 export type CodeGraphEdge = typeof CodeGraphEdge.Type;
 
@@ -652,8 +653,10 @@ export const CodeGraphResult = Schema.Struct({
   version: Schema.Literal(1),
   status: Schema.Literals(["ok", "not-found", "ambiguous", "unindexed", "unavailable"]),
   edges: Schema.Array(CodeGraphEdge),
+  target: Schema.optionalKey(CodeGraphMatch),
   matches: Schema.Array(CodeGraphMatch),
   stale: Schema.Boolean,
+  incomplete: Schema.optionalKey(Schema.Boolean),
   truncated: Schema.optionalKey(Schema.Boolean),
   nextCursor: Schema.optionalKey(NonNegativeInt),
 });

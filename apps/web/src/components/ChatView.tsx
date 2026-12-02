@@ -710,6 +710,10 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
+  const insertGraphContext = useStableCallback(
+    (text: string) => composerRef.current?.insertTextAtEnd(`\n${text}\n`) ?? false,
+  );
+
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
@@ -3645,6 +3649,7 @@ export default function ChatView(props: ChatViewProps) {
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
+              onInsertGraphContext={insertGraphContext}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
               {...(activeDraftLogicalProjectKey

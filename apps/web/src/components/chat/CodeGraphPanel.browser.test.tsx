@@ -39,15 +39,23 @@ describe("Code graph", () => {
         useRightPanelStore.setState(useRightPanelStore.getInitialState());
       },
     };
+    const insert = vi.fn(() => true).mockReturnValueOnce(false);
     query.mockImplementation((relation, cursor) => {
       if (relation === "callers") {
         return {
           ...empty,
           stale: true,
-          truncated: true,
+          incomplete: true,
+          target: { name: "enqueue", path: "src/queue.ts", line: 4 },
           edges: [
             { name: "dispatch", path: "src/dispatch.ts", line: 12, confidence: "certain" },
-            { name: "send", path: "src/send.ts", line: 8, confidence: "likely" },
+            {
+              name: "send",
+              path: "src/send.ts",
+              line: 8,
+              confidence: "certain",
+              evidence: "tree-sitter-guess",
+            },
           ],
         };
       }
@@ -63,17 +71,31 @@ describe("Code graph", () => {
           };
     });
     await using screen = await render(
-      <CodeGraphPanel projectId={projectId} threadRef={threadRef} isServerThread />,
+      <CodeGraphPanel
+        projectId={projectId}
+        threadRef={threadRef}
+        isServerThread
+        onInsertContext={insert}
+      />,
     );
     await screen.getByRole("button", { name: "Code graph" }).click();
     const panel = page.getByRole("dialog", { name: "Code graph" });
     await panel.getByRole("textbox", { name: "Symbol" }).fill("enqueue");
     await panel.getByRole("button", { name: "Search" }).click();
     await expect.element(panel.getByText("Certain", { exact: true })).toBeVisible();
-    await expect.element(panel.getByText("Likely", { exact: true })).toBeVisible();
+    await expect.element(panel.getByText("Guessed (tree-sitter)", { exact: true })).toBeVisible();
     await expect.element(panel.getByText("The index may be stale.")).toBeVisible();
     await expect.element(panel.getByText("The graph may be incomplete.")).toBeVisible();
 
+    await panel.getByRole("button", { name: "Insert in composer" }).click();
+    await expect.element(panel.getByRole("alert")).toHaveTextContent("The composer is not ready");
+    await panel.getByRole("button", { name: "Insert in composer" }).click();
+    expect(insert).toHaveBeenCalledWith(
+      "enqueue\nsrc/queue.ts:4\nsrc/dispatch.ts:12\nsrc/send.ts:8",
+    );
+    await expect.element(panel).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Code graph" }).click();
+    await panel.getByRole("textbox", { name: "Symbol" }).fill("enqueue");
     await panel.getByRole("combobox", { name: "Relationship" }).selectOptions("impact");
     await panel.getByRole("button", { name: "Search" }).click();
     await panel.getByRole("button", { name: "Next page" }).click();

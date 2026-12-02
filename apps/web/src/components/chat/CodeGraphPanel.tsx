@@ -15,6 +15,7 @@ interface CodeGraphPanelProps {
   readonly projectId: ProjectId;
   readonly threadRef: ScopedThreadRef;
   readonly isServerThread: boolean;
+  readonly onInsertContext?: ((text: string) => boolean) | undefined;
 }
 
 export function CodeGraphPanel(props: CodeGraphPanelProps) {
@@ -48,6 +49,7 @@ export function CodeGraphPanel(props: CodeGraphPanelProps) {
           <CodeGraphSearch
             {...props}
             symbolInput={symbolInput}
+            onContextInserted={() => setOpen(false)}
             onOpenFile={(path, line) => {
               useRightPanelStore.getState().openFile(props.threadRef, path, line);
               setOpen(false);
@@ -65,8 +67,11 @@ function CodeGraphSearch({
   isServerThread,
   symbolInput,
   onOpenFile,
+  onInsertContext,
+  onContextInserted,
 }: CodeGraphPanelProps & {
   readonly symbolInput: RefObject<HTMLInputElement | null>;
+  readonly onContextInserted: () => void;
   readonly onOpenFile: (path: string, line: number) => void;
 }) {
   const gt = useGT();
@@ -74,6 +79,7 @@ function CodeGraphSearch({
   const [symbol, setSymbol] = useState("");
   const [relation, setRelation] = useState<CodeGraphInput["relation"]>("callers");
   const [request, setRequest] = useState<CodeGraphInput | null>(null);
+  const [insertFailed, setInsertFailed] = useState(false);
   const [previousPages, setPreviousPages] = useState<ReadonlyArray<CodeGraphInput>>([]);
   const query = useEnvironmentQuery(
     request === null
@@ -83,6 +89,7 @@ function CodeGraphSearch({
   );
 
   function search(target: string, relationship: CodeGraphInput["relation"]) {
+    setInsertFailed(false);
     if (
       request?.symbol === target &&
       request.relation === relationship &&
@@ -157,7 +164,7 @@ function CodeGraphSearch({
                   {gt("The index may be stale.")}
                 </p>
               )}
-              {result.truncated && (
+              {(result.incomplete || result.truncated) && (
                 <p role="status" className="mb-3 text-muted-foreground">
                   {gt("The graph may be incomplete.")}
                 </p>
@@ -184,7 +191,10 @@ function CodeGraphSearch({
               {locations.length > 0 && (
                 <ul className="divide-y divide-border">
                   {locations.map((location) => {
+                    const guessed =
+                      "evidence" in location && location.evidence === "tree-sitter-guess";
                     const confidence = "confidence" in location ? location.confidence : null;
+                    const certain = confidence === "certain" && !guessed;
                     return (
                       <li
                         key={JSON.stringify([
@@ -200,12 +210,13 @@ function CodeGraphSearch({
                           onClick={() => onOpenFile(location.path, location.line)}
                         >
                           <span className="break-all font-medium">{location.name}</span>
-                          {(confidence === "certain" || confidence === "likely") && (
-                            <Badge
-                              size="sm"
-                              variant={confidence === "certain" ? "success" : "warning"}
-                            >
-                              {confidence === "certain" ? gt("Certain") : gt("Likely")}
+                          {(guessed || confidence !== null) && (
+                            <Badge size="sm" variant={certain ? "success" : "warning"}>
+                              {guessed
+                                ? gt("Guessed (tree-sitter)")
+                                : certain
+                                  ? gt("Certain")
+                                  : gt("Likely")}
                             </Badge>
                           )}
                           <span className="col-span-2 break-all font-mono text-xs text-muted-foreground">
@@ -221,6 +232,37 @@ function CodeGraphSearch({
           ) : null}
         </div>
       )}
+      {!query.isPending &&
+        !query.error &&
+        result?.status === "ok" &&
+        request &&
+        onInsertContext &&
+        (result.target || result.edges.length > 0) && (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            onClick={() => {
+              const anchors = new Set(
+                (result.target ? [result.target, ...result.edges] : result.edges).map(
+                  ({ path, line }) => `${path}:${line}`,
+                ),
+              );
+              if (onInsertContext([result.target?.name ?? request.symbol, ...anchors].join("\n"))) {
+                onContextInserted();
+              } else {
+                setInsertFailed(true);
+              }
+            }}
+          >
+            {gt("Insert in composer")}
+          </Button>
+        )}
+      {insertFailed && (
+        <p role="alert" className="text-sm text-warning-foreground">
+          {gt("The composer is not ready")}
+        </p>
+      )}
       {!query.isPending && (previousPage !== undefined || nextCursor !== undefined) && (
         <div className="flex justify-between gap-2">
           <Button
@@ -229,6 +271,7 @@ function CodeGraphSearch({
             disabled={previousPage === undefined}
             onClick={() => {
               if (previousPage === undefined) return;
+              setInsertFailed(false);
               setRequest(previousPage);
               setPreviousPages(previousPages.slice(0, -1));
             }}
@@ -241,6 +284,7 @@ function CodeGraphSearch({
             disabled={nextCursor === undefined}
             onClick={() => {
               if (request === null || nextCursor === undefined) return;
+              setInsertFailed(false);
               setPreviousPages([...previousPages, request]);
               setRequest({ ...request, cursor: nextCursor });
             }}

@@ -114,6 +114,7 @@ local.ts (1)
       ),
     );
 
+    expect(result.target).toEqual({ name: "target", path: "local.ts", line: 1 });
     expect(result.edges).toEqual([
       { name: "local", path: "local.ts", line: 1, confidence: "certain" },
     ]);
@@ -160,4 +161,105 @@ it.effect("rejects global database handles and threads outside the project befor
       expect((yield* Effect.flip(graph.query(query)))._tag).toBe("CodeGraphError");
     }
   }).pipe(Effect.provide(graphLayers("/unused", () => Effect.die("unexpected Fox subprocess")))),
+);
+
+it.effect("follows JSON CLI cursors before returning workspace-scoped results", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* fs.writeFileString(path.join(workspace, "lib.py"), "def target(): pass");
+    const cursors: (string | undefined)[] = [];
+    const result = yield* Effect.flatMap(FoxCodeGraph.FoxCodeGraph, (graph) =>
+      graph.query(input),
+    ).pipe(
+      Effect.provide(
+        graphLayers(workspace, ({ args }) => {
+          if (args[0] === "status") {
+            return Effect.succeed(
+              exited(
+                `* project [repo] ${workspace}  files=1 sections=0 milestones=0 summary_dirs=1 memory=0  indexed today in 2ms`,
+              ),
+            );
+          }
+          const cursor = args.includes("--cursor") ? args.at(-1) : undefined;
+          cursors.push(cursor);
+          return Effect.succeed(
+            exited(
+              JSON.stringify({
+                version: 1,
+                target: "target",
+                rel: "callers",
+                matches: [{ name: "target", path: "lib.py", line: 1 }],
+                ambiguous: false,
+                edges: [
+                  {
+                    name: cursor ? "second" : "first",
+                    path: "lib.py",
+                    line: cursor ? 3 : 2,
+                    certainty: "certain",
+                    resolver: "tree-sitter",
+                  },
+                ],
+                stale: cursor !== undefined,
+                coverage: { complete: cursor === undefined, notes: [] },
+                next_cursor: cursor === undefined ? 1 : null,
+              }),
+            ),
+          );
+        }),
+      ),
+    );
+    expect(cursors).toEqual([undefined, "1"]);
+    expect(result).toMatchObject({ status: "ok", stale: true, incomplete: true });
+    expect(result.edges.map(({ name }) => name)).toEqual(["first", "second"]);
+    expect(result.nextCursor).toBeUndefined();
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps symbol suggestions when the JSON graph has no matching definition", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* fs.writeFileString(path.join(workspace, "lib.py"), "def target_name(): pass");
+    const result = yield* Effect.flatMap(FoxCodeGraph.FoxCodeGraph, (graph) =>
+      graph.query(input),
+    ).pipe(
+      Effect.provide(
+        graphLayers(workspace, ({ args }) => {
+          switch (args[0]) {
+            case "status":
+              return Effect.succeed(
+                exited(
+                  `* project [repo] ${workspace}  files=1 sections=0 milestones=0 summary_dirs=1 memory=0  indexed today in 2ms`,
+                ),
+              );
+            case "find":
+              return Effect.succeed(exited("~c:d2 function target_name  lib.py:1"));
+            default:
+              return Effect.succeed(
+                exited(
+                  JSON.stringify({
+                    version: 1,
+                    target: "target",
+                    rel: "callers",
+                    matches: [],
+                    ambiguous: false,
+                    edges: [],
+                    stale: false,
+                    coverage: { complete: false, notes: [] },
+                    next_cursor: null,
+                  }),
+                ),
+              );
+          }
+        }),
+      ),
+    );
+    expect(result).toMatchObject({
+      status: "not-found",
+      matches: [{ name: "target_name", path: "lib.py", line: 1 }],
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
