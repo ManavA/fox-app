@@ -5858,6 +5858,62 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("shares HEAD line counts with Changes on a detached HEAD", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const diffs: string[][] = [];
+        const spawner = ChildProcessSpawner.make((command) => {
+          if (
+            ChildProcess.isStandardCommand(command) &&
+            command.args.includes("diff-index") &&
+            command.args.includes("--numstat")
+          ) {
+            diffs.push(command.args.map(String));
+          }
+          return delegate.spawn(command);
+        });
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+        const rootPath = yield* (yield* FileSystem.FileSystem).realPath(cwd);
+        const clean = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        assert.deepStrictEqual(clean, {
+          isRepo: true,
+          hasOriginRemote: false,
+          isDefaultBranch: false,
+          branch: null,
+          upstreamRef: null,
+          hasWorkingTreeChanges: false,
+          workingTree: { rootPath, files: [], insertions: 0, deletions: 0 },
+          branchChanges: { baseRef: null, insertions: 0, deletions: 0 },
+          hasUpstream: false,
+          aheadCount: 0,
+          behindCount: 0,
+          aheadOfDefaultCount: 0,
+        });
+
+        yield* writeTextFile(cwd, "README.md", "first\n");
+        yield* git(cwd, ["add", "README.md"]);
+        yield* writeTextFile(cwd, "README.md", "first\nsecond\n");
+        const dirty = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
+        assert.deepStrictEqual(dirty, {
+          ...clean,
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            rootPath,
+            files: [{ path: "README.md", insertions: 2, deletions: 1 }],
+            insertions: 2,
+            deletions: 1,
+          },
+          branchChanges: { baseRef: null, insertions: 2, deletions: 1 },
+        });
+        assert.lengthOf(diffs, 2);
+      }),
+    );
+
     it.effect(
       "counts many untracked files exactly while collapsing their directory in status",
       () =>
@@ -5866,7 +5922,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* initRepoWithCommit(cwd);
           const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
           const untrackedScanRoots: string[][] = [];
+          let stagedDeletionScans = 0;
           const spawner = ChildProcessSpawner.make((command) => {
+            if (
+              ChildProcess.isStandardCommand(command) &&
+              command.args.includes("--cached") &&
+              command.args.includes("--diff-filter=D")
+            ) {
+              stagedDeletionScans++;
+            }
             if (
               ChildProcess.isStandardCommand(command) &&
               command.args.includes("ls-files") &&
@@ -5898,6 +5962,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             { concurrency: 32, discard: true },
           );
 
+          yield* writeTextFile(cwd, "README.md", "# test\nadded\n");
+          yield* git(cwd, ["add", "README.md"]);
           for (const scenario of ["normal", "all", "no", "long names"]) {
             if (scenario === "long names") {
               yield* Effect.forEach(
@@ -5912,7 +5978,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             const status = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
             assert.deepStrictEqual(status.branchChanges, {
               baseRef: "main",
-              insertions: scenario === "long names" ? 2_052 : 2_002,
+              insertions: scenario === "long names" ? 2_053 : 2_003,
               deletions: 0,
             });
             assert.deepStrictEqual(untrackedScanRoots, [
@@ -5921,12 +5987,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             if (scenario === "normal" || scenario === "no") {
               assert.deepStrictEqual(
                 status.workingTree.files.map((file) => file.path),
-                ["bulk[1]/"],
+                ["bulk[1]/", "README.md"],
               );
             } else if (scenario === "all") {
-              assert.lengthOf(status.workingTree.files, 1_001);
+              assert.lengthOf(status.workingTree.files, 1_002);
             }
           }
+          assert.strictEqual(stagedDeletionScans, 0);
         }),
     );
 

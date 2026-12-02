@@ -3653,6 +3653,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let behindCount = 0;
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
+    let hasPossibleStagedDeletions = false;
     const changedFilesWithoutNumstat = new Set<string>();
     const untrackedRoots: string[] = [];
 
@@ -3689,6 +3690,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
       if (line.length > 0 && !line.startsWith("#")) {
         hasWorkingTreeChanges = true;
+        // A staged rename also removes its source from the index.
+        hasPossibleStagedDeletions ||=
+          line.startsWith("1 D") || line.startsWith("2 ") || line.startsWith("u ");
         const pathValue = parsePorcelainPath(line);
         if (pathValue) {
           changedFilesWithoutNumstat.add(pathValue);
@@ -3732,15 +3736,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         (defaultBranch === null && (refName === "main" || refName === "master")));
     const needsFallbackAhead = includeDivergence && !upstreamRef && refName !== null;
     const needsAheadOfDefault = includeDivergence && refName !== null && !isDefaultBranch;
+    const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
+    const headTotals = { insertions: 0, deletions: 0 };
+    for (const entry of numstatEntries) {
+      const stat = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
+      stat.insertions += entry.additions;
+      stat.deletions += entry.deletions;
+      fileStatMap.set(entry.path, stat);
+      headTotals.insertions += entry.additions;
+      headTotals.deletions += entry.deletions;
+    }
+
+    const branchChangesCwd = repositoryPaths?.worktreeRoot ?? cwd;
     const [baseAheadCount, branchChanges] = yield* Effect.all(
       [
         refName !== null && (needsFallbackAhead || needsAheadOfDefault)
           ? computeAheadCountAgainstBase(cwd, refName).pipe(Effect.orElseSucceed(() => 0))
           : Effect.succeed(0),
         options?.includeBranchChanges
-          ? readBranchChangeTotals(repositoryPaths?.worktreeRoot ?? cwd, refName, {
+          ? readBranchChangeTotals(branchChangesCwd, refName, {
               untrackedRoots,
               headOid,
+              hasPossibleStagedDeletions,
+              ...(path.relative(branchChangesCwd, cwd) === "" ? { headTotals } : {}),
               ...(index ? { indexPath: index } : {}),
             }).pipe(Effect.orElseSucceed(() => undefined))
           : Effect.undefined,
@@ -3756,22 +3774,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       aheadOfDefaultCount = baseAheadCount;
     }
 
-    const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
-    for (const entry of numstatEntries) {
-      const stat = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
-      stat.insertions += entry.additions;
-      stat.deletions += entry.deletions;
-      fileStatMap.set(entry.path, stat);
-    }
-
-    let insertions = 0;
-    let deletions = 0;
-    const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
-      insertions += stat.insertions;
-      deletions += stat.deletions;
-      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
-    });
-
+    const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => ({
+      path: filePath,
+      ...stat,
+    }));
     for (const filePath of changedFilesWithoutNumstat) {
       if (fileStatMap.has(filePath)) continue;
       files.push({ path: filePath, insertions: 0, deletions: 0 });
@@ -3788,8 +3794,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       workingTree: {
         ...(repositoryPaths?.worktreeRoot ? { rootPath: repositoryPaths.worktreeRoot } : {}),
         files,
-        insertions,
-        deletions,
+        ...headTotals,
       },
       ...(branchChanges ? { branchChanges } : {}),
       hasUpstream: upstreamRef !== null,
@@ -4894,10 +4899,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     allowPartial: boolean,
     knownIndexPath: string | undefined,
     isolated: boolean,
+    skipStagedDeletionScan: boolean,
   ) {
     const [stagedDeletionsStdout, indexValue] = yield* Effect.all(
       [
-        isolated
+        isolated || skipStagedDeletionScan
           ? Effect.succeed("")
           : runGitStdoutWithOptions(
               "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.stagedDeletions",
@@ -5036,6 +5042,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     onlyPath: string | undefined,
     allowPartial: boolean,
     knownIndexPath?: string,
+    skipStagedDeletionScan = false,
   ) {
     // Only the untracked path itself in the pathspec: a rename's tracked previous path needs its
     // real index entry.
@@ -5087,6 +5094,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       allowPartial,
       knownIndexPath,
       isolated,
+      skipStagedDeletionScan,
     ).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
@@ -5165,6 +5173,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options?: {
       readonly untrackedRoots: ReadonlyArray<string>;
       readonly headOid: string | null;
+      readonly hasPossibleStagedDeletions: boolean;
+      readonly headTotals?: { readonly insertions: number; readonly deletions: number };
       readonly indexPath?: string;
     },
   ) {
@@ -5220,6 +5230,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             undefined,
             false,
             options?.indexPath,
+            options?.hasPossibleStagedDeletions === false,
           );
     if ("unavailable" in untracked) {
       const count = remembered?.roots === rootsKey ? remembered.count + 1 : 1;
@@ -5244,6 +5255,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
     untrackedTotalsFailures.delete(cwd);
+    if (
+      roots.length === 0 &&
+      options?.headTotals !== undefined &&
+      options.headOid !== null &&
+      mergeBase === "HEAD"
+    ) {
+      branchTotalsDiffFailures.delete(cwd);
+      return { baseRef, ...options.headTotals };
+    }
     const readNumstat = (ref: string) =>
       executeGit(
         "GitVcsDriver.readBranchChangeTotals",
