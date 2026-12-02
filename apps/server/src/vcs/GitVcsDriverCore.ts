@@ -3736,29 +3736,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         (defaultBranch === null && (refName === "main" || refName === "master")));
     const needsFallbackAhead = includeDivergence && !upstreamRef && refName !== null;
     const needsAheadOfDefault = includeDivergence && refName !== null && !isDefaultBranch;
-    const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
-    const headTotals = { insertions: 0, deletions: 0 };
-    for (const entry of numstatEntries) {
-      const stat = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
-      stat.insertions += entry.additions;
-      stat.deletions += entry.deletions;
-      fileStatMap.set(entry.path, stat);
-      headTotals.insertions += entry.additions;
-      headTotals.deletions += entry.deletions;
-    }
-
-    const branchChangesCwd = repositoryPaths?.worktreeRoot ?? cwd;
     const [baseAheadCount, branchChanges] = yield* Effect.all(
       [
         refName !== null && (needsFallbackAhead || needsAheadOfDefault)
           ? computeAheadCountAgainstBase(cwd, refName).pipe(Effect.orElseSucceed(() => 0))
           : Effect.succeed(0),
         options?.includeBranchChanges
-          ? readBranchChangeTotals(branchChangesCwd, refName, {
+          ? readBranchChangeTotals(repositoryPaths?.worktreeRoot ?? cwd, refName, {
               untrackedRoots,
               headOid,
               hasPossibleStagedDeletions,
-              ...(path.relative(branchChangesCwd, cwd) === "" ? { headTotals } : {}),
               ...(index ? { indexPath: index } : {}),
             }).pipe(Effect.orElseSucceed(() => undefined))
           : Effect.undefined,
@@ -3774,10 +3761,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       aheadOfDefaultCount = baseAheadCount;
     }
 
-    const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => ({
-      path: filePath,
-      ...stat,
-    }));
+    const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
+    for (const entry of numstatEntries) {
+      const stat = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
+      stat.insertions += entry.additions;
+      stat.deletions += entry.deletions;
+      fileStatMap.set(entry.path, stat);
+    }
+
+    let insertions = 0;
+    let deletions = 0;
+    const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
+      insertions += stat.insertions;
+      deletions += stat.deletions;
+      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
+    });
+
     for (const filePath of changedFilesWithoutNumstat) {
       if (fileStatMap.has(filePath)) continue;
       files.push({ path: filePath, insertions: 0, deletions: 0 });
@@ -3794,7 +3793,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       workingTree: {
         ...(repositoryPaths?.worktreeRoot ? { rootPath: repositoryPaths.worktreeRoot } : {}),
         files,
-        ...headTotals,
+        insertions,
+        deletions,
       },
       ...(branchChanges ? { branchChanges } : {}),
       hasUpstream: upstreamRef !== null,
@@ -5174,7 +5174,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readonly untrackedRoots: ReadonlyArray<string>;
       readonly headOid: string | null;
       readonly hasPossibleStagedDeletions: boolean;
-      readonly headTotals?: { readonly insertions: number; readonly deletions: number };
       readonly indexPath?: string;
     },
   ) {
@@ -5255,15 +5254,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
     untrackedTotalsFailures.delete(cwd);
-    if (
-      roots.length === 0 &&
-      options?.headTotals !== undefined &&
-      options.headOid !== null &&
-      mergeBase === "HEAD"
-    ) {
-      branchTotalsDiffFailures.delete(cwd);
-      return { baseRef, ...options.headTotals };
-    }
     const readNumstat = (ref: string) =>
       executeGit(
         "GitVcsDriver.readBranchChangeTotals",

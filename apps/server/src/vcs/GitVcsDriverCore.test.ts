@@ -5858,26 +5858,43 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("shares HEAD line counts with Changes on a detached HEAD", () =>
+    it.effect("uses the host language for branch totals and C for working-tree totals", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         yield* initRepoWithCommit(cwd);
         yield* git(cwd, ["checkout", "--detach"]);
-        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const diffs: string[][] = [];
-        const spawner = ChildProcessSpawner.make((command) => {
-          if (
-            ChildProcess.isStandardCommand(command) &&
-            command.args.includes("diff-index") &&
-            command.args.includes("--numstat")
-          ) {
-            diffs.push(command.args.map(String));
-          }
-          return delegate.spawn(command);
+        yield* writeTextFile(cwd, ".gitattributes", "README.md filter=localized\n");
+        yield* git(cwd, [
+          "config",
+          "filter.localized.clean",
+          'cat; if test "$LANGUAGE" = fr; then printf "translated\\n"; fi',
+        ]);
+        yield* git(cwd, ["add", ".gitattributes"], { LANGUAGE: "C" });
+        yield* git(cwd, ["commit", "-m", "add clean filter"], { LANGUAGE: "C" });
+        yield* writeTextFile(cwd, "README.md", "changed line\n");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const hostEnv = yield* HostProcess.Environment;
+        const status = yield* driver
+          .statusDetailsLocal(cwd, { includeBranchChanges: true })
+          .pipe(Effect.provideService(HostProcess.Environment, { ...hostEnv, LANGUAGE: "fr" }));
+
+        assert.deepStrictEqual(status.workingTree.files, [
+          { path: "README.md", insertions: 1, deletions: 1 },
+        ]);
+        assert.deepStrictEqual(status.branchChanges, {
+          baseRef: null,
+          insertions: 2,
+          deletions: 1,
         });
-        const driver = yield* makeGitVcsDriverCore().pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        );
+      }),
+    );
+
+    it.effect("reports both line counts on a detached HEAD", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["checkout", "--detach"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
         const rootPath = yield* (yield* FileSystem.FileSystem).realPath(cwd);
         const clean = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
         assert.deepStrictEqual(clean, {
@@ -5910,7 +5927,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           },
           branchChanges: { baseRef: null, insertions: 2, deletions: 1 },
         });
-        assert.lengthOf(diffs, 2);
       }),
     );
 
