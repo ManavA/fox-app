@@ -1,3 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Real SQLite fixtures run alongside a stubbed workspace filesystem.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+import * as NodePathService from "@effect/platform-node/NodePath";
 import * as Path from "effect/Path";
 import { EventId, ProjectId } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -129,6 +135,9 @@ it("classifies the installed Fox version", () => {
     ["fox 0.10.0", "ok", "0.10.0"],
     ["fox 0.2.99", "too-old", "0.2.99"],
     ["fox 0.3.0-rc.1", "too-old", "0.3.0-rc.1"],
+    ["fox 0.3.0+build..1", "unreadable", null],
+    ["fox 0.3.1-01", "unreadable", null],
+    ["fox 0.3.1-01a+build.01", "ok", "0.3.1-01a+build.01"],
     ["unknown", "unreadable", null],
     [undefined, "unreadable", null],
   ] as const) {
@@ -136,68 +145,90 @@ it("classifies the installed Fox version", () => {
   }
 });
 
-const indexedWorktreeOutput = [
-  "* root [repo] /work/a project  files=3 sections=0 milestones=0 summary_dirs=0 memory=0  indexed 1m ago in 20ms",
-  "  branch [repo] /work/branch  files=0 sections=0 milestones=0 summary_dirs=0 memory=0  not indexed",
-  "  ready [repo] /work/ready  files=5 sections=0 milestones=0 summary_dirs=0 memory=0  indexed 5s ago in 15ms",
-  "store: /data/store.db (1KB)",
-].join("\n");
+const indexedRoot = NodePath.resolve("/work/a project");
+const linkedWorkspace = NodePath.resolve("/work/link");
+const worktree = NodePath.resolve("/work/a project-branch");
 
 it.layer(
   Layer.mergeAll(
-    Path.layer,
+    NodePathService.layer,
     FileSystem.layerNoop({
-      realPath: (path) => Effect.succeed(path === "/work/link" ? "/work/a project" : path),
+      realPath: (path) =>
+        Effect.succeed(
+          path === linkedWorkspace ? NodePath.join(indexedRoot, "packages", "ui") : path,
+        ),
     }),
     ProjectStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   ),
 )("Foxdb project diagnostics", (it) => {
-  it.effect("uses passive host probes and keeps a worktree separate from its indexed project", () =>
-    Effect.gen(function* () {
-      const foxdb = yield* Foxdb.Foxdb;
-      expect(yield* foxdb.probe("/work/link", "/work/branch")).toEqual({
-        version: { state: "ok", path: "/usr/bin/fox", version: "0.3.0" },
-        daemon: "running",
-        projectIndex: "indexed",
-        worktreeIndex: "unindexed",
-      });
-    }).pipe(
-      Effect.provide(Foxdb.layer),
-      Effect.provideService(HostProcess.Environment, { FOXDB_HOME: "/fixture/store" }),
-      Effect.provideService(HostProcess.HomeDirectory, "/fixture"),
-      Effect.provideService(HostProcess.WorkingDirectory, "/app"),
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(SpawnExecutableResolution, (name) =>
-        name === "fox" || name === "foxd" ? `/usr/bin/${name}` : undefined,
-      ),
-      Effect.provideService(ProcessRunner.ProcessRunner, {
-        run: (input) => {
-          expect(input.command).toBe("/usr/bin/fox");
-          expect(input.env?.FOXDB_HOME).toBe("/fixture/store");
-          switch (input.args.join(" ")) {
-            case "--version":
-              return Effect.succeed(processOutput("fox 0.3.0"));
-            case "daemon status":
-              return Effect.succeed(processOutput("foxd running at /fixture/socket"));
-            case "status":
-              expect(input.cwd).toBe("/work/link");
-              return Effect.succeed(processOutput(indexedWorktreeOutput));
-            default:
-              return Effect.die("Unexpected FoxDB probe");
-          }
-        },
+  it.effect("reads only indexed roots covering the workspace without creating sidecars", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* Effect.acquireRelease(
+          Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fox probe #"))),
+          (directory) =>
+            Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true })),
+        );
+        const databasePath = NodePath.join(store, "fox.db");
+        const probe = Effect.gen(function* () {
+          const foxdb = yield* Foxdb.Foxdb;
+          return yield* foxdb.probe(linkedWorkspace, worktree);
+        }).pipe(
+          Effect.provide(Foxdb.layer),
+          Effect.provideService(HostProcess.Environment, { FOXDB_HOME: store }),
+          Effect.provideService(HostProcess.HomeDirectory, NodePath.resolve("/fixture")),
+          Effect.provideService(HostProcess.WorkingDirectory, NodePath.resolve("/app")),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(SpawnExecutableResolution, (name) =>
+            name === "fox" || name === "foxd" ? NodePath.resolve("/usr/bin", name) : undefined,
+          ),
+          Effect.provideService(ProcessRunner.ProcessRunner, {
+            run: (input) => {
+              expect(input.command).toBe(NodePath.resolve("/usr/bin/fox"));
+              expect(input.env?.FOXDB_HOME).toBe(store);
+              switch (input.args.join(" ")) {
+                case "--version":
+                  return Effect.succeed(processOutput("fox 0.3.0"));
+                case "daemon status":
+                  return Effect.succeed(processOutput("foxd running at /fixture/socket"));
+                default:
+                  return Effect.die(`Unexpected FoxDB probe: ${input.args.join(" ")}`);
+              }
+            },
+          }),
+        );
+
+        expect(yield* probe).toMatchObject({
+          projectIndex: "unindexed",
+          worktreeIndex: "unindexed",
+        });
+        expect(NodeFS.readdirSync(store)).toEqual([]);
+
+        {
+          using database = new NodeSqlite.DatabaseSync(databasePath);
+          database.exec(`
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE project (root TEXT, indexed_at INTEGER);
+          `);
+          database
+            .prepare("INSERT INTO project VALUES (?, 1), (?, NULL)")
+            .run(indexedRoot, worktree);
+        }
+        expect(yield* probe).toEqual({
+          version: { state: "ok", path: NodePath.resolve("/usr/bin/fox"), version: "0.3.0" },
+          daemon: "running",
+          projectIndex: "indexed",
+          worktreeIndex: "unindexed",
+        });
+        expect(NodeFS.readdirSync(store)).toEqual(["fox.db"]);
+
+        using writer = new NodeSqlite.DatabaseSync(databasePath);
+        writer.exec("UPDATE project SET indexed_at = 1 WHERE indexed_at IS NULL");
+        expect(yield* probe).toMatchObject({
+          projectIndex: "unavailable",
+          worktreeIndex: "unavailable",
+        });
       }),
     ),
   );
-});
-
-it("distinguishes project roots, separately indexed worktrees, and unavailable output", () => {
-  const output = indexedWorktreeOutput;
-  expect(Foxdb.readIndex(output, "/work/a project")).toBe("indexed");
-  expect(Foxdb.readIndex(output, "/work/branch")).toBe("unindexed");
-  expect(Foxdb.readIndex(output, "/work/ready")).toBe("indexed");
-  expect(Foxdb.readIndex(output, "/work/other")).toBe("unindexed");
-  expect(Foxdb.readIndex("no store yet at /data/store.db", "/work/branch")).toBe("unindexed");
-  expect(Foxdb.readIndex("unexpected output", "/work/branch")).toBe("unavailable");
-  expect(Foxdb.readIndex(undefined, "/work/branch")).toBe("unavailable");
 });

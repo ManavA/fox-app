@@ -1173,6 +1173,92 @@ esac
     ),
 );
 
+it.effect.each([
+  {
+    reason: "session lacks terminal access",
+    scopes: AuthEnvironmentScope.literals.filter((scope) => scope !== AuthTerminalOperateScope),
+    expected: "EnvironmentAuthorizationError",
+  },
+  {
+    reason: "thread belongs to another project",
+    scopes: [AuthTerminalOperateScope],
+    expected: "FoxdbDiagnosticsError",
+  },
+])("rejects FoxDB diagnostics before probing when the $reason", ({ scopes, expected }) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:foxdb");
+    const threadId = ThreadId.make("thread:foxdb");
+    const time = "2026-01-01T00:00:00.000Z";
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(ProjectService.ProjectService)({
+        getById: () =>
+          Effect.succeedSome({
+            id: projectId,
+            title: "Project",
+            workspaceRoot: "/workspace",
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: time,
+            updatedAt: time,
+            deletedAt: null,
+          }),
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () =>
+          Effect.succeed({
+            id: threadId,
+            projectId: ProjectId.make("project:other"),
+            worktreePath: "/other/worktree",
+          } as OrchestrationV2ThreadShell),
+      }),
+      Layer.mock(Foxdb.Foxdb)({
+        probe: () => Effect.die("Unexpected FoxDB diagnostics probe"),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(
+      WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.foxdbDiagnostics
+          > => tag !== WS_METHODS.foxdbDiagnostics,
+        ),
+      ),
+    ).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("foxdb-diagnostics-test"),
+            subject: "foxdb-diagnostics-test",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+    const error = yield* client[WS_METHODS.foxdbDiagnostics](
+      expected === "FoxdbDiagnosticsError" ? { projectId, threadId } : { projectId },
+    ).pipe(Effect.flip);
+    assert.equal(error._tag, expected);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "", framed: false },
   { subject: "desktop-bootstrap", extensions: "", framed: true },

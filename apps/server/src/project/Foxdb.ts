@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Snapshot validation needs nanosecond file timestamps.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import type { FoxdbDiagnostics, FoxdbVersion, ProjectId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergePathValues, SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -87,32 +91,77 @@ export const readVersion = (
 ): FoxdbVersion => {
   if (executable === undefined) return { state: "missing", path: null, version: null };
   const match =
-    /^fox ((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[\da-z.-]+)?(?:\+[\da-z.-]+)?)$/i.exec(
+    /^fox ((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?)$/i.exec(
       output?.trim() ?? "",
     );
-  if (!match) return { state: "unreadable", path: executable, version: null };
-  const [, version, major, minor, patch, prerelease] = match;
+  const [, version, major, minor, patch, prerelease] = match ?? [];
+  if (version === undefined || prerelease?.split(".").some((part) => /^0\d+$/.test(part))) {
+    return { state: "unreadable", path: executable, version: null };
+  }
   const supported =
     Number(major) > 0 ||
     Number(minor) > 3 ||
     (Number(minor) === 3 && (prerelease === undefined || Number(patch) > 0));
-  return { state: supported ? "ok" : "too-old", path: executable, version: version! };
+  return { state: supported ? "ok" : "too-old", path: executable, version };
 };
 
-export const readIndex = (
-  output: string | undefined,
-  root: string,
-): FoxdbDiagnostics["projectIndex"] => {
-  if (output === undefined) return "unavailable";
-  if (output.startsWith("no store yet at ")) return "unindexed";
-  if (!/^store: /m.test(output)) return "unavailable";
-  for (const line of output.split("\n")) {
-    const row = /^[* ] .+? \[[^\]]+\] (.+) {2}files=\d+ .*? {2}(not indexed|indexed .+)$/.exec(
-      line.trimEnd(),
+const missingFile = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+const readIndexSnapshot = async (
+  filename: string,
+  projectRoots: ReadonlyArray<string>,
+  worktreeRoots: ReadonlyArray<string> | null,
+): Promise<Pick<FoxdbDiagnostics, "projectIndex" | "worktreeIndex">> => {
+  const both = (state: FoxdbDiagnostics["projectIndex"]) => ({
+    projectIndex: state,
+    worktreeIndex: worktreeRoots === null ? null : state,
+  });
+  const store = await NodeFSP.realpath(filename).catch((error: unknown) => {
+    if (missingFile(error)) return undefined;
+    throw error;
+  });
+  if (store === undefined) return both("unindexed");
+
+  const walEmpty = () =>
+    NodeFSP.stat(`${store}-wal`, { bigint: true }).then(
+      ({ size }) => size === 0n,
+      (error: unknown) => {
+        if (missingFile(error)) return true;
+        throw error;
+      },
     );
-    if (row?.[1] === root) return row[2] === "not indexed" ? "unindexed" : "indexed";
-  }
-  return "unindexed";
+
+  const before = await NodeFSP.stat(store, { bigint: true });
+  if (!(await walEmpty())) return both("unavailable");
+
+  const uri = NodeURL.pathToFileURL(store);
+  // SQLite's ordinary read-only mode can create WAL sidecars. Immutable mode ignores the WAL.
+  uri.search = "?mode=ro&immutable=1";
+  const result = (() => {
+    using db = new NodeSqlite.DatabaseSync(uri, { readOnly: true });
+    const coveringRoot = db.prepare(
+      "SELECT 1 FROM project WHERE indexed_at IS NOT NULL AND root IN (SELECT value FROM json_each(?)) LIMIT 1",
+    );
+    const indexState = (roots: ReadonlyArray<string>) =>
+      coveringRoot.get(JSON.stringify(roots)) === undefined
+        ? ("unindexed" as const)
+        : ("indexed" as const);
+    return {
+      projectIndex: indexState(projectRoots),
+      worktreeIndex: worktreeRoots === null ? null : indexState(worktreeRoots),
+    };
+  })();
+
+  if (!(await walEmpty())) return both("unavailable");
+  const after = await NodeFSP.stat(store, { bigint: true });
+  return before.ino === after.ino &&
+    before.dev === after.dev &&
+    before.size === after.size &&
+    before.mtimeNs === after.mtimeNs &&
+    before.ctimeNs === after.ctimeNs
+    ? result
+    : both("unavailable");
 };
 
 const make = Effect.gen(function* () {
@@ -130,14 +179,14 @@ const make = Effect.gen(function* () {
     ...env,
     FOXDB_HOME: path.resolve(cwd, env.FOXDB_HOME ?? path.join(home, ".foxdb")),
   };
-  const read = (executable: string | undefined, args: ReadonlyArray<string>, directory = cwd) =>
+  const read = (executable: string | undefined, args: ReadonlyArray<string>) =>
     executable === undefined
       ? Effect.undefined
       : runner
           .run({
             command: executable,
             args,
-            cwd: directory,
+            cwd,
             env: probeEnv,
             timeout: "3 seconds",
             maxOutputBytes: 65_536,
@@ -158,15 +207,33 @@ const make = Effect.gen(function* () {
     read(fox, ["--version"]).pipe(Effect.map((output) => readVersion(fox, output)));
   const canonicalRoot = (root: string) =>
     fs.realPath(root).pipe(Effect.orElseSucceed(() => path.resolve(root)));
+  const coveringRoots = Effect.fn("Foxdb.coveringRoots")(function* (root: string) {
+    let current = yield* canonicalRoot(root);
+    const roots = [current];
+    while (path.dirname(current) !== current) {
+      current = path.dirname(current);
+      roots.push(current);
+    }
+    return roots;
+  });
   const probe = Effect.fn("Foxdb.probe")(function* (projectRoot: string, worktree: string | null) {
     const { fox, foxd } = yield* executables;
     const result = yield* Effect.all(
       {
         version: version(fox),
         daemon: read(fox, ["daemon", "status"]),
-        index: read(fox, ["status"], projectRoot),
-        root: canonicalRoot(projectRoot),
-        checkout: worktree === null ? Effect.succeed(null) : canonicalRoot(worktree),
+        index: Effect.gen(function* () {
+          const roots = yield* coveringRoots(projectRoot);
+          const checkoutRoots = worktree === null ? null : yield* coveringRoots(worktree);
+          return yield* Effect.promise(() =>
+            readIndexSnapshot(path.join(probeEnv.FOXDB_HOME, "fox.db"), roots, checkoutRoots).catch(
+              () => ({
+                projectIndex: "unavailable" as const,
+                worktreeIndex: worktree === null ? null : ("unavailable" as const),
+              }),
+            ),
+          );
+        }),
       },
       { concurrency: "unbounded" },
     );
@@ -180,8 +247,7 @@ const make = Effect.gen(function* () {
           : daemon === "foxd not running"
             ? ("stopped" as const)
             : ("unavailable" as const),
-      projectIndex: readIndex(result.index, result.root),
-      worktreeIndex: result.checkout === null ? null : readIndex(result.index, result.checkout),
+      ...result.index,
     };
   });
   const indexProject = Effect.fn("Foxdb.indexProject")(function* (projectId: ProjectId) {
