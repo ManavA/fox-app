@@ -1,9 +1,79 @@
-import type {
-  CodeGraphEdge,
+import {
+  type CodeGraphEdge,
   CodeGraphMatch,
   CodeGraphRelation,
-  CodeGraphResult,
+  NonNegativeInt,
+  type CodeGraphResult,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+const JsonLocation = Schema.Struct({
+  ...CodeGraphMatch.fields,
+  path: Schema.NullOr(CodeGraphMatch.fields.path),
+  line: Schema.Int,
+});
+
+function hasSourceAnchor<T extends typeof JsonLocation.Type>(
+  location: T,
+): location is T & CodeGraphMatch {
+  return location.path !== null && location.line > 0;
+}
+
+const decodeJsonGraph = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.Literal(1),
+      target: Schema.String,
+      rel: CodeGraphRelation,
+      matches: Schema.Array(JsonLocation),
+      ambiguous: Schema.Boolean,
+      edges: Schema.Array(
+        Schema.Struct({
+          ...JsonLocation.fields,
+          certainty: Schema.Literals(["certain", "guessed"]),
+          resolver: Schema.String,
+        }),
+      ),
+      coverage: Schema.Struct({
+        complete: Schema.Boolean,
+        notes: Schema.Array(Schema.String),
+      }),
+      stale: Schema.Boolean,
+      next_cursor: Schema.NullOr(NonNegativeInt),
+    }),
+  ),
+);
+
+export function parseFoxJsonCodeGraph(
+  relation: CodeGraphRelation,
+  output: string,
+): CodeGraphResult | undefined {
+  const decoded = decodeJsonGraph(output);
+  if (Option.isNone(decoded) || decoded.value.rel !== relation) return undefined;
+
+  const { ambiguous, matches, edges, coverage, stale, next_cursor } = decoded.value;
+  const target = matches[0];
+  return {
+    version: 1,
+    status: ambiguous ? "ambiguous" : target ? "ok" : "not-found",
+    ...(target && !ambiguous && hasSourceAnchor(target) ? { target } : {}),
+    matches: ambiguous ? matches.filter(hasSourceAnchor) : [],
+    edges:
+      target && !ambiguous
+        ? edges.filter(hasSourceAnchor).map(({ certainty, resolver, ...location }) => ({
+            ...location,
+            confidence: certainty === "certain" ? "certain" : "likely",
+            ...(certainty === "guessed" && (resolver === "tree-sitter" || resolver === "codanna")
+              ? { evidence: "tree-sitter-guess" }
+              : {}),
+          }))
+        : [],
+    stale,
+    ...(!coverage.complete ? { incomplete: true } : {}),
+    ...(next_cursor === null ? {} : { nextCursor: next_cursor }),
+  };
+}
 
 const symbolRow = /^\s*~?[cs]:[\da-f]+ \S+ (.+?) {2}(.+?):(\d+)(?: {2}refs:\d+)?(?: \[[^\]]+\])?$/u;
 

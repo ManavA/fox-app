@@ -79,6 +79,7 @@ function CodeGraphSearch({
   const [symbol, setSymbol] = useState("");
   const [relation, setRelation] = useState<CodeGraphInput["relation"]>("callers");
   const [request, setRequest] = useState<CodeGraphInput | null>(null);
+  const [insertFailed, setInsertFailed] = useState(false);
   const [previousPages, setPreviousPages] = useState<ReadonlyArray<CodeGraphInput>>([]);
   const query = useEnvironmentQuery(
     request === null
@@ -88,6 +89,7 @@ function CodeGraphSearch({
   );
 
   function search(target: string, relationship: CodeGraphInput["relation"]) {
+    setInsertFailed(false);
     if (
       request?.symbol === target &&
       request.relation === relationship &&
@@ -189,8 +191,10 @@ function CodeGraphSearch({
               {locations.length > 0 && (
                 <ul className="divide-y divide-border">
                   {locations.map((location) => {
+                    const guessed =
+                      "evidence" in location && location.evidence === "tree-sitter-guess";
                     const confidence = "confidence" in location ? location.confidence : null;
-                    const evidence = "evidence" in location ? location.evidence : undefined;
+                    const certain = confidence === "certain" && !guessed;
                     return (
                       <li
                         key={JSON.stringify([
@@ -206,15 +210,12 @@ function CodeGraphSearch({
                           onClick={() => onOpenFile(location.path, location.line)}
                         >
                           <span className="break-all font-medium">{location.name}</span>
-                          {(confidence === "certain" || confidence === "likely") && (
-                            <Badge
-                              size="sm"
-                              variant={confidence === "certain" ? "success" : "warning"}
-                            >
-                              {confidence === "certain"
-                                ? gt("Certain")
-                                : evidence === "tree-sitter-guess"
-                                  ? gt("Guessed (tree-sitter)")
+                          {(guessed || confidence !== null) && (
+                            <Badge size="sm" variant={certain ? "success" : "warning"}>
+                              {guessed
+                                ? gt("Guessed (tree-sitter)")
+                                : certain
+                                  ? gt("Certain")
                                   : gt("Likely")}
                             </Badge>
                           )}
@@ -249,12 +250,19 @@ function CodeGraphSearch({
               );
               if (onInsertContext([result.target?.name ?? request.symbol, ...anchors].join("\n"))) {
                 onContextInserted();
+              } else {
+                setInsertFailed(true);
               }
             }}
           >
             {gt("Insert in composer")}
           </Button>
         )}
+      {insertFailed && (
+        <p role="alert" className="text-sm text-warning-foreground">
+          {gt("The composer is not ready")}
+        </p>
+      )}
       {!query.isPending && (previousPage !== undefined || nextCursor !== undefined) && (
         <div className="flex justify-between gap-2">
           <Button
@@ -263,6 +271,7 @@ function CodeGraphSearch({
             disabled={previousPage === undefined}
             onClick={() => {
               if (previousPage === undefined) return;
+              setInsertFailed(false);
               setRequest(previousPage);
               setPreviousPages(previousPages.slice(0, -1));
             }}
@@ -275,6 +284,7 @@ function CodeGraphSearch({
             disabled={nextCursor === undefined}
             onClick={() => {
               if (request === null || nextCursor === undefined) return;
+              setInsertFailed(false);
               setPreviousPages([...previousPages, request]);
               setRequest({ ...request, cursor: nextCursor });
             }}

@@ -39,7 +39,7 @@ describe("Code graph", () => {
         useRightPanelStore.setState(useRightPanelStore.getInitialState());
       },
     };
-    const insert = vi.fn(() => true);
+    const insert = vi.fn(() => true).mockReturnValueOnce(false);
     query.mockImplementation((relation, cursor) => {
       if (relation === "callers") {
         return {
@@ -53,7 +53,7 @@ describe("Code graph", () => {
               name: "send",
               path: "src/send.ts",
               line: 8,
-              confidence: "likely",
+              confidence: "certain",
               evidence: "tree-sitter-guess",
             },
           ],
@@ -87,6 +87,8 @@ describe("Code graph", () => {
     await expect.element(panel.getByText("The index may be stale.")).toBeVisible();
     await expect.element(panel.getByText("The graph may be incomplete.")).toBeVisible();
 
+    await panel.getByRole("button", { name: "Insert in composer" }).click();
+    await expect.element(panel.getByRole("alert")).toHaveTextContent("The composer is not ready");
     await panel.getByRole("button", { name: "Insert in composer" }).click();
     expect(insert).toHaveBeenCalledWith(
       "enqueue\nsrc/queue.ts:4\nsrc/dispatch.ts:12\nsrc/send.ts:8",

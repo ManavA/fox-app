@@ -1,7 +1,11 @@
 import { CodeGraphResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "@effect/vitest";
-import { parseFoxCodeGraph, parseFoxSymbolMatches } from "./FoxCodeGraphOutput.ts";
+import {
+  parseFoxCodeGraph,
+  parseFoxJsonCodeGraph,
+  parseFoxSymbolMatches,
+} from "./FoxCodeGraphOutput.ts";
 
 const decodeGraphResult = Schema.decodeUnknownSync(CodeGraphResult);
 
@@ -218,5 +222,79 @@ b.ts (1)
       { name: "xyzTarget", path: "src/a.ts", line: 1 },
       { name: "xyzTargetElse", path: "path with spaces.ts", line: 3 },
     ]);
+  });
+});
+
+describe("versioned Fox CLI graph output", () => {
+  const target = { name: "target", path: "lib.py", line: 1 };
+  const packet = {
+    version: 1,
+    target: "target",
+    rel: "callers",
+    matches: [target],
+    ambiguous: false,
+    edges: [
+      { name: "first", path: "lib.py", line: 5, certainty: "certain", resolver: "tree-sitter" },
+      { name: "second", path: "lib.py", line: 8, certainty: "guessed", resolver: "tree-sitter" },
+    ],
+    coverage: { complete: false, notes: [] },
+    stale: true,
+    next_cursor: 2,
+  };
+
+  it("decodes coverage, freshness, evidence and the CLI cursor", () => {
+    expect(decodeGraphResult(parseFoxJsonCodeGraph("callers", JSON.stringify(packet)))).toEqual({
+      version: 1,
+      status: "ok",
+      target,
+      matches: [],
+      edges: [
+        { name: "first", path: "lib.py", line: 5, confidence: "certain" },
+        {
+          name: "second",
+          path: "lib.py",
+          line: 8,
+          confidence: "likely",
+          evidence: "tree-sitter-guess",
+        },
+      ],
+      stale: true,
+      incomplete: true,
+      nextCursor: 2,
+    });
+  });
+
+  it("retains navigable edges when a CLI location has no source anchor", () => {
+    const unanchored = { ...target, path: null, line: 0 };
+    const result = parseFoxJsonCodeGraph(
+      "callers",
+      JSON.stringify({
+        ...packet,
+        matches: [unanchored],
+        edges: [...packet.edges, { ...packet.edges[0], ...unanchored }],
+      }),
+    );
+    expect(decodeGraphResult(result)).toMatchObject({
+      status: "ok",
+      edges: [{ name: "first" }, { name: "second" }],
+    });
+    expect(result?.target).toBeUndefined();
+  });
+
+  it("decodes ambiguous and missing matches and rejects invalid versions and locations", () => {
+    const matches = [target, { ...target, path: "other.py" }];
+    const result = (fields: object) =>
+      parseFoxJsonCodeGraph("callers", JSON.stringify({ ...packet, ...fields }));
+    expect(
+      decodeGraphResult(result({ matches, ambiguous: true, edges: [], next_cursor: null })),
+    ).toMatchObject({ status: "ambiguous", matches, edges: [] });
+    expect(decodeGraphResult(result({ matches: [], edges: [], next_cursor: null }))).toMatchObject({
+      status: "not-found",
+      matches: [],
+      edges: [],
+    });
+    expect(result({ version: 2 })).toBeUndefined();
+    expect(result({ rel: "impact" })).toBeUndefined();
+    expect(result({ edges: [{ ...packet.edges[0], line: "0" }] })).toBeUndefined();
   });
 });
