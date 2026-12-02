@@ -1797,13 +1797,16 @@ export const FoxdbVersion = Schema.Struct({
 export type FoxdbVersion = typeof FoxdbVersion.Type;
 
 const FoxdbIndexState = Schema.Literals(["indexed", "unindexed", "unavailable"]);
+const FoxdbIndexHint = Schema.Literals(["busy", "migration-needed"]);
 const FoxdbMcpState = Schema.Literals(["automatic", "configured", "disabled", "unavailable"]);
 
 export const FoxdbDiagnostics = Schema.Struct({
   version: FoxdbVersion,
   daemon: Schema.Literals(["running", "stopped", "missing", "unavailable"]),
   projectIndex: FoxdbIndexState,
+  projectIndexHint: Schema.optionalKey(FoxdbIndexHint),
   worktreeIndex: Schema.NullOr(FoxdbIndexState),
+  worktreeIndexHint: Schema.optionalKey(FoxdbIndexHint),
   claudeMcp: FoxdbMcpState,
   codexMcp: FoxdbMcpState,
   foxDev: Schema.Literals(["enabled", "installed", "disabled"]),

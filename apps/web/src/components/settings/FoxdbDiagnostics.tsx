@@ -27,7 +27,7 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
   };
   const versionHint = {
     ok: null,
-    "too-old": gt("Update fox to version 0.3.0 or later."),
+    "too-old": gt("Update fox to a version that supports read-only diagnostics."),
     missing: install,
     unreadable: gt("Run fox --version on this host to check the executable."),
   };
@@ -45,6 +45,14 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
   };
   const { version, daemon, projectIndex, worktreeIndex, claudeMcp, codexMcp, foxDev, codexFoxDev } =
     diagnostics;
+  const indexHints = {
+    busy: gt("FoxDB is busy. Wait for indexing to finish and refresh."),
+    "migration-needed": gt(
+      "The FoxDB store needs a migration. Run {command} on this host, then refresh.",
+      { command: "fox index ." },
+    ),
+  };
+  const { projectIndexHint, worktreeIndexHint } = diagnostics;
   const rows = [
     [gt("Fox executable"), version.path ?? gt("Missing"), version.path === null ? install : null],
     [gt("Fox version"), version.version ?? unavailable, versionHint[version.state]],
@@ -55,7 +63,9 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
       projectIndex === "unindexed"
         ? gt("Run fox index . in the project root.")
         : projectIndex === "unavailable"
-          ? retry
+          ? projectIndexHint === undefined
+            ? retry
+            : indexHints[projectIndexHint]
           : null,
     ],
     [
@@ -66,7 +76,9 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
         : worktreeIndex === "unindexed"
           ? gt("Use a FoxDB MCP tool from this worktree to index it.")
           : worktreeIndex === "unavailable"
-            ? retry
+            ? worktreeIndexHint === undefined
+              ? retry
+              : indexHints[worktreeIndexHint]
             : null,
     ],
     [gt("Claude Code MCP"), mcpLabel[claudeMcp], mcpHint[claudeMcp]],
