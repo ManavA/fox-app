@@ -13314,6 +13314,8 @@
   "e8f0cd7f6fb88910": "No relationships found.",
   "03110a3f717db064": "Certain",
   "3812234f11f87b2e": "Likely",
+  "860bee3ca023a670": "Guessed (tree-sitter)",
+  "adcbf16ba6a01005": "Insert in composer",
   "48f6bf145b19d1f9": "The graph may be incomplete.",
   "d6c045424a71cb19": "This workspace needs its own Fox index.",
   "c504797599ad5763": "Fox project views",

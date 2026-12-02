@@ -114,6 +114,7 @@ local.ts (1)
       ),
     );
 
+    expect(result.target).toEqual({ name: "target", path: "local.ts", line: 1 });
     expect(result.edges).toEqual([
       { name: "local", path: "local.ts", line: 1, confidence: "certain" },
     ]);

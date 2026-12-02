@@ -1,5 +1,9 @@
+import { CodeGraphResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "@effect/vitest";
 import { parseFoxCodeGraph, parseFoxSymbolMatches } from "./FoxCodeGraphOutput.ts";
+
+const decodeGraphResult = Schema.decodeUnknownSync(CodeGraphResult);
 
 describe("Fox 0.2.6 graph output", () => {
   it("reads grouped callers and preserves name-guess confidence", () => {
@@ -26,7 +30,13 @@ import lines:
       edges: [
         { name: "xyzCaller", path: "src/a.ts", line: 2, confidence: "likely" },
         { name: "xyzCaller", path: "src/a.ts", line: 5, confidence: "likely" },
-        { name: "xyzOther", path: "src/b.ts", line: 2, confidence: "likely" },
+        {
+          name: "xyzOther",
+          path: "src/b.ts",
+          line: 2,
+          confidence: "likely",
+          evidence: "tree-sitter-guess",
+        },
       ],
     });
   });
@@ -51,9 +61,26 @@ import lines:
 `,
     );
     expect(result?.edges).toEqual([
-      { name: "xyzCaller", path: "src/a.ts", line: 2, confidence: "certain" },
-      { name: "xyzOther", path: "src/b.ts", line: 2, confidence: "likely" },
-      { name: "xyzOuter", path: "src/a.ts", line: 3, confidence: "likely" },
+      {
+        name: "xyzCaller",
+        path: "src/a.ts",
+        line: 2,
+        confidence: "certain",
+      },
+      {
+        name: "xyzOther",
+        path: "src/b.ts",
+        line: 2,
+        confidence: "likely",
+        evidence: "tree-sitter-guess",
+      },
+      {
+        name: "xyzOuter",
+        path: "src/a.ts",
+        line: 3,
+        confidence: "likely",
+        evidence: "tree-sitter-guess",
+      },
     ]);
     expect(result?.truncated).toBe(true);
   });
@@ -91,6 +118,93 @@ Sources/B.swift (1)
       edges: [{ name: "Thing.call", path: "Sources/B.swift", line: 8, confidence: "likely" }],
     });
     expect(parseFoxCodeGraph("impact", "unknown format")).toBeUndefined();
+  });
+
+  it.each([
+    ["all accounted for in indexed JS/TS code", "", "certain", false, false],
+    ["may be incomplete: 1 unresolved line may use it", " guess by name", "likely", true, false],
+    [
+      "the index is stale for 1 file (a.ts): counts may be off",
+      " guess by name",
+      "likely",
+      false,
+      true,
+    ],
+  ] as const)(
+    "decodes caller evidence when %s",
+    (coverage, annotation, confidence, incomplete, stale) => {
+      const result = decodeGraphResult(
+        parseFoxCodeGraph(
+          "callers",
+          `
+2 lines name \`target\`: 1 call, 1 definition; ${coverage}
+callers of ~c:5 function target  a.ts:1
+1 call sites in 1 files
+a.ts (1)
+  :2 caller c:6${annotation} | target()
+~ tree-sitter, name-resolved
+`,
+        ),
+      );
+      expect(result).toMatchObject({
+        status: "ok",
+        target: { name: "target", path: "a.ts", line: 1 },
+        edges: [{ name: "caller", path: "a.ts", line: 2, confidence }],
+        stale,
+      });
+      expect(result.incomplete).toBe(incomplete || undefined);
+      expect(result.edges[0]?.evidence).toBe(annotation ? "tree-sitter-guess" : undefined);
+    },
+  );
+
+  it("decodes ambiguity alongside stale and incomplete coverage", () => {
+    const result = decodeGraphResult(
+      parseFoxCodeGraph(
+        "impact",
+        `
+2 lines name \`target\`: 2 definitions; partial at d1: unresolved lines
+2 matches; others: c:6 target
+impact of ~c:5 function target  a.ts:1: 0 symbols; per depth 0/0
+~ = stale (file changed since its unit was built)
+`,
+      ),
+    );
+    expect(result).toMatchObject({
+      status: "ambiguous",
+      matches: [{ name: "target", path: "a.ts", line: 1 }],
+      edges: [],
+      stale: true,
+      incomplete: true,
+    });
+    expect(result.target).toBeUndefined();
+  });
+
+  it("decodes standalone coverage warnings and guessed top-level calls", () => {
+    const result = decodeGraphResult(
+      parseFoxCodeGraph(
+        "callers",
+        `
+callers of ~c:5 function target  a.ts:1
+1 call sites in 1 files, 1 guessed by name
+may be incomplete: calls in 1 other file guessed another target
+b.ts (1)
+  :3 (top) guess by name | target()
+~ tree-sitter, name-resolved
+`,
+      ),
+    );
+    expect(result).toMatchObject({
+      incomplete: true,
+      edges: [
+        {
+          name: "(top)",
+          path: "b.ts",
+          line: 3,
+          confidence: "likely",
+          evidence: "tree-sitter-guess",
+        },
+      ],
+    });
   });
 
   it("reads local definition locations and rejects global results", () => {

@@ -28,19 +28,28 @@ export function parseFoxCodeGraph(
   const title = rows.find((row) => titlePattern.test(row));
   if (!title && !rows.some((row) => row.startsWith("no symbol matches "))) return undefined;
 
+  const coverage = rows.find((row) => /^\d+ lines? names? `/u.test(row));
+  const incomplete =
+    /; (?:may be incomplete|partial at d\d+):/u.test(coverage ?? "") ||
+    rows.some((row) => row.startsWith("may be incomplete:"));
+  let stale =
+    (coverage?.includes("; the index is stale for ") ?? false) ||
+    rows.some((row) => row.endsWith("~stale") || row.startsWith("~ = stale"));
+  const coverageFields = incomplete ? { incomplete: true } : {};
+
   if (!title || title.endsWith(": no indexed definition")) {
-    return { version: 1, status: "not-found", edges: [], matches: [], stale: false };
+    return { version: 1, status: "not-found", edges: [], matches: [], stale, ...coverageFields };
   }
 
-  const target = title.replace(/^(?:callers of|impact(?: of)?) /u, "");
-  const matches = parseFoxSymbolMatches(target.replace(/:\s*\d+ symbols.*$| {2}~stale$/u, ""));
-  const ambiguous = rows.some((row) => /^\d+ matches(?:;| for )/u.test(row));
-  if (ambiguous) {
-    return { version: 1, status: "ambiguous", edges: [], matches, stale: false };
+  const targetRow = title.replace(/^(?:callers of|impact(?: of)?) /u, "");
+  const matches = parseFoxSymbolMatches(targetRow.replace(/:\s*\d+ symbols.*$| {2}~stale$/u, ""));
+  if (rows.some((row) => /^\d+ matches(?:;| for )/u.test(row))) {
+    return { version: 1, status: "ambiguous", edges: [], matches, stale, ...coverageFields };
   }
 
+  const [target] = matches;
+  const treeSitter = rows.includes("~ tree-sitter, name-resolved");
   const edges: CodeGraphEdge[] = [];
-  let stale = rows.some((row) => row.endsWith("~stale") || row.startsWith("~ = stale"));
   let directory = "";
   let file: string | undefined;
   let inDepth = false;
@@ -57,11 +66,10 @@ export function parseFoxCodeGraph(
       const label = details?.split(" | ", 1)[0]?.trim() ?? "";
       const rowStale = label.startsWith("~");
       const caller = label.replace(/^~/u, "");
-      const parts = /^(.+?)(?: [cs]:[\da-f]+|(?= guess |$))(.*)$/u.exec(caller);
+      const parts = /^(.+?)(?: ([cs]):[\da-f]+|(?= guess |$))(.*)$/u.exec(caller);
       const name = parts?.[1]?.trim();
-      const annotation = parts?.[2] ?? "";
+      const annotation = parts?.[3] ?? "";
       const guessed =
-        rowStale ||
         /^ (?:.* )?guess (?:1 of |by name|\(via (?:a )?guessed caller\))/u.test(annotation) ||
         / \(via [^)]*\)$/u.test(name ?? "");
       for (const line of lines?.split(",") ?? []) {
@@ -71,7 +79,10 @@ export function parseFoxCodeGraph(
           name,
           path: file,
           line: lineNumber,
-          confidence: guessed ? "likely" : "certain",
+          confidence: guessed || rowStale ? "likely" : "certain",
+          ...(guessed && (parts?.[2] === "c" || (parts?.[2] === undefined && treeSitter))
+            ? { evidence: "tree-sitter-guess" }
+            : {}),
         });
         stale ||= rowStale;
       }
@@ -112,6 +123,8 @@ export function parseFoxCodeGraph(
     edges,
     matches: [],
     stale,
+    ...coverageFields,
+    ...(target ? { target } : {}),
     ...(rows.some((row) => /^partial at d\d+:/u.test(row)) ? { truncated: true } : {}),
   };
 }

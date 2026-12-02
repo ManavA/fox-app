@@ -15,6 +15,7 @@ interface CodeGraphPanelProps {
   readonly projectId: ProjectId;
   readonly threadRef: ScopedThreadRef;
   readonly isServerThread: boolean;
+  readonly onInsertContext?: ((text: string) => boolean) | undefined;
 }
 
 export function CodeGraphPanel(props: CodeGraphPanelProps) {
@@ -48,6 +49,7 @@ export function CodeGraphPanel(props: CodeGraphPanelProps) {
           <CodeGraphSearch
             {...props}
             symbolInput={symbolInput}
+            onContextInserted={() => setOpen(false)}
             onOpenFile={(path, line) => {
               useRightPanelStore.getState().openFile(props.threadRef, path, line);
               setOpen(false);
@@ -65,8 +67,11 @@ function CodeGraphSearch({
   isServerThread,
   symbolInput,
   onOpenFile,
+  onInsertContext,
+  onContextInserted,
 }: CodeGraphPanelProps & {
   readonly symbolInput: RefObject<HTMLInputElement | null>;
+  readonly onContextInserted: () => void;
   readonly onOpenFile: (path: string, line: number) => void;
 }) {
   const gt = useGT();
@@ -157,7 +162,7 @@ function CodeGraphSearch({
                   {gt("The index may be stale.")}
                 </p>
               )}
-              {result.truncated && (
+              {(result.incomplete || result.truncated) && (
                 <p role="status" className="mb-3 text-muted-foreground">
                   {gt("The graph may be incomplete.")}
                 </p>
@@ -185,6 +190,7 @@ function CodeGraphSearch({
                 <ul className="divide-y divide-border">
                   {locations.map((location) => {
                     const confidence = "confidence" in location ? location.confidence : null;
+                    const evidence = "evidence" in location ? location.evidence : undefined;
                     return (
                       <li
                         key={JSON.stringify([
@@ -205,7 +211,11 @@ function CodeGraphSearch({
                               size="sm"
                               variant={confidence === "certain" ? "success" : "warning"}
                             >
-                              {confidence === "certain" ? gt("Certain") : gt("Likely")}
+                              {confidence === "certain"
+                                ? gt("Certain")
+                                : evidence === "tree-sitter-guess"
+                                  ? gt("Guessed (tree-sitter)")
+                                  : gt("Likely")}
                             </Badge>
                           )}
                           <span className="col-span-2 break-all font-mono text-xs text-muted-foreground">
@@ -221,6 +231,30 @@ function CodeGraphSearch({
           ) : null}
         </div>
       )}
+      {!query.isPending &&
+        !query.error &&
+        result?.status === "ok" &&
+        request &&
+        onInsertContext &&
+        (result.target || result.edges.length > 0) && (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            onClick={() => {
+              const anchors = new Set(
+                (result.target ? [result.target, ...result.edges] : result.edges).map(
+                  ({ path, line }) => `${path}:${line}`,
+                ),
+              );
+              if (onInsertContext([result.target?.name ?? request.symbol, ...anchors].join("\n"))) {
+                onContextInserted();
+              }
+            }}
+          >
+            {gt("Insert in composer")}
+          </Button>
+        )}
       {!query.isPending && (previousPage !== undefined || nextCursor !== undefined) && (
         <div className="flex justify-between gap-2">
           <Button

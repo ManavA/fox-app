@@ -168,8 +168,11 @@ const make = Effect.gen(function* () {
     const edges = safeEdges.filter((edge) => edge !== null);
     const cursor = input.cursor ?? 0;
     const nextCursor = cursor + PAGE_SIZE;
+    const { target, ...result } = graph;
+    const safeTarget = target ? yield* localize(target) : null;
     return yield* decodeGraphResult({
-      ...graph,
+      ...result,
+      ...(safeTarget ? { target: safeTarget } : {}),
       edges: edges.slice(cursor, nextCursor),
       matches: [...definitions.values()],
       ...(truncated ? { truncated } : {}),
