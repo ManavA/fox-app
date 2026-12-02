@@ -74,3 +74,9 @@ remain follow-up work.
   idle-error test that failed in the initial run passed when rerun on both revisions. Focused Fox
   checks covered graph queries, setup, memory and handoff reads, MCP registration, and WebSocket
   negotiation.
+
+## Next candidates
+
+- Python environments per worktree: let Fox create and reuse a uv-managed environment for each worktree, so agents run project tests with the right interpreter and dependencies.
+- Caller evidence in the diff view: show certain callers and impact next to each changed function, within a token budget.
+- File search through a warm fox-db socket for indexed worktrees, after recall and freshness checks against the current search engine.
