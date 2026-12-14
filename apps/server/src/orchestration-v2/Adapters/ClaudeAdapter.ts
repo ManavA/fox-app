@@ -5269,7 +5269,7 @@ function toolNameFromClaudeToolResult(toolResult: ClaudeToolResultContentBlock):
     case "tool_result":
       return "tool";
     case "tool_search_tool_result":
-      return "tool_search";
+      return "claude_tool_search";
     case "web_fetch_tool_result":
       return "web_fetch";
     case "web_search_tool_result":
@@ -15516,9 +15516,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 Effect.provideService(Path.Path, path),
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.flatMap((native) =>
-                  native.foxDev || native.foxDevDisabled
-                    ? Effect.succeed(undefined)
-                    : foxDevPluginPath,
+                  native.foxDev || native.foxDevDisabled ? Effect.undefined : foxDevPluginPath,
                 ),
               )
             : undefined;

@@ -22619,5 +22619,45 @@
   "bcd95b1ac63a8eb6": "FoxDB の診断",
   "f84879ada73428c9": "インストール済み",
   "bdd0fe02938b49e0": "Codex の fox-dev プラグイン",
-  "84c2f42bf6a1e5d1": "Codex のプラグイン設定で fox-dev を管理してください。"
+  "84c2f42bf6a1e5d1": "Codex のプラグイン設定で fox-dev を管理してください。",
+  "d181b3bad4079daa": [
+    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
+  ],
+  "e7c9da1231bedb7a": [
+    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
+  ],
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "T3 フィードバックを作成しました",
+        "declined": "T3 フィードバックの作成は拒否されました",
+        "failed": "T3 フィードバックを作成できませんでした",
+        "inProgress": "T3 フィードバックを作成しています",
+        "other": "T3 フィードバックを作成しています",
+        "stopped": "T3 フィードバックの作成を中止しました"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
+  ],
+  "8da6d26f2524bdc3": [
+    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "T3 ツールを検索しました",
+        "declined": "T3 ツールの検索は拒否されました",
+        "failed": "T3 ツールを検索できませんでした",
+        "inProgress": "T3 ツールを検索しています",
+        "other": "T3 ツールを検索しています",
+        "stopped": "T3 ツールの検索を中止しました"
+      }
+    ]
+  ]
 }
