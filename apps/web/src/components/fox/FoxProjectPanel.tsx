@@ -105,7 +105,7 @@ function FoxProjectViews({
   return (
     <DialogPanel>
       <ToggleGroup
-        aria-label={gt("Fox project views")}
+        aria-label={gt`Fox project views`}
         value={[view]}
         onValueChange={([value]) => {
           if (value === "memory" || value === "board") {
@@ -199,8 +199,8 @@ function FoxFeed({
               </InputGroupAddon>
               <InputGroupInput
                 type="search"
-                aria-label={gt("Search memories")}
-                placeholder={gt("Search memories")}
+                aria-label={gt`Search memories`}
+                placeholder={gt`Search memories`}
                 value={search}
                 maxLength={200}
                 onChange={(event) => {
@@ -224,7 +224,7 @@ function FoxFeed({
               setCursors([]);
             }}
           >
-            <SelectTrigger aria-label={gt("Filter handoffs by kind")}>
+            <SelectTrigger aria-label={gt`Filter handoffs by kind`}>
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -258,7 +258,7 @@ function FoxFeed({
         <Button
           size="icon-sm"
           variant="outline"
-          aria-label={gt("Refresh")}
+          aria-label={gt`Refresh`}
           disabled={result.isPending}
           onClick={() => {
             if (cursors.length > 0) setCursors([]);
@@ -271,11 +271,11 @@ function FoxFeed({
       {result.error ? (
         <p className="text-sm text-muted-foreground" role="status">
           {reason === "unavailable"
-            ? gt("Fox is unavailable on this project's host.")
+            ? gt`Fox is unavailable on this project's host.`
             : reason === "unindexed"
-              ? gt("This project is not indexed by Fox.")
+              ? gt`This project is not indexed by Fox.`
               : reason === "project-not-found"
-                ? gt("This project is no longer available.")
+                ? gt`This project is no longer available.`
                 : result.error}
         </p>
       ) : result.isPending && result.data === null ? (
@@ -286,11 +286,11 @@ function FoxFeed({
         <p className="text-sm text-muted-foreground" role="status">
           {reference !== undefined
             ? nextCursor == null
-              ? gt("Handoff not found.")
-              : gt("Handoff not found on this page.")
+              ? gt`Handoff not found.`
+              : gt`Handoff not found on this page.`
             : view === "memory"
-              ? gt("No memories found.")
-              : gt("No handoffs found.")}
+              ? gt`No memories found.`
+              : gt`No handoffs found.`}
         </p>
       ) : (
         <ul className="divide-y divide-border/60 rounded-md border border-border/60">
@@ -350,7 +350,7 @@ function FoxFeedEntry({ entry, linkPrefix }: { entry: FoxEntry; linkPrefix: stri
       )}
       {(entry.claimedBy || parent) && (
         <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-          {entry.claimedBy && <span>{gt("Claimed by {agent}", { agent: entry.claimedBy })}</span>}
+          {entry.claimedBy && <span>{gt`Claimed by ${{ agent: entry.claimedBy }}`}</span>}
           {parent && (
             <Link
               className="underline-offset-2 hover:underline"
@@ -358,7 +358,7 @@ function FoxFeedEntry({ entry, linkPrefix }: { entry: FoxEntry; linkPrefix: stri
               search={true}
               hash={`${linkPrefix}${parent}`}
             >
-              {gt("Parent {handoff}", { handoff: parent })}
+              {gt`Parent ${{ handoff: parent }}`}
             </Link>
           )}
         </div>

@@ -4,56 +4,20 @@ import {
   type AgentToolsSkill,
   mcpServerTransportSummary,
   type ProjectId,
-  type ProviderDriverKind,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ServerProvider,
   type ServerSettings,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
+import {
+  applyThreadToolOverrides,
+  isSkillDisabled,
+  isT3McpServer,
+} from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import * as Effect from "effect/Effect";
-import * as Path from "effect/Path";
-import * as Foxdb from "../project/Foxdb.ts";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
-
-export const withFoxdbMcpDefault = Effect.fn("AgentTools.withFoxdbMcpDefault")(function* (
-  settings: ServerSettings,
-  driver: ProviderDriverKind | undefined,
-) {
-  if (
-    (driver !== "claudeAgent" && driver !== "codex") ||
-    Object.hasOwn(settings.mcpServers, "foxdb")
-  ) {
-    return settings;
-  }
-
-  const executable = yield* Foxdb.findExecutable("fox");
-  if (executable === undefined) return settings;
-
-  const path = yield* Path.Path;
-  const cwd = yield* HostProcess.WorkingDirectory;
-  const environment = yield* HostProcess.Environment;
-  const home = environment.FOXDB_HOME ?? path.join(yield* HostProcess.HomeDirectory, ".foxdb");
-  return {
-    ...settings,
-    mcpServers: {
-      ...settings.mcpServers,
-      foxdb: {
-        enabled: true,
-        transport: {
-          type: "stdio" as const,
-          command: path.resolve(cwd, executable),
-          args: ["mcp"],
-          env: [{ name: "FOXDB_HOME", value: path.resolve(cwd, home), sensitive: false }],
-        },
-      },
-    },
-  };
-});
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -64,7 +28,6 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
-  foxdbDefaultAdded = false,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
@@ -87,27 +50,33 @@ export function resolveAgentTools(
       ? "disabled"
       : effective.mcpServers.foxdb === undefined
         ? undefined
-        : foxdbDefaultAdded &&
-            projectFoxdb === undefined &&
-            threadOverrides?.mcpServers?.foxdb === undefined
-          ? "default"
-          : "enabled";
-  return agentTools(servers, effective.disabledSkills, foxdbRegistration);
+        : "enabled";
+  // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
+  const agentServersOff = settings.disabledAgentMcpServers.filter(
+    (name) => !isT3McpServer(settings, name),
+  );
+  return agentTools(servers, effective.disabledSkills, agentServersOff, foxdbRegistration);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  agentServersOff: ReadonlyArray<string> = [],
   foxdbRegistration?: McpProviderSessionTools["foxdbRegistration"],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
+  const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0 && foxdbRegistration === undefined
+    servers.length === 0 &&
+    disabledSkills.length === 0 &&
+    disabledAgentMcpServers.length === 0 &&
+    foxdbRegistration === undefined
       ? ""
-      : JSON.stringify({ servers, disabledSkills, foxdbRegistration });
+      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers, foxdbRegistration });
   return {
     servers,
     disabledSkills,
+    ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
     ...(foxdbRegistration === undefined ? {} : { foxdbRegistration }),
     fingerprint,
   };

@@ -37,8 +37,8 @@ export function CheckCallersPanel({ projectId, threadRef }: CheckCallersPanelPro
         type="button"
         variant="ghost"
         size="icon-sm"
-        title={gt("Check callers")}
-        aria-label={gt("Check callers")}
+        title={gt`Check callers`}
+        aria-label={gt`Check callers`}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
@@ -47,26 +47,26 @@ export function CheckCallersPanel({ projectId, threadRef }: CheckCallersPanelPro
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetPopup finalFocus={trigger}>
           <SheetHeader>
-            <SheetTitle>{gt("Check callers")}</SheetTitle>
+            <SheetTitle>{gt`Check callers`}</SheetTitle>
             <SheetDescription>
-              {gt("Find untouched certain callers of symbols changed in this workspace.")}
+              {gt`Find untouched certain callers of symbols changed in this workspace.`}
             </SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 text-sm">
             {query.isPending ? (
               <p role="status" className="text-muted-foreground">
-                {gt("Checking callers…")}
+                {gt`Checking callers…`}
               </p>
             ) : query.error || result?.status === "error" ? (
               <p role="alert" className="text-destructive-foreground">
-                {gt("Could not check callers.")}
+                {gt`Could not check callers.`}
               </p>
             ) : result?.status === "unavailable" ? (
-              <p role="status">{gt("Fox is unavailable on this environment.")}</p>
+              <p role="status">{gt`Fox is unavailable on this environment.`}</p>
             ) : result?.status === "unindexed" ? (
-              <p role="status">{gt("This workspace needs its own Fox index.")}</p>
+              <p role="status">{gt`This workspace needs its own Fox index.`}</p>
             ) : result?.status === "clean" ? (
-              <p role="status">{gt("No untouched certain callers found.")}</p>
+              <p role="status">{gt`No untouched certain callers found.`}</p>
             ) : result?.status === "misses" ? (
               <>
                 <ul className="divide-y divide-border">
@@ -81,7 +81,7 @@ export function CheckCallersPanel({ projectId, threadRef }: CheckCallersPanelPro
                         }}
                       >
                         <span className="break-all font-medium">
-                          {gt("{caller} calls {target}", { caller, target })}
+                          {gt`${{ caller }} calls ${{ target }}`}
                         </span>
                         <span className="break-all font-mono text-xs text-muted-foreground">
                           {path}:{line}
@@ -92,10 +92,7 @@ export function CheckCallersPanel({ projectId, threadRef }: CheckCallersPanelPro
                 </ul>
                 {result.omitted > 0 && (
                   <p role="status" className="mt-3 text-muted-foreground">
-                    {gt(
-                      "{count, plural, one {{count} more caller omitted.} other {{count} more callers omitted.}}",
-                      { count: result.omitted },
-                    )}
+                    {gt`${{ count: result.omitted }} more callers omitted.`}
                   </p>
                 )}
               </>

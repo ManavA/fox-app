@@ -65,6 +65,7 @@ export function PreviewAnnotationSpeech({
     projectName: project?.title,
     ownerKey: JSON.stringify(["preview-annotation", threadRef, tabId, config.sessionId]),
     offerSetup: false,
+    readsLevel: true,
     readDraft: () => ({
       text: draft.current.text,
       selection: { start: draft.current.cursor, end: draft.current.selectionEnd },
@@ -117,7 +118,7 @@ export function PreviewAnnotationSpeech({
         current.current.speech.cancel();
         toastManager.add({
           type: "error",
-          title: gt("Could not update annotation voice input"),
+          title: gt`Could not update annotation voice input`,
           description: thrownErrorMessage(error, m) ?? String(error),
         });
       }

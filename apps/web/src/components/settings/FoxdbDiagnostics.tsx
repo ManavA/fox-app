@@ -9,59 +9,58 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnostics }) {
   const gt = useGT();
-  const unavailable = gt("Unavailable");
-  const install = gt("Install fox and foxd on this host.");
-  const retry = gt("Check FoxDB on this host and refresh.");
-  const indexLabel = { indexed: gt("Indexed"), unindexed: gt("Not indexed"), unavailable };
+  const unavailable = gt`Unavailable`;
+  const install = gt`Install fox and foxd on this host.`;
+  const retry = gt`Check FoxDB on this host and refresh.`;
+  const indexLabel = { indexed: gt`Indexed`, unindexed: gt`Not indexed`, unavailable };
   const mcpLabel = {
-    automatic: gt("Automatic"),
-    configured: gt("Configured"),
-    disabled: gt("Disabled"),
+    automatic: gt`Automatic`,
+    unconfigured: gt`Not configured`,
+    configured: gt`Configured`,
+    disabled: gt`Disabled`,
     unavailable,
   };
   const mcpHint = {
     automatic: null,
+    unconfigured: gt`Configure FoxDB in MCP settings.`,
     configured: null,
-    disabled: gt("Enable foxdb in MCP settings."),
+    disabled: gt`Enable foxdb in MCP settings.`,
     unavailable: install,
   };
   const versionHint = {
     ok: null,
-    "too-old": gt("Update fox to a version that supports read-only diagnostics."),
+    "too-old": gt`Update fox to a version that supports read-only diagnostics.`,
     missing: install,
-    unreadable: gt("Run fox --version on this host to check the executable."),
+    unreadable: gt`Run fox --version on this host to check the executable.`,
   };
   const daemonLabel = {
-    running: gt("Running"),
-    stopped: gt("Stopped"),
-    missing: gt("Missing"),
+    running: gt`Running`,
+    stopped: gt`Stopped`,
+    missing: gt`Missing`,
     unavailable,
   };
   const daemonHint = {
     running: null,
-    stopped: gt("Start foxd on this host."),
+    stopped: gt`Start foxd on this host.`,
     missing: install,
     unavailable: retry,
   };
   const { version, daemon, projectIndex, worktreeIndex, claudeMcp, codexMcp, foxDev, codexFoxDev } =
     diagnostics;
   const indexHints = {
-    busy: gt("FoxDB is busy. Wait for indexing to finish and refresh."),
-    "migration-needed": gt(
-      "The FoxDB store needs a migration. Run {command} on this host, then refresh.",
-      { command: "fox index ." },
-    ),
+    busy: gt`FoxDB is busy. Wait for indexing to finish and refresh.`,
+    "migration-needed": gt`The FoxDB store needs a migration. Run ${{ command: "fox index ." }} on this host, then refresh.`,
   };
   const { projectIndexHint, worktreeIndexHint } = diagnostics;
   const rows = [
-    [gt("Fox executable"), version.path ?? gt("Missing"), version.path === null ? install : null],
-    [gt("Fox version"), version.version ?? unavailable, versionHint[version.state]],
-    [gt("Fox daemon"), daemonLabel[daemon], daemonHint[daemon]],
+    [gt`Fox executable`, version.path ?? gt`Missing`, version.path === null ? install : null],
+    [gt`Fox version`, version.version ?? unavailable, versionHint[version.state]],
+    [gt`Fox daemon`, daemonLabel[daemon], daemonHint[daemon]],
     [
-      gt("Project index"),
+      gt`Project index`,
       indexLabel[projectIndex],
       projectIndex === "unindexed"
-        ? gt("Run fox index . in the project root.")
+        ? gt`Run fox index . in the project root.`
         : projectIndex === "unavailable"
           ? projectIndexHint === undefined
             ? retry
@@ -69,37 +68,33 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
           : null,
     ],
     [
-      gt("Current worktree index"),
-      worktreeIndex === null ? gt("No worktree selected") : indexLabel[worktreeIndex],
+      gt`Current worktree index`,
+      worktreeIndex === null ? gt`No worktree selected` : indexLabel[worktreeIndex],
       worktreeIndex === null
-        ? gt("Open Settings from a thread in a worktree.")
+        ? gt`Open Settings from a thread in a worktree.`
         : worktreeIndex === "unindexed"
-          ? gt("Use a FoxDB MCP tool from this worktree to index it.")
+          ? gt`Use a FoxDB MCP tool from this worktree to index it.`
           : worktreeIndex === "unavailable"
             ? worktreeIndexHint === undefined
               ? retry
               : indexHints[worktreeIndexHint]
             : null,
     ],
-    [gt("Claude Code MCP"), mcpLabel[claudeMcp], mcpHint[claudeMcp]],
-    [gt("Codex MCP"), mcpLabel[codexMcp], mcpHint[codexMcp]],
+    [gt`Claude Code MCP`, mcpLabel[claudeMcp], mcpHint[claudeMcp]],
+    [gt`Codex MCP`, mcpLabel[codexMcp], mcpHint[codexMcp]],
     [
-      gt("Claude Code fox-dev plugin"),
-      foxDev === "enabled"
-        ? gt("Enabled")
-        : foxDev === "installed"
-          ? gt("Installed")
-          : gt("Disabled"),
-      foxDev === "disabled" ? gt("Enable fox-dev in Claude Code settings.") : null,
+      gt`Claude Code fox-dev plugin`,
+      foxDev === "enabled" ? gt`Enabled` : foxDev === "installed" ? gt`Installed` : gt`Disabled`,
+      foxDev === "disabled" ? gt`Enable fox-dev in Claude Code settings.` : null,
     ],
     [
-      gt("Codex fox-dev plugin"),
+      gt`Codex fox-dev plugin`,
       codexFoxDev === "installed"
-        ? gt("Installed")
+        ? gt`Installed`
         : codexFoxDev === "disabled"
-          ? gt("Disabled")
-          : gt("Not installed"),
-      codexFoxDev === "installed" ? null : gt("Manage fox-dev in Codex plugin settings."),
+          ? gt`Disabled`
+          : gt`Not installed`,
+      codexFoxDev === "installed" ? null : gt`Manage fox-dev in Codex plugin settings.`,
     ],
   ];
   return (
@@ -146,7 +141,7 @@ export function FoxdbCheckoutDiagnostics({
           {workspaceRoot}
         </SharedTooltipTrigger>
         <Button size="xs" variant="outline" disabled={result.waiting} onClick={refresh}>
-          {gt("Refresh")}
+          {gt`Refresh`}
         </Button>
       </div>
       {diagnostics ? (
@@ -154,8 +149,8 @@ export function FoxdbCheckoutDiagnostics({
       ) : (
         <p className="text-sm text-muted-foreground">
           {result._tag === "Failure"
-            ? gt("Could not load FoxDB diagnostics. Refresh to try again.")
-            : gt("Checking FoxDB on this host…")}
+            ? gt`Could not load FoxDB diagnostics. Refresh to try again.`
+            : gt`Checking FoxDB on this host…`}
         </p>
       )}
     </div>

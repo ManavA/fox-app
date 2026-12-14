@@ -31,8 +31,8 @@ export function CodeGraphPanel(props: CodeGraphPanelProps) {
         type="button"
         variant="ghost"
         size="icon-sm"
-        title={gt("Code graph")}
-        aria-label={gt("Code graph")}
+        title={gt`Code graph`}
+        aria-label={gt`Code graph`}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
@@ -41,9 +41,9 @@ export function CodeGraphPanel(props: CodeGraphPanelProps) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetPopup initialFocus={symbolInput} finalFocus={trigger}>
           <SheetHeader>
-            <SheetTitle>{gt("Code graph")}</SheetTitle>
+            <SheetTitle>{gt`Code graph`}</SheetTitle>
             <SheetDescription>
-              {gt("Find callers or trace the impact of changing a symbol.")}
+              {gt`Find callers or trace the impact of changing a symbol.`}
             </SheetDescription>
           </SheetHeader>
           <CodeGraphSearch
@@ -123,7 +123,7 @@ function CodeGraphSearch({
         }}
       >
         <label className="flex min-w-32 flex-1 flex-col gap-1.5 text-sm">
-          {gt("Symbol")}
+          {gt`Symbol`}
           <Input
             ref={symbolInput}
             value={symbol}
@@ -131,7 +131,7 @@ function CodeGraphSearch({
           />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
-          {gt("Relationship")}
+          {gt`Relationship`}
           <select
             className="h-8.5 rounded-lg border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-7.5"
             value={relation}
@@ -139,19 +139,19 @@ function CodeGraphSearch({
               setRelation(event.target.value === "impact" ? "impact" : "callers")
             }
           >
-            <option value="callers">{gt("Callers")}</option>
-            <option value="impact">{gt("Impact")}</option>
+            <option value="callers">{gt`Callers`}</option>
+            <option value="impact">{gt`Impact`}</option>
           </select>
         </label>
         <Button type="submit" disabled={symbol.trim().length === 0 || query.isPending}>
-          {gt("Search")}
+          {gt`Search`}
         </Button>
       </form>
       {request && (
         <div className="min-h-0 flex-1 overflow-y-auto text-sm">
           {query.isPending ? (
             <p role="status" className="text-muted-foreground">
-              {gt("Searching code graph…")}
+              {gt`Searching code graph…`}
             </p>
           ) : query.error ? (
             <p role="alert" className="text-destructive-foreground">
@@ -161,32 +161,32 @@ function CodeGraphSearch({
             <>
               {result.stale && (
                 <p role="status" className="mb-3 text-warning-foreground">
-                  {gt("The index may be stale.")}
+                  {gt`The index may be stale.`}
                 </p>
               )}
               {(result.incomplete || result.truncated) && (
                 <p role="status" className="mb-3 text-muted-foreground">
-                  {gt("The graph may be incomplete.")}
+                  {gt`The graph may be incomplete.`}
                 </p>
               )}
               {result.status === "unavailable" && (
-                <p role="status">{gt("Fox is unavailable on this environment.")}</p>
+                <p role="status">{gt`Fox is unavailable on this environment.`}</p>
               )}
               {result.status === "unindexed" && (
-                <p role="status">{gt("This workspace needs its own Fox index.")}</p>
+                <p role="status">{gt`This workspace needs its own Fox index.`}</p>
               )}
               {result.status === "ambiguous" && (
                 <p role="status" className="mb-2">
-                  {gt("Use a qualified name to identify the symbol.")}
+                  {gt`Use a qualified name to identify the symbol.`}
                 </p>
               )}
               {result.status === "not-found" && (
                 <p role="status" className="mb-2">
-                  {gt("No matching symbol found.")}
+                  {gt`No matching symbol found.`}
                 </p>
               )}
               {result.status === "ok" && result.edges.length === 0 && (
-                <p role="status">{gt("No relationships found.")}</p>
+                <p role="status">{gt`No relationships found.`}</p>
               )}
               {locations.length > 0 && (
                 <ul className="divide-y divide-border">
@@ -213,10 +213,10 @@ function CodeGraphSearch({
                           {(guessed || confidence !== null) && (
                             <Badge size="sm" variant={certain ? "success" : "warning"}>
                               {guessed
-                                ? gt("Guessed (tree-sitter)")
+                                ? gt`Guessed (tree-sitter)`
                                 : certain
-                                  ? gt("Certain")
-                                  : gt("Likely")}
+                                  ? gt`Certain`
+                                  : gt`Likely`}
                             </Badge>
                           )}
                           <span className="col-span-2 break-all font-mono text-xs text-muted-foreground">
@@ -255,12 +255,12 @@ function CodeGraphSearch({
               }
             }}
           >
-            {gt("Insert in composer")}
+            {gt`Insert in composer`}
           </Button>
         )}
       {insertFailed && (
         <p role="alert" className="text-sm text-warning-foreground">
-          {gt("The composer is not ready")}
+          {gt`The composer is not ready`}
         </p>
       )}
       {!query.isPending && (previousPage !== undefined || nextCursor !== undefined) && (
@@ -276,7 +276,7 @@ function CodeGraphSearch({
               setPreviousPages(previousPages.slice(0, -1));
             }}
           >
-            {gt("Previous page")}
+            {gt`Previous page`}
           </Button>
           <Button
             type="button"
@@ -289,7 +289,7 @@ function CodeGraphSearch({
               setRequest({ ...request, cursor: nextCursor });
             }}
           >
-            {gt("Next page")}
+            {gt`Next page`}
           </Button>
         </div>
       )}

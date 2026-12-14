@@ -70,7 +70,7 @@ export function FoxdbSetup({
         },
       });
       if (created._tag !== "Success") {
-        setError(gt("Could not open this folder. Check the path and try again."));
+        setError(gt`Could not open this folder. Check the path and try again.`);
         return;
       }
       projectId = newId;
@@ -80,7 +80,7 @@ export function FoxdbSetup({
     await waitForProject(ref);
     const indexed = await indexProject({ environmentId, input: { projectId } });
     if (indexed._tag !== "Success") {
-      setError(gt("Could not index this project. Check FoxDB on the project host and try again."));
+      setError(gt`Could not index this project. Check FoxDB on the project host and try again.`);
       return;
     }
     await onOpen(ref);
@@ -94,7 +94,7 @@ export function FoxdbSetup({
     setError(null);
     setIndexing(true);
     void openAndIndex(workspaceRoot)
-      .catch(() => setError(gt("Could not open this project. Try again.")))
+      .catch(() => setError(gt`Could not open this project. Try again.`))
       .finally(() => setIndexing(false));
   };
 
@@ -143,7 +143,7 @@ export function FoxdbSetup({
         <Input
           id={folderId}
           className="min-w-44 flex-1"
-          placeholder={gt("Project folder path")}
+          placeholder={gt`Project folder path`}
           value={folder}
           onChange={(event) => setFolder(event.target.value)}
           disabled={disabled || indexing}

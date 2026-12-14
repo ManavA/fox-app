@@ -4,8 +4,8 @@ Fox is a desktop and web app for coding agents. It runs agents on your project h
 
 - **Code graph.** Open the graph from the chat header to find callers proven by the index and inspect the impact of changing a symbol. The graph labels confidence and links to source files and lines.
 - **Shared memory and handoffs.** Open Project Settings to browse the project's read-only memory feed and handoff board. Filter the results and open individual handoff packets.
-- **Preinstalled fox-dev skills.** Fox bundles the fox-dev plugin for Claude Code. You can opt out in provider settings.
-- **Automatic FoxDB MCP registration.** Fox registers FoxDB for native Claude Code and Codex sessions when it finds `fox` on the project host's PATH or in `$FOXDB_HOME/bin` (defaults to `~/.foxdb/bin`). An explicit MCP configuration named `foxdb` takes precedence.
+- **Bundled fox-dev skills.** Enable the Fox Dev skills for Claude Code in provider settings. Existing Claude-native plugin settings take precedence.
+- **FoxDB MCP setup.** Configure a server named `foxdb` under **Settings → MCP**, or use an existing provider-native FoxDB configuration. The app does not register FoxDB automatically.
 
 **Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
 
@@ -24,7 +24,7 @@ chmod +x Fox-*.AppImage
 sudo apt install ./Fox-*.deb
 ```
 
-Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project. The welcome flow checks for both `fox` and `foxd` in the locations above before indexing your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project. The welcome flow checks for `fox` and `foxd` before indexing your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
 For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
 

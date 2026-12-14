@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
@@ -83,9 +84,9 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
   const mcpState = (native: { foxdb: boolean; foxdbDisabled: boolean }) => {
     if ((projectOverride ?? configured?.enabled) === false) return "disabled" as const;
     if (configured && (projectOverride ?? configured.enabled)) return "configured" as const;
-    if (native.foxdbDisabled) return "disabled" as const;
+    if (isAgentMcpServerOff(settings, "foxdb") || native.foxdbDisabled) return "disabled" as const;
     if (native.foxdb) return "configured" as const;
-    return hasFox ? ("automatic" as const) : ("unavailable" as const);
+    return hasFox ? ("unconfigured" as const) : ("unavailable" as const);
   };
   return {
     claudeMcp: mcpState(claudeNative),
