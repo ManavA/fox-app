@@ -12291,14 +12291,6 @@
   "41c978af6006ea19": "ACP Registry 中的更多智能体",
   "2e2db5059c528f47": "浏览",
   "53d6f3510e1d2505": "导入你的项目",
-  "01c6bbc1f4d6794d": [
-    "T3 Code 可以读取你的 ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 会话历史，以找到你工作过的文件夹及其 git 远程仓库。"
-  ],
   "f38cfff76578bff1": "查找我的项目",
   "1c90379ba4454864": "同时显示这些智能体的用量统计（可能会读取其登录信息以查询限额）",
   "2b05cda909713662": [
@@ -20032,7 +20024,6 @@
   "5d79960ab601b701": "选择快捷键",
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
-  "18600b36873c0a35": "T3 Code 首页",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21962,57 +21953,47 @@
   "f98a3eced4876b0c": "娱乐与生活",
   "99787fcc8906b220": "表情",
   "9f218771174cc38d": "字母图标",
-  "ee8d164144fc4b9d": [
-    "欢迎使用 ",
+  "9a104df0a71d6dd8": [
     {
       "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "122bee4c2138b61b": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
       "v": "v"
     },
     " 可以读取你的 ",
     {
       "i": 2,
-      "k": "_gt_value_2",
       "v": "v"
     },
     " 会话历史，以找到你工作过的文件夹及其 git 远程仓库。"
   ],
-  "ce1e7a7551fdabd0": "代码图谱",
-  "30754e3a82b28c84": "查找符号的调用方，或追踪更改符号的影响。",
-  "cf065140cb05b80d": "符号",
-  "f79e4b7c064dff9b": "关系",
-  "9041c3f519950424": "调用方",
-  "d03b9c7162592814": "影响",
-  "586503f8193e8c86": "正在搜索代码图谱…",
-  "3c84399a029303d4": "索引可能已过期。",
-  "9c3d009663862618": "当前环境无法使用 Fox。",
-  "094f756fd03f8708": "使用限定名称来标识符号。",
-  "d7c5c86a32cde4a6": "未找到匹配的符号。",
-  "e8f0cd7f6fb88910": "未找到相关关系。",
-  "03110a3f717db064": "确定",
-  "3812234f11f87b2e": "可能",
-  "860bee3ca023a670": "推测（tree-sitter）",
-  "adcbf16ba6a01005": "插入到输入框",
-  "48f6bf145b19d1f9": "图谱可能不完整。",
-  "d6c045424a71cb19": "此工作区需要独立的 Fox 索引。",
-  "c504797599ad5763": "Fox 项目视图",
-  "2e2f3c6a94895504": "搜索记忆",
-  "801d6f149951a5a8": "按类型筛选交接",
-  "6d1409add5dfc8aa": "此项目的主机上无法使用 Fox。",
-  "0255258b7551bbf5": "Fox 尚未为此项目建立索引。",
-  "0e106d085f8d28cc": "未找到交接。",
-  "624e74f1a5909a08": "此页未找到交接。",
-  "85fca9492e991a1c": "未找到记忆。",
-  "434731b472b41a00": "未找到交接记录。",
-  "6babde5fc450c75d": "由 {agent} 认领",
-  "7d624da78b0a524b": "上级交接 {handoff}",
+  "3bb1d35ba3e98018": "代码图谱",
+  "ba9c5ceac33f2c22": "查找符号的调用方，或追踪更改符号的影响。",
+  "8fe6d537f1145add": "符号",
+  "6505bce0896f5263": "关系",
+  "f236ee0aa87cb421": "调用方",
+  "1d65da6af56bfd52": "影响",
+  "96d5593d3cf33ada": "正在搜索代码图谱…",
+  "80659b9e798263e8": "索引可能已过期。",
+  "02ebf469b912c371": "当前环境无法使用 Fox。",
+  "dfe85f4c55916909": "使用限定名称来标识符号。",
+  "f2270ea5be3b39ed": "未找到匹配的符号。",
+  "0d3c3321021fa244": "未找到相关关系。",
+  "20c049a3ac7d4688": "确定",
+  "6bcb1513e39aa86c": "可能",
+  "2b86e6dde633e825": "推测（tree-sitter）",
+  "a4c3bdb1ad5dd7bd": "插入到输入框",
+  "d2cabdb2d4b011d2": "图谱可能不完整。",
+  "ed4356c9deccc6b9": "此工作区需要独立的 Fox 索引。",
+  "31f0bd21a6f0d4cb": "Fox 项目视图",
+  "00c70cca91282195": "搜索记忆",
+  "82547f4b80818602": "按类型筛选交接",
+  "29b64052f7c269aa": "此项目的主机上无法使用 Fox。",
+  "0cffc4a5a448bd8f": "Fox 尚未为此项目建立索引。",
+  "be29904fe576891b": "未找到交接。",
+  "9eae71571346e20c": "此页未找到交接。",
+  "2b9d9eb9e77b4c4c": "未找到记忆。",
+  "315f6cb72429f619": "未找到交接记录。",
+  "54f24de1236b53d7": ["由 ", ["agent"], " 认领"],
+  "490f9c607963e7da": ["上级交接 ", ["handoff"]],
   "6cecfc406c7c1f17": "记忆与交接",
   "eba0952029b22fe8": "记忆",
   "aaa1aade17a4049a": "交接看板",
@@ -22027,10 +22008,10 @@
   "26fd2dba1aa7dec3": "问题",
   "d972dfeb16897b6a": "上一页",
   "d109f7bbda29eaab": "下一页",
-  "4067c82c83767ef2": "Could not open this folder. Check the path and try again.",
-  "9773416b234efecd": "Could not index this project. Check FoxDB on the project host and try again.",
-  "91b3ff9a58e18b92": "Could not open this project. Try again.",
-  "f7e1ec3e950f7d92": "Project folder path",
+  "0a23a3b3bc19e150": "Could not open this folder. Check the path and try again.",
+  "0ea4451f53a6c5f7": "Could not index this project. Check FoxDB on the project host and try again.",
+  "73fc000e88b7d810": "Could not open this project. Try again.",
+  "8441abbbc4491cda": "Project folder path",
   "fee286fcedf1986f": "Could not check for FoxDB on this computer.",
   "459e5314025a4245": "Checking for FoxDB…",
   "d61dffb4b0d3a6ca": "Run this command on the computer that hosts your project to install FoxDB.",
@@ -22038,48 +22019,64 @@
   "3eb07d1af1206253": "Project folder path",
   "e196d8c82f13e2bb": "Indexing…",
   "0a47158f895a556a": "Open and index",
-  "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
-  "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
-  "ec52d817ee329efd": "检查调用方",
-  "46c53924fced3639": "查找此工作区中已修改符号的确定调用方，且这些调用方未被修改。",
-  "9c2e457f820911df": "正在检查调用方…",
-  "9d64042346d79471": "无法检查调用方。",
-  "17eb91008de15dd0": "未找到未修改的确定调用方。",
-  "7acc51927bc03b2a": "{caller} 调用 {target}",
-  "4f85a2cb78120d8f": "另外省略了 {count} 个调用方。",
-  "fdd08891f61ea6bc": "请在此主机上安装 fox 和 foxd。",
-  "831692dd3f5591f7": "请检查此主机上的 FoxDB，然后刷新。",
-  "74bbd44afa6c7911": "已编入索引",
-  "d524a5ed047031e2": "未编入索引",
-  "0051edf15d9f5106": "请在 MCP 设置中启用 foxdb。",
-  "7ddd3e31e5e7be99": "请将 fox 更新到支持只读诊断的版本。",
-  "600d6bbc65f33be5": "FoxDB 正忙。请等待索引完成后刷新。",
-  "03053654d0f49081": "FoxDB 存储需要迁移。请在此主机上运行 {command}，然后刷新。",
-  "db12c774157728cb": "请在此主机上运行 fox --version 以检查可执行文件。",
-  "ccbcbf167f63e7fe": "未找到",
-  "3b30526904e17fb2": "请在此主机上启动 foxd。",
-  "5d5297efdaebfd98": "Fox 可执行文件",
-  "83218349b1ced388": "Fox 版本",
-  "c6e5bffa283e7ac1": "Fox 守护进程",
-  "81205f06d57e8c37": "项目索引",
-  "25359057c36bbac9": "请在项目根目录中运行 fox index .。",
-  "5c5b02fd5bb35765": "当前工作树索引",
-  "ca21eddd1b5b758a": "未选择工作树",
-  "784a90f841153f24": "请从工作树中的会话打开设置。",
-  "cae49cbf19db7182": "请在此工作树中使用 FoxDB MCP 工具为其编制索引。",
-  "e7f5b77abb33630d": "Claude Code 的 MCP",
-  "0c3ab476d81de9c0": "Codex 的 MCP",
-  "4c908ee02dc9062f": "Claude Code 的 fox-dev 插件",
-  "9e4bb2b39696e152": "请在 Claude Code 设置中启用 fox-dev。",
-  "4844ad9fd3e3e1f2": "无法加载 FoxDB 诊断信息。请刷新后重试。",
-  "c8140b0c3aec1978": "正在检查此主机上的 FoxDB…",
-  "bcd95b1ac63a8eb6": "FoxDB 诊断",
-  "f84879ada73428c9": "已安装",
-  "bdd0fe02938b49e0": "Codex 的 fox-dev 插件",
-  "84c2f42bf6a1e5d1": "请在 Codex 的插件设置中管理 fox-dev。",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["已撰写 ", ["count"], " 份 T3 反馈"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"] }]],
+  "9887aaef2bdbddaf": "Load the bundled Fox Dev skills when Claude starts a session.",
+  "5f91aac8130e4225": "Fox Dev skills for Claude",
+  "7ac26c661f14bb1a": "fox-dev Claude Code bundled plugin workflow skills",
+  "7c21af7cb8ad1151": "检查调用方",
+  "64a434dd6041e25a": "查找此工作区中已修改符号的确定调用方，且这些调用方未被修改。",
+  "1ecc03cc04925aa8": "正在检查调用方…",
+  "98b62820506b4cc0": "无法检查调用方。",
+  "4ecf5a1714078d8a": "未找到未修改的确定调用方。",
+  "92c05071371ba7ad": [["caller"], " 调用 ", ["target"]],
+  "9e2a9d40f5a7ff08": ["另外省略了 ", ["count"], " 个调用方。"],
+  "ea5bba4c8616930a": "请在此主机上安装 fox 和 foxd。",
+  "777759f7423fb973": "请检查此主机上的 FoxDB，然后刷新。",
+  "16c468b3b7be3589": "已编入索引",
+  "602895fa8be50fe2": "未编入索引",
+  "0b456f305ef59613": "请在 MCP 设置中启用 foxdb。",
+  "93481bb7dd851eb0": "请将 fox 更新到支持只读诊断的版本。",
+  "5862ecc545f72fb3": "FoxDB 正忙。请等待索引完成后刷新。",
+  "76d6197e16025c5f": ["FoxDB 存储需要迁移。请在此主机上运行 ", ["command"], "，然后刷新。"],
+  "48beae2308be0dac": "请在此主机上运行 fox --version 以检查可执行文件。",
+  "e2bb3b43072f2845": "未找到",
+  "e4bc75a3ef403002": "请在此主机上启动 foxd。",
+  "a2466868f8b45f7f": "Fox 可执行文件",
+  "8bfbec5ddd4c974f": "Fox 版本",
+  "2fce05ed13236d02": "Fox 守护进程",
+  "380bcab20a85ffac": "项目索引",
+  "1a3ae29b17bf33e6": "请在项目根目录中运行 fox index .。",
+  "37c0c10363fb27b1": "当前工作树索引",
+  "c606254f9ce94d79": "未选择工作树",
+  "afe574c6b99dadb9": "请从工作树中的会话打开设置。",
+  "d975a0563595cbcb": "请在此工作树中使用 FoxDB MCP 工具为其编制索引。",
+  "62df84b53336d524": "Claude Code 的 MCP",
+  "215c8a0794f6acc3": "Codex 的 MCP",
+  "ac649a521913cc0f": "Claude Code 的 fox-dev 插件",
+  "26b7f26327e85fb6": "请在 Claude Code 设置中启用 fox-dev。",
+  "4d348b55a0fccfc2": "无法加载 FoxDB 诊断信息。请刷新后重试。",
+  "37c31deb83432ab5": "正在检查此主机上的 FoxDB…",
+  "6c4e9fc24973d9ae": "FoxDB 诊断",
+  "693ea2b78c273b2a": "已安装",
+  "71df51cb01c9fcd2": "Codex 的 fox-dev 插件",
+  "f3a9346d8c98f476": "请在 Codex 的插件设置中管理 fox-dev。",
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22094,8 +22091,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["已搜索 T3 工具 ", ["count"], " 次"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["尝试搜索 T3 工具 ", ["count"], " 次"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22109,5 +22122,7 @@
         "stopped": "已停止搜索 T3 工具"
       }
     ]
-  ]
+  ],
+  "e8e47aa47f3ed89f": "未配置",
+  "72f0722902076060": "请在 MCP 设置中配置 FoxDB。"
 }

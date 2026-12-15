@@ -12560,14 +12560,6 @@
   "41c978af6006ea19": "ACP Registry의 에이전트 더 보기",
   "2e2db5059c528f47": "둘러보기",
   "53d6f3510e1d2505": "프로젝트 가져오기",
-  "01c6bbc1f4d6794d": [
-    "T3 Code는 ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 세션 기록을 읽어 작업한 폴더와 해당 git 원격 저장소를 찾을 수 있습니다."
-  ],
   "f38cfff76578bff1": "내 프로젝트 찾기",
   "1c90379ba4454864": "이 에이전트들의 사용량 통계도 표시 (한도 확인을 위해 로그인 정보를 읽을 수 있음)",
   "2b05cda909713662": [
@@ -20382,7 +20374,6 @@
   "5d79960ab601b701": "단축키 선택",
   "2fbd421139ce3c29": "뒤로",
   "c4828c33d09ed09c": "앞으로",
-  "18600b36873c0a35": "T3 Code 홈",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22339,57 +22330,47 @@
   "f98a3eced4876b0c": "취미와 생활",
   "99787fcc8906b220": "이모지",
   "9f218771174cc38d": "모노그램",
-  "ee8d164144fc4b9d": [
+  "9a104df0a71d6dd8": [
     {
       "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "에 오신 것을 환영합니다"
-  ],
-  "122bee4c2138b61b": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
       "v": "v"
     },
     "는 ",
     {
       "i": 2,
-      "k": "_gt_value_2",
       "v": "v"
     },
     " 세션 기록을 읽어 작업한 폴더와 해당 git 원격 저장소를 찾을 수 있습니다."
   ],
-  "ce1e7a7551fdabd0": "코드 그래프",
-  "30754e3a82b28c84": "기호의 호출자를 찾거나 변경이 미치는 영향을 추적합니다.",
-  "cf065140cb05b80d": "기호",
-  "f79e4b7c064dff9b": "관계",
-  "9041c3f519950424": "호출자",
-  "d03b9c7162592814": "영향",
-  "586503f8193e8c86": "코드 그래프 검색 중…",
-  "3c84399a029303d4": "인덱스가 오래되었을 수 있습니다.",
-  "9c3d009663862618": "이 환경에서는 Fox를 사용할 수 없습니다.",
-  "094f756fd03f8708": "정규화된 이름을 사용하여 기호를 지정하세요.",
-  "d7c5c86a32cde4a6": "일치하는 기호가 없습니다.",
-  "e8f0cd7f6fb88910": "관계를 찾을 수 없습니다.",
-  "03110a3f717db064": "확실",
-  "3812234f11f87b2e": "추정",
-  "860bee3ca023a670": "추정 (tree-sitter)",
-  "adcbf16ba6a01005": "입력란에 삽입",
-  "48f6bf145b19d1f9": "그래프가 불완전할 수 있습니다.",
-  "d6c045424a71cb19": "이 작업 공간에는 자체 Fox 인덱스가 필요합니다.",
-  "c504797599ad5763": "Fox 프로젝트 보기",
-  "2e2f3c6a94895504": "메모리 검색",
-  "801d6f149951a5a8": "유형별로 인계 필터링",
-  "6d1409add5dfc8aa": "이 프로젝트의 호스트에서 Fox를 사용할 수 없습니다.",
-  "0255258b7551bbf5": "Fox가 이 프로젝트를 색인하지 않았습니다.",
-  "0e106d085f8d28cc": "인계를 찾을 수 없습니다.",
-  "624e74f1a5909a08": "이 페이지에서 인계를 찾을 수 없습니다.",
-  "85fca9492e991a1c": "메모리를 찾을 수 없습니다.",
-  "434731b472b41a00": "인계를 찾을 수 없습니다.",
-  "6babde5fc450c75d": "담당자: {agent}",
-  "7d624da78b0a524b": "상위 인계 {handoff}",
+  "3bb1d35ba3e98018": "코드 그래프",
+  "ba9c5ceac33f2c22": "기호의 호출자를 찾거나 변경이 미치는 영향을 추적합니다.",
+  "8fe6d537f1145add": "기호",
+  "6505bce0896f5263": "관계",
+  "f236ee0aa87cb421": "호출자",
+  "1d65da6af56bfd52": "영향",
+  "96d5593d3cf33ada": "코드 그래프 검색 중…",
+  "80659b9e798263e8": "인덱스가 오래되었을 수 있습니다.",
+  "02ebf469b912c371": "이 환경에서는 Fox를 사용할 수 없습니다.",
+  "dfe85f4c55916909": "정규화된 이름을 사용하여 기호를 지정하세요.",
+  "f2270ea5be3b39ed": "일치하는 기호가 없습니다.",
+  "0d3c3321021fa244": "관계를 찾을 수 없습니다.",
+  "20c049a3ac7d4688": "확실",
+  "6bcb1513e39aa86c": "추정",
+  "2b86e6dde633e825": "추정 (tree-sitter)",
+  "a4c3bdb1ad5dd7bd": "입력란에 삽입",
+  "d2cabdb2d4b011d2": "그래프가 불완전할 수 있습니다.",
+  "ed4356c9deccc6b9": "이 작업 공간에는 자체 Fox 인덱스가 필요합니다.",
+  "31f0bd21a6f0d4cb": "Fox 프로젝트 보기",
+  "00c70cca91282195": "메모리 검색",
+  "82547f4b80818602": "유형별로 인계 필터링",
+  "29b64052f7c269aa": "이 프로젝트의 호스트에서 Fox를 사용할 수 없습니다.",
+  "0cffc4a5a448bd8f": "Fox가 이 프로젝트를 색인하지 않았습니다.",
+  "be29904fe576891b": "인계를 찾을 수 없습니다.",
+  "9eae71571346e20c": "이 페이지에서 인계를 찾을 수 없습니다.",
+  "2b9d9eb9e77b4c4c": "메모리를 찾을 수 없습니다.",
+  "315f6cb72429f619": "인계를 찾을 수 없습니다.",
+  "54f24de1236b53d7": ["담당자: ", ["agent"]],
+  "490f9c607963e7da": ["상위 인계 ", ["handoff"]],
   "6cecfc406c7c1f17": "메모리 및 인계",
   "eba0952029b22fe8": "메모리",
   "aaa1aade17a4049a": "인계 보드",
@@ -22404,10 +22385,10 @@
   "26fd2dba1aa7dec3": "질문",
   "d972dfeb16897b6a": "이전 페이지",
   "d109f7bbda29eaab": "다음 페이지",
-  "4067c82c83767ef2": "Could not open this folder. Check the path and try again.",
-  "9773416b234efecd": "Could not index this project. Check FoxDB on the project host and try again.",
-  "91b3ff9a58e18b92": "Could not open this project. Try again.",
-  "f7e1ec3e950f7d92": "Project folder path",
+  "0a23a3b3bc19e150": "Could not open this folder. Check the path and try again.",
+  "0ea4451f53a6c5f7": "Could not index this project. Check FoxDB on the project host and try again.",
+  "73fc000e88b7d810": "Could not open this project. Try again.",
+  "8441abbbc4491cda": "Project folder path",
   "fee286fcedf1986f": "Could not check for FoxDB on this computer.",
   "459e5314025a4245": "Checking for FoxDB…",
   "d61dffb4b0d3a6ca": "Run this command on the computer that hosts your project to install FoxDB.",
@@ -22415,48 +22396,68 @@
   "3eb07d1af1206253": "Project folder path",
   "e196d8c82f13e2bb": "Indexing…",
   "0a47158f895a556a": "Open and index",
-  "0b87fbce1314ad72": "Load the bundled Fox Dev skills when Claude starts a session.",
-  "64956f3ad061b79f": "Fox Dev skills for Claude",
-  "872389f3d63adb46": "fox-dev Claude Code bundled plugin workflow skills",
-  "ec52d817ee329efd": "호출자 확인",
-  "46c53924fced3639": "이 작업 공간에서 변경된 심볼을 호출하는 것으로 확인되었지만 수정되지 않은 호출자를 찾습니다.",
-  "9c2e457f820911df": "호출자 확인 중…",
-  "9d64042346d79471": "호출자를 확인할 수 없습니다.",
-  "17eb91008de15dd0": "수정되지 않은 확실한 호출자를 찾지 못했습니다.",
-  "7acc51927bc03b2a": "{caller}에서 {target} 호출",
-  "4f85a2cb78120d8f": "다른 호출자 {count}개가 생략되었습니다.",
-  "fdd08891f61ea6bc": "이 호스트에 fox와 foxd를 설치하세요.",
-  "831692dd3f5591f7": "이 호스트의 FoxDB를 확인한 후 새로고침하세요.",
-  "74bbd44afa6c7911": "인덱싱됨",
-  "d524a5ed047031e2": "인덱싱되지 않음",
-  "0051edf15d9f5106": "MCP 설정에서 foxdb를 활성화하세요.",
-  "7ddd3e31e5e7be99": "읽기 전용 진단을 지원하는 버전으로 fox를 업데이트하세요.",
-  "600d6bbc65f33be5": "FoxDB가 작업 중입니다. 인덱싱이 끝난 뒤 새로고침하세요.",
-  "03053654d0f49081": "FoxDB 저장소를 마이그레이션해야 합니다. 이 호스트에서 {command} 명령을 실행한 뒤 새로고침하세요.",
-  "db12c774157728cb": "이 호스트에서 fox --version을 실행하여 실행 파일을 확인하세요.",
-  "ccbcbf167f63e7fe": "찾을 수 없음",
-  "3b30526904e17fb2": "이 호스트에서 foxd를 시작하세요.",
-  "5d5297efdaebfd98": "Fox 실행 파일",
-  "83218349b1ced388": "Fox 버전",
-  "c6e5bffa283e7ac1": "Fox 데몬",
-  "81205f06d57e8c37": "프로젝트 인덱스",
-  "25359057c36bbac9": "프로젝트 루트에서 fox index . 명령을 실행하세요.",
-  "5c5b02fd5bb35765": "현재 작업 트리 인덱스",
-  "ca21eddd1b5b758a": "선택된 작업 트리 없음",
-  "784a90f841153f24": "작업 트리의 스레드에서 설정을 여세요.",
-  "cae49cbf19db7182": "이 작업 트리에서 FoxDB MCP 도구를 사용해 인덱싱하세요.",
-  "e7f5b77abb33630d": "Claude Code의 MCP",
-  "0c3ab476d81de9c0": "Codex의 MCP",
-  "4c908ee02dc9062f": "Claude Code의 fox-dev 플러그인",
-  "9e4bb2b39696e152": "Claude Code 설정에서 fox-dev를 활성화하세요.",
-  "4844ad9fd3e3e1f2": "FoxDB 진단 정보를 불러올 수 없습니다. 새로고침하여 다시 시도하세요.",
-  "c8140b0c3aec1978": "이 호스트에서 FoxDB 확인 중…",
-  "bcd95b1ac63a8eb6": "FoxDB 진단",
-  "f84879ada73428c9": "설치됨",
-  "bdd0fe02938b49e0": "Codex의 fox-dev 플러그인",
-  "84c2f42bf6a1e5d1": "Codex 플러그인 설정에서 fox-dev를 관리하세요.",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
+  "9887aaef2bdbddaf": "Load the bundled Fox Dev skills when Claude starts a session.",
+  "5f91aac8130e4225": "Fox Dev skills for Claude",
+  "7ac26c661f14bb1a": "fox-dev Claude Code bundled plugin workflow skills",
+  "7c21af7cb8ad1151": "호출자 확인",
+  "64a434dd6041e25a": "이 작업 공간에서 변경된 심볼을 호출하는 것으로 확인되었지만 수정되지 않은 호출자를 찾습니다.",
+  "1ecc03cc04925aa8": "호출자 확인 중…",
+  "98b62820506b4cc0": "호출자를 확인할 수 없습니다.",
+  "4ecf5a1714078d8a": "수정되지 않은 확실한 호출자를 찾지 못했습니다.",
+  "92c05071371ba7ad": [["caller"], "에서 ", ["target"], " 호출"],
+  "9e2a9d40f5a7ff08": ["다른 호출자 ", ["count"], "개가 생략되었습니다."],
+  "ea5bba4c8616930a": "이 호스트에 fox와 foxd를 설치하세요.",
+  "777759f7423fb973": "이 호스트의 FoxDB를 확인한 후 새로고침하세요.",
+  "16c468b3b7be3589": "인덱싱됨",
+  "602895fa8be50fe2": "인덱싱되지 않음",
+  "0b456f305ef59613": "MCP 설정에서 foxdb를 활성화하세요.",
+  "93481bb7dd851eb0": "읽기 전용 진단을 지원하는 버전으로 fox를 업데이트하세요.",
+  "5862ecc545f72fb3": "FoxDB가 작업 중입니다. 인덱싱이 끝난 뒤 새로고침하세요.",
+  "76d6197e16025c5f": [
+    "FoxDB 저장소를 마이그레이션해야 합니다. 이 호스트에서 ",
+    ["command"],
+    " 명령을 실행한 뒤 새로고침하세요."
+  ],
+  "48beae2308be0dac": "이 호스트에서 fox --version을 실행하여 실행 파일을 확인하세요.",
+  "e2bb3b43072f2845": "찾을 수 없음",
+  "e4bc75a3ef403002": "이 호스트에서 foxd를 시작하세요.",
+  "a2466868f8b45f7f": "Fox 실행 파일",
+  "8bfbec5ddd4c974f": "Fox 버전",
+  "2fce05ed13236d02": "Fox 데몬",
+  "380bcab20a85ffac": "프로젝트 인덱스",
+  "1a3ae29b17bf33e6": "프로젝트 루트에서 fox index . 명령을 실행하세요.",
+  "37c0c10363fb27b1": "현재 작업 트리 인덱스",
+  "c606254f9ce94d79": "선택된 작업 트리 없음",
+  "afe574c6b99dadb9": "작업 트리의 스레드에서 설정을 여세요.",
+  "d975a0563595cbcb": "이 작업 트리에서 FoxDB MCP 도구를 사용해 인덱싱하세요.",
+  "62df84b53336d524": "Claude Code의 MCP",
+  "215c8a0794f6acc3": "Codex의 MCP",
+  "ac649a521913cc0f": "Claude Code의 fox-dev 플러그인",
+  "26b7f26327e85fb6": "Claude Code 설정에서 fox-dev를 활성화하세요.",
+  "4d348b55a0fccfc2": "FoxDB 진단 정보를 불러올 수 없습니다. 새로고침하여 다시 시도하세요.",
+  "37c31deb83432ab5": "이 호스트에서 FoxDB 확인 중…",
+  "6c4e9fc24973d9ae": "FoxDB 진단",
+  "693ea2b78c273b2a": "설치됨",
+  "71df51cb01c9fcd2": "Codex의 fox-dev 플러그인",
+  "f3a9346d8c98f476": "Codex 플러그인 설정에서 fox-dev를 관리하세요.",
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22471,8 +22472,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22486,5 +22503,7 @@
         "stopped": "T3 도구 검색 중지됨"
       }
     ]
-  ]
+  ],
+  "e8e47aa47f3ed89f": "설정되지 않음",
+  "72f0722902076060": "MCP 설정에서 FoxDB를 구성하세요."
 }
