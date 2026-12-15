@@ -1,6 +1,6 @@
 ---
 name: write-for-agents
-description: Writing skills, CLAUDE.md/AGENTS.md and agent briefs that agents follow. Use when creating or editing any of these, or a subagent prompt, even for a one-line change.
+description: Write or edit skills, AGENTS.md, CLAUDE.md and subagent briefs.
 ---
 
 # Write for agents
@@ -8,6 +8,8 @@ description: Writing skills, CLAUDE.md/AGENTS.md and agent briefs that agents fo
 The same levers apply to a skill, a CLAUDE.md or AGENTS.md, and a subagent brief: the goal is that the agent takes the same **process** every run.
 
 ## Pointers and the two loads
+
+Read known files directly. When a name matches several symbols or doc sections, use `fox_find q=<name>` to narrow the matches and verify the intended target in source.
 
 A **context pointer** is a line in context that names out-of-context material and the condition for reaching it. A skill description is one; a CLAUDE.md line naming a doc is another. The pointer's wording, not its target, decides when the agent reaches it.
 
@@ -24,7 +26,7 @@ A **context pointer** is a line in context that names out-of-context material an
 
 ## Body structure
 
-- **Steps** (ordered actions) and **reference** (rules, facts) can mix. Put what every branch needs in the file; push what only some branches need into a sibling file behind a pointer (**progressive disclosure**). Aim for under about 120 lines.
+- **Steps** (ordered actions) and **reference** (rules, facts) can mix. Put what every branch needs in the file; push what only some branches need into a sibling file behind a pointer (**progressive disclosure**). Aim for under about 120 lines. superpowers 7.0.1 reports that after a compaction Claude Code re-attaches an invoked skill cut off at 20,000 characters, so a rule past that point is gone for the rest of the session. Keep SKILL.md well under it, and put caps and limits a long run depends on in a sibling file the step re-reads from disk.
 - **Co-locate**: a concept's definition, rules and caveats under one heading.
 - Every step ends on a **completion criterion** that is checkable and demanding ("every caller accounted for", not "check callers"). Vague bounds invite premature completion.
 - Add a **common rationalizations** table for the excuses the agent will reach for, each with a one-line reality.
@@ -43,6 +45,8 @@ A **context pointer** is a line in context that names out-of-context material an
 
 A brief is the subagent's only context. State the goal, what is already ruled out, pointers to files and docs (not pasted dumps), a narrow scope, and the exact shape and length of what to return. Give reviewers the code, never your conclusion.
 
+A skill that dispatches a subagent says to start it with a fresh context window; some harnesses (Codex) fork the parent conversation by default.
+
 ## Test it
 
 Write it test-first, like code: before editing, run the target prompt without the change and watch the agent fail in the way you want to fix. After editing, run it again. Keep **must-fire** and **must-not-fire** prompt pairs for each skill; see [evals.md](evals.md).
@@ -51,11 +55,11 @@ Done when the must-fire prompts trigger it, the must-not-fire prompts do not, an
 
 ## Common rationalizations
 
-| Thought | Reality |
-|---|---|
-| "One more line in CLAUDE.md is free." | It is paid every turn. Point at a file instead. |
-| "I'll add NEVER in capitals." | State the target behaviour; reserve prohibitions for guardrails. |
-| "It's obvious it will fire." | Run the must-fire prompt. |
+| Thought                               | Reality                                                          |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| "One more line in CLAUDE.md is free." | It is paid every turn. Point at a file instead.                  |
+| "I'll add NEVER in capitals."         | State the target behaviour; reserve prohibitions for guardrails. |
+| "It's obvious it will fire."          | Run the must-fire prompt.                                        |
 
 Anthropic's skill-authoring guidance: https://code.claude.com/docs/en/skills
 

@@ -1,6 +1,6 @@
 ---
 name: design
-description: Deep-module design vocabulary and checks. Use when deciding an interface, where a seam goes, how to make code testable, or when recording an ADR or glossary term, even when the structure question comes up mid-task.
+description: Design module interfaces, seams and testability. Record ADRs or glossary terms.
 ---
 
 # Design
@@ -39,14 +39,14 @@ When the interface shape is genuinely open and the module has real leverage, pro
 
 ## Finding deepening opportunities
 
-Scope first. Look where the code changed recently (`git log --oneline`, hot files) or where the user points; a read-only subagent can walk it. Note friction: one concept spread across many small modules, shallow wrappers, tests that mock internals, the same change touching many files, code that is hard to test through its current interface.
+Scope first. Look where the code changed recently (`git log --oneline`, hot files) or where the user points; a read-only subagent with a fresh context window can walk it. Note friction: one concept spread across many small modules, shallow wrappers, tests that mock internals, the same change touching many files, code that is hard to test through its current interface.
 
 Present each candidate as: files, problem, proposed deepening (in plain words, no interface yet), benefits in terms of locality, leverage and tests, and a strength (strong, worth exploring, speculative). End with the one you would do first. Raise a candidate that contradicts an ADR only when the friction is real enough to reopen it, and say so. Let the user pick, then grill the chosen one with `fox-dev:shape`. If the user rejects a candidate for a reason a future review would need, offer an ADR so it is not suggested again.
 
 ## Recording decisions
 
-- **ADR** only when all three hold: hard to reverse, surprising to a reader without the context, and the result of a real trade-off between alternatives. Follow the repo's existing ADR convention; else `docs/adr/NNNN-<slug>.md` with Status, Context, Decision, Alternatives considered, Consequences. ADRs are append-only; supersede rather than edit.
-- **Glossary term** when a word is ambiguous or overloaded in the domain. Add it to the repo's `GLOSSARY.md` if one exists; create one only when the user wants it. A glossary holds meanings only: no implementation detail, no decisions.
+- **ADR** only when all three hold: hard to reverse, surprising to a reader without the context, and the result of a real trade-off between alternatives. Follow the repo's existing ADR convention; else `docs/adr/NNNN-<slug>.md` with Status, Context, Decision, Alternatives considered, Consequences. ADRs are append-only; supersede rather than edit. The superseding ADR lists the old approach under Alternatives considered with why it was dropped, and the old ADR's Status names its successor.
+- **Glossary term** when a word is ambiguous or overloaded in the domain. Add it to the repo's `GLOSSARY.md` if one exists; create one only when the user wants it. A glossary holds meanings only: no implementation detail, no decisions. When a definition mentions another glossary term, bold it and let the sentence say how the two relate.
 - Read existing ADRs and glossary before proposing a design, and do not re-open a recorded decision without saying so.
 
 ## Sharpening the domain language
@@ -61,15 +61,18 @@ When the conversation is about what the domain's words mean, work the model acti
 
 ## Common rationalizations
 
-| Thought | Reality |
-|---|---|
-| "An interface now keeps it flexible." | One adapter is indirection. Wait for the second. |
-| "Many small functions are cleaner." | Small and shallow moves complexity into every caller. Run the deletion test. |
-| "I'll test the private helper directly." | Test through the interface, or the interface is wrong. |
+| Thought                                  | Reality                                                                      |
+| ---------------------------------------- | ---------------------------------------------------------------------------- |
+| "An interface now keeps it flexible."    | One adapter is indirection. Wait for the second.                             |
+| "Many small functions are cleaner."      | Small and shallow moves complexity into every caller. Run the deletion test. |
+| "I'll test the private helper directly." | Test through the interface, or the interface is wrong.                       |
 
-## With fox-db (when the `fox_*` tools are listed)
+## With fox-db
 
-- `fox_graph target=<symbol> rel=callers` and `rel=impact` measure a module's leverage and which callers a seam change touches.
-- `fox_read target=<path>` gives declaration outlines; `fox_find kind=doc q=adr` finds recorded decisions.
+Read the current module and its tests first. Skip Fox for a local decision.
+When comparing changes to a shared interface, use `fox_graph target=<symbol> rel=callers`
+to identify consumers across modules. Use `rel=impact` only if changes could
+propagate through those consumers. Verify the important edges in source.
+If the index misses a dynamic call, trace it from the registration site.
 
-Derived from: mattpocock-skills codebase-design, improve-codebase-architecture, domain-modeling; agent-skills api-and-interface-design, documentation-and-adrs (MIT, see NOTICE.md).
+Derived from: mattpocock-skills codebase-design, improve-codebase-architecture, domain-modeling; superpowers writing-plans (file structure); agent-skills api-and-interface-design, documentation-and-adrs (MIT, see NOTICE.md).

@@ -21,7 +21,7 @@ Write tests at the deepened interface, assert on observable outcomes, then delet
 ## Design it twice (recipe)
 
 1. **Frame the problem** for the user: constraints any interface must satisfy, the dependencies and their categories, and a rough sketch that makes the constraints concrete (not a proposal). Show it and move on; the user reads while the next step runs.
-2. **Dispatch 3 or more read-only subagents in parallel**, each with the same technical brief (paths, coupling, dependency categories, the vocabulary in SKILL.md and the project's glossary) and a different design goal:
+2. **Dispatch 3 or more read-only subagents in parallel**, each with a fresh context window and the same technical brief (paths, coupling, dependency categories, the vocabulary in SKILL.md and the project's glossary) and a different design goal:
    - minimise the interface: 1 to 3 entry points, maximum leverage each;
    - maximise flexibility and extension;
    - make the most common caller trivial;

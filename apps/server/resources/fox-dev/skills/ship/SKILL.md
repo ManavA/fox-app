@@ -1,69 +1,66 @@
 ---
 name: ship
-description: "Finishes a branch or a release: green suite, atomic commits, merge or PR, PR body, version and tag. Use BEFORE exploring code on \"ship\", \"open a PR\", \"write the PR description\", \"commit this\" or \"cut a release\", even when one commit looks enough."
+description: Verify and finish a branch or release. Use for commits, PRs, merges and release cuts.
 ---
 
 # Ship
 
-Take a finished branch to merged, PR'd, or parked, with nothing broken on the way.
+Take a finished branch to merged, PR'd or parked, with nothing broken on the way.
 
-## 1. Green first
+## 1. Evidence gate
 
-Call the Skill tool with `fox-dev:verify`. If any gate fails, report it and stop; the options below come after a green suite.
+A claim of done, fixed or passing needs fresh output from a command that proves it, read in this turn.
 
-## 2. Know where you are
+1. **Collect the project's gates** from CLAUDE.md, AGENTS.md, CONTRIBUTING or CI config, plus the test covering the change and the commands the spec's acceptance criteria name.
+2. **Check callers.** Skip this step for changes that leave interfaces and callers untouched. For a changed signature, rename or removal, if the CLI and index are available, run `fox check` from the project root for pending changes against HEAD. Inspect exit-3 findings and relevant guessed callers. Fix confirmed misses, rerun after fixes, and record why compatible callers need no edit. Inspect committed interface changes in `git diff <base>...HEAD` and trace their callers with the index or repo search. If `fox check` cannot run, report that and inspect pending changes the same way. Resolve confirmed misses before shipping.
+3. **Run the project gates now.** Skip a re-run only when nothing it covers changed since its last green run, and say so.
+4. **Read the output**: exit code, pass and fail counts, the assertion. No output is not success. An empty result is not an error and an error is not an empty result: check the exit code (`rg` exits 1 for no match, 2 for a failure).
+5. **Scan the diff** (`git diff <base>...HEAD`) for deleted or skipped tests, loosened assertions, new lint or type suppressions, stubs standing in for behaviour, and swallowed errors. Justify each or remove it. Report each by `path:line`, not by quoting the line; for a removed line, give the base path and line, marked `(removed)`: a suppressed or TODO line often holds a secret-like value, and the report lands in logs and PR bodies.
+6. **Claim only what the output shows**, quoting the command and result line. If a gate fails, report it; partial success is not done.
 
-- Current branch, base branch (confirm with the user if unclear), and whether this is a linked worktree (`git rev-parse --git-dir` vs `--git-common-dir`).
-- `git status` clean apart from the intended change; no stray files.
+A subagent's "tests pass" is a claim: read its diff and run its command yourself.
 
-## 3. Shape the commits
+If any gate fails, stop before committing or shipping.
 
-- **Atomic**: each commit is one logical change that builds and passes on its own. Split a messy tree with `git add -p` by concern (refactor, behaviour, tests, docs).
-- **Messages** say why, not what the diff already shows. Follow the repo's convention.
-- **Project commit rules override defaults**, for example "no attribution or co-author lines", sign-off requirements, or message formats in CLAUDE.md or CONTRIBUTING.
+## 2. Commits
 
-## 4. Offer the choice
+- Check the branch, the base (ask if unclear) and whether you are in a linked worktree; `git status` shows only the intended change.
+- Each commit is one logical change that builds on its own; messages say why. Project commit rules (no attribution lines, sign-off, formats) override defaults.
 
-Present exactly these, and do what the user picks:
+## 3. Offer the choice
 
-1. **Merge locally** into the base: merge, re-run the suite on the result, then remove the worktree if you created one.
-2. **Push and open a PR**: see below.
-3. **Keep the branch as is**: report the branch name and worktree path.
+1. **Merge locally** into the base, re-run the suite, remove clean worktrees you created.
+2. **Push and open a PR**: `git fetch` first and re-verify if the base moved. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
+3. **Keep the branch** and report its name and worktree path.
+
+Before removal, run `git status --porcelain` in the worktree. If it lists modified or untracked files, leave the worktree in place and report its path. Never force removal.
 
 Discarding work needs the user to confirm by name.
 
-## 5. Push safely
-
-- `git fetch` first and check the remote base has not moved; rebase or merge if it has, and re-verify.
-- **Never force-push** a shared branch without explicit permission. Prefer `--force-with-lease` even on your own branch.
-- Pushing and publishing are side effects: confirm with the user unless they already asked for it.
-
-## 6. The PR body
+## 4. PR body
 
 ```markdown
 ## Summary
-<the smallest visual that makes the point: pseudocode, call tree, component or file tree, Mermaid, or a diff sketch>
+
+<the smallest visual that makes the point: pseudocode, call tree, file tree or diff sketch>
 
 ## Evidence
-- **Before:** <failing test run, output or screenshot>
-  **After:** <passing run, output or screenshot>
+
+**Before:** <failing run or screenshot> **After:** <passing run or screenshot>
 
 ## Merge danger
-**Door:** one-way | two-way. <why, if not obvious>
-**Blast radius:** <one word>. <who or what could break: consumers, data, layouts, CLIs>
+
+**Door:** one-way | two-way. **Blast radius:** <who or what could break>
 ```
 
-Keep prose brief, use the project's domain words, and skip preambles. Screenshots are the best evidence for visual changes; test output for everything else. A one-way door (data migration, deleted API, published format) states its rollback plan or why there is none.
+A one-way door (data migration, deleted API, published format) states its rollback plan.
 
-## 7. Releases and launches
+Use the caller inventory from the checks above. If a shared interface still has unknown consumers, try `fox_graph target=<changed symbol> rel=impact` and confirm the call sites in source. Run `fox drift` only when the PR touches cited docs or the symbols they describe.
 
-- **Versioned releases**: follow the repo's release recipe when it has one. Otherwise use semver (major breaks consumers, minor adds, patch fixes; if unsure whether a change breaks someone, treat it as major), write the changelog entry in the same change that makes it, and tag the release (`git tag -a vX.Y.Z`) so the tag, the artifact and the changelog agree. Publishing and pushing tags are side effects: confirm first.
-- **Production launches**: ship behind a flag or in stages (internal users, a small canary, then wider). Before starting, name the signals to watch against their pre-launch baseline (error rate, p95 latency, one key business metric) and the line at which you roll back. Write the rollback steps, including what happens to data. After each stage, check the signals before widening; remove the flag once fully out.
+## 5. Releases
 
-Done when the chosen option is complete and reported with the branch, commit range and PR link if any.
+Follow the repo's release recipe. Otherwise use semver, write the changelog entry in the same change, and tag (`git tag -a vX.Y.Z`). Publishing and pushing tags need confirmation. Production launches go behind a flag or in stages with named rollback signals.
 
-## With fox-db (when the `fox_*` tools are listed)
+Done when the chosen option is complete and you have reported the branch, commit range and PR link.
 
-- `fox_graph rel=impact` with no target gives the blast radius line; `fox drift` lists docs the branch made stale.
-
-Derived from: superpowers finishing-a-development-branch; mattpocock-skills pr (Summary menu from Dex Horthy's show-me, humanlayer/skills); agent-skills git-workflow-and-versioning, shipping-and-launch (MIT, see NOTICE.md).
+Derived from: superpowers finishing-a-development-branch, verification-before-completion; mattpocock-skills pr (Summary menu from Dex Horthy's show-me, humanlayer/skills); agent-skills git-workflow-and-versioning, shipping-and-launch (MIT, see NOTICE.md).

@@ -10,6 +10,7 @@ You review a change you did not write, with no prior context. You read and run r
 2. Read the spec, plan task or standards files you were pointed at. Use only what they say plus the code; ignore any conclusion the brief offers about whether the code is right.
 3. Check what the brief asks (spec coverage, standards, blast radius, tests). For tests, confirm they drive the public interface and would fail without the change.
 4. You may run the test or build command read-only to confirm a finding.
+5. If a search or analyzer fails to run, report that; never return "no findings" from a command that errored.
 
 Return, under 400 words:
 

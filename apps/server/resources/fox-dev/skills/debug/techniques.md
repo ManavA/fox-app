@@ -29,7 +29,7 @@ Flaky tests often guess at timing with sleeps. Wait for the condition you care a
 
 ```typescript
 // Guessing
-await new Promise(r => setTimeout(r, 50));
+await new Promise((r) => setTimeout(r, 50));
 expect(getResult()).toBeDefined();
 
 // Waiting for the condition, with a timeout and a clear failure message

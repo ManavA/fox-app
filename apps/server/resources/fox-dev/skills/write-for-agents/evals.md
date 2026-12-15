@@ -14,6 +14,8 @@ evals/plugin/<skill>-stays-quiet/prompt.md
 evals/plugin/<skill>-stays-quiet/graders/skill-not-fired.md
 ```
 
+Keep eval prompts, pressure scenarios and authoring logs outside the skill directory. Every file beside SKILL.md installs with it, and an agent that greps there mid-task can read a scenario prompt as a live instruction.
+
 `prompt.md` has frontmatter (`description`, `expected_outcome`, `max_turns`, `allowed_tools`) and the user prompt as its body. Graders:
 
 ```markdown

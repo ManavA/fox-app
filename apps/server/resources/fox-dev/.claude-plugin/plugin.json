@@ -1,7 +1,7 @@
 {
   "name": "fox-dev",
-  "version": "0.1.1",
-  "description": "One small development-loop skill pack for Claude Code: shape, design, plan, build test-first, swarm, debug, review, verify, ship, handoff, retro, research, write-for-agents, ui and prose. Pairs with foxdb.",
+  "version": "0.3.3",
+  "description": "Development workflow skills for shaping, planning, building, reviewing and shipping changes. Pairs with fox-db.",
   "author": {
     "name": "ManavA",
     "url": "https://github.com/ManavA"
@@ -9,6 +9,6 @@
   "homepage": "https://github.com/ManavA/fox-dev",
   "repository": "https://github.com/ManavA/fox-dev",
   "license": "MIT",
-  "keywords": ["skills", "workflow", "tdd", "code-review", "planning", "debugging", "frontend", "writing", "foxdb"],
+  "keywords": ["skills", "workflow", "tdd", "code-review", "planning", "debugging", "foxdb"],
   "icon": "./assets/icon.png"
 }

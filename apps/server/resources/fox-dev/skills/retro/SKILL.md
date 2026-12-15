@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Run a retrospective on a coding session and propose changes to the agent's environment (checks, standards, CLAUDE.md, tooling).
+description: Review a coding session and propose changes to checks, standards or tooling.
 argument-hint: "Which session? (default: this one)"
 disable-model-invocation: true
 ---
@@ -32,8 +32,11 @@ List the candidates most severe first. For each: what happened (with the evidenc
 
 Done when every slow, wrong or stuck moment from step 1 has a candidate or a stated reason for none, and the user has the ranked list.
 
-## With fox-db (when the `fox_*` tools are listed)
+## With fox-db
 
-- `fox_find kind=memory q=<topic>` (memory notes and past sessions) and `fox_memory op=recall kind=failed` find the session and the approaches that failed in it.
+Start with the session transcript, diff and test output. Skip Fox when these
+explain what happened. If a failure may have occurred in earlier sessions,
+try `fox_memory op=recall kind=failed q=<symptom>` once. Verify the match
+against the same component and revision before attributing a cause.
 
 Derived from: mattpocock-skills retro (MIT, see NOTICE.md).
