@@ -23457,7 +23457,16 @@
   "98b62820506b4cc0": "Det gick inte att kontrollera anropen.",
   "4ecf5a1714078d8a": "Inga oförändrade, bekräftade anrop hittades.",
   "92c05071371ba7ad": [["caller"], " anropar ", ["target"]],
-  "9e2a9d40f5a7ff08": ["Ytterligare anrop visas inte (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ytterligare anrop visas inte."],
+        "other": [["count"], " ytterligare anrop visas inte."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Installera fox och foxd på den här värden.",
   "777759f7423fb973": "Kontrollera FoxDB på den här värden och uppdatera vyn.",
   "16c468b3b7be3589": "Indexerad",

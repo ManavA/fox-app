@@ -23728,7 +23728,16 @@
   "98b62820506b4cc0": "Impossible de vérifier les appels.",
   "4ecf5a1714078d8a": "Aucun appel confirmé et inchangé trouvé.",
   "92c05071371ba7ad": [["caller"], " appelle ", ["target"]],
-  "9e2a9d40f5a7ff08": ["Autres appels masqués (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre appel masqué."],
+        "other": [["count"], " autres appels masqués."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Installez fox et foxd sur cet hôte.",
   "777759f7423fb973": "Vérifiez FoxDB sur cet hôte, puis actualisez la vue.",
   "16c468b3b7be3589": "Indexé",

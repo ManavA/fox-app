@@ -23316,7 +23316,16 @@
   "98b62820506b4cc0": "Could not check callers.",
   "4ecf5a1714078d8a": "No untouched certain callers found.",
   "92c05071371ba7ad": [["caller"], " calls ", ["target"]],
-  "9e2a9d40f5a7ff08": [["count"], " more callers omitted."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more caller omitted."],
+        "other": [["count"], " more callers omitted."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Install fox and foxd on this host.",
   "777759f7423fb973": "Check FoxDB on this host and refresh.",
   "16c468b3b7be3589": "Indexed",

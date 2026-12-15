@@ -25291,7 +25291,18 @@
   "98b62820506b4cc0": "Nie udało się sprawdzić wywołań.",
   "4ecf5a1714078d8a": "Nie znaleziono niezmienionych, potwierdzonych wywołań.",
   "92c05071371ba7ad": [["caller"], " wywołuje ", ["target"]],
-  "9e2a9d40f5a7ff08": ["Pominięte dodatkowe wywołania (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pominięto jeszcze ", ["count"], " wywołanie."],
+        "few": ["Pominięto jeszcze ", ["count"], " wywołania."],
+        "many": ["Pominięto jeszcze ", ["count"], " wywołań."],
+        "other": ["Pominięto jeszcze ", ["count"], " wywołania."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Zainstaluj fox i foxd na tym hoście.",
   "777759f7423fb973": "Sprawdź FoxDB na tym hoście i odśwież widok.",
   "16c468b3b7be3589": "Zindeksowano",

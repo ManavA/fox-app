@@ -23620,7 +23620,16 @@
   "98b62820506b4cc0": "No se pudieron comprobar las llamadas.",
   "4ecf5a1714078d8a": "No se encontraron llamadas confirmadas sin modificar.",
   "92c05071371ba7ad": [["caller"], " llama a ", ["target"]],
-  "9e2a9d40f5a7ff08": ["Llamadas adicionales omitidas (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se omitió ", ["count"], " llamada más."],
+        "other": ["Se omitieron ", ["count"], " llamadas más."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Instala fox y foxd en este equipo.",
   "777759f7423fb973": "Comprueba FoxDB en este equipo y actualiza la vista.",
   "16c468b3b7be3589": "Indexado",

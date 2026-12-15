@@ -23630,7 +23630,16 @@
   "98b62820506b4cc0": "Não foi possível verificar as chamadas.",
   "4ecf5a1714078d8a": "Nenhuma chamada confirmada e não modificada foi encontrada.",
   "92c05071371ba7ad": [["caller"], " chama ", ["target"]],
-  "9e2a9d40f5a7ff08": ["Chamadas adicionais omitidas (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mais ", ["count"], " chamada omitida."],
+        "other": ["Mais ", ["count"], " chamadas omitidas."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Instale fox e foxd neste host.",
   "777759f7423fb973": "Verifique o FoxDB neste host e atualize a tela.",
   "16c468b3b7be3589": "Indexado",

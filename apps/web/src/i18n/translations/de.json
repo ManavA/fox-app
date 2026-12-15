@@ -23683,7 +23683,16 @@
   "98b62820506b4cc0": "Aufrufer konnten nicht geprüft werden.",
   "4ecf5a1714078d8a": "Keine unveränderten, eindeutig identifizierten Aufrufer gefunden.",
   "92c05071371ba7ad": [["caller"], " ruft ", ["target"], " auf"],
-  "9e2a9d40f5a7ff08": ["Weitere Aufrufer ausgeblendet (", ["count"], ")."],
+  "134c8e859cc342e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " weiterer Aufrufer ausgeblendet."],
+        "other": [["count"], " weitere Aufrufer ausgeblendet."]
+      }
+    ]
+  ],
   "ea5bba4c8616930a": "Installieren Sie fox und foxd auf diesem Host.",
   "777759f7423fb973": "Prüfen Sie FoxDB auf diesem Host und aktualisieren Sie die Ansicht.",
   "16c468b3b7be3589": "Indexiert",

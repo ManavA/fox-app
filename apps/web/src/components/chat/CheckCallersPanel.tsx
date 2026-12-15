@@ -1,5 +1,5 @@
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { ListChecksIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -92,7 +92,13 @@ export function CheckCallersPanel({ projectId, threadRef }: CheckCallersPanelPro
                 </ul>
                 {result.omitted > 0 && (
                   <p role="status" className="mt-3 text-muted-foreground">
-                    {gt`${{ count: result.omitted }} more callers omitted.`}
+                    {gt`${plural(
+                      { count: result.omitted },
+                      {
+                        one: part`${{ count: result.omitted }} more caller omitted.`,
+                        other: part`${{ count: result.omitted }} more callers omitted.`,
+                      },
+                    )}`}
                   </p>
                 )}
               </>
