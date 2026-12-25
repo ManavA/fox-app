@@ -1,13 +1,9 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
-import {
-  CommandId,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { CommandId, type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 

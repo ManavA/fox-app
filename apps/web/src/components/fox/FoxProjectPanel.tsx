@@ -1,9 +1,5 @@
-import {
-  FoxReadError,
-  type FoxEntry,
-  type FoxReadInput,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { FoxReadError, type FoxEntry, type FoxReadInput } from "@t3tools/contracts/fox";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";

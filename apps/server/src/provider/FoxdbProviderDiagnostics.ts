@@ -1,11 +1,7 @@
-import {
-  ClaudeSettings,
-  CodexSettings,
-  ProviderInstanceId,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings, CodexSettings, type ServerSettings } from "@t3tools/contracts/settings";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";

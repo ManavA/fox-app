@@ -2,18 +2,19 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
-  mcpServerTransportSummary,
-  type ProjectId,
-  type ProviderInstanceId,
   type ResolvedMcpServer,
-  type ServerProvider,
-  type ServerSettings,
   type ThreadToolOverrides,
-} from "@t3tools/contracts";
+  mcpServerTransportSummary,
+} from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   applyThreadToolOverrides,
   isSkillDisabled,
   isT3McpServer,
+  mcpServerStartsEagerly,
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
@@ -35,49 +36,36 @@ export function resolveAgentTools(
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .map(([name, { transport }]) => ({
+      name,
+      transport,
+      ...(transport.type === "stdio" && mcpServerStartsEagerly(settings, projectId, name)
+        ? { eager: true }
+        : {}),
+    }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  const projectFoxdb =
-    projectId === null
-      ? undefined
-      : settings.projectSettingsOverrides[projectId]?.mcpServers?.foxdb;
-  const foxdbSwitch =
-    threadOverrides?.mcpServers?.foxdb ??
-    projectFoxdb?.enabled ??
-    effective.mcpServers.foxdb?.enabled;
-  const foxdbRegistration =
-    foxdbSwitch === false
-      ? "disabled"
-      : effective.mcpServers.foxdb === undefined
-        ? undefined
-        : "enabled";
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
   const agentServersOff = settings.disabledAgentMcpServers.filter(
     (name) => !isT3McpServer(settings, name),
   );
-  return agentTools(servers, effective.disabledSkills, agentServersOff, foxdbRegistration);
+  return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
   agentServersOff: ReadonlyArray<string> = [],
-  foxdbRegistration?: McpProviderSessionTools["foxdbRegistration"],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
-    servers.length === 0 &&
-    disabledSkills.length === 0 &&
-    disabledAgentMcpServers.length === 0 &&
-    foxdbRegistration === undefined
+    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
       ? ""
-      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers, foxdbRegistration });
+      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers });
   return {
     servers,
     disabledSkills,
     ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
-    ...(foxdbRegistration === undefined ? {} : { foxdbRegistration }),
     fingerprint,
   };
 }

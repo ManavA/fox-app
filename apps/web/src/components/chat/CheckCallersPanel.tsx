@@ -1,4 +1,5 @@
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { ListChecksIcon } from "lucide-react";
 import { useRef, useState } from "react";

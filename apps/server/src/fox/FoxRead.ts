@@ -1,10 +1,10 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type FoxEntry,
   FoxReadError,
   type FoxReadInput,
   FoxReadResult,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

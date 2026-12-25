@@ -1,4 +1,4 @@
-import { CodeGraphResult } from "@t3tools/contracts";
+import { CodeGraphResult } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "@effect/vitest";
 import {

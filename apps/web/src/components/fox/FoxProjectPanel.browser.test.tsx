@@ -1,7 +1,9 @@
 import "~/index.css";
 
-import { EnvironmentId, FoxReadError, ProjectId, type FoxReadInput } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { FoxReadError, type FoxReadInput } from "@t3tools/contracts/fox";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";

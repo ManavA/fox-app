@@ -1,4 +1,5 @@
-import type { FoxdbDiagnostics, FoxdbVersion, ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { FoxdbDiagnostics, FoxdbVersion } from "@t3tools/contracts/rpc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergePathValues, SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";

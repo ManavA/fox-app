@@ -1,4 +1,4 @@
-import type { CheckCallersResult } from "@t3tools/contracts";
+import type { CheckCallersResult } from "@t3tools/contracts/project";
 
 export const emptyFoxCheck = (status: CheckCallersResult["status"]): CheckCallersResult => ({
   status,

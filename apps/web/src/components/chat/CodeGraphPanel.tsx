@@ -1,4 +1,6 @@
-import type { CodeGraphInput, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { CodeGraphInput } from "@t3tools/contracts/project";
 import { useGT, useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
