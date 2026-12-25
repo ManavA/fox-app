@@ -19,6 +19,7 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
     unconfigured: gt`Not configured`,
     configured: gt`Configured`,
     disabled: gt`Disabled`,
+    duplicate: gt`Configured twice`,
     unavailable,
   };
   const mcpHint = {
@@ -26,6 +27,7 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
     unconfigured: gt`Configure FoxDB in MCP settings.`,
     configured: null,
     disabled: gt`Enable foxdb in MCP settings.`,
+    duplicate: gt`FoxDB is set up in T3 Code and in this agent. Keep one copy: remove it in Settings → Tools or from the agent's own configuration.`,
     unavailable: install,
   };
   const versionHint = {

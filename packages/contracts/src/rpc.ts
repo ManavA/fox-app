@@ -1918,6 +1918,7 @@ const FoxdbMcpState = Schema.Literals([
   "automatic",
   "configured",
   "disabled",
+  "duplicate",
   "unavailable",
   "unconfigured",
 ]);

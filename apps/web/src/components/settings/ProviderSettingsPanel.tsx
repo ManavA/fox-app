@@ -1085,7 +1085,7 @@ export function EnvironmentProviderSettings({
         <CompactIdleThreadsRow />
         <SettingsRow
           {...searchableSetting("claude-fox-dev")}
-          description={gt`Load the bundled Fox Dev skills when Claude starts a session.`}
+          description={gt`Load the bundled Fox Dev skills when Claude starts a session. Turning this on makes T3 Code start MCP servers with the session, not on demand.`}
           control={
             <Switch
               checked={settings.claudeFoxDevEnabled}

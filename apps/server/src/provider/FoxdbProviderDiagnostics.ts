@@ -78,10 +78,15 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
     thread?.toolOverrides?.mcpServers?.foxdb ??
     settings.projectSettingsOverrides[projectId]?.mcpServers?.foxdb?.enabled;
   const mcpState = (native: { foxdb: boolean; foxdbDisabled: boolean }) => {
-    if ((projectOverride ?? configured?.enabled) === false) return "disabled" as const;
-    if (configured && (projectOverride ?? configured.enabled)) return "configured" as const;
-    if (isAgentMcpServerOff(settings, "foxdb") || native.foxdbDisabled) return "disabled" as const;
-    if (native.foxdb) return "configured" as const;
+    const appSwitch = projectOverride ?? configured?.enabled;
+    const agentSwitchedOff = native.foxdbDisabled || isAgentMcpServerOff(settings, "foxdb");
+    const agentLoadsFoxdb = native.foxdb && !agentSwitchedOff;
+    if (configured && appSwitch) {
+      return agentLoadsFoxdb ? ("duplicate" as const) : ("configured" as const);
+    }
+    // The app's switch does not reach the agent's own copy.
+    if (agentLoadsFoxdb) return "configured" as const;
+    if (appSwitch === false || agentSwitchedOff) return "disabled" as const;
     return hasFox ? ("unconfigured" as const) : ("unavailable" as const);
   };
   return {
