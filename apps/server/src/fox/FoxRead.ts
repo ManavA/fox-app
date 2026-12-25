@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- execFile bounds stdout and stderr for this CLI.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- execFile bounds stdout and stderr for this CLI.
 import * as NodeChildProcess from "node:child_process";
 import { ProjectStoreV2, type ProjectStoreV2Error } from "../orchestration-v2/ProjectStore.ts";
 import * as Foxdb from "../project/Foxdb.ts";
@@ -27,6 +27,7 @@ export class FoxRead extends Context.Service<
 
 export class FoxCommandError extends Schema.TaggedError<FoxCommandError>()("FoxCommandError", {
   reason: Schema.Literals(["unsupported", "unavailable", "unindexed", "failed"]),
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 const isFoxCommandError = Schema.is(FoxCommandError);
@@ -199,7 +200,7 @@ const make = Effect.gen(function* () {
     if (args[0] === "mem") {
       const storeExists = yield* fileSystem
         .exists(path.join(env.FOXDB_HOME, "fox.db"))
-        .pipe(Effect.mapError(() => new FoxCommandError({ reason: "failed" })));
+        .pipe(Effect.mapError((cause) => new FoxCommandError({ reason: "failed", cause })));
       if (!storeExists) return yield* new FoxCommandError({ reason: "unindexed" });
     }
 

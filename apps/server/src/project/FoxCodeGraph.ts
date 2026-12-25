@@ -145,11 +145,15 @@ const make = Effect.gen(function* () {
   const query: FoxCodeGraph["Service"]["query"] = Effect.fn("FoxCodeGraph.query")(
     function* (input) {
       const request = yield* decodeGraphInput(input).pipe(
+        Effect.tapError((error) => Effect.logWarning("Invalid code graph request", error)),
         Effect.mapError(
           () => new CodeGraphError({ message: "The code graph request is invalid." }),
         ),
       );
       const workspace = yield* resolveWorkspace(request).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Could not resolve the code graph workspace", error),
+        ),
         Effect.mapError(
           () => new CodeGraphError({ message: "The code graph workspace is unavailable." }),
         ),
