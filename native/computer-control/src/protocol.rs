@@ -1,14 +1,16 @@
 use crate::backend::Backend;
 use crate::model::{Permission, Result, fail};
+use crate::parent;
 use crate::refuse::Own;
 use crate::session::{ActInput, ListInput, LookInput, Session};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "linux")]
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub const VERSION: u32 = 1;
 const PLATFORM: &str = if cfg!(target_os = "macos") {
@@ -25,20 +27,58 @@ pub struct Request {
     pub params: Value,
 }
 
-/// Stops the request that is running and every one already queued behind it.
+#[derive(Default)]
+struct Requests {
+    seen: u64,
+    running: u64,
+    stopped_upto: u64,
+    /// Queued requests whose callers gave up.
+    dropped: BTreeSet<u64>,
+}
+
 #[derive(Default)]
 pub struct Cancel {
     pub flag: Arc<AtomicBool>,
-    upto: AtomicU64,
+    requests: Mutex<Requests>,
 }
 
 impl Cancel {
+    fn requests(&self) -> MutexGuard<'_, Requests> {
+        self.requests.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn see(&self, id: u64) {
+        let mut requests = self.requests();
+        requests.seen = requests.seen.max(id);
+    }
+
     /// Clears the flag unless this request was cancelled before it started.
     fn begin(&self, id: u64) {
-        self.flag.store(false, Ordering::SeqCst);
-        if id <= self.upto.load(Ordering::SeqCst) {
+        let mut requests = self.requests();
+        requests.running = id;
+        let cancelled = requests.dropped.remove(&id) || id <= requests.stopped_upto;
+        self.flag.store(cancelled, Ordering::SeqCst);
+    }
+
+    /// Stops the request that is running and every one already queued behind it.
+    fn all(&self) {
+        let mut requests = self.requests();
+        requests.stopped_upto = requests.seen;
+        self.flag.store(true, Ordering::SeqCst);
+    }
+
+    fn one(&self, id: u64) {
+        let mut requests = self.requests();
+        if id == requests.running {
             self.flag.store(true, Ordering::SeqCst);
+        } else if id > requests.running {
+            requests.dropped.insert(id);
         }
+    }
+
+    fn close(&self) {
+        self.see(u64::MAX);
+        self.all();
     }
 }
 
@@ -46,11 +86,9 @@ pub fn own_from_args() -> Own {
     let mut own = Own::default();
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
-        let Some(value) = args.next() else { break };
-        match flag.as_str() {
-            "--own-pid" => own.pids.extend(value.parse::<i32>()),
-            "--own-id" => own.ids.push(value),
-            _ => {}
+        if flag == "--own-pid" {
+            own.pids
+                .extend(args.next().and_then(|pid| pid.parse::<i32>().ok()));
         }
     }
     own
@@ -63,34 +101,35 @@ fn emit(value: &Value) {
 }
 
 /// Reads stdin so that Stop is seen while a batch runs. Returns when the server closes it.
+/// `cancel` takes the id of one request, or none for the user's Stop.
 pub fn read(cancel: &Cancel, mut forward: impl FnMut(Request)) {
-    let mut last = 0;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         match serde_json::from_str::<Request>(&line) {
-            Ok(request) if request.method == "cancel" => {
-                cancel.upto.store(last, Ordering::SeqCst);
-                cancel.flag.store(true, Ordering::SeqCst);
-            }
+            Ok(request) if request.method == "cancel" => match request.params["id"].as_u64() {
+                Some(id) => cancel.one(id),
+                None => cancel.all(),
+            },
             Ok(request) => {
-                last = last.max(request.id);
+                cancel.see(request.id);
                 forward(request);
             }
             Err(error) => emit(&json!({ "event": "invalid", "message": error.to_string() })),
         }
     }
-    cancel.upto.store(u64::MAX, Ordering::SeqCst);
-    cancel.flag.store(true, Ordering::SeqCst);
+    cancel.close();
 }
 
 /// The user pressed the stop shortcut. The server ends the agent's control.
 #[cfg(target_os = "linux")]
 pub fn stop(cancel: &Cancel) {
-    cancel.flag.store(true, Ordering::SeqCst);
+    cancel.all();
     emit(&json!({ "event": "stop" }));
 }
 
 pub fn ready() {
+    // Read now: a process whose parent ends gets another one.
+    parent::is_fox();
     emit(&json!({ "event": "ready", "protocol": VERSION, "platform": PLATFORM }));
 }
 
@@ -102,6 +141,10 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T> {
 pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Request) {
     cancel.begin(request.id);
     let result = match request.method.as_str() {
+        _ if !parent::is_fox() => Err(fail(
+            "refused",
+            "Only the Fox desktop app can start computer control.",
+        )),
         "status" => {
             #[allow(unused_mut)]
             let mut status = json!({ "permissions": session.backend.permissions() });
@@ -147,13 +190,49 @@ pub fn serve<B: Backend>(session: &mut Session<B>, cancel: &Cancel, requests: &R
 mod tests {
     use super::*;
 
+    fn stopped(cancel: &Cancel) -> bool {
+        cancel.flag.load(Ordering::SeqCst)
+    }
+
     #[test]
     fn stop_reaches_queued_requests_but_not_later_ones() {
         let cancel = Cancel::default();
-        cancel.upto.store(4, Ordering::SeqCst);
+        cancel.see(4);
+        cancel.begin(3);
+        cancel.all();
+        assert!(stopped(&cancel));
         cancel.begin(4);
-        assert!(cancel.flag.load(Ordering::SeqCst));
+        assert!(stopped(&cancel));
+        cancel.see(5);
         cancel.begin(5);
-        assert!(!cancel.flag.load(Ordering::SeqCst));
+        assert!(!stopped(&cancel));
+    }
+
+    #[test]
+    fn a_dropped_request_does_not_stop_another() {
+        let cancel = Cancel::default();
+        cancel.see(3);
+        cancel.begin(2);
+        cancel.one(3);
+        cancel.one(1);
+        assert!(!stopped(&cancel));
+        cancel.begin(3);
+        assert!(stopped(&cancel));
+        cancel.see(4);
+        cancel.begin(4);
+        assert!(!stopped(&cancel));
+        cancel.one(4);
+        assert!(stopped(&cancel));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_stop_shortcut_reaches_queued_requests() {
+        let cancel = Cancel::default();
+        cancel.see(2);
+        cancel.begin(1);
+        stop(&cancel);
+        cancel.begin(2);
+        assert!(stopped(&cancel));
     }
 }

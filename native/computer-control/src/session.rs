@@ -2,7 +2,7 @@
 use crate::backend::{Backend, Button, ElementAction, Pointer};
 use crate::image::{self, Shot};
 use crate::keys;
-use crate::model::{Ability, Point, Rect, Result, Via, Window, fail};
+use crate::model::{Ability, App, Point, Rect, Result, Via, Window, fail};
 use crate::refuse::{self, Own};
 use crate::settle::Settle;
 use crate::tree::{self, Compact, Element, Ids, Line};
@@ -188,6 +188,7 @@ impl<B: Backend> Session<B> {
     }
 
     pub fn list(&mut self, input: &ListInput) -> Result<Value> {
+        self.stopped()?;
         let windows = self.backend.windows()?;
         let displays = self.backend.displays()?;
         let mut apps: Vec<(i32, Value, Vec<Value>)> = Vec::new();
@@ -261,6 +262,7 @@ impl<B: Backend> Session<B> {
     }
 
     pub fn look(&mut self, input: &LookInput) -> Result<Value> {
+        self.stopped()?;
         let target = self.target(input.window.as_deref(), input.app.as_deref())?;
         self.current = Some(target.clone());
         let mut out = json!({});
@@ -276,6 +278,7 @@ impl<B: Backend> Session<B> {
             }
             Target::Window(key) => {
                 let window = self.window(key)?;
+                refuse::check(&window.app, &self.own)?;
                 out["window"] = self.describe(&window);
                 if !(input.region.is_some() && input.find.is_none() && input.inside.is_none()) {
                     let text = if let Some(query) = &input.find {
@@ -372,6 +375,9 @@ impl<B: Backend> Session<B> {
                 return Ok(out);
             }
         }
+        if self.stopped().is_err() {
+            return Ok(out);
+        }
         if !settled {
             out["still_changing"] = json!(true);
         }
@@ -386,6 +392,7 @@ impl<B: Backend> Session<B> {
         };
         match &target {
             Target::Window(key) => match self.window(key) {
+                Ok(window) if refuse::check(&window.app, &self.own).is_err() => return Ok(out),
                 Ok(window) => {
                     out["window"] = self.describe(&window);
                     match self.read(&window) {
@@ -421,13 +428,7 @@ impl<B: Backend> Session<B> {
     }
 
     fn stopped(&self) -> Result<()> {
-        if self.cancelled.load(Ordering::Relaxed) {
-            return Err(fail(
-                "stopped",
-                "The user stopped computer control. Do not try again until they ask for it.",
-            ));
-        }
-        Ok(())
+        not_stopped(&self.cancelled)
     }
 
     /// Waits up to `limit` for a change, and notices Stop within a tick.
@@ -673,11 +674,11 @@ impl<B: Backend> Session<B> {
                 }
             },
         };
-        refuse::check(&window.app, &self.own)?;
+        refuse::check_act(&window.app, &self.own)?;
         self.last_pid = Some(window.app.pid);
         self.backend.watch(&window);
         if step.foreground {
-            self.backend.raise(&window)?;
+            self.raise(&window)?;
             self.settle(Settle::between_steps(SETTLE_LIMIT));
         }
         match step.action {
@@ -699,9 +700,7 @@ impl<B: Backend> Session<B> {
                     self.focus(&target, &window, step, used)?;
                 }
                 for _ in 0..step.count.unwrap_or(1).clamp(1, 100) {
-                    self.stopped()?;
-                    self.check_keyboard(&window)?;
-                    note(used, self.backend.key(&window, chord)?);
+                    self.key(&window, chord, used)?;
                 }
                 Ok(())
             }
@@ -741,13 +740,14 @@ impl<B: Backend> Session<B> {
                         "A menu step needs \"path\", such as [\"File\", \"Save\"].",
                     ));
                 }
-                self.backend.menu(&window, path)
+                let flag = self.cancelled.clone();
+                self.backend.menu(&window, path, &|| not_stopped(&flag))
             }
             Do::Focus => {
                 if has_place(&step.at) {
                     self.focus(&target, &window, step, used)
                 } else {
-                    self.backend.raise(&window)
+                    self.raise(&window)
                 }
             }
             Do::Wait => self.wait_for(&window, step),
@@ -758,24 +758,26 @@ impl<B: Backend> Session<B> {
     fn open(&mut self, app: &str) -> Result<()> {
         let running = self.backend.windows()?;
         if let Some(window) = running.iter().find(|window| is_app(window, app)) {
-            refuse::check(&window.app, &self.own)?;
+            refuse::check_act(&window.app, &self.own)?;
         }
         // The name alone must be enough to refuse, before anything starts.
-        refuse::check(
-            &crate::model::App {
-                pid: -1,
-                id: app.to_owned(),
-                name: app.to_owned(),
-                active: false,
-            },
-            &self.own,
-        )?;
+        let named = App {
+            pid: -1,
+            id: app.to_owned(),
+            name: app.to_owned(),
+            active: false,
+        };
+        refuse::check_act(&named, &self.own)?;
+        if let Some(installed) = self.backend.installed(app) {
+            refuse::check_act(&installed, &self.own)?;
+        }
+        self.stopped()?;
         self.backend.open(app)?;
         let start = Instant::now();
         loop {
             let windows = self.backend.windows()?;
             if let Some(window) = pick(windows.iter().filter(|window| is_app(window, app))) {
-                refuse::check(&window.app, &self.own)?;
+                refuse::check_act(&window.app, &self.own)?;
                 self.last_pid = Some(window.app.pid);
                 self.current = Some(Target::Window(window.key.clone()));
                 self.backend.watch(window);
@@ -932,7 +934,7 @@ impl<B: Backend> Session<B> {
         element: &Element<B::Handle>,
         action: &ElementAction,
     ) -> Result<()> {
-        match self.backend.element(window, &element.handle, action) {
+        match self.act_on(window, &element.handle, action) {
             Err(error) if error.code == "stale" && !element.name.is_empty() => {
                 let root = self.backend.tree(window)?;
                 let all = tree::all(&root, &mut self.elements);
@@ -945,7 +947,7 @@ impl<B: Backend> Session<B> {
                 match (same.next(), same.next()) {
                     (Some(only), None) => {
                         let handle = only.handle.clone();
-                        self.backend.element(window, &handle, action)
+                        self.act_on(window, &handle, action)
                     }
                     _ => Err(gone(id, element)),
                 }
@@ -953,6 +955,34 @@ impl<B: Backend> Session<B> {
             Err(error) if error.code == "stale" => Err(gone(id, element)),
             result => result,
         }
+    }
+
+    /// Finding an element takes time, so Stop is checked again right before the action.
+    fn act_on(
+        &mut self,
+        window: &Window,
+        handle: &B::Handle,
+        action: &ElementAction,
+    ) -> Result<()> {
+        self.stopped()?;
+        self.backend.element(window, handle, action)
+    }
+
+    fn raise(&mut self, window: &Window) -> Result<()> {
+        self.stopped()?;
+        self.backend.raise(window)
+    }
+
+    fn key(
+        &mut self,
+        window: &Window,
+        chord: keys::Chord,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        self.check_keyboard(window)?;
+        self.stopped()?;
+        note(used, self.backend.key(window, chord)?);
+        Ok(())
     }
 
     fn click(
@@ -968,8 +998,11 @@ impl<B: Backend> Session<B> {
         let plain = count == 1 && step.modifiers.is_empty() && !step.foreground;
         let at = match self.spot(target, window, &step.at, step.action, find_limit(step))? {
             Spot::Point(point) => {
-                if plain && button == Button::Left && self.backend.press_at(window, point)? {
-                    return Ok(());
+                if plain
+                    && button == Button::Left
+                    && let Some(handle) = self.backend.control_at(window, point)?
+                {
+                    return self.act_on(window, &handle, &ElementAction::Press);
                 }
                 point
             }
@@ -1053,8 +1086,7 @@ impl<B: Backend> Session<B> {
             }
         }
         self.focus(target, window, step, used)?;
-        self.check_keyboard(window)?;
-        note(used, self.backend.key(window, keys::parse("mod+a")?)?);
+        self.key(window, keys::parse("mod+a")?, used)?;
         self.type_text(window, text, used)
     }
 
@@ -1101,7 +1133,7 @@ impl<B: Backend> Session<B> {
                     .take(30)
                     .map(|(_, item)| item.name.clone())
                     .collect();
-                note(used, self.backend.key(window, keys::parse("escape")?)?);
+                self.key(window, keys::parse("escape")?, used)?;
                 return Err(fail(
                     "not_found",
                     format!(
@@ -1121,8 +1153,8 @@ impl<B: Backend> Session<B> {
     ) -> Result<()> {
         let chars: Vec<char> = text.chars().collect();
         for part in chars.chunks(100) {
-            self.stopped()?;
             self.check_keyboard(window)?;
+            self.stopped()?;
             let part: String = part.iter().collect();
             note(used, self.backend.text(window, &part)?);
         }
@@ -1137,7 +1169,7 @@ impl<B: Backend> Session<B> {
         if self.front()?.is_some_and(|front| front.key == window.key) {
             return Ok(());
         }
-        self.backend.raise(window)?;
+        self.raise(window)?;
         self.settle(Settle::between_steps(SETTLE_LIMIT));
         match self.front()? {
             Some(front) if front.key == window.key => Ok(()),
@@ -1178,7 +1210,7 @@ impl<B: Backend> Session<B> {
                 }
                 let Some(cover) = cover else { break };
                 if attempt == 0 {
-                    self.backend.raise(window)?;
+                    self.raise(window)?;
                     self.settle(Settle::between_steps(SETTLE_LIMIT));
                     continue;
                 }
@@ -1198,6 +1230,16 @@ impl<B: Backend> Session<B> {
         note(used, self.backend.pointer(window, event, real)?);
         Ok(())
     }
+}
+
+fn not_stopped(flag: &AtomicBool) -> Result<()> {
+    if flag.load(Ordering::SeqCst) {
+        return Err(fail(
+            "stopped",
+            "The user stopped computer control. Do not try again until they ask for it.",
+        ));
+    }
+    Ok(())
 }
 
 fn note(used: &mut BTreeSet<&'static str>, via: Via) {

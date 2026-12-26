@@ -14,6 +14,8 @@ From `native/computer-control`, on any system with Rust and the `aarch64-apple-d
 cargo rustc --lib --release --features c-entry --target aarch64-apple-darwin --crate-type staticlib
 ```
 
+`c-entry` also turns on `any-parent`: a released helper refuses to work unless the Fox app around it started it.
+
 ## 2. Copy, link and build the test apps
 
 ```sh

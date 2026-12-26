@@ -6,7 +6,9 @@ license = "MIT"
 publish = false
 
 [features]
-c-entry = []
+# Skips the check that the Fox app started the helper. Never set in a released build.
+any-parent = []
+c-entry = ["any-parent"]
 
 [dependencies]
 base64 = "0.22"

@@ -15,12 +15,18 @@ struct World {
     windows: Vec<Window>,
     trees: HashMap<String, RawNode<String>>,
     log: Vec<String>,
+    log_reads: Vec<String>,
     shared: bool,
     covered_by: Option<Window>,
     front: Option<i32>,
     /// Runs after the matching log entry, to play the app's reaction.
     reactions: Vec<(String, Reaction)>,
     events: usize,
+    stop: Arc<AtomicBool>,
+    /// Presses Stop while a window is read for the nth time from now.
+    stop_on_read: Option<usize>,
+    control: Option<String>,
+    installed: Option<App>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -68,9 +74,20 @@ impl Backend for Fake {
             .or_else(|| world.windows.first().cloned()))
     }
     fn tree(&mut self, window: &Window) -> Result<RawNode<String>> {
-        Ok(self.0.borrow().trees[&window.key].clone())
+        let mut world = self.0.borrow_mut();
+        match world.stop_on_read {
+            Some(0) => world.stop.store(true, Ordering::SeqCst),
+            Some(left) => world.stop_on_read = Some(left - 1),
+            None => {}
+        }
+        world.log_reads.push(window.key.clone());
+        Ok(world.trees[&window.key].clone())
     }
     fn capture_window(&mut self, window: &Window) -> Result<Frame> {
+        self.0
+            .borrow_mut()
+            .log_reads
+            .push(format!("picture {}", window.key));
         let (width, height) = (1_600, 1_200);
         Ok(Frame {
             width,
@@ -89,10 +106,18 @@ impl Backend for Fake {
         self.did(format!("{action:?} {handle}"));
         Ok(())
     }
-    fn press_at(&mut self, _: &Window, _: Point) -> Result<bool> {
-        Ok(false)
+    fn control_at(&mut self, window: &Window, _: Point) -> Result<Option<String>> {
+        self.tree(window)?;
+        Ok(self.0.borrow().control.clone())
     }
-    fn menu(&mut self, _: &Window, path: &[String]) -> Result<()> {
+    fn menu(
+        &mut self,
+        window: &Window,
+        path: &[String],
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        self.tree(window)?;
+        stopped()?;
         self.did(format!("menu {}", path.join(">")));
         Ok(())
     }
@@ -114,6 +139,9 @@ impl Backend for Fake {
     fn text(&mut self, _: &Window, text: &str) -> Result<Via> {
         self.did(format!("text {text}"));
         Ok(Via::Background)
+    }
+    fn installed(&mut self, _: &str) -> Option<App> {
+        self.0.borrow().installed.clone()
     }
     fn open(&mut self, app: &str) -> Result<()> {
         self.did(format!("open {app}"));
@@ -183,11 +211,9 @@ fn setup(change: impl FnOnce(&mut World)) -> (Session<Fake>, Rc<RefCell<World>>)
     }
     change(&mut world);
     let world = Rc::new(RefCell::new(world));
-    let own = Own {
-        pids: vec![40],
-        ids: Vec::new(),
-    };
-    let session = Session::new(Fake(world.clone()), own, Arc::default());
+    let own = Own { pids: vec![40] };
+    let stop = world.borrow().stop.clone();
+    let session = Session::new(Fake(world.clone()), own, stop);
     (session, world)
 }
 
@@ -626,4 +652,127 @@ fn setting_a_button_is_refused_instead_of_typing_elsewhere() {
     );
     assert_eq!(answer["failed"]["code"], "unsupported");
     assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn a_refused_window_is_neither_read_nor_pictured() {
+    let (mut session, world) = setup(|world| {
+        let mut dialog = window("ask", 50, "kde", "Remote control requested");
+        dialog.app.id = "org.freedesktop.impl.portal.desktop.kde".into();
+        world.windows.push(dialog);
+        let tree = world.trees["main"].clone();
+        world.trees.insert("ask".into(), tree);
+    });
+    for app in ["kde", "Fox"] {
+        for input in [
+            json!({"app": app}),
+            json!({"app": app, "screenshot": true}),
+            json!({"app": app, "find": "Share"}),
+            json!({"app": app, "region": {"x": 0, "y": 0, "width": 9, "height": 9}}),
+        ] {
+            let error = session
+                .look(&serde_json::from_value(input).unwrap())
+                .unwrap_err();
+            assert_eq!(error.code, "refused", "{app}");
+        }
+        let out = act(
+            &mut session,
+            json!({"app": app, "screenshot": true, "steps": [{"do": "click", "on": "Share"}]}),
+        );
+        assert_eq!(out["failed"]["code"], "refused");
+        assert!(out.get("changes").is_none() && out.get("screenshot").is_none());
+    }
+    assert!(world.borrow().log_reads.is_empty());
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn a_terminal_can_be_looked_at_but_not_used_or_opened() {
+    let (mut session, world) = setup(|world| {
+        world.windows[0].app.id = "org.kde.konsole".into();
+    });
+    let input = serde_json::from_value(json!({"app": "Notes"})).unwrap();
+    assert!(session.look(&input).unwrap()["screen_text"].is_string());
+    for step in [
+        json!({"do": "type", "text": "y"}),
+        json!({"do": "key", "keys": "enter"}),
+        json!({"do": "click", "on": "New note"}),
+        json!({"do": "focus"}),
+        json!({"do": "open", "app": "Notes"}),
+        json!({"do": "open", "app": "konsole"}),
+    ] {
+        let out = act(&mut session, json!({"steps": [step]}));
+        assert_eq!(out["failed"]["code"], "refused");
+    }
+    world.borrow_mut().installed = Some(App {
+        pid: -1,
+        id: "org.kde.konsole".into(),
+        name: "Konsole".into(),
+        active: false,
+    });
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "open", "app": "kons"}]}),
+    );
+    assert_eq!(out["failed"]["code"], "refused");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn stop_during_a_lookup_prevents_the_action_it_was_for() {
+    for step in [
+        json!({"do": "click", "on": "New note"}),
+        json!({"do": "click", "x": 5, "y": 5}),
+        json!({"do": "menu", "path": ["File", "Save"]}),
+        json!({"do": "set", "on": "Title", "text": "x"}),
+        json!({"do": "focus", "on": "Title"}),
+        json!({"do": "scroll", "on": "New note"}),
+        json!({"do": "type", "on": "Title", "text": "x"}),
+    ] {
+        let (mut session, world) = setup(|world| world.control = Some("new".into()));
+        let shot = serde_json::from_value(json!({"screenshot": true})).unwrap();
+        session.look(&shot).unwrap();
+        world.borrow_mut().stop_on_read = Some(0);
+        let out = act(&mut session, json!({"steps": [step]}));
+        assert_eq!(out["failed"]["code"], "stopped", "{step}");
+        assert!(world.borrow().log.is_empty(), "{step}");
+    }
+}
+
+#[test]
+fn stop_while_a_lost_element_is_found_again_prevents_the_press() {
+    let (mut session, world) = setup(|_| {});
+    session.look(&LookInput::default()).unwrap();
+    {
+        let mut world = world.borrow_mut();
+        world.trees.get_mut("main").unwrap().children[3].handle = "pin-2".into();
+        world.stop_on_read = Some(0);
+    }
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "e7"}]}),
+    );
+    assert_eq!(out["failed"]["code"], "stopped");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn nothing_is_read_after_stop() {
+    let (mut session, world) = setup(|world| {
+        world.reactions.push((
+            "Press new".into(),
+            Box::new(|world| world.stop.store(true, Ordering::SeqCst)),
+        ));
+    });
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().log_reads.clear();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "New note"}, {"do": "click", "on": "e7"}]}),
+    );
+    assert!(out.get("changes").is_none());
+    let reads = world.borrow().log_reads.len();
+    assert!(session.look(&LookInput::default()).is_err());
+    assert!(session.list(&ListInput::default()).is_err());
+    assert_eq!(world.borrow().log_reads.len(), reads);
 }
