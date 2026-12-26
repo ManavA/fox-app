@@ -19,6 +19,7 @@ import {
 } from "./Migrations.ts";
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
+import { saveDatabaseBeforeUpgrade } from "./MigrationBackup.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
@@ -64,8 +65,13 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
     }),
   });
 
+const upgrade = (dbPath: string) =>
+  runMigrations({ beforeUpgrade: (version) => saveDatabaseBeforeUpgrade(dbPath, version) });
+
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
-const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* () {
+const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* (
+  dbPath: string,
+) {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   yield* ServerOwnership.holdServerOwnershipLock(serverRuntimeStatePath).pipe(
     Effect.catchTags({
@@ -80,7 +86,7 @@ const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")
   }>`SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table'`;
   if (tables[0]?.count === 0) yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
   yield* sql`PRAGMA journal_mode = WAL;`;
-  yield* runMigrations();
+  yield* upgrade(dbPath);
 }, Effect.scoped);
 
 /**
@@ -147,8 +153,6 @@ const makeLayerSetup = <E, R>(
     }).pipe(Effect.withSpan("Sqlite.setup")),
   );
 
-const layerSetup = makeLayerSetup(runMigrations());
-
 const makeLayerFromPath = <E, R>(
   makeSetup: (dbPath: string) => Layer.Layer<never, E, R>,
   options?: { readonly workers?: boolean },
@@ -206,10 +210,10 @@ const makeLayerFromPath = <E, R>(
     );
   }, Layer.unwrap);
 
-export const layerFromPath = makeLayerFromPath(() => layerSetup);
+export const layerFromPath = makeLayerFromPath((dbPath) => makeLayerSetup(upgrade(dbPath)));
 
 export const layerMemory = Layer.provideMerge(
-  layerSetup,
+  makeLayerSetup(runMigrations()),
   NodeSqliteClient.layer({ filename: ":memory:" }),
 );
 
@@ -228,7 +232,7 @@ export const layerConfig = makeLayerConfig(layerFromPath);
 
 /** For CLI commands: pending migrations run only while no server owns the T3 home. */
 export const layerCliConfig = makeLayerConfig(
-  makeLayerFromPath(() => makeLayerSetup(runMigrationsAsOwner(), { cli: true }), {
+  makeLayerFromPath((dbPath) => makeLayerSetup(runMigrationsAsOwner(dbPath), { cli: true }), {
     workers: false,
   }),
 );

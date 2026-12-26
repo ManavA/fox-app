@@ -703,16 +703,22 @@ const run = Migrator.make({});
 
 export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
+  /** Runs before the first change to a database that already holds data. */
+  readonly beforeUpgrade?: (
+    latestRecordedId: number,
+  ) => Effect.Effect<void, Migrator.MigrationError>;
 }
 
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
+  beforeUpgrade,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
   const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
   if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
+    if (beforeUpgrade && latestRecordedId > 0) yield* beforeUpgrade(latestRecordedId);
   }
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
   const pending = migrationEntries.filter(
