@@ -80,6 +80,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { ThreadsInTerminal } from "./ThreadsInTerminal.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -1797,6 +1798,51 @@ it.effect("ProviderSessionManagerV2 cleans up an open interrupted mid-handshake"
 );
 
 // regression: #15571 an interrupted session start did not clean up
+it.effect("ProviderSessionManagerV2 leaves a thread to its terminal", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const backgroundWork = yield* Ref.make(true);
+    const threadsInTerminal = new Set<ThreadId>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = ThreadId.make("thread-provider-session-manager-terminal");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const release = manager.releaseIfUnused({ providerSessionId, detail: "terminal" });
+
+      yield* open;
+      assert.equal(yield* release, "background-work");
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      yield* Ref.set(backgroundWork, false);
+      assert.equal(yield* release, "released");
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+
+      threadsInTerminal.add(threadId);
+      assert.equal((yield* Effect.flip(open))._tag, "ProviderThreadInTerminalError");
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+      threadsInTerminal.delete(threadId);
+      yield* open;
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60 * 60_000,
+          hasPendingBackgroundWork: Ref.get(backgroundWork),
+        }).pipe(Layer.provide(Layer.succeed(ThreadsInTerminal, threadsInTerminal))),
+      ),
+    );
+  }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 keeps a shared session a sibling is busy on when releasing",
   () =>

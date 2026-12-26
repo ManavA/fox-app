@@ -1697,14 +1697,18 @@ export const layer: Layer.Layer<
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
+        const inTerminal = failure._tag === "ProviderThreadInTerminalError";
+        if (input.willRetry === true && !requiresSignIn && !workspaceMissing && !inTerminal)
+          return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : inTerminal
+              ? { message: failure.message }
+              : {}),
         });
         return;
       }

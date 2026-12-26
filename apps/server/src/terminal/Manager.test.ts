@@ -6,6 +6,7 @@ import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import {
+  AGENT_TERMINAL_ID,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   DEFAULT_TERMINAL_ID,
   TERMINAL_BRACKETED_PASTE_START,
@@ -684,6 +685,46 @@ it.layer(
           assert.isTrue(yield* fs.exists(cwd));
         }).pipe(Effect.provide(layerRestore));
       }),
+  );
+
+  it.effect("runs an agent command without a shell and keeps its id from becoming one", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        shellResolver: () => "/bin/zsh",
+        env: { PATH: "/bin", CLAUDECODE: "1" },
+      });
+      let exits = 0;
+      const input = openInput({ terminalId: AGENT_TERMINAL_ID });
+      const command: TerminalManager.TerminalCommand = {
+        command: "/opt/agent",
+        args: ["--resume", "id with $(space)"],
+        label: "Claude",
+        unsetEnv: ["CLAUDECODE"],
+        onExit: () => exits++,
+      };
+
+      const refused = yield* manager.open(input).pipe(Effect.flip);
+      expect(refused._tag).toBe("TerminalSessionLookupError");
+      const unattached = yield* manager
+        .attachStream({ ...input, restartIfNotRunning: true }, () => Effect.void)
+        .pipe(Effect.flip);
+      expect(unattached._tag).toBe("TerminalSessionLookupError");
+      expect(ptyAdapter.spawnInputs).toHaveLength(0);
+
+      const opened = yield* manager.open(input, { command });
+      expect(opened.label).toBe("Claude");
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+      expect(ptyAdapter.spawnInputs[0]).toMatchObject({
+        shell: "/opt/agent",
+        args: ["--resume", "id with $(space)"],
+      });
+      expect(ptyAdapter.spawnInputs[0]!.env.CLAUDECODE).toBeUndefined();
+
+      yield* manager.close({ threadId: input.threadId, terminalId: AGENT_TERMINAL_ID });
+      expect(exits).toBe(0);
+      ptyAdapter.processes[0]!.emitExit({ exitCode: 0, signal: null });
+      expect(exits).toBe(1);
+    }),
   );
 
   it.effect("opens while a Git action runs in the same checkout", () =>

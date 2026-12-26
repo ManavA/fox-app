@@ -8,6 +8,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import {
+  AGENT_TERMINAL_ID,
   DEFAULT_TERMINAL_ID,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   retainTerminalSnapshotHistory,
@@ -199,13 +200,26 @@ export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
 >("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
 
+/** The one program a terminal runs instead of a shell. */
+export interface TerminalCommand {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly label: string;
+  readonly unsetEnv: ReadonlyArray<string>;
+  /** Called once the process has exited, however it ended. */
+  readonly onExit: () => void;
+}
+
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
-    /** `closeOnInterrupt` closes what a cancelled open started before another open can reuse it. */
+    /**
+     * `closeOnInterrupt` closes what a cancelled open started before another open can reuse it.
+     * `AGENT_TERMINAL_ID` opens only with a `command`, so no client turns it into a shell.
+     */
     readonly open: (
       input: TerminalOpenInput,
-      options?: { readonly closeOnInterrupt?: boolean },
+      options?: { readonly closeOnInterrupt?: boolean; readonly command?: TerminalCommand },
     ) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
 
     readonly getShell: (input: TerminalObserveInput) => Effect.Effect<string, TerminalError>;
@@ -384,6 +398,7 @@ interface TerminalSessionState {
   runtimeUnsetEnv: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
+  command: TerminalCommand | null;
 }
 
 interface TerminalGrid {
@@ -464,7 +479,11 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
   return withoutExe.length > 0 ? withoutExe : null;
 }
 
+const hasForegroundWork = (session: TerminalSessionState) =>
+  session.hasRunningSubprocess || (session.command !== null && session.status === "running");
+
 function terminalWireLabel(session: TerminalSessionState): string {
+  if (session.command !== null) return truncateTerminalWireLabel(session.command.label);
   if (session.hasRunningSubprocess && session.childCommandLabel) {
     const trimmed = session.childCommandLabel.trim();
     if (trimmed.length > 0) {
@@ -601,7 +620,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     pid: session.pid,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
-    hasRunningSubprocess: session.hasRunningSubprocess,
+    hasRunningSubprocess: hasForegroundWork(session),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
   };
@@ -2825,7 +2844,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       threadId: session.threadId,
       terminalId: session.terminalId,
       sequence: eventStamp.sequence,
-      hasRunningSubprocess: session.hasRunningSubprocess,
+      hasRunningSubprocess: hasForegroundWork(session),
       label: terminalWireLabel(session),
       cols,
       rows,
@@ -3650,15 +3669,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
+            const command = session.command;
+            const shellCandidates =
+              command === null
+                ? yield* resolveShellCandidates(
+                    shellResolver,
+                    platform,
+                    baseEnv,
+                    session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+                  ).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    withShellPreparationTimeout,
+                  )
+                : [{ shell: command.command, args: [...command.args] }];
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
@@ -3704,6 +3727,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;
+            // Separate from the session's own listener, which a stop removes before the exit.
+            if (command !== null) spawnResult.process.onExit(command.onExit);
             startedShell = spawnResult.shellLabel;
 
             const processPid = ptyProcess.pid;
@@ -3972,7 +3997,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             threadId: liveSession.value.threadId,
             terminalId: liveSession.value.terminalId,
             sequence: eventStamp.sequence,
-            hasRunningSubprocess: next.hasRunningSubprocess,
+            hasRunningSubprocess: hasForegroundWork(liveSession.value),
             label: terminalWireLabel(liveSession.value),
           }),
           state,
@@ -4073,6 +4098,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
+    command: TerminalCommand | null,
   ) {
     const terminalId = requestedInput.terminalId;
     yield* assertValidCwd(requestedInput.cwd);
@@ -4145,6 +4171,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
+        command,
       };
 
       const createdSession = session;
@@ -4173,6 +4200,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const liveSession = existing;
+    if (!liveSession.process) liveSession.command = command;
     if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
     const nextRuntimeUnsetEnv = normalizedRuntimeUnsetEnv(input.unsetEnv, platform);
@@ -4239,10 +4267,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const openLocked = (
     input: TerminalOpenInput & LaunchEnvironmentUnset,
     supportsSnapshotSequenceState?: boolean,
+    command: TerminalCommand | null = null,
   ) =>
     withTerminalLease(
       path.resolve(input.worktreePath ?? input.cwd),
-      openWithWorkspaceLease(input).pipe(
+      openWithWorkspaceLease(input, command).pipe(
         Effect.scoped,
         Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
       ),
@@ -4251,8 +4280,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const open: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap(openLocked),
+      Effect.gen(function* () {
+        const command = options?.command;
+        if (input.terminalId === AGENT_TERMINAL_ID && command === undefined) {
+          return yield* new TerminalSessionLookupError({
+            threadId: input.threadId,
+            terminalId: input.terminalId,
+          });
+        }
+        const resolved: TerminalOpenInput & LaunchEnvironmentUnset =
+          yield* resolveLaunchInputEnvironment(input);
+        if (command === undefined) return yield* openLocked(resolved);
+        const unsetEnv = [...(resolved.unsetEnv ?? []), ...command.unsetEnv];
+        return yield* openLocked({ ...resolved, unsetEnv }, undefined, command);
+      }).pipe(
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
               closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
@@ -4278,7 +4319,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (input.resume && closedSessionKeys.has(toSessionKey(input.threadId, terminalId))) {
         return null;
       }
-      if (!input.cwd) {
+      if (!input.cwd || terminalId === AGENT_TERMINAL_ID) {
         return yield* new TerminalSessionLookupError({
           threadId: input.threadId,
           terminalId,
@@ -4299,7 +4340,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
 
-    if (!input.resume && !session.process && input.cwd && input.restartIfNotRunning === true) {
+    if (
+      !input.resume &&
+      !session.process &&
+      input.cwd &&
+      input.restartIfNotRunning === true &&
+      session.command === null
+    ) {
       const resolvedInput = yield* resolveLaunchInputEnvironment({
         ...input,
         terminalId,
@@ -5090,6 +5137,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const running = (yield* sessionsForThread(input.threadId)).filter(
           (session): session is TerminalSessionState & { pid: number } =>
             session.status === "running" &&
+            session.command === null &&
             Number.isInteger(session.pid) &&
             (input.terminalId === undefined || session.terminalId === input.terminalId) &&
             (input.expectedPid === undefined || session.pid === input.expectedPid),
@@ -5152,6 +5200,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.status === "running" && Number.isInteger(session.pid) && !session.stopOnSettle,
     );
     if (running.length === 0) return false;
+    if (running.some((session) => session.command !== null)) return true;
     const { inspector } = yield* acquireSubprocessInspector(
       platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
     );

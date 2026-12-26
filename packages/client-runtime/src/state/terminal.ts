@@ -310,6 +310,18 @@ export function createTerminalEnvironmentAtoms<R, E>(
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),
+    continueThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:continue-thread",
+      tag: WS_METHODS.terminalContinueThread,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
+    returnThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:return-thread",
+      tag: WS_METHODS.terminalReturnThread,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
     close: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:terminal:close",
       tag: WS_METHODS.terminalClose,

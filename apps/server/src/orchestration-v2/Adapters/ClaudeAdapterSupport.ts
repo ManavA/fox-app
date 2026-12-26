@@ -290,6 +290,8 @@ export interface ClaudeAgentSdkSubagentLookupInput {
 
 export interface ClaudeAgentSdkQueryRunnerShape {
   readonly allocateSessionId: Effect.Effect<string, ClaudeAgentSdkQueryRunnerError>;
+  /** Waits until no process this runner started can still write the session's transcript. */
+  readonly awaitExit?: (sessionId: string) => Effect.Effect<void>;
   readonly open: (
     input: ClaudeAgentSdkQueryOpenInput,
   ) => Effect.Effect<ClaudeAgentSdkQuerySession, ClaudeAgentSdkQueryRunnerError>;

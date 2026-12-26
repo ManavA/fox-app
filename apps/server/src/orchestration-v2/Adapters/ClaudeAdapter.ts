@@ -162,6 +162,10 @@ import {
   type OrchestrationV2WebSearchResult,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderMcpSignInError } from "@t3tools/contracts/provider";
+import {
+  ThreadTerminalUnavailableError,
+  type ThreadTerminalUnavailableReason,
+} from "@t3tools/contracts/terminal";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ProviderApprovalDecision,
@@ -211,6 +215,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as McpGateway from "../../mcp/McpGateway.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
+import { claudeTerminalArgs } from "./claudeTerminalArgs.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   claudeProgramReader,
@@ -251,6 +256,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
+  CLAUDE_HOST_SESSION_VARIABLES,
   claudeLocalSettingsDirectory,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
@@ -1896,6 +1902,7 @@ export const makeClaudeQueryRunner = (
 
     /** Closed CLIs by session. Until it has exited, a CLI can still write its transcript. */
     const closing = new Map<string, Promise<void>>();
+    const running = new Set<{ readonly sessionId: () => string; readonly exit: Promise<void> }>();
     const noteClosing = (sessionId: string, exit: Promise<void>) => {
       closing.set(sessionId, exit);
       void exit.then(() => closing.get(sessionId) === exit && closing.delete(sessionId));
@@ -2153,6 +2160,9 @@ export const makeClaudeQueryRunner = (
           // Without a pid it never started. An abort emits "error" too, and "exit" follows.
           child.once("error", () => cliPid() === undefined && resolve());
         });
+        const live = { sessionId: () => sessionId, exit: processExit };
+        running.add(live);
+        void live.exit.then(() => running.delete(live));
         // Keep exit cleanup in one listener so the SDK's own exit listeners stay within Node's default limit.
         child.once("exit", () => {
           try {
@@ -2688,6 +2698,11 @@ export const makeClaudeQueryRunner = (
 
     return ClaudeAgentSdkQueryRunner.of({
       allocateSessionId: random.uuidV4(),
+      awaitExit: Effect.fn("ClaudeAgentSdkQueryRunner.awaitExit")(function* (sessionId: string) {
+        for (const live of running) {
+          if (live.sessionId() === sessionId) yield* Effect.promise(() => live.exit);
+        }
+      }),
       open: Effect.fn("ClaudeAgentSdkQueryRunner.open")(function* (
         input: ClaudeAgentSdkQueryOpenInput,
       ) {
@@ -7027,6 +7042,8 @@ export interface ClaudeAdapterOptions {
   readonly resolveSettings?: typeof resolveClaudeSettings;
 }
 
+const CLAUDE_SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   adapterOptions: ClaudeAdapterOptions,
 ) {
@@ -7357,6 +7374,75 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       return Effect.succeed(
         skills !== undefined && planClaudeSkillDispatch(text, skills) !== undefined,
       );
+    }),
+    terminalCommand: Effect.fn("ClaudeAdapter.terminalCommand")(function* (input) {
+      const unavailable = (reason: ThreadTerminalUnavailableReason, cause?: unknown) =>
+        new ThreadTerminalUnavailableError({
+          threadId: input.threadId,
+          reason,
+          ...(cause === undefined ? {} : { cause }),
+        });
+      const { runtimePolicy, providerThread } = input;
+      const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+      if (hostPlatform === "win32") return yield* unavailable("unsupported");
+      if (nativeThreadId == null || !CLAUDE_SESSION_ID.test(nativeThreadId)) {
+        return yield* unavailable("no-session");
+      }
+      // Only the SDK can resume at an earlier message; the CLI would bring undone turns back.
+      if (providerThread.nativeConversationHeadRef !== null) return yield* unavailable("rewound");
+      if (queryRunner.awaitExit !== undefined) {
+        const exited = yield* queryRunner
+          .awaitExit(nativeThreadId)
+          .pipe(Effect.timeoutOption("15 seconds"));
+        if (Option.isNone(exited)) return yield* unavailable("still-closing");
+      }
+      const projectsDir = path.join(homePath, "projects");
+      const saved = yield* fileSystem.readDirectoryEntries(projectsDir).pipe(
+        Effect.flatMap((entries) =>
+          Effect.findFirst(directoryCandidateNames(entries), (project) =>
+            fileSystem
+              .exists(path.join(projectsDir, project, `${nativeThreadId}.jsonl`))
+              .pipe(Effect.orElseSucceed(() => false)),
+          ),
+        ),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      );
+      if (Option.isNone(saved)) return yield* unavailable("no-session");
+      const launchArgSettings = yield* readClaudeLaunchArgSettings({
+        settings: adapterOptions.settings,
+        cwd: runtimePolicy.cwd,
+        fileSystem,
+        path,
+      }).pipe(Effect.mapError((cause) => unavailable("start-failed", cause)));
+      const selection = compileClaudeModelSelection(
+        input.modelSelection,
+        yield* routeModelCatalog(modelCatalog, runtimePolicy.cwd, launchArgSettings),
+      );
+      const availability = yield* resolveBypassAvailability(runtimePolicy.cwd).pipe(
+        Effect.orElseSucceed(() => ({ bypassDisabled: true, autoDisabled: false })),
+      );
+      return {
+        command: adapterOptions.settings.binaryPath,
+        args: claudeTerminalArgs({
+          nativeThreadId,
+          launchArgs: adapterOptions.settings.launchArgs,
+          permissionMode: claudeRuntimeQueryPolicyForRuntimePolicy(runtimePolicy, availability)
+            .permissionMode,
+          model: selection.apiModelId,
+          effort: selection.effort,
+          directories: runtimePolicy.workspace?.extraRoots ?? [],
+        }),
+        label: "Claude",
+        env:
+          selection.pinnedAlias === undefined
+            ? {}
+            : {
+                [`ANTHROPIC_DEFAULT_${selection.pinnedAlias.toUpperCase()}_MODEL`]:
+                  selection.pinnedAlias,
+              },
+        // The entrypoint of whatever started Fox would mark this session as a non-interactive one.
+        unsetEnv: [...CLAUDE_HOST_SESSION_VARIABLES, "CLAUDE_CODE_ENTRYPOINT"],
+      };
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {

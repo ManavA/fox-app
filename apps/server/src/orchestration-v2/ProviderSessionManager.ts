@@ -59,7 +59,11 @@ import {
   withMetrics,
 } from "../observability/Metrics.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
-import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import {
+  ProviderThreadInTerminalError,
+  ProviderWorkspaceMissingError,
+} from "../provider/Errors.ts";
+import { ThreadsInTerminal } from "./ThreadsInTerminal.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -280,6 +284,7 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 export const ProviderSessionManagerV2Error = Schema.Union([
   ProviderSessionOpenError,
   ProviderWorkspaceMissingError,
+  ProviderThreadInTerminalError,
   ProviderSessionLookupError,
   ProviderSessionCloseError,
   ProviderSessionReleaseError,
@@ -363,6 +368,14 @@ export interface ProviderSessionManagerV2Shape {
     readonly reason: ProviderSessionReleaseReason;
     readonly detail?: string;
   }) => Effect.Effect<boolean, ProviderSessionManagerV2Error>;
+  /** Releases the session unless a turn, background work or a server its agent started needs it. */
+  readonly releaseIfUnused: (input: {
+    readonly providerSessionId: ProviderSessionId;
+    readonly detail: string;
+  }) => Effect.Effect<
+    "released" | "turn-running" | "background-work",
+    ProviderSessionManagerV2Error
+  >;
   /**
    * Other threads with a run or background work on this session's shared process; empty when
    * it serves one thread.
@@ -615,6 +628,7 @@ export const layerWithOptions = (
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
+      const threadsInTerminal = yield* ThreadsInTerminal;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
       const promptSuggestionsEnabled = Option.isNone(serverSettings)
@@ -3968,6 +3982,9 @@ export const layerWithOptions = (
           sessionOpen.withLock(
             input.providerSessionId,
             Effect.gen(function* () {
+              if (threadsInTerminal.has(input.threadId)) {
+                return yield* new ProviderThreadInTerminalError({ threadId: input.threadId });
+              }
               const openScope = yield* Effect.scope;
               const holdOpen = ({ openScopes }: LiveSessionEntry) =>
                 Effect.acquireRelease(
@@ -4399,6 +4416,30 @@ export const layerWithOptions = (
           // The stopped turn's markBusy cancelled the idle timer and its markIdle may never come.
           if (!released) yield* scheduleIdleReleaseInternal(input.providerSessionId);
           return released;
+        }),
+        releaseIfUnused: Effect.fn("ProviderSessionManager.releaseIfUnused")(function* (input) {
+          const key = sessionKey(input.providerSessionId);
+          const entry = (yield* Ref.get(sessions)).get(key);
+          if (entry === undefined) return "released";
+          if (entry.busyTurns.size > 0) return "turn-running";
+          const hasBackgroundWork = Effect.all([
+            (entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)).pipe(
+              Effect.catchCause(() => Effect.succeed(true)),
+            ),
+            hasListeningAgentServerFor(entry.attachedThreadIds),
+          ]).pipe(Effect.map((work) => work.includes(true)));
+          if (yield* hasBackgroundWork) return "background-work";
+          yield* releaseEntry({
+            providerSessionId: input.providerSessionId,
+            reason: "manual_shutdown",
+            detail: input.detail,
+            keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+            keepIf: hasBackgroundWork,
+            gracefulSubscribers: true,
+          });
+          if ((yield* Ref.get(sessions)).get(key)?.scope !== entry.scope) return "released";
+          yield* scheduleIdleReleaseInternal(input.providerSessionId);
+          return (yield* hasBackgroundWork) ? "background-work" : "turn-running";
         }),
         otherWorkingThreads: Effect.fn("ProviderSessionManager.otherWorkingThreads")(
           function* (input) {
