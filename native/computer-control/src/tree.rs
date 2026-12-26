@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 pub const MAX_LINES: usize = 400;
+const BRIEF_LINES: usize = 120;
 const MAX_NAME: usize = 120;
 const MAX_VALUE: usize = 200;
 /// Containers that say nothing by themselves; their children move up a level.
@@ -83,7 +84,8 @@ impl<H> Compact<H> {
         }
         if self.truncated {
             out.push(format!(
-                "(Cut at {MAX_LINES} lines. Pass find, or inside with an element id, to read the rest.)"
+                "(Cut at {} lines. Look with find, or inside with an element id, to read the rest.)",
+                self.lines.len()
             ));
         }
         out.join("\n")
@@ -195,6 +197,10 @@ struct Walk<'a, H> {
 
 impl<H: Eq + Hash + Clone> Walk<'_, H> {
     fn visit(&mut self, node: &RawNode<H>, depth: usize) {
+        // The rows that come and go already show the scroll position.
+        if node.role == "scrollbar" {
+            return;
+        }
         let empty = node
             .rect
             .is_some_and(|rect| rect.width <= 0.0 || rect.height <= 0.0);
@@ -301,6 +307,11 @@ pub fn compact<H: Eq + Hash + Clone>(
     ids: &mut Ids<H>,
 ) -> Compact<H> {
     walk(&[root], Some(view), MAX_VALUE, MAX_LINES, ids)
+}
+
+/// The start of a window, for an answer that nobody asked to be complete.
+pub fn brief<H: Eq + Hash + Clone>(root: &RawNode<H>, view: Rect, ids: &mut Ids<H>) -> Compact<H> {
+    walk(&[root], Some(view), MAX_VALUE, BRIEF_LINES, ids)
 }
 
 /// Every element of a window, for finding one by name.

@@ -99,6 +99,12 @@ pub trait Backend {
     fn text(&mut self, window: &Window, text: &str) -> Result<Via>;
 
     fn open(&mut self, app: &str) -> Result<()>;
+    /// The app the user is in, where an app can come to the front uninvited.
+    fn front_app(&mut self) -> Option<i32> {
+        None
+    }
+    /// Puts `pid` back in front, unless the user did something within `since`.
+    fn give_back(&mut self, _pid: i32, _since: Duration) {}
     fn raise(&mut self, window: &Window) -> Result<()>;
 
     /// Starts reporting an app's changes to `wait_event`.

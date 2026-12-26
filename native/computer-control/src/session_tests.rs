@@ -17,6 +17,7 @@ struct World {
     log: Vec<String>,
     shared: bool,
     covered_by: Option<Window>,
+    front: Option<i32>,
     /// Runs after the matching log entry, to play the app's reaction.
     reactions: Vec<(String, Reaction)>,
     events: usize,
@@ -117,6 +118,12 @@ impl Backend for Fake {
     fn open(&mut self, app: &str) -> Result<()> {
         self.did(format!("open {app}"));
         Ok(())
+    }
+    fn front_app(&mut self) -> Option<i32> {
+        self.0.borrow().front
+    }
+    fn give_back(&mut self, pid: i32, _: Duration) {
+        self.did(format!("give back {pid}"));
     }
     fn raise(&mut self, window: &Window) -> Result<()> {
         self.did(format!("raise {}", window.key));
@@ -269,7 +276,7 @@ fn an_unfocused_target_window_stays_the_target() {
         let tree = world.trees["main"].clone();
         world.trees.insert("other".into(), tree);
     });
-    let listed = session.list().unwrap();
+    let listed = session.list(&ListInput::default()).unwrap();
     assert_eq!(listed["apps"][0]["windows"][0]["id"], "w1");
     let out = act(
         &mut session,
@@ -451,4 +458,114 @@ fn ids_from_an_earlier_agent_do_not_work() {
     );
     assert_eq!(out["failed"]["code"], "not_found");
     assert!(world.borrow().log.is_empty());
+}
+
+fn labelled(handle: &str, role: &str) -> RawNode<String> {
+    serde_json::from_value(json!({
+        "handle": handle, "role": role, "name": "Rows",
+        "rect": { "x": 10.0, "y": 10.0, "width": 100.0, "height": 100.0 }
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_scroll_step_picks_the_element_that_scrolls() {
+    let (mut session, world) = setup(|world| {
+        let tree = world.trees.get_mut("main").unwrap();
+        tree.children.push(labelled("rows-area", "scroll"));
+        tree.children.push(labelled("rows-header", "button"));
+    });
+    let answer = act(
+        &mut session,
+        json!({ "app": "Notes", "steps": [{ "do": "scroll", "on": "Rows" }] }),
+    );
+    assert!(answer.get("failed").is_none(), "{answer}");
+    assert!(world.borrow().log[0].starts_with("Scroll"));
+
+    let answer = act(
+        &mut session,
+        json!({ "app": "Notes", "steps": [{ "do": "click", "on": "Rows" }] }),
+    );
+    assert_eq!(answer["failed"]["code"], "ambiguous");
+}
+
+#[test]
+fn a_background_click_that_changes_nothing_is_not_reported_as_done_for_sure() {
+    let (mut session, _) = setup(|_| {});
+    session
+        .look(&serde_json::from_value(json!({ "app": "Notes", "screenshot": true })).unwrap())
+        .unwrap();
+    let answer = act(
+        &mut session,
+        json!({ "steps": [{ "do": "click", "x": 5, "y": 5 }] }),
+    );
+    assert_eq!(answer["unconfirmed"], true);
+    assert!(answer["changes"].as_str().unwrap().contains("not known"));
+}
+
+#[test]
+fn listing_apps_also_reads_the_window_behind_fox() {
+    let (mut session, world) = setup(|world| {
+        world.windows[0].app.active = false;
+        world.windows[1].app.active = true;
+        world.windows.reverse();
+        world.windows.push(window("back", 11, "Mail", "Mail"));
+    });
+    let out = session.list(&ListInput::default()).unwrap();
+    assert_eq!(out["front"]["app"], "Notes");
+    assert!(
+        out["front"]["screen_text"]
+            .as_str()
+            .unwrap()
+            .contains("Notes")
+    );
+
+    let answer = act(
+        &mut session,
+        json!({ "steps": [{ "do": "menu", "path": ["File", "Save"] }] }),
+    );
+    assert_eq!(answer["window"]["app"], "Notes");
+    assert_eq!(world.borrow().log, ["menu File>Save"]);
+}
+
+#[test]
+fn listing_apps_does_not_read_fox_or_an_access_dialog() {
+    let (mut session, _) = setup(|world| {
+        world.windows[0].app.id = "com.apple.SecurityAgent".into();
+        world.windows[0].app.active = true;
+    });
+    for app in [None, Some("Fox".to_owned())] {
+        let out = session.list(&ListInput { app }).unwrap();
+        assert!(out.get("front").is_none(), "{out}");
+    }
+}
+
+#[test]
+fn an_app_that_jumps_to_the_front_gives_it_back() {
+    let jumps = |world: &mut World| {
+        world.front = Some(77);
+        world.reactions.push((
+            "menu File>Print".into(),
+            Box::new(|world| world.front = Some(10)),
+        ));
+    };
+    let step = json!({ "do": "menu", "path": ["File", "Print"] });
+    let (mut session, world) = setup(jumps);
+    act(&mut session, json!({ "app": "Notes", "steps": [step] }));
+    assert_eq!(world.borrow().log, ["menu File>Print", "give back 77"]);
+
+    let mut asked = step;
+    asked["foreground"] = json!(true);
+    let (mut session, world) = setup(jumps);
+    act(&mut session, json!({ "app": "Notes", "steps": [asked] }));
+    assert_eq!(world.borrow().log, ["raise main", "menu File>Print"]);
+}
+
+#[test]
+fn an_empty_field_counts_as_left_out() {
+    let input: LookInput =
+        serde_json::from_value(json!({ "app": "Notes", "window": "", "find": " ", "inside": "" }))
+            .unwrap();
+    assert!(input.window.is_none() && input.find.is_none() && input.inside.is_none());
+    assert_eq!(input.app.as_deref(), Some("Notes"));
 }

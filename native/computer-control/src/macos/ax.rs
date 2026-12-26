@@ -4,9 +4,9 @@ use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize, Type,
+    CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGSize, Type,
 };
-use std::ffi::c_void;
+use std::ffi::{CStr, c_void};
 use std::ptr::{self, NonNull};
 
 /// Equal when the system says two references name the same element.
@@ -234,6 +234,23 @@ impl Ax {
         self.set(name, CFBoolean::new(on).as_ref())
     }
 
+    /// Selects the first `length` UTF-16 units of a field.
+    pub fn select(&self, length: usize) -> bool {
+        let mut range = CFRange {
+            location: 0,
+            length: length as isize,
+        };
+        // SAFETY: the pointee matches the type tag, and the call copies it.
+        let value = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast()) };
+        value.is_some_and(|value| self.set("AXSelectedTextRange", value.as_ref()).is_ok())
+    }
+
+    pub fn is_secure(&self) -> bool {
+        [self.text("AXSubrole"), self.text("AXRole")]
+            .iter()
+            .any(|kind| kind.as_deref() == Some("AXSecureTextField"))
+    }
+
     pub fn at(&self, point: Point) -> Option<Ax> {
         let mut element: *const AXUIElement = ptr::null();
         // SAFETY: on success `element` holds a reference we own.
@@ -256,22 +273,26 @@ impl Ax {
         type GetWindow = unsafe extern "C" fn(*const AXUIElement, *mut u32) -> i32;
         static LOOKUP: std::sync::OnceLock<Option<GetWindow>> = std::sync::OnceLock::new();
         let get = (*LOOKUP.get_or_init(|| {
-            unsafe extern "C" {
-                fn dlsym(handle: *mut c_void, symbol: *const std::ffi::c_char) -> *mut c_void;
-            }
-            // RTLD_DEFAULT
-            let everywhere = -2isize as *mut c_void;
-            // SAFETY: a non-null result is this function, whose signature has not changed since 10.5.
-            unsafe {
-                let found = dlsym(everywhere, c"_AXUIElementGetWindow".as_ptr());
-                (!found.is_null()).then(|| std::mem::transmute::<*mut c_void, GetWindow>(found))
-            }
+            let found = lookup(c"_AXUIElementGetWindow")?;
+            // SAFETY: this is the function's signature, unchanged since 10.5.
+            Some(unsafe { std::mem::transmute::<*mut c_void, GetWindow>(found.as_ptr()) })
         }))?;
         let mut number = 0;
         // SAFETY: both pointers are valid for the call.
         let error = unsafe { get(&*self.0, &mut number) };
         (error == 0 && number != 0).then_some(number)
     }
+}
+
+/// A system function that Apple's headers leave out, or `None` where it does not exist.
+pub fn lookup(symbol: &CStr) -> Option<NonNull<c_void>> {
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const std::ffi::c_char) -> *mut c_void;
+    }
+    // RTLD_DEFAULT
+    let everywhere = -2isize as *mut c_void;
+    // SAFETY: the name is a C string and the call only searches loaded libraries.
+    NonNull::new(unsafe { dlsym(everywhere, symbol.as_ptr()) })
 }
 
 pub fn rect(point: CGPoint, size: CGSize) -> Rect {

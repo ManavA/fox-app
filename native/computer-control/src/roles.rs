@@ -34,8 +34,20 @@ pub fn macos(role: &str, subrole: &str) -> &'static str {
         "AXCell" => "cell",
         "AXScrollArea" => "scroll",
         "AXWebArea" => "page",
+        "AXScrollBar" => "scrollbar",
         "AXUnknown" => "unknown",
         _ => "group",
+    }
+}
+
+/// The title bar buttons have no label of their own.
+#[cfg(target_os = "macos")]
+pub fn macos_name(subrole: &str) -> &'static str {
+    match subrole {
+        "AXCloseButton" => "Close window",
+        "AXMinimizeButton" => "Minimize window",
+        "AXZoomButton" | "AXFullScreenButton" => "Zoom window",
+        _ => "",
     }
 }
 
@@ -68,6 +80,7 @@ pub fn linux(role: u32) -> &'static str {
         32 | 90 | 91 => "row",
         56 => "cell",
         49 | 68 => "scroll",
+        48 => "scrollbar",
         82 | 95 => "page",
         67 => "unknown",
         _ => "group",

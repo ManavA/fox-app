@@ -1,6 +1,8 @@
 """Runs the helper against the test window and writes results.json. Standard library only.
 
-It never uses foreground, so it leaves the pointer, the keyboard focus and other apps alone.
+By default it never uses foreground, so it leaves the pointer, the keyboard focus and other
+apps alone. A file named allow-foreground next to this script adds one comparison that raises
+the test window and moves the real pointer: only for a Mac nobody is using.
 """
 
 import base64
@@ -12,6 +14,7 @@ import time
 
 APP = "Fox Test Window"
 RUNS = 10
+LOOKS = 30
 
 
 class Helper:
@@ -65,8 +68,10 @@ def until(check, limit=3.0):
 
 
 def frontmost():
-    out = subprocess.run(["/usr/bin/lsappinfo", "front"], capture_output=True, text=True)
-    return out.stdout.strip()
+    """The person at the Mac may switch apps. Only our own window in front is a fault."""
+    run = lambda *args: subprocess.run(["/usr/bin/lsappinfo", *args], capture_output=True, text=True)
+    return run("info", "-only", "bundleid", run("front").stdout.strip()).stdout
+
 
 
 def act(helper, *steps, **more):
@@ -83,6 +88,8 @@ def checks(helper, results):
             results[name] = {"passed": detail is not False, "detail": detail}
         except Exception as error:  # A failed check is a result, not the end of the run.
             results[name] = {"passed": False, "detail": f"{type(error).__name__}: {error}"}
+        if "testwindow" in frontmost():
+            results[name] = {"passed": False, "detail": "the test window came to the front"}
 
     def tree():
         text = helper.call("look", app=APP)["screen_text"]
@@ -100,20 +107,40 @@ def checks(helper, results):
         picture = helper.call("look", app=APP, region={"x": 0, "y": 0, "width": 300, "height": 200})
         return {key: picture["screenshot"][key] for key in ("width", "height")}
 
+    def apps():
+        answer = helper.call("apps", app=APP)
+        return "password field" in answer["front"]["screen_text"]
+
+    check("apps_reads_the_window", apps)
     check("tree", tree)
     check("screenshot", shot)
     check("zoom", zoom)
-    check("set", lambda: (act(helper, {"do": "set", "on": "Name", "text": "Ada"}), state()["name"] == "Ada")[1])
+    check("set", lambda: (act(helper, {"do": "set", "on": "Name", "text": "Ada"}), until(lambda s: s["name"] == "Ada"))[1])
     check(
         "type_in_background",
         lambda: (act(helper, {"do": "type", "on": "Name", "text": " L"}), until(lambda s: "L" in s["name"]))[1],
     )
 
     def password():
-        answer = act(helper, {"do": "set", "on": "Passcode", "text": "fixture-secret"})
-        look = helper.call("look", app=APP)
-        leaked = "fixture-secret" in json.dumps([answer, look])
-        return not leaked and until(lambda s: s["secret_length"] == 14)
+        secret = "fixture-secret"
+        field = helper.call("look", app=APP, find="Passcode")["screen_text"].split()[0]
+        ways = {
+            "set": lambda: act(helper, {"do": "set", "on": "Passcode", "text": secret}),
+            "look": lambda: helper.call("look", app=APP),
+            "inside": lambda: helper.call("look", app=APP, inside=field),
+            "type": lambda: act(helper, {"do": "type", "on": "Passcode", "text": secret}),
+            "set again": lambda: act(helper, {"do": "set", "on": field, "text": secret}),
+            "key": lambda: act(helper, {"do": "key", "keys": "left"}),
+            "apps": lambda: helper.call("apps"),
+        }
+        leaked = [way for way, run in ways.items() if secret in json.dumps(run())]
+        # The query itself is repeated in the answer, so only a match counts.
+        if "matches" not in helper.call("look", app=APP, find=secret)["screen_text"]:
+            leaked.append("find")
+        arrived = until(lambda s: s["secret_length"] == len(secret))
+        if leaked or not arrived:
+            raise AssertionError(f"leaked by {leaked}, length {state()['secret_length']}")
+        return True
 
     check("password_hidden", password)
     check("checkbox", lambda: (act(helper, {"do": "click", "on": "Send updates"}), until(lambda s: s["notify"]))[1])
@@ -143,7 +170,7 @@ def checks(helper, results):
             until(lambda s: s["size"] == "Large"),
         )[1],
     )
-    check("scroll", lambda: (act(helper, {"do": "scroll", "on": "Rows", "count": 20}), act(helper, {"do": "click", "on": "Send updates"}), state()["scroll"] > 0)[2])
+    check("scroll", lambda: (act(helper, {"do": "scroll", "on": "Rows", "count": 20}), until(lambda s: s["scroll"] > 0))[1])
     check(
         "page_button",
         lambda: "Pressed" in act(helper, {"do": "click", "on": "Press me"}).get("changes", ""),
@@ -161,6 +188,17 @@ def checks(helper, results):
 
     check("click_without_accessibility", coordinates)
 
+    def focus_follows():
+        picture = helper.call("look", app=APP, screenshot=True)["screenshot"]
+        spots = places()
+        act(helper, {"do": "focus", "on": "Page field"})
+        x, y = spots["Name"]
+        click = {"do": "click", "x": x * picture["width"], "y": y * picture["height"]}
+        act(helper, click, {"do": "key", "keys": "cmd+a"}, {"do": "type", "text": "Grace"})
+        return until(lambda s: s["name"] == "Grace")
+
+    check("focus_follows_a_coordinate_click", focus_follows)
+
 
 def by_elements(helper, name):
     helper.call("look", app=APP)
@@ -173,8 +211,9 @@ def by_elements(helper, name):
     )
 
 
-def by_pictures(helper, name, places):
+def by_pictures(helper, name, places, foreground=False):
     """What a screenshot loop costs when the model reads every picture correctly."""
+    how = {"foreground": True} if foreground else {}
 
     def look():
         return helper.call("look", app=APP, screenshot=True)["screenshot"]
@@ -182,7 +221,7 @@ def by_pictures(helper, name, places):
     def click(place):
         picture = look()
         x, y = places[place]
-        act(helper, {"do": "click", "x": x * picture["width"], "y": y * picture["height"]})
+        act(helper, {"do": "click", "x": x * picture["width"], "y": y * picture["height"], **how})
 
     click("Name")
     look()
@@ -190,8 +229,11 @@ def by_pictures(helper, name, places):
     act(helper, {"do": "type", "text": name})
     click("Send updates")
     click("Save")
-    while state()["status"] != f"Saved {name}":
+    for _ in range(LOOKS):
         look()
+        if state()["status"] == f"Saved {name}":
+            return
+    raise RuntimeError(f"not saved after {LOOKS} looks: {json.dumps(state())}")
 
 
 # Centers as parts of the window, measured from its top left, with its 28 point title bar.
@@ -202,45 +244,62 @@ def places():
     return {"Name": at(20, 510, 300, 26), "Send updates": at(20, 470, 110, 24), "Save": at(420, 468, 100, 30)}
 
 
-def compare(helper):
-    out = {"elements": [], "pictures": []}
+def compare(helper, out, save):
+    kinds = {
+        "elements": lambda name: by_elements(helper, name),
+        "pictures": lambda name: by_pictures(helper, name, places()),
+    }
+    if os.path.exists("allow-foreground"):
+        kinds["pictures_foreground"] = lambda name: by_pictures(helper, name, places(), True)
     for run in range(RUNS):
-        for kind, task in (("elements", by_elements), ("pictures", by_pictures)):
+        for kind, task in kinds.items():
             name = f"{kind}{run}"
+            before = state()
             helper.reset()
+            row = {}
             try:
-                if kind == "elements":
-                    task(helper, name)
-                else:
-                    task(helper, name, places())
-                done = until(lambda s: s["status"] == f"Saved {name}")
-                out[kind].append({**helper.cost(), "done": done})
+                task(name)
             except Exception as error:
-                out[kind].append({**helper.cost(), "done": False, "error": str(error)[:300]})
-    return out
+                row["error"] = str(error)[:300]
+            row.update(helper.cost())
+            if "testwindow" in frontmost():
+                row["came_to_front"] = True
+            after = state()
+            row["done"] = (
+                "error" not in row
+                and after["status"] == f"Saved {name}"
+                and after["notify"] != before["notify"]
+                and after["saves"] == before["saves"] + 1
+                and "came_to_front" not in row
+            )
+            out.setdefault(kind, []).append(row)
+            save()
 
 
 def main():
-    results = {"started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    results = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "checks": {}, "comparison": {}}
+
+    def save():
+        with open("results.json", "w") as file:
+            json.dump(results, file, indent=1, ensure_ascii=False)
+
     window = None
     helper = Helper()
     try:
         results["permissions"] = helper.call("status")["permissions"]
+        save()
         if not all(item["granted"] for item in results["permissions"]):
             return
-        before = frontmost()
         window = subprocess.Popen(["./Fox Test Window.app/Contents/MacOS/window"])
         time.sleep(2)
-        results["checks"] = {}
         checks(helper, results["checks"])
-        results["comparison"] = compare(helper)
-        results["front_app_unchanged"] = before == frontmost()
+        save()
+        compare(helper, results["comparison"], save)
     finally:
         results["helper_exit"] = helper.close()
         if window:
             window.terminate()
-        with open("results.json", "w") as file:
-            json.dump(results, file, indent=1, ensure_ascii=False)
+        save()
 
 
 sys.exit(main())

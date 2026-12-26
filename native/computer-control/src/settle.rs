@@ -22,7 +22,7 @@ impl Settle {
     pub const fn after_last_step(limit: Duration) -> Self {
         Self {
             first: Duration::from_millis(150),
-            quiet: Duration::from_millis(100),
+            quiet: Duration::from_millis(60),
             limit,
         }
     }
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn each_event_extends_the_wait_up_to_the_limit() {
         let settle = Settle::after_last_step(ms(2_000));
-        assert_eq!(settle.due(Some(ms(300))), ms(400));
+        assert_eq!(settle.due(Some(ms(300))), ms(360));
         assert_eq!(settle.due(Some(ms(1_990))), ms(2_000));
         assert!(!settle.settled(Some(ms(1_990))));
     }

@@ -23,11 +23,13 @@ use objc2_core_foundation::{
     CFRunLoopSourceContext, CFString, CFType, CGPoint, CGRect, kCFRunLoopDefaultMode,
 };
 use objc2_core_graphics::{
-    CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType,
-    CGGetActiveDisplayList, CGMouseButton, CGPreflightScreenCaptureAccess,
-    CGRectMakeWithDictionaryRepresentation, CGRequestScreenCaptureAccess, CGScrollEventUnit,
-    CGWindowListCopyWindowInfo, CGWindowListOption,
+    CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID,
+    CGEventTapLocation, CGEventType, CGGetActiveDisplayList, CGMouseButton,
+    CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
+    CGRequestScreenCaptureAccess, CGScrollEventUnit, CGWindowListCopyWindowInfo,
+    CGWindowListOption,
 };
+use objc2_foundation::NSProcessInfo;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -36,12 +38,15 @@ use std::ptr::NonNull;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+const FOCUS_LIMIT: Duration = Duration::from_millis(150);
 const MAX_NODES: usize = 4_000;
 const TREE_LIMIT: Duration = Duration::from_secs(3);
 /// Longer tables are read one screen at a time.
 const LONG_TABLE: usize = 200;
 /// How long a Chromium app may take to build its tree after being asked.
 const BUILD_LIMIT: Duration = Duration::from_millis(1_500);
+/// The same for a web view inside a native app.
+const PAGE_LIMIT: Duration = Duration::from_millis(600);
 const CHROMIUM: &[&str] = &[
     "com.google.Chrome",
     "com.google.Chrome.canary",
@@ -138,7 +143,7 @@ fn need_accessibility() -> Result<()> {
     }
     Err(missing(
         Permission::Accessibility,
-        "macOS has not allowed Fox to control this computer. Ask the user to open Fox's Settings, Computer control, and allow Accessibility.",
+        "macOS has not allowed Fox to control this computer. Ask the user to open Fox's Settings, Computer control, and follow the first step under Permissions.",
     ))
 }
 
@@ -252,6 +257,25 @@ fn pause() {
     std::thread::sleep(Duration::from_millis(8));
 }
 
+/// An event sent to a background app has no window unless its position inside one is set too.
+/// AppKit drops a click without a window. The call is not in Apple's headers.
+fn set_window_point(event: &CGEvent, at: CGPoint) {
+    type SetPoint = unsafe extern "C" fn(*const CGEvent, CGPoint);
+    static LOOKUP: std::sync::OnceLock<Option<SetPoint>> = std::sync::OnceLock::new();
+    let set = LOOKUP.get_or_init(|| {
+        let found = ax::lookup(c"CGEventSetWindowLocation")?;
+        // SAFETY: this is the function's signature.
+        Some(unsafe { std::mem::transmute::<*mut c_void, SetPoint>(found.as_ptr()) })
+    });
+    if let Some(set) = set {
+        // SAFETY: `event` is live for the call.
+        unsafe { set(event, at) };
+    }
+}
+
+/// The field `MouseEventWindowNumber`, which Apple's headers leave out.
+const WINDOW_NUMBER: CGEventField = CGEventField(51);
+
 fn same_label(left: &str, right: &str) -> bool {
     let plain = |text: &str| {
         text.trim()
@@ -346,10 +370,14 @@ impl Mac {
             None
         };
         self.prepared.insert(app.pid, switch);
+        let start = Instant::now();
         if switch.is_none() {
+            // A web view inside a native app also builds its tree only when first asked.
+            while start.elapsed() < PAGE_LIMIT && has_empty_area(window, 0) {
+                self.wait_event(Duration::from_millis(30));
+            }
             return;
         }
-        let start = Instant::now();
         while start.elapsed() < BUILD_LIMIT && !has_built_page(window, 0) {
             self.wait_event(Duration::from_millis(50));
         }
@@ -409,11 +437,10 @@ impl Mac {
                 .unwrap_or_default();
         }
         if name.is_empty() {
-            name = if placeholder.is_empty() {
-                help
-            } else {
-                placeholder
-            };
+            name = [placeholder, help]
+                .into_iter()
+                .find(|text| !text.is_empty())
+                .unwrap_or_else(|| roles::macos_name(&subrole).to_owned());
         }
         let rect = match (position, size) {
             (Some(Attribute::Point(point)), Some(Attribute::Size(size))) => {
@@ -495,6 +522,104 @@ impl Mac {
         Ok(())
     }
 
+    fn focused(&self, pid: i32) -> Option<Ax> {
+        Ax::app(pid).element("AXFocusedUIElement")
+    }
+
+    /// Moves the app's own keyboard focus, which leaves the user's app in front.
+    fn take_focus(&self, pid: i32, field: &Ax) -> bool {
+        let arrives = || {
+            let start = Instant::now();
+            loop {
+                if self.focused(pid).as_ref() == Some(field) {
+                    return true;
+                }
+                if start.elapsed() > FOCUS_LIMIT {
+                    return false;
+                }
+                pause();
+            }
+        };
+        self.focused(pid).as_ref() == Some(field)
+            || (field.set_flag("AXFocused", true).is_ok() && arrives())
+    }
+
+    /// Replaces a field's text as an edit. Setting the value alone does not tell the app.
+    fn replace_text(&self, pid: i32, field: &Ax, text: &str) -> Result<()> {
+        let secure = field.is_secure();
+        let before = field.text("AXValue");
+        let set = |text: &str| {
+            field
+                .set("AXValue", CFString::from_str(text).as_ref())
+                .map_err(|error| ax::failure(error, "set value"))
+        };
+        if secure {
+            if !self.take_focus(pid, field) {
+                return Err(fail(
+                    "failed",
+                    "The password field did not take the keyboard focus, so nothing was typed.",
+                ));
+            }
+            set("")?;
+            return self.type_keys(pid, text);
+        }
+        if !in_page(field) && field.settable("AXSelectedText") && self.take_focus(pid, field) {
+            let length = before.as_deref().unwrap_or_default().encode_utf16().count();
+            if field.select(length)
+                && field
+                    .set("AXSelectedText", CFString::from_str(text).as_ref())
+                    .is_ok()
+                && field.text("AXValue").as_deref() == Some(text)
+            {
+                return Ok(());
+            }
+        }
+        set(text)?;
+        let after = field.text("AXValue");
+        if after == before && after.as_deref().unwrap_or_default() != text {
+            // Pages apply a new value a moment later.
+            std::thread::sleep(FOCUS_LIMIT);
+            if field.text("AXValue") == before {
+                return Err(fail(
+                    "no_effect",
+                    "The field kept its old value. Use a type step instead.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn type_keys(&self, pid: i32, text: &str) -> Result<()> {
+        let mut run = String::new();
+        let flush = |run: &mut String| -> Result<()> {
+            if !run.is_empty() {
+                self.post_keys(pid, 0, CGEventFlags(0), Some(run))?;
+                run.clear();
+                pause();
+            }
+            Ok(())
+        };
+        for char in text.chars() {
+            let key = match char {
+                '\n' => Some(Key::Enter),
+                '\t' => Some(Key::Tab),
+                _ => None,
+            };
+            if let Some(press) = key.and_then(keyboard::find) {
+                flush(&mut run)?;
+                self.post_keys(pid, press.code, CGEventFlags(0), None)?;
+                pause();
+                continue;
+            }
+            run.push(char);
+            // One event carries at most 20 UTF-16 units.
+            if run.encode_utf16().count() >= 18 {
+                flush(&mut run)?;
+            }
+        }
+        flush(&mut run)
+    }
+
     fn unwatch(&mut self) {
         if let (Some(old), Some(run_loop)) = (self.observer.take(), CFRunLoop::current()) {
             // SAFETY: the source belongs to this observer and this thread's run loop.
@@ -527,6 +652,23 @@ fn has_built_page(element: &Ax, depth: usize) -> bool {
         && children
             .iter()
             .any(|child| has_built_page(child, depth + 1))
+}
+
+/// A large area with nothing in it, which is what a web view looks like at first.
+fn has_empty_area(element: &Ax, depth: usize) -> bool {
+    let children = element.elements("AXChildren");
+    if children.is_empty() {
+        let role = element.text("AXRole").unwrap_or_default();
+        return matches!(role.as_str(), "AXGroup" | "AXScrollArea" | "AXWebArea")
+            && element
+                .rect()
+                .is_some_and(|rect| rect.width >= 100.0 && rect.height >= 60.0);
+    }
+    depth < 12
+        && children
+            .iter()
+            .take(100)
+            .any(|child| has_empty_area(child, depth + 1))
 }
 
 fn in_page(element: &Ax) -> bool {
@@ -715,7 +857,7 @@ impl Backend for Mac {
         })
     }
 
-    fn element(&mut self, _: &Window, handle: &Ax, action: &ElementAction) -> Result<()> {
+    fn element(&mut self, window: &Window, handle: &Ax, action: &ElementAction) -> Result<()> {
         need_accessibility()?;
         match action {
             ElementAction::Press => {
@@ -741,17 +883,16 @@ impl Backend for Mac {
                 .perform("AXScrollToVisible")
                 .map_err(|error| ax::failure(error, "scroll into view")),
             ElementAction::Set(text) => {
-                let number = matches!(handle.get("AXValue"), Some(Attribute::Number(_)));
-                let result = if number {
-                    let number: f64 = text
-                        .trim()
-                        .parse()
-                        .map_err(|_| fail("invalid", "This element takes a number."))?;
-                    handle.set("AXValue", CFNumber::new_f64(number).as_ref())
-                } else {
-                    handle.set("AXValue", CFString::from_str(text).as_ref())
-                };
-                result.map_err(|error| ax::failure(error, "set value"))
+                if !matches!(handle.get("AXValue"), Some(Attribute::Number(_))) {
+                    return self.replace_text(window.app.pid, handle, text);
+                }
+                let number: f64 = text
+                    .trim()
+                    .parse()
+                    .map_err(|_| fail("invalid", "This element takes a number."))?;
+                handle
+                    .set("AXValue", CFNumber::new_f64(number).as_ref())
+                    .map_err(|error| ax::failure(error, "set value"))
             }
         }
     }
@@ -834,7 +975,16 @@ impl Backend for Mac {
                 CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
             } else {
                 if let Some(number) = number {
+                    let at = CGEvent::location(Some(event));
+                    set_window_point(
+                        event,
+                        CGPoint {
+                            x: at.x - window.rect.x,
+                            y: at.y - window.rect.y,
+                        },
+                    );
                     for field in [
+                        WINDOW_NUMBER,
                         CGEventField::MouseEventWindowUnderMousePointer,
                         CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
                     ] {
@@ -876,6 +1026,14 @@ impl Backend for Mac {
                         CGEventType::OtherMouseUp,
                     ),
                 };
+                let field = (!real && button == CGMouseButton::Left)
+                    .then(|| Ax::app(pid).at(*at))
+                    .flatten()
+                    .filter(|element| {
+                        element.text("AXRole").is_some_and(|role| {
+                            matches!(role.as_str(), "AXTextField" | "AXTextArea" | "AXComboBox")
+                        }) && element.settable("AXFocused")
+                    });
                 post(&*mouse(CGEventType::MouseMoved, *at, button)?);
                 for click in 1..=*count {
                     for kind in [down, up] {
@@ -888,6 +1046,14 @@ impl Backend for Mac {
                         );
                         post(&event);
                     }
+                }
+                if let Some(field) = field
+                    && !self.take_focus(pid, &field)
+                {
+                    return Err(fail(
+                        "no_effect",
+                        "The click did not move the keyboard focus to that field. Repeat it with foreground.",
+                    ));
                 }
             }
             Pointer::Drag { from, to } => {
@@ -936,6 +1102,20 @@ impl Backend for Mac {
 
     fn key(&mut self, window: &Window, chord: Chord) -> Result<Via> {
         need_accessibility()?;
+        // An app in the background has no key window, so its Select All reaches no field.
+        let only_command = Modifiers {
+            command: true,
+            ..Modifiers::default()
+        };
+        if chord.key == Key::Char('a')
+            && chord.modifiers == only_command
+            && let Some(field) = self.focused(window.app.pid)
+            && !field.is_secure()
+            && let Some(text) = field.text("AXValue")
+            && field.select(text.encode_utf16().count())
+        {
+            return Ok(Via::Element);
+        }
         let mut modifiers = chord.modifiers;
         match keyboard::find(chord.key) {
             Some(press) => {
@@ -961,6 +1141,8 @@ impl Backend for Mac {
         if let Some(focused) = focused
             && !text.contains(['\n', '\t'])
             && focused.settable("AXSelectedText")
+            // A password field accepts this call and ignores it.
+            && !focused.is_secure()
             && !in_page(&focused)
             && focused
                 .set("AXSelectedText", CFString::from_str(text).as_ref())
@@ -968,34 +1150,7 @@ impl Backend for Mac {
         {
             return Ok(Via::Element);
         }
-        let mut run = String::new();
-        let flush = |run: &mut String| -> Result<()> {
-            if !run.is_empty() {
-                self.post_keys(window.app.pid, 0, CGEventFlags(0), Some(run))?;
-                run.clear();
-                pause();
-            }
-            Ok(())
-        };
-        for char in text.chars() {
-            let key = match char {
-                '\n' => Some(Key::Enter),
-                '\t' => Some(Key::Tab),
-                _ => None,
-            };
-            if let Some(press) = key.and_then(keyboard::find) {
-                flush(&mut run)?;
-                self.post_keys(window.app.pid, press.code, CGEventFlags(0), None)?;
-                pause();
-                continue;
-            }
-            run.push(char);
-            // One event carries at most 20 UTF-16 units.
-            if run.encode_utf16().count() >= 18 {
-                flush(&mut run)?;
-            }
-        }
-        flush(&mut run)?;
+        self.type_keys(window.app.pid, text)?;
         Ok(Via::Background)
     }
 
@@ -1012,6 +1167,28 @@ impl Backend for Mac {
             return Ok(());
         }
         Err(fail("not_found", format!("No app is called \"{app}\".")))
+    }
+
+    fn front_app(&mut self) -> Option<i32> {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    }
+
+    fn give_back(&mut self, pid: i32, since: Duration) {
+        let used = [
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+            CGEventType::KeyDown,
+        ]
+        .into_iter()
+        .any(|kind| {
+            CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, kind)
+                < since.as_secs_f64()
+        });
+        if !used {
+            let _ = Ax::app(pid).set_flag("AXFrontmost", true);
+        }
     }
 
     fn raise(&mut self, window: &Window) -> Result<()> {
@@ -1100,6 +1277,11 @@ fn display_ids() -> Vec<u32> {
     // SAFETY: the buffer holds 16 ids and the count is written on success.
     unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
     ids[..count as usize].to_vec()
+}
+
+pub fn system_version() -> String {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    format!("{}.{}", version.majorVersion, version.minorVersion)
 }
 
 unsafe extern "C-unwind" fn wake(_: *mut c_void) {}

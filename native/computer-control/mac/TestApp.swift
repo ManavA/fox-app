@@ -53,6 +53,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTa
     let scroll = NSScrollView()
     scroll.documentView = table
     scroll.hasVerticalScroller = true
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(changed), name: NSView.boundsDidChangeNotification,
+      object: scroll.contentView)
     place(scroll, 20, 240, 300, 180, "Rows")
 
     let config = WKWebViewConfiguration()
@@ -76,7 +80,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTa
     view.addSubview(area)
 
     let menu = NSMenu()
-    for title in ["App", "File"] {
+    for title in ["App", "File", "Edit"] {
       let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
       item.submenu = NSMenu(title: title)
       menu.addItem(item)
@@ -84,6 +88,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTa
     menu.items[1].submenu!.addItem(
       withTitle: "Mark as done…", action: #selector(done), keyEquivalent: "d"
     ).target = self
+    menu.items[2].submenu!.addItem(
+      withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     NSApp.mainMenu = menu
 
     write()

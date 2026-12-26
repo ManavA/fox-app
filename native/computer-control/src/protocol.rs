@@ -1,7 +1,7 @@
 use crate::backend::Backend;
 use crate::model::{Permission, Result, fail};
 use crate::refuse::Own;
-use crate::session::{ActInput, LookInput, Session};
+use crate::session::{ActInput, ListInput, LookInput, Session};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -102,7 +102,15 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T> {
 pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Request) {
     cancel.begin(request.id);
     let result = match request.method.as_str() {
-        "status" => Ok(json!({ "permissions": session.backend.permissions() })),
+        "status" => {
+            #[allow(unused_mut)]
+            let mut status = json!({ "permissions": session.backend.permissions() });
+            #[cfg(target_os = "macos")]
+            {
+                status["systemVersion"] = json!(crate::platform::system_version());
+            }
+            Ok(status)
+        }
         "request_permission" => {
             #[derive(Deserialize)]
             struct Input {
@@ -112,7 +120,7 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
                 .and_then(|input| session.backend.request(input.permission))
                 .map(|()| json!({ "permissions": session.backend.permissions() }))
         }
-        "apps" => session.list(),
+        "apps" => params::<ListInput>(request.params).and_then(|input| session.list(&input)),
         "look" => params::<LookInput>(request.params).and_then(|input| session.look(&input)),
         "act" => params::<ActInput>(request.params).and_then(|input| session.act(&input)),
         "release" => {

@@ -24,22 +24,43 @@ const SETTLE_LIMIT: Duration = Duration::from_secs(3);
 /// How often a wait notices that the user pressed Stop.
 const TICK: Duration = Duration::from_millis(50);
 
+/// Models often send an empty string for a field they mean to leave out.
+fn filled<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let text = Option::<String>::deserialize(from)?;
+    Ok(text.filter(|text| !text.trim().is_empty()))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ListInput {
+    /// Read the window of the app whose name contains this instead of the front one.
+    #[serde(default, deserialize_with = "filled")]
+    pub app: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct LookInput {
+    #[serde(default, deserialize_with = "filled")]
     pub window: Option<String>,
+    #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
     pub screenshot: bool,
     pub region: Option<Rect>,
     pub max_edge: Option<usize>,
+    #[serde(default, deserialize_with = "filled")]
     pub find: Option<String>,
+    #[serde(default, deserialize_with = "filled")]
     pub inside: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ActInput {
+    #[serde(default, deserialize_with = "filled")]
     pub window: Option<String>,
+    #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
     pub steps: Vec<Step>,
     pub screenshot: bool,
@@ -73,6 +94,7 @@ pub enum Direction {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Place {
+    #[serde(default, deserialize_with = "filled")]
     pub on: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
@@ -86,8 +108,10 @@ pub struct Step {
     pub at: Place,
     pub to: Option<Place>,
     pub text: Option<String>,
+    #[serde(default, deserialize_with = "filled")]
     pub keys: Option<String>,
     pub path: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
     pub button: Option<Button>,
     pub count: Option<u32>,
@@ -163,7 +187,7 @@ impl<B: Backend> Session<B> {
         self.last_pid = None;
     }
 
-    pub fn list(&mut self) -> Result<Value> {
+    pub fn list(&mut self, input: &ListInput) -> Result<Value> {
         let windows = self.backend.windows()?;
         let displays = self.backend.displays()?;
         let mut apps: Vec<(i32, Value, Vec<Value>)> = Vec::new();
@@ -204,7 +228,36 @@ impl<B: Backend> Session<B> {
                 json!({ "id": format!("screen{}", index + 1), "width": rect.width, "height": rect.height })
             })
             .collect();
-        Ok(json!({ "apps": apps, "screens": screens }))
+        let mut out = json!({ "apps": apps, "screens": screens });
+        if let Some(window) = self.likely_window(&windows, input.app.as_deref())
+            && let Ok(root) = self.backend.tree(&window)
+        {
+            let compact = tree::brief(&root, window.rect, &mut self.elements);
+            self.learn(&window, &compact);
+            out["front"] = self.describe(&window);
+            out["front"]["screen_text"] = json!(compact.text());
+            if !compact.truncated {
+                self.seen.insert(window.key.clone(), compact.lines);
+            }
+            self.last_pid = Some(window.app.pid);
+            self.current = Some(Target::Window(window.key));
+        }
+        Ok(out)
+    }
+
+    /// The window the user most likely means: the front one, or the one behind Fox.
+    /// Nothing is read when a dialog that only the user may answer is in front.
+    fn likely_window(&self, windows: &[Window], app: Option<&str>) -> Option<Window> {
+        let candidates = windows.iter().filter(|window| {
+            !window.minimized
+                && match app {
+                    Some(app) => window.app.name.to_lowercase().contains(&app.to_lowercase()),
+                    None => !refuse::is_own(&window.app, &self.own),
+                }
+        });
+        pick(candidates)
+            .filter(|window| refuse::check(&window.app, &self.own).is_ok())
+            .cloned()
     }
 
     pub fn look(&mut self, input: &LookInput) -> Result<Value> {
@@ -275,6 +328,8 @@ impl<B: Backend> Session<B> {
         let mut settled = true;
         for (index, step) in input.steps.iter().enumerate() {
             let focused = self.focused_window(self.last_pid);
+            let started = Instant::now();
+            let front = self.backend.front_app();
             let result = self.stopped().and_then(|()| self.step(step, &mut used));
             if let Err(error) = result {
                 failed = Some((index, step.action, error));
@@ -282,13 +337,23 @@ impl<B: Backend> Session<B> {
             }
             done += 1;
             let limit = SETTLE_LIMIT;
-            settled = self.settle(if index + 1 == input.steps.len() {
+            // A wait step has already seen what it waited for.
+            let last = index + 1 == input.steps.len() && step.action != Do::Wait;
+            settled = self.settle(if last {
                 Settle::after_last_step(limit)
             } else {
                 Settle::between_steps(limit)
             });
             if step.action != Do::Open {
                 self.follow(focused);
+            }
+            // An app that opens a dialog brings itself to the front, over what the user is doing.
+            let invited = step.foreground || (step.action == Do::Focus && !has_place(&step.at));
+            if let Some(front) = front.filter(|_| !invited)
+                && self.last_pid != Some(front)
+                && self.backend.front_app() == self.last_pid
+            {
+                self.backend.give_back(front, started.elapsed());
             }
         }
         let mut out = json!({ "done": done, "of": input.steps.len() });
@@ -328,8 +393,13 @@ impl<B: Backend> Session<B> {
                             let before = self.seen.insert(key.clone(), compact.lines.clone());
                             out["changes"] = json!(match before {
                                 None => compact.text(),
-                                Some(before) => tree::diff(&before, &compact.lines)
-                                    .unwrap_or_else(|| nothing_changed(&used)),
+                                Some(before) =>
+                                    tree::diff(&before, &compact.lines).unwrap_or_else(|| {
+                                        if used.contains("background") {
+                                            out["unconfirmed"] = json!(true);
+                                        }
+                                        nothing_changed(&used)
+                                    }),
                             });
                         }
                         Err(error) => out["changes"] = json!(error.message),
@@ -657,7 +727,7 @@ impl<B: Backend> Session<B> {
                     .to
                     .as_ref()
                     .ok_or_else(|| fail("invalid", "A drag step needs \"to\"."))?;
-                let to = match self.spot(&target, &window, place, FIND_LIMIT)? {
+                let to = match self.spot(&target, &window, place, Do::Drag, FIND_LIMIT)? {
                     Spot::Point(point) => point,
                     Spot::Element(id, element) => center(&id, &element)?,
                 };
@@ -774,6 +844,7 @@ impl<B: Backend> Session<B> {
         target: &Target,
         window: &Window,
         place: &Place,
+        action: Do,
         limit: Duration,
     ) -> Result<Spot<B::Handle>> {
         let Some(on) = place.on.as_deref() else {
@@ -794,7 +865,7 @@ impl<B: Backend> Session<B> {
             let root = self.backend.tree(window)?;
             let all = tree::all(&root, &mut self.elements);
             self.learn(window, &all);
-            match named(&all, on) {
+            match named(&all, on, action) {
                 Named::One(id) => {
                     let element = all.elements[&id].clone();
                     return Ok(Spot::Element(id, element));
@@ -819,7 +890,7 @@ impl<B: Backend> Session<B> {
     }
 
     fn spot_point(&mut self, target: &Target, window: &Window, step: &Step) -> Result<Point> {
-        match self.spot(target, window, &step.at, find_limit(step))? {
+        match self.spot(target, window, &step.at, step.action, find_limit(step))? {
             Spot::Point(point) => Ok(point),
             Spot::Element(id, element) => {
                 let element = self.reveal(window, &id, element)?;
@@ -895,7 +966,7 @@ impl<B: Backend> Session<B> {
         let count = step.count.unwrap_or(1).clamp(1, 3);
         let modifiers = keys::parse_modifiers(&step.modifiers)?;
         let plain = count == 1 && step.modifiers.is_empty() && !step.foreground;
-        let at = match self.spot(target, window, &step.at, find_limit(step))? {
+        let at = match self.spot(target, window, &step.at, step.action, find_limit(step))? {
             Spot::Point(point) => {
                 if plain && button == Button::Left && self.backend.press_at(window, point)? {
                     return Ok(());
@@ -941,7 +1012,8 @@ impl<B: Backend> Session<B> {
         step: &Step,
         used: &mut BTreeSet<&'static str>,
     ) -> Result<()> {
-        if let Spot::Element(id, element) = self.spot(target, window, &step.at, find_limit(step))?
+        if let Spot::Element(id, element) =
+            self.spot(target, window, &step.at, step.action, find_limit(step))?
             && element.abilities.contains(&Ability::Focus)
         {
             match self.element(window, &id, &element, &ElementAction::Focus) {
@@ -960,7 +1032,8 @@ impl<B: Backend> Session<B> {
         text: &str,
         used: &mut BTreeSet<&'static str>,
     ) -> Result<()> {
-        if let Spot::Element(id, element) = self.spot(target, window, &step.at, find_limit(step))?
+        if let Spot::Element(id, element) =
+            self.spot(target, window, &step.at, step.action, find_limit(step))?
             && element.abilities.contains(&Ability::Set)
         {
             let action = ElementAction::Set(text.to_owned());
@@ -1070,7 +1143,7 @@ fn note(used: &mut BTreeSet<&'static str>, via: Via) {
 
 fn nothing_changed(used: &BTreeSet<&'static str>) -> String {
     if used.contains("background") {
-        "Nothing changed in the elements. A few apps ignore clicks while they are in the background: check with a screenshot, then repeat the step with foreground if it had no effect.".to_owned()
+        "Nothing changed in the elements, so it is not known whether the app reacted. Check with a screenshot. If the step had no effect, repeat it with foreground.".to_owned()
     } else {
         "Nothing changed in the elements.".to_owned()
     }
@@ -1110,11 +1183,12 @@ fn is_app(window: &Window, name: &str) -> bool {
 
 /// The window the user would call the current one.
 fn pick<'a>(windows: impl Iterator<Item = &'a Window>) -> Option<&'a Window> {
-    windows.max_by_key(|window| {
+    // Windows come front to back, so the first of equal ones is in front.
+    windows.min_by_key(|window| {
         (
-            window.app.active && window.focused,
-            window.focused,
-            !window.minimized,
+            !(window.app.active && window.focused),
+            window.minimized,
+            !window.focused,
         )
     })
 }
@@ -1136,6 +1210,9 @@ fn gone<H>(id: &str, element: &Element<H>) -> crate::model::Fail {
     )
 }
 
+/// What a scroll step means by a name, best first.
+const SCROLLS: [&[&str]; 2] = [&["scroll"], &["table", "outline", "list", "page"]];
+
 enum Named {
     None,
     One(String),
@@ -1143,7 +1220,7 @@ enum Named {
 }
 
 /// Finds an element by its exact label, or by role and label: `Save` or `button Save`.
-fn named<H>(all: &Compact<H>, wanted: &str) -> Named {
+fn named<H>(all: &Compact<H>, wanted: &str, action: Do) -> Named {
     let wanted = wanted.trim().to_lowercase().replace('"', "");
     let hits: Vec<&Line> = all
         .lines
@@ -1159,7 +1236,17 @@ fn named<H>(all: &Compact<H>, wanted: &str) -> Named {
         .copied()
         .filter(|line| line.actionable && !all.elements[&line.id].disabled)
         .collect();
-    let hits = if usable.is_empty() { hits } else { usable };
+    let mut hits = if usable.is_empty() { hits } else { usable };
+    if action == Do::Scroll && hits.len() > 1 {
+        // A list, its scroll area and its header often share one label.
+        for roles in SCROLLS {
+            let fits = |line: &&Line| roles.contains(&all.elements[&line.id].role.as_str());
+            if hits.iter().any(fits) {
+                hits.retain(fits);
+                break;
+            }
+        }
+    }
     match hits.as_slice() {
         [] => Named::None,
         [one] => Named::One(one.id.clone()),
