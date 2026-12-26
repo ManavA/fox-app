@@ -1650,7 +1650,10 @@ function coldClaudeThread(threadId = "thread-claude") {
 
 it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
   const thread = coldClaudeThread();
-  using _environment = installFakeEnvironment([thread], { providers: [CLAUDE_PROVIDER] });
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CLAUDE_PROVIDER],
+  });
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 

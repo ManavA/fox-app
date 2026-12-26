@@ -266,7 +266,9 @@ describe("EnvironmentProviderSettings routing", () => {
     state.searchTargetId = "provider-cursor";
     await using screen = await render(panel());
 
-    expect(page.getByRole("switch", { name: "Enable Antigravity" }).elements()).not.toHaveLength(0);
+    await expect
+      .element(page.getByRole("navigation").getByRole("button", { name: /Antigravity/ }))
+      .toBeVisible();
     expect(screen.container.querySelector("[data-provider-detail]")?.textContent).toContain(
       "Needs a paid Grok Build plan",
     );
