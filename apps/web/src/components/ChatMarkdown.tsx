@@ -30,6 +30,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
 } from "@t3tools/contracts/auth";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -486,6 +487,7 @@ function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
+  if (href === COMPUTER_SETUP_LINK) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
@@ -1667,6 +1669,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+    }
+    if (href === COMPUTER_SETUP_LINK) {
+      return (
+        <Link
+          to="/settings/computer-control"
+          search={environmentId ? { machine: environmentId } : {}}
+        >
+          {children}
+        </Link>
+      );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
     if (threadLink) {

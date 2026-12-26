@@ -16,7 +16,7 @@ fn helper() -> PathBuf {
 fn need() -> crate::model::Fail {
     missing(
         Permission::ScreenRecording,
-        "The desktop has not allowed Fox to take screenshots. Ask the user to open Fox's Settings, Computer control, and install the capture helper.",
+        "The desktop has not allowed Fox to take screenshots. The user can allow it in Fox's Settings, Computer control.",
     )
 }
 

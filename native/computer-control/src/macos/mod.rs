@@ -143,7 +143,7 @@ fn need_accessibility() -> Result<()> {
     }
     Err(missing(
         Permission::Accessibility,
-        "macOS has not allowed Fox to control this computer. Ask the user to open Fox's Settings, Computer control, and follow the first step under Permissions.",
+        "macOS has not allowed Fox to control this computer. The user can allow it in Fox's Settings, Computer control.",
     ))
 }
 
@@ -153,8 +153,25 @@ fn need_screen() -> Result<()> {
     }
     Err(missing(
         Permission::ScreenRecording,
-        "macOS has not allowed Fox to take screenshots. Ask the user to open Fox's Settings, Computer control, and allow Screen Recording.",
+        "macOS has not allowed Fox to take screenshots. The user can allow it in Fox's Settings, Computer control.",
     ))
+}
+
+const MAY_RECORD: &str = "--may-record";
+
+/// macOS answers a running process as it did at its start, so only a new one sees a new permission.
+fn new_process_may_record() -> bool {
+    std::env::current_exe()
+        .and_then(|helper| std::process::Command::new(helper).arg(MAY_RECORD).status())
+        .is_ok_and(|status| status.success())
+}
+
+/// The user allowed screen recording after this process started.
+pub fn is_stale(permissions: &[PermissionState]) -> bool {
+    !CGPreflightScreenCaptureAccess()
+        && permissions
+            .iter()
+            .any(|state| state.id == Permission::ScreenRecording && state.granted)
 }
 
 struct Listed {
@@ -695,7 +712,7 @@ impl Backend for Mac {
             },
             PermissionState {
                 id: Permission::ScreenRecording,
-                granted: CGPreflightScreenCaptureAccess(),
+                granted: CGPreflightScreenCaptureAccess() || new_process_may_record(),
                 detail: None,
             },
         ]
@@ -703,7 +720,7 @@ impl Backend for Mac {
 
     fn request(&mut self, permission: Permission) -> Result<()> {
         match permission {
-            // The desktop app opens the Accessibility page itself.
+            // The desktop app asks for it itself.
             Permission::Accessibility => {}
             Permission::ScreenRecording => {
                 CGRequestScreenCaptureAccess();
@@ -1292,6 +1309,9 @@ pub fn system_version() -> String {
 unsafe extern "C-unwind" fn wake(_: *mut c_void) {}
 
 pub fn run() {
+    if std::env::args().nth(1).as_deref() == Some(MAY_RECORD) {
+        std::process::exit(i32::from(!CGPreflightScreenCaptureAccess()));
+    }
     let main = MainThreadMarker::new().expect("runs on the main thread");
     // ScreenCaptureKit and the keyboard layout need a connection to the window server.
     let app = NSApplication::sharedApplication(main);

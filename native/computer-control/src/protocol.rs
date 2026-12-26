@@ -146,11 +146,13 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
             "Only the Fox desktop app can start computer control.",
         )),
         "status" => {
+            let permissions = session.backend.permissions();
             #[allow(unused_mut)]
-            let mut status = json!({ "permissions": session.backend.permissions() });
+            let mut status = json!({ "permissions": permissions });
             #[cfg(target_os = "macos")]
             {
                 status["systemVersion"] = json!(crate::platform::system_version());
+                status["stale"] = json!(crate::platform::is_stale(&permissions));
             }
             Ok(status)
         }

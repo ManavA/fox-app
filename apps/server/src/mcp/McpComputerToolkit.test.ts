@@ -1,9 +1,11 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  DesktopComputerCommand,
-  DesktopComputerEvent,
+import {
+  COMPUTER_SETUP_LINK,
+  ComputerControlError,
+  type DesktopComputerCommand,
+  type DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -64,6 +66,8 @@ interface World {
   approved: boolean;
   click: boolean;
   granted: boolean;
+  /** macOS answers a running process from memory, so the helper says when it is behind. */
+  stale: boolean;
   indicator: boolean;
   blocked: Deferred.Deferred<void> | undefined;
   events: PubSub.PubSub<DesktopComputerEvent> | undefined;
@@ -80,6 +84,7 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
     approved: true,
     click: false,
     granted: true,
+    stale: false,
     indicator: true,
     blocked: undefined,
     events: undefined,
@@ -107,14 +112,26 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
       return ComputerHelper.ComputerHelper.of({
         stopPresses,
         path: Effect.succeed("/helper"),
-        stop: Effect.void,
+        stop: Effect.sync(() => {
+          world.helperCalls.push("stop");
+        }),
         cancel: Effect.sync(() => {
           world.helperCalls.push("cancel");
         }),
         call: Effect.fn("test.call")(function* (method) {
           if (method === "status")
-            return { permissions: [{ id: "accessibility", granted: world.granted }] };
+            return {
+              permissions: [{ id: "accessibility", granted: world.granted }],
+              stale: world.stale,
+            };
           world.helperCalls.push(method);
+          if (method === "act" && !world.granted) {
+            return yield* new ComputerControlError({
+              code: "permission_missing",
+              message: "macOS has not allowed it.",
+              missing: ["accessibility"],
+            });
+          }
           if (method !== "release" && world.blocked !== undefined) {
             yield* Deferred.await(world.blocked);
           }
@@ -265,6 +282,75 @@ it.effect("gives the computer to one thread at a time and frees it when idle", (
     expect(world.helperCalls).toEqual(["act", "release"]);
     expect(world.commands.at(-1)).toEqual({ type: "hideIndicator" });
     expect((yield* call("computer_act", click, second)).isError).toBe(false);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("frees the computer when the turn that used it ends", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    yield* TestClock.setTime(5_000);
+    yield* call("computer_act", click);
+    yield* control.turnEnded(second, DateTime.makeUnsafe(6_000));
+    // A late change to an earlier run of the same thread.
+    yield* control.turnEnded(first, DateTime.makeUnsafe(4_000));
+    expect((yield* call("computer_act", click, second)).isError).toBe(true);
+    yield* control.turnEnded(first, DateTime.makeUnsafe(6_000));
+    expect(world.commands.at(-1)).toEqual({ type: "hideIndicator" });
+    expect((yield* call("computer_act", click, second)).isError).toBe(false);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("frees the computer after the last step when the turn ends during a batch", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    world.blocked = yield* Deferred.make<void>();
+    const running = yield* Effect.forkChild(call("computer_act", click));
+    yield* TestClock.adjust("1 second");
+    yield* control.turnEnded(first, DateTime.makeUnsafe(1_000));
+    expect(world.helperCalls).toEqual(["act"]);
+    yield* Deferred.succeed(world.blocked, undefined);
+    yield* Fiber.join(running);
+    expect(world.helperCalls).toEqual(["act", "release"]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect.each([
+  { name: "a permission is missing", change: { granted: false } },
+  { name: "nobody turned it on", change: { approved: false } },
+])("gives the agent the setup link when $name", ({ change }) =>
+  Effect.gen(function* () {
+    const said = texts(yield* call("computer_act", click)).join();
+    expect(said).toContain(`](${COMPUTER_SETUP_LINK})`);
+  }).pipe(Effect.provide(setup(change).layer), Effect.scoped),
+);
+
+it.effect("starts a new helper once a permission is newer than the running one", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    yield* control.status;
+    expect(world.helperCalls).toEqual([]);
+    world.stale = true;
+    expect(yield* control.status).toMatchObject({ permissions: [{ granted: true }] });
+    expect(world.helperCalls).toEqual(["stop"]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("asks the system only for a request, not for the other ways to help", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    for (const help of ["ask", "settings", "finder", "restart"] as const) {
+      yield* control.requestPermission("accessibility", help);
+      expect(world.commands.at(-1)).toEqual({
+        type: "helpWithPermission",
+        permission: "accessibility",
+        help,
+      });
+    }
+    expect(world.helperCalls).toEqual(["request_permission"]);
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
 

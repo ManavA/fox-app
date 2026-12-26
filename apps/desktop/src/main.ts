@@ -225,7 +225,7 @@ const layerDesktopBackend = DesktopBackendPool.layer.pipe(
   Layer.provideMerge(DesktopBackendConfiguration.layer),
   Layer.provideMerge(layerDesktopWslEnvironment),
   Layer.provideMerge(DesktopWslServerTree.layer),
-  Layer.provideMerge(ComputerIndicator.layer),
+  Layer.provideMerge(ComputerIndicator.layer.pipe(Layer.provide(DesktopLifecycle.layer))),
   Layer.provideMerge(
     DesktopTelemetryPublisher.layer.pipe(Layer.provide(DesktopLowPowerMode.layer)),
   ),

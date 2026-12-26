@@ -9,6 +9,7 @@ import {
   parseMarkdownFileLink,
   parseMarkdownSandboxFileLink,
 } from "./markdownLinks.ts";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
 
 type MarkdownImageHastNode = {
@@ -256,6 +257,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "t3-citation",
       "t3-context",
       THREAD_LINK_PROTOCOL,
+      COMPUTER_SETUP_LINK.slice(0, COMPUTER_SETUP_LINK.indexOf(":")),
       // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,
     ],

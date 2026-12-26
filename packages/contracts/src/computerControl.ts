@@ -29,7 +29,20 @@ export const ComputerControlStatus = Schema.Struct({
 });
 export type ComputerControlStatus = typeof ComputerControlStatus.Type;
 
-export const ComputerPermissionInput = Schema.Struct({ permission: ComputerPermissionId });
+/** An agent writes this link in its answer; the app opens the setup page for it. */
+export const COMPUTER_SETUP_LINK = "t3-settings://computer-control";
+
+/**
+ * `ask` shows the system's own request, or its settings page when the system does not ask again.
+ * `restart` restarts the desktop app, for a permission the system gives only to a new process.
+ */
+export const ComputerPermissionHelp = Schema.Literals(["ask", "settings", "finder", "restart"]);
+export type ComputerPermissionHelp = typeof ComputerPermissionHelp.Type;
+
+export const ComputerPermissionInput = Schema.Struct({
+  permission: ComputerPermissionId,
+  help: ComputerPermissionHelp,
+});
 export type ComputerPermissionInput = typeof ComputerPermissionInput.Type;
 
 export class ComputerControlError extends Schema.TaggedError<ComputerControlError>()(
@@ -59,8 +72,8 @@ export const DesktopComputerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("showIndicator"), title: Schema.String }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
   Schema.Struct({
-    type: Schema.Literal("openPermission"),
-    permission: ComputerPermissionId,
+    type: Schema.Literal("helpWithPermission"),
+    ...ComputerPermissionInput.fields,
   }),
   /** With `ask`, the desktop app asks the person in its own window first. */
   Schema.Struct({ type: Schema.Literal("checkApproval"), ask: Schema.Boolean }),

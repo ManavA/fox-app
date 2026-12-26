@@ -1398,7 +1398,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Computer control"),
     to: "/settings/computer-control",
     searchTerms: [
-      msg("agents see screen click type mouse keyboard apps windows accessibility permission"),
+      msg(
+        "agents see screen click type mouse keyboard apps windows accessibility screen recording permission set up allow",
+      ),
     ],
   },
   {

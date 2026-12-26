@@ -9,6 +9,7 @@ import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
 import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
 import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
+import { resumeComputerSetup } from "./components/settings/computerSetupProgress";
 import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { useStableCallback } from "./hooks/useStableCallback";
@@ -33,7 +34,10 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       startPermissionUpdateNotices(router, m),
       startGuideRunNotifications(appAtomRegistry, router, m),
     ];
-    if (isElectron) stop.push(startDesktopUpdateLaunchNotice(m));
+    if (isElectron) {
+      stop.push(startDesktopUpdateLaunchNotice(m));
+      resumeComputerSetup(router);
+    }
     return () => {
       for (const unsubscribe of stop) unsubscribe();
     };

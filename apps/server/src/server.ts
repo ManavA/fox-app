@@ -12,6 +12,7 @@ import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchRea
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
+import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 // Effect wraps this raw Node HTTP server after its startup and write-error guards attach.
 // oxlint-disable effecttsgo/node-builtin-import
 import * as NodeHttp from "node:http";
@@ -872,6 +873,24 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const control = yield* ComputerControl.ComputerControl;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* ServerActivation.forkParked(
+        orchestrator.streamReactorEvents("lifecycle").pipe(
+          Stream.runForEach((event) =>
+            event.type === "run.updated" && event.payload.completedAt !== null
+              ? control.turnEnded(event.threadId, event.payload.completedAt)
+              : Effect.void,
+          ),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("computer control no longer sees turns end", { cause }),
+          ),
+        ),
+      );
+    }),
+  ),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,

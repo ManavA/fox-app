@@ -27,7 +27,11 @@ const setup = Effect.gen(function* () {
       ),
       forget: Effect.sync(() => calls.push("forget")),
     },
-    openPermission: (permission) => Effect.sync(() => calls.push(`open ${permission}`)),
+    helpWithPermission: ({ permission, help }) =>
+      Effect.andThen(
+        Effect.sync(() => calls.push(`${help} ${permission}`)),
+        Effect.never,
+      ),
   });
   const lines: Array<string> = [];
   const reading = yield* host.events.pipe(
@@ -80,12 +84,17 @@ it.effect("hides the indicator when the server goes away", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("opens system pages and ignores lines it does not know", () =>
+it.effect("helps with a permission without holding up Stop, and ignores unknown lines", () =>
   Effect.gen(function* () {
     const { host, calls } = yield* setup;
-    yield* host.handleCommandLine('{"type":"openPermission","permission":"accessibility"}');
+    yield* host.handleCommandLine(
+      '{"type":"helpWithPermission","permission":"accessibility","help":"ask"}',
+    );
     yield* host.handleCommandLine('{"type":"later"}');
-    expect(calls).toEqual(["open accessibility"]);
+    yield* host.handleCommandLine('{"type":"hideIndicator"}');
+    yield* Effect.yieldNow;
+    expect(calls).toContain("ask accessibility");
+    expect(calls).toContain("hide");
   }).pipe(Effect.scoped),
 );
 
