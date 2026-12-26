@@ -19,18 +19,36 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-const MAC_PERMISSIONS: Partial<Record<ComputerPermissionId, readonly [string, string, string]>> = {
-  accessibility: [
-    msg("Accessibility"),
-    msg("Lets agents read windows, click and type."),
-    msg("Open Accessibility settings"),
-  ],
-  screen_recording: [
-    msg("Screen Recording"),
-    msg("Lets agents take pictures of windows."),
-    msg("Open Screen Recording settings"),
-  ],
-};
+const MAC_SCREEN_RECORDING = [
+  msg("Screen Recording"),
+  msg("Lets agents take pictures of windows."),
+  msg("Open Screen Recording settings"),
+] as const;
+/** Apple's own names for this permission, which the user has to find in System Settings. */
+function macAccessibility(systemVersion = "0"): readonly [string, string, string] {
+  const [major = 0, minor = 0] = systemVersion.split(".").map(Number);
+  if (major < 27) {
+    return [
+      msg("Accessibility"),
+      msg("Lets agents read windows, click and type."),
+      msg("Open Accessibility settings"),
+    ];
+  }
+  if (major === 27 && minor < 3) {
+    return [
+      msg("Device Control and Data Access"),
+      msg("Lets agents read windows, click and type. Turn on Fox in the list that opens."),
+      msg("Open Device Control and Data Access"),
+    ];
+  }
+  return [
+    msg("System & App Protection Override"),
+    msg(
+      "Lets agents read windows, click and type. In Privacy & Security, open System & App Protection Override, press + and add Fox. Then press Override System Protections, not Choose Apps.",
+    ),
+    msg("Open Privacy & Security"),
+  ];
+}
 const LINUX_PERMISSIONS: Record<ComputerPermissionId, readonly [string, string, string]> = {
   accessibility: [
     msg("Read apps"),
@@ -181,30 +199,44 @@ export function ComputerControlStatusSections({
           <PermissionRow
             key={permission.id}
             platform={status.platform}
+            systemVersion={status.systemVersion}
             permission={permission}
             onRequest={onRequest}
           />
         ))}
       </SettingsSection>
+      {status.platform === "darwin" ? (
+        <SettingsSection title={gt`Agents with their own computer use`}>
+          <SettingsRow
+            title={gt`Codex uses Fox's computer control`}
+            description={gt`In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here, so that the Stop button always works. Your Codex settings do not change. In all other threads, and when computer control is off, Codex uses its own.`}
+          />
+        </SettingsSection>
+      ) : null}
     </>
   );
 }
 
 function PermissionRow({
   platform,
+  systemVersion,
   permission,
   onRequest,
 }: {
   platform: string;
+  systemVersion: string | undefined;
   permission: ComputerPermission;
   onRequest: ((permission: ComputerPermissionId) => Promise<void>) | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [pending, setPending] = useState(false);
-  const copy = (platform === "darwin" ? MAC_PERMISSIONS : LINUX_PERMISSIONS)[permission.id];
-  if (copy === undefined) return null;
-  const [title, description, action] = copy;
+  const [title, description, action] =
+    platform !== "darwin"
+      ? LINUX_PERMISSIONS[permission.id]
+      : permission.id === "screen_recording"
+        ? MAC_SCREEN_RECORDING
+        : macAccessibility(systemVersion);
 
   return (
     <SettingsRow

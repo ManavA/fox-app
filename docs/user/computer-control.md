@@ -17,6 +17,12 @@ Agents then act without asking for each app or step. Other threads do not get th
 - One thread controls the computer at a time. It gives control up after a minute without use.
 - Where an app allows it, agents read and press its controls directly, so your pointer and keyboard stay yours. Some steps need the real pointer. The agent is told when that happens.
 
+## macOS
+
+- The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **+**, add the app, then press **Override System Protections**. The settings page shows the name for your version.
+- Codex has a Computer Use plugin of its own. In threads with Full access it stays off while computer control is on, so that one Stop button covers every agent. Your Codex settings do not change.
+- Some commands, such as Copy and Paste, reach an app only while it is in front. The agent is told when a step had no visible effect.
+
 ## Limits
 
 - Agents cannot use Fox's own windows, System Settings, password prompts or permission requests. They cannot see text in password fields.

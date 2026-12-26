@@ -46,6 +46,27 @@ it("shows each permission and opens the page of the missing one", async () => {
   expect(done).toEqual(["screen_recording"]);
 });
 
+it("uses the name that the running macOS gives the permission", async () => {
+  const missing = { ...ready, permissions: [{ id: "accessibility", granted: false }] as const };
+  for (const [systemVersion, title] of [
+    ["26.4", "Accessibility"],
+    ["27.0", "Device Control and Data Access"],
+    ["27.2", "Device Control and Data Access"],
+    ["27.3", "System & App Protection Override"],
+    ["28.0", "System & App Protection Override"],
+  ] as const) {
+    await using screen = await render(sections({ ...missing, systemVersion }, []));
+    await expect.element(screen.getByText(title, { exact: true })).toBeVisible();
+  }
+});
+
+it("says which computer use Codex gets, on macOS only", async () => {
+  await using mac = await render(sections(ready, []));
+  await expect.element(mac.getByText("Codex uses Fox's computer control")).toBeVisible();
+  await using linux = await render(sections({ ...ready, platform: "linux" }, []));
+  expect(linux.container.textContent).not.toContain("Codex");
+});
+
 it("names the thread in control and stops it", async () => {
   const done: Array<string> = [];
   await using screen = await render(
