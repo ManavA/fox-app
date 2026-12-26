@@ -12,6 +12,8 @@ import {
 describe("decodePreferences", () => {
   it("defaults a missing or unreadable file", () => {
     expect(DEFAULT_PREFERENCES.streamingHapticsEnabled).toBe(false);
+    // Nothing goes to T3's servers until a person turns it on.
+    expect(DEFAULT_PREFERENCES.connectionTracesEnabled).toBe(false);
     expect(DEFAULT_PREFERENCES.resizeImageAttachments).toBe(true);
     expect(decodePreferences(undefined)).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences(JSON.stringify({})).streamingHapticsEnabled).toBe(false);
@@ -125,7 +127,7 @@ describe("decodePreferences", () => {
         keep: [],
       },
       threadRowLayoutSetAt: "2026-11-30T10:00:00.000Z",
-      connectionTracesEnabled: false,
+      connectionTracesEnabled: true,
       threadListWorkingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],
       threadListToggledGroups: ["group-1", "settled:group-2"],

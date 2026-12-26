@@ -43,9 +43,10 @@ export async function setCrashReportsEnabled(enabled: boolean) {
 if (!crashReportingAvailable) {
   void setCrashReportsEnabled(false);
 } else {
-  // Observe keeps its last configuration across launches; configuring it off while the setting
-  // loads would drop the last session's native crash. Imported lazily so the persistence graph
-  // never runs ahead of the imports `index.ts` orders first.
+  // Observe sends until it is told not to, so it stays off until a saved "on" has loaded. That can
+  // lose the last session's native crash. Imported lazily so the persistence graph never runs
+  // ahead of the imports `index.ts` orders first.
+  Observe.configure({ dispatchingEnabled: false });
   const changedSinceLoad = () => latestConfiguration !== 0;
   void import("../../persistence/imperative")
     .then(({ loadPreferences }) => loadPreferences())
@@ -53,8 +54,7 @@ if (!crashReportingAvailable) {
       (preferences) =>
         changedSinceLoad()
           ? undefined
-          : setCrashReportsEnabled(preferences.crashReportsEnabled !== false),
-      // Observe keeps the last choice it was given, which stands in for the unreadable one.
+          : setCrashReportsEnabled(preferences.crashReportsEnabled === true),
       (error: unknown) => console.warn("[observe] could not read the crash report setting", error),
     )
     .catch((error: unknown) => {
