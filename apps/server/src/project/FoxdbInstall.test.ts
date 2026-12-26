@@ -6,7 +6,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import { refreshPathFromLoginShell } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { makeApplyDesktopShellEnvironmentSnapshot } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as Foxdb from "./Foxdb.ts";
 import * as FoxdbInstall from "./FoxdbInstall.ts";
 
@@ -206,6 +208,38 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("FoxdbInst
       expect(error.message).toContain(at.other);
       expect(yield* at.fs.readFileString(at.path.join(at.home, "bin/fox"))).toContain("fox 0.3.0");
       expect(yield* at.fs.exists(at.path.join(at.home, "backup"))).toBe(false);
+    }),
+  );
+
+  it.effect("stays first on PATH when the desktop or a login shell sends another one", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ installed: "0.3.0" });
+      yield* at.prepare;
+      const oldFirst = `${at.home}/bin:/usr/bin:/bin`;
+      const active = at.path.join(at.stateDir, "foxdb/bin");
+
+      const platform = yield* HostProcess.Platform;
+      yield* makeApplyDesktopShellEnvironmentSnapshot(
+        at.env,
+        platform,
+      )({
+        version: 1,
+        type: "shellEnvironment",
+        platform,
+        discovered: true,
+        environment: { PATH: oldFirst },
+        profileKnown: true,
+      });
+      expect(at.env.PATH).toBe(`${active}:${oldFirst}`);
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
+
+      const shell = at.path.join(at.root, "zsh");
+      yield* at.fs.writeFileString(shell, `#!/bin/sh\nPATH='${oldFirst}'\nexec /bin/sh -c "$2"\n`);
+      yield* at.fs.chmod(shell, 0o755);
+      at.env.SHELL = shell;
+      yield* at.run(refreshPathFromLoginShell());
+      expect(at.env.PATH?.split(":")[0]).toBe(active);
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
     }),
   );
 });
