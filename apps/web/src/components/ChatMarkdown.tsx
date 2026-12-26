@@ -29,6 +29,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
 } from "@t3tools/contracts/auth";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -1663,6 +1664,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
     if (citation) {
       return (
         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
+      );
+    }
+    if (href === COMPUTER_SETUP_LINK) {
+      return (
+        <Link
+          to="/settings/computer-control"
+          search={environmentId ? { machine: environmentId } : {}}
+        >
+          {children}
+        </Link>
       );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;

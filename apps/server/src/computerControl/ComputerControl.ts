@@ -1,8 +1,10 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  COMPUTER_SETUP_LINK,
   ComputerControlError,
   type ComputerControlStatus,
   ComputerPermission,
+  type ComputerPermissionHelp,
   type ComputerPermissionId,
 } from "@t3tools/contracts/computerControl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -22,7 +24,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ComputerHelper from "./ComputerHelper.ts";
 import * as DesktopComputerChannel from "./DesktopComputerChannel.ts";
 
-/** Long enough for a model to think between two calls. */
+/** Long enough for a model to think between two calls of a running turn. */
 const IDLE = "60 seconds";
 const INDICATOR_WAIT = "5 seconds";
 const APPROVAL_WAIT = "5 seconds";
@@ -36,9 +38,13 @@ export interface ComputerCaller {
 
 const refuse = (code: string, message: string) => new ComputerControlError({ code, message });
 
+const SETUP = `Put this link in your answer, it opens the setup: [Set up computer control](${COMPUTER_SETUP_LINK})`;
+
 const SystemStatus = Schema.Struct({
   permissions: Schema.Array(ComputerPermission),
   systemVersion: Schema.optionalKey(Schema.String),
+  /** The user allowed something that this helper process cannot use yet. */
+  stale: Schema.optionalKey(Schema.Boolean),
 });
 const decodeStatus = Schema.decodeUnknownEffect(SystemStatus);
 
@@ -53,9 +59,10 @@ export class ComputerControl extends Context.Service<
     /** Whether an agent can use it now: it is on, and the system grants what it needs. */
     readonly available: Effect.Effect<boolean>;
     readonly status: Effect.Effect<ComputerControlStatus, ComputerControlError>;
-    /** Opens the system's own page or request. Only a person's click in Settings calls this. */
+    /** Only a person in Settings calls this. */
     readonly requestPermission: (
       permission: ComputerPermissionId,
+      help: ComputerPermissionHelp,
     ) => Effect.Effect<ComputerControlStatus, ComputerControlError>;
     readonly run: (
       caller: ComputerCaller,
@@ -64,6 +71,8 @@ export class ComputerControl extends Context.Service<
     ) => Effect.Effect<ComputerHelper.HelperResult, ComputerControlError>;
     /** Turns the setting on once the person says yes in the desktop app. */
     readonly turnOn: Effect.Effect<ComputerControlStatus, ComputerControlError>;
+    /** Frees the computer if the run that ended at `at` was the last to use it. */
+    readonly turnEnded: (threadId: ThreadId, at: DateTime.Utc) => Effect.Effect<void>;
     /** Ends control now. No thread gets it back until its user writes again. */
     readonly stop: Effect.Effect<void>;
   }
@@ -77,11 +86,13 @@ export const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const turn = yield* Semaphore.make(1);
 
-  let holder: { readonly caller: ComputerCaller; calls: number } | undefined;
+  let holder:
+    | { readonly caller: ComputerCaller; calls: number; calledAt: number; ended: boolean }
+    | undefined;
   let stoppedAt: number | undefined;
   let stops = 0;
   let approved: boolean | undefined;
-  let system: typeof SystemStatus.Type | undefined;
+  let system: Omit<typeof SystemStatus.Type, "stale"> | undefined;
   let idle: Fiber.Fiber<void> | undefined;
 
   const askDesktop = (ask: boolean) =>
@@ -189,7 +200,7 @@ export const make = Effect.gen(function* () {
     if (!(yield* desktop.available ? enabled : switchedOn)) {
       return yield* refuse(
         "off",
-        "Computer control is off. The user can turn it on in the Fox desktop app: Settings, Computer control.",
+        `Computer control is off. The user can turn it on in the Fox desktop app. ${SETUP}`,
       );
     }
     if (!desktop.available) {
@@ -214,13 +225,15 @@ export const make = Effect.gen(function* () {
   /** The helper answers one call at a time, so a running batch does not hold this up. */
   const readSystem = Effect.gen(function* () {
     if (system !== undefined && holder !== undefined && holder.calls > 0) return system;
-    system = yield* helper.call("status").pipe(
+    const { stale, ...read } = yield* helper.call("status").pipe(
       Effect.flatMap(decodeStatus),
       Effect.catchTags({
         SchemaError: () =>
           Effect.fail(refuse("helper_failed", "The computer control helper sent bad data.")),
       }),
     );
+    system = read;
+    if (stale && holder === undefined) yield* helper.stop;
     return system;
   });
 
@@ -264,9 +277,15 @@ export const make = Effect.gen(function* () {
       return yield* status;
     }),
     stop,
-    requestPermission: Effect.fn("ComputerControl.requestPermission")(function* (permission) {
-      yield* helper.call("request_permission", { permission });
-      yield* desktop.send({ type: "openPermission", permission });
+    turnEnded: Effect.fn("ComputerControl.turnEnded")(function* (threadId, at) {
+      if (holder?.caller.threadId !== threadId) return;
+      if (DateTime.toEpochMillis(at) < holder.calledAt) return;
+      if (holder.calls > 0) holder.ended = true;
+      else yield* release;
+    }),
+    requestPermission: Effect.fn("ComputerControl.requestPermission")(function* (permission, help) {
+      if (help === "ask") yield* helper.call("request_permission", { permission });
+      yield* desktop.send({ type: "helpWithPermission", permission, help });
       return yield* status;
     }),
     run: Effect.fn("ComputerControl.run")(function* (caller, method, params) {
@@ -280,9 +299,11 @@ export const make = Effect.gen(function* () {
             yield* allow(caller).pipe(
               Effect.tapError(() => desktop.send({ type: "hideIndicator" })),
             );
-            holder = { caller, calls: 0 };
+            holder = { caller, calls: 0, calledAt: 0, ended: false };
           }
           holder.calls++;
+          holder.calledAt = yield* Clock.currentTimeMillis;
+          holder.ended = false;
           if (idle !== undefined) yield* Fiber.interrupt(idle);
           return holder;
         }),
@@ -290,10 +311,20 @@ export const make = Effect.gen(function* () {
       return yield* Effect.suspend(() =>
         stops === before ? helper.call(method, params) : Effect.fail(stopped),
       ).pipe(
+        Effect.mapError((error) =>
+          error.missing === undefined
+            ? error
+            : new ComputerControlError({
+                code: error.code,
+                message: `${error.message} ${SETUP}`,
+                missing: error.missing,
+              }),
+        ),
         Effect.ensuring(
           Effect.gen(function* () {
             session.calls--;
             if (holder !== session || session.calls > 0) return;
+            if (session.ended) return yield* release;
             idle = yield* Effect.sleep(IDLE).pipe(Effect.andThen(release), Effect.forkIn(scope));
           }),
         ),

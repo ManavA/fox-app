@@ -65,7 +65,7 @@ pub fn allowed() -> bool {
 fn need() -> crate::model::Fail {
     missing(
         Permission::Input,
-        "This step needs the pointer or keyboard, and the desktop has not allowed Fox to use them. Ask the user to open Fox's Settings, Computer control, and ask for permission there.",
+        "This step needs the pointer or keyboard, and the desktop has not allowed Fox to use them. The user can allow it in Fox's Settings, Computer control.",
     )
 }
 

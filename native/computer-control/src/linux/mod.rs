@@ -108,7 +108,7 @@ impl Linux {
         if !atspi::enabled(&bus) {
             return Err(missing(
                 Permission::Accessibility,
-                "Apps do not describe their windows yet. Ask the user to open Fox's Settings, Computer control, and turn on app reading.",
+                "Apps do not describe their windows yet. The user can allow it in Fox's Settings, Computer control.",
             ));
         }
         if self.atspi.is_none() {
