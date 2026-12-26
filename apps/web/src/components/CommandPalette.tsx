@@ -1364,7 +1364,7 @@ function OpenCommandPaletteDialog(props: {
         value: localFolderItemValue,
         searchTerms: ["local", "folder", "directory", "browse"],
         title: gt`Local folder`,
-        description: gt`Browse a folder on disk`,
+        description: gt`Open a folder that already exists`,
         icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
@@ -1403,7 +1403,16 @@ function OpenCommandPaletteDialog(props: {
       const readiness = readinessBySource(source);
       const disabledHint = readiness.hint;
 
-      const titleTrailingContent = readiness.ready ? undefined : (
+      const isChecking =
+        !readiness.ready &&
+        sourceControlDiscovery.data === null &&
+        sourceControlDiscovery.error === null;
+
+      const titleTrailingContent = readiness.ready ? undefined : isChecking ? (
+        <span className="ml-auto text-xs text-muted-foreground">
+          <T>Checking…</T>
+        </span>
+      ) : (
         <span className="ml-auto">
           <SharedTooltipTrigger
             render={
@@ -1457,7 +1466,9 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
-    return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
+    return [
+      { value: `sources:${environmentId}`, label: gt`Start or open a project`, items: sourceItems },
+    ];
   };
 
   const startAddProjectSourceSelection = (environmentId: EnvironmentId): void => {

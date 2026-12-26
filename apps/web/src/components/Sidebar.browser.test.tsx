@@ -157,6 +157,19 @@ describe("sidebar header new thread", () => {
   });
 });
 
+it("opens the add-project flow from the New project button", async () => {
+  vi.mocked(openCommandPalette).mockClear();
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "New project", exact: true }));
+
+  expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+});
+
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
   using stack = new DisposableStack();
   const style = document.createElement("style");
