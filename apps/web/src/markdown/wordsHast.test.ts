@@ -9,6 +9,7 @@ import {
   type WordsHastOptions,
 } from "./wordsHast";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { FILE_MARKDOWN } from "~/components/files/FileMarkdownPreview";
 
 const ASSISTANT: WordsHastOptions = {
   math: false,
@@ -307,6 +308,18 @@ describe("wordsHast", () => {
       '<p align="center">\n  <img src="https://x.dev/a.png" width="400">\n</p>\n\n<ul>\n<li>\none\ntwo\n</li>\n</ul>';
     expect(wordsHtml(rawHtml, { breaks: true })).toBe(
       '<p align="center">\n  <img src="https://x.dev/a.png" width="400" data-standalone>\n</p>\n<ul dir="ltr">\n<li>\none\ntwo\n</li>\n</ul>',
+    );
+  });
+
+  it("keeps single tildes in agent replies", () => {
+    expect(wordsHtml("About ~4.5L, then (~£500). 2~3 days. ~~gone~~")).toBe(
+      '<p dir="ltr">About ~4.5L, then (~£500). 2~3 days. <del>gone</del></p>',
+    );
+  });
+
+  it("strikes single-tilde runs in file previews, as GitHub renders a README", () => {
+    expect(wordsHtml("~obsolete~ and ~~gone~~", { extensions: FILE_MARKDOWN })).toBe(
+      '<p dir="ltr"><del>obsolete</del> and <del>gone</del></p>',
     );
   });
 
@@ -722,5 +735,33 @@ describe("chunked footnote references", () => {
       labels.get(m[1]),
     );
     expect(splitMarkdown(text).footnotes?.chunkRefs.flat()).toEqual(rendered);
+  });
+
+  it("renders bare media embeds and file links with spaces while leaving code literal", () => {
+    const winSlash = "Z:/Projects/Demo App/Output Shots/final-bust.jpg";
+    const posix = "/Users/test/Mobile Documents/cover photo.png";
+    const html = wordsHtml(
+      [
+        `![Bust](${winSlash})`,
+        "",
+        `![Cover](${posix})`,
+        "",
+        "[DetailsTab.tsx:42](C:/Users/First Last/src/DetailsTab.tsx:42)",
+        "",
+        `\`![Inline](${winSlash})\``,
+        "",
+        "```md",
+        `![Fence](${posix})`,
+        "```",
+      ].join("\n"),
+    );
+    expect(html).toContain(`data-local-src="Z:/Projects/Demo%20App/Output%20Shots/final-bust.jpg"`);
+    expect(html).toContain(`src="/Users/test/Mobile%20Documents/cover%20photo.png"`);
+    expect(html).toContain(`href="file:///C:/Users/First%20Last/src/DetailsTab.tsx:42"`);
+    expect(html).toContain(`<code data-inline-code="" dir="ltr">![Inline](${winSlash})</code>`);
+    expect(html).toContain(`<code class="language-md">![Fence](${posix})\n</code>`);
+
+    // A wrap that would not render a link keeps its authored text.
+    expect(wordsHtml("<div>\n[x](/tmp/a b.png)\n</div>")).not.toContain("&#x3C;/tmp/");
   });
 });

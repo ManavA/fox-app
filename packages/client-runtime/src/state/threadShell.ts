@@ -23,6 +23,7 @@ import {
   delegatedChildIsWorking,
   presentThreadShell,
   shellRuntime,
+  sideChatIsWorking,
   threadFollowsConnection,
   threadRuntimeIsActive,
 } from "./models.ts";
@@ -547,11 +548,12 @@ export function createEnvironmentThreadShellAtoms(input: {
     let value = byEnvironment.get(key);
     if (value === undefined) {
       const shell = presentThreadShell(environmentId, thread, request);
-      // Its own run, background wait or failure outranks work it delegated elsewhere.
+      // Its own run, background wait, failure or ready plan outranks a child's work.
       const ownState =
         threadRuntimeIsActive(shell.runtime) ||
         shell.runtime?.status === "idle" ||
-        shell.runtime?.status === "failed";
+        shell.runtime?.status === "failed" ||
+        (shell.interactionMode === "plan" && shell.hasActionableProposedPlan);
       value = { ...shell, remoteWorking: remote && !ownState };
       byEnvironment.set(key, value);
     }
@@ -590,16 +592,22 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
   );
 
-  // Parents with a task at work on another connected environment.
+  // Parents with a side chat at work, or a task at work on another connected environment.
   const EMPTY_REMOTE_WORK: ReadonlySet<string> = new Set();
   let previousRemoteWork: ReadonlySet<string> = EMPTY_REMOTE_WORK;
   const remoteWorkAtom = Atom.make((get) => {
     let next: Set<string> | undefined;
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+      const connected = get(input.connectionPhaseAtom(environmentId)) === "connected";
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        const parent = thread.delegatedFrom;
-        if (
+        const { lineage, delegatedFrom: parent } = thread;
+        if (lineage.sideChat === true && lineage.parentThreadId !== null) {
+          if (thread.archivedAt === null && sideChatIsWorking(thread)) {
+            next ??= new Set();
+            next.add(threadKey({ environmentId, threadId: lineage.parentThreadId }));
+          }
+        } else if (
+          connected &&
           parent &&
           parent.environmentId !== environmentId &&
           thread.archivedAt === null &&

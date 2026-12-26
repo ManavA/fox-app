@@ -10,13 +10,17 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -24,6 +28,7 @@ import * as FfiRs from "ffi-rs";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import * as KeepAwake from "./KeepAwake.ts";
 import {
@@ -358,6 +363,57 @@ it.effect("a large unrelated event between work changes does not overflow the wo
   }).pipe(
     Effect.provide(
       OrchestrationEventStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+    ),
+  ),
+);
+
+it.effect("a sleep lock that polkit refuses asks for no password and is not retried", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const bin = yield* fileSystem.makeTempDirectoryScoped();
+    const calls = `${bin}/calls`;
+    yield* fileSystem.writeFileString(
+      `${bin}/systemd-inhibit`,
+      `#!/bin/sh
+if [ "$1" = --help ]; then echo "  --no-ask-password  Do not prompt for password"; exit; fi
+echo "$1" >> ${calls}
+echo "Failed to inhibit: Access denied" >&2
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    const warnings = yield* Queue.unbounded<string>();
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") Queue.offerUnsafe(warnings, String(message));
+    });
+    const sql = yield* SqlClient.SqlClient;
+    const at = "2026-09-01T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_runs (
+        run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+      ) VALUES ('run-1', 'thread-1', 1, 'codex', 'running', ${at}, '{}')
+    `;
+    yield* Layer.build(KeepAwake.layer).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) =>
+          spawner.spawn(ChildProcess.setEnv(command, { PATH: `${bin}:/usr/bin:/bin` })),
+        ),
+      ),
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+    );
+    expect(yield* Queue.take(warnings)).toContain("org.freedesktop.login1.inhibit-block-sleep");
+
+    yield* TestClock.adjust("1 hour");
+    expect(yield* fileSystem.readFileString(calls)).toBe("--no-ask-password\n");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(ServerSettings.layerTest(), OrchestrationEventStore.layer).pipe(
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(NodeServices.layer),
+      ),
     ),
   ),
 );

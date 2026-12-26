@@ -84,4 +84,22 @@ describe("makeAltMenuTap", () => {
     tap.onKey(key("keyUp", "Alt", "AltLeft"));
     expect(open).toHaveBeenCalledTimes(1);
   });
+
+  it("goes stale when the user acts before the menu opens", () => {
+    const taps: Array<() => boolean> = [];
+    const tap = makeAltMenuTap((isLatest) => taps.push(isLatest));
+    const tapAlt = () => {
+      tap.onKey(key("keyDown", "Alt", "AltLeft"));
+      tap.onKey(key("keyUp", "Alt", "AltLeft"));
+      return taps.at(-1)!;
+    };
+    expect(tapAlt()()).toBe(true);
+
+    for (const act of [tap.disarm, tap.reset, () => tap.onKey(key("keyDown", "f", "KeyF"))]) {
+      tap.reset();
+      const isLatest = tapAlt();
+      act();
+      expect(isLatest()).toBe(false);
+    }
+  });
 });

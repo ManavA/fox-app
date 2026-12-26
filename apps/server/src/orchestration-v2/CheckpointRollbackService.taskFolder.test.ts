@@ -402,7 +402,14 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     ),
   );
   /** Rewinds to the end of run `ordinal`, restoring files. */
-  const rewind = Effect.fnUntraced(function* (ordinal: number, requestId?: CommandId) {
+  const rewind = Effect.fnUntraced(function* (
+    ordinal: number,
+    requestId?: CommandId,
+    options: Pick<
+      Parameters<typeof rollbacks.execute>[0],
+      "progress" | "interrupted" | "setProgress"
+    > = {},
+  ) {
     const checkpointId = yield* ids.allocate
       .checkpoint({ checkpointScopeId: rootScope.id, name: String(ordinal) })
       .pipe(Effect.orDie);
@@ -412,6 +419,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
       checkpointId,
       scopeId: rootScope.id,
       ...(requestId === undefined ? {} : { requestId }),
+      ...options,
     });
   });
   /** Run statuses by ordinal, and each folder's checkpoint statuses by ordinal. */
@@ -505,6 +513,37 @@ it.live("rewinds the project folder and every repository a discarded turn change
         shop: [],
         api: ["a.txt"],
       });
+    }),
+  ),
+);
+
+it.live("a rewind cut off after its restore keeps edits made since, also when it is retried", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const file = thread.path.join(thread.folders.shop, "a.txt");
+      yield* thread.turn(1, thread.write(file, "1"));
+      yield* thread.turn(2, thread.write(file, "2"));
+      const reached: Array<string> = [];
+      yield* thread
+        .rewind(1, undefined, {
+          progress: "requested",
+          setProgress: (progress) => {
+            reached.push(progress);
+            return progress === "files-restored" ? Effect.die("server stopped") : Effect.void;
+          },
+        })
+        .pipe(Effect.exit);
+      assert.deepEqual(reached, ["files", "files-restored"]);
+      assert.equal(yield* thread.read(file), "1");
+      yield* thread.write(file, "edited since");
+
+      yield* thread.rewind(1, undefined, { progress: "files", interrupted: true });
+      assert.equal(yield* thread.read(file), "edited since");
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "completed"]);
+
+      yield* thread.rewind(1, undefined, { progress: "files-restored" });
+      assert.equal(yield* thread.read(file), "edited since");
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
     }),
   ),
 );
