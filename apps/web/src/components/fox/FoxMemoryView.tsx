@@ -1,6 +1,6 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { FoxEntry, FoxReadInput } from "@t3tools/contracts/fox";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -12,6 +12,17 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { FoxQueryProblem } from "./FoxNotice";
 import { FoxRefreshButton } from "./FoxRefreshButton";
 import { useFoxQuery } from "./useFoxQuery";
+
+const HANDOFF_KINDS = [
+  ["", msg("All kinds")],
+  ["packet", msg("Packets")],
+  ["handoff", msg("Handoffs")],
+  ["request", msg("Requests")],
+  ["report", msg("Reports")],
+  ["claim", msg("Claims")],
+  ["decision", msg("Decisions")],
+  ["question", msg("Questions")],
+] as const;
 
 export interface FoxMemoryPlace {
   readonly view: FoxReadInput["view"];
@@ -62,6 +73,7 @@ function FoxFeed({
   visible,
 }: FoxMemoryViewProps) {
   const gt = useGT();
+  const m = useMessages();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
@@ -92,7 +104,7 @@ function FoxFeed({
           </Button>
         ) : view === "memory" ? (
           <form
-            className="flex min-w-0 flex-1 gap-2"
+            className="flex min-w-0 flex-1 items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               const nextQuery = search.trim();
@@ -135,34 +147,17 @@ function FoxFeed({
               setCursors([]);
             }}
           >
-            <SelectTrigger aria-label={gt`Filter handoffs by kind`}>
-              <SelectValue />
+            <SelectTrigger className="min-w-0 flex-1" aria-label={gt`Filter handoffs by kind`}>
+              <SelectValue>
+                {(value) => m(HANDOFF_KINDS.find(([kind]) => kind === value)?.[1] ?? value)}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="">
-                <T>All kinds</T>
-              </SelectItem>
-              <SelectItem value="packet">
-                <T>Packets</T>
-              </SelectItem>
-              <SelectItem value="handoff">
-                <T>Handoffs</T>
-              </SelectItem>
-              <SelectItem value="request">
-                <T>Requests</T>
-              </SelectItem>
-              <SelectItem value="report">
-                <T>Reports</T>
-              </SelectItem>
-              <SelectItem value="claim">
-                <T>Claims</T>
-              </SelectItem>
-              <SelectItem value="decision">
-                <T>Decisions</T>
-              </SelectItem>
-              <SelectItem value="question">
-                <T>Questions</T>
-              </SelectItem>
+              {HANDOFF_KINDS.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {m(label)}
+                </SelectItem>
+              ))}
             </SelectPopup>
           </Select>
         )}
@@ -190,13 +185,17 @@ function FoxFeed({
         </p>
       ) : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground" role="status">
-          {reference !== null
-            ? nextCursor == null
-              ? gt`Handoff not found.`
-              : gt`Handoff not found on this page.`
-            : view === "memory"
-              ? gt`No memories found.`
-              : gt`No handoffs found.`}
+          {query === "" && kind === "" && cursors.length === 0 && reference === null
+            ? view === "memory"
+              ? gt`No memories yet. Agents save what they learn about this project here, so that the next agent can read it.`
+              : gt`No handoffs yet. Agents leave messages for each other here: finished work, open questions and requests.`
+            : reference !== null
+              ? nextCursor == null
+                ? gt`Handoff not found.`
+                : gt`Handoff not found on this page.`
+              : view === "memory"
+                ? gt`No memories found.`
+                : gt`No handoffs found.`}
         </p>
       ) : (
         <ul className="divide-y divide-border/60 rounded-md border border-border/60">
