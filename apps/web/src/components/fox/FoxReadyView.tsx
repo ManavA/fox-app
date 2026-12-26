@@ -151,7 +151,7 @@ function Verdict({
       case "ready":
         return ready.tests.status === "not_needed"
           ? gt`Fox found no certain problem, and no code changed.`
-          : gt`Fox found no certain problem, and the tests that reach this change passed on this exact code.`;
+          : gt`Fox found no certain problem, and the tests passed on this exact code.`;
       case "unknown":
         return ready.next[0]?.why ?? gt`Evidence is missing. The limits below say what.`;
     }
@@ -240,8 +240,8 @@ function CallersSection({
           {gt`${plural(
             { count: guessed },
             {
-              one: part`${{ count: guessed }} more caller is a guess. Run ${{ command: "fox check" }} to see it.`,
-              other: part`${{ count: guessed }} more callers are guesses. Run ${{ command: "fox check" }} to see them.`,
+              one: part`${{ count: guessed }} more caller is a guess. Run ${{ command: "fox check --base branch" }} to see it.`,
+              other: part`${{ count: guessed }} more callers are guesses. Run ${{ command: "fox check --base branch" }} to see them.`,
             },
           )}`}
         </p>
@@ -304,7 +304,9 @@ function TestsSection({
           : tests.status === "unknown"
             ? gt`Fox could not tell which tests reach this change.`
             : selected === 0
-              ? gt`No test reaches this change. Run the project's full tests or let CI decide.`
+              ? tests.status === "passed"
+                ? gt`No test reaches this change, but the project's full tests passed on this exact code.`
+                : gt`No test reaches this change. Run ${{ command: "fox tests --all --run" }} in a terminal to check it with the full tests.`
               : gt`${plural(
                   { count: selected },
                   {
