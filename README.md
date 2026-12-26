@@ -1,11 +1,13 @@
 # Fox
 
-Fox is a desktop and web app for coding agents. It runs agents on your project host and brings the FoxDB code graph, shared memory, and handoffs into the workspace.
+Fox is a desktop and web app for coding agents. It runs agents on your project host and shows, from the FoxDB index and Git, whether their work can land together.
 
-- **Code graph.** Open the graph from the chat header to find callers proven by the index and inspect the impact of changing a symbol. The graph labels confidence and links to source files and lines.
-- **Shared memory and handoffs.** Open Project Settings to browse the project's read-only memory feed and handoff board. Filter the results and open individual handoff packets.
+- **Fox tab.** Open it from the radar button in the chat header, the panel's launcher or the command palette. It shows what an agent's work needs before it can land. It needs FoxDB 0.4 or later.
+  - **Ready** gives a verdict for the branch: Ready, Blocked or Not proven. It lists callers the change missed, conflicts with work in other checkouts and the thread behind them, the tests that reach the change, and notes that went stale. **Ask the agent** puts the list into the composer for you to send. **Run them** runs only the tests that reach the change, in the thread's terminal. The verdict does not cover reviews or CI.
+  - **Code** finds callers proven by the index, traces the impact of changing a symbol, and shows the commits, sessions and notes behind it. It marks guesses and links to files and lines.
+  - **Memory** shows the project's read-only memory feed and handoff board. Project settings open the same view.
 - **Bundled fox-dev skills.** Enable the Fox Dev skills for Claude Code in provider settings. Existing Claude-native plugin settings take precedence.
-- **FoxDB MCP setup.** Configure a server named `foxdb` under **Settings → MCP**, or use an existing provider-native FoxDB configuration. The app does not register FoxDB automatically.
+- **FoxDB for every agent.** Select **Add foxdb to every agent** in the FoxDB section of the project settings, or keep an existing FoxDB configuration in the agent itself. The app does not register FoxDB on its own.
 
 **Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
 
@@ -50,10 +52,10 @@ The [development runbook](./docs/operations/00_development.md) covers dev server
 
 ## The fox package
 
-| Project | What it provides |
-| --- | --- |
-| [fox-db](https://github.com/ManavA/fox-db) | The code index, callers and impact queries, shared memory, and handoff storage. |
-| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles the Claude Code plugin. |
+| Project                                      | What it provides                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| [fox-db](https://github.com/ManavA/fox-db)   | The code index, callers and impact queries, shared memory, and handoff storage. |
+| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles the Claude Code plugin.          |
 
 ## Attribution and license
 
