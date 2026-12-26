@@ -8,6 +8,8 @@ use std::rc::Rc;
 
 const EDITOR: &str = include_str!("../fixtures/editor.json");
 
+type Reaction = Box<dyn Fn(&mut World)>;
+
 #[derive(Default)]
 struct World {
     windows: Vec<Window>,
@@ -16,7 +18,7 @@ struct World {
     shared: bool,
     covered_by: Option<Window>,
     /// Runs after the matching log entry, to play the app's reaction.
-    reactions: Vec<(String, Box<dyn Fn(&mut World)>)>,
+    reactions: Vec<(String, Reaction)>,
     events: usize,
 }
 

@@ -83,6 +83,13 @@ pub fn read(cancel: &Cancel, mut forward: impl FnMut(Request)) {
     cancel.flag.store(true, Ordering::SeqCst);
 }
 
+/// The user pressed the stop shortcut. The server ends the agent's control.
+#[cfg(target_os = "linux")]
+pub fn stop(cancel: &Cancel) {
+    cancel.flag.store(true, Ordering::SeqCst);
+    emit(&json!({ "event": "stop" }));
+}
+
 pub fn ready() {
     emit(&json!({ "event": "ready", "protocol": VERSION, "platform": PLATFORM }));
 }

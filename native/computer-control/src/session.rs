@@ -944,7 +944,10 @@ impl<B: Backend> Session<B> {
         if let Spot::Element(id, element) = self.spot(target, window, &step.at, find_limit(step))?
             && element.abilities.contains(&Ability::Focus)
         {
-            return self.element(window, &id, &element, &ElementAction::Focus);
+            match self.element(window, &id, &element, &ElementAction::Focus) {
+                Err(error) if error.code == "unsupported" => {}
+                result => return result,
+            }
         }
         self.click(target, window, step, used)
     }

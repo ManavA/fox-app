@@ -39,37 +39,37 @@ pub fn macos(role: &str, subrole: &str) -> &'static str {
     }
 }
 
-/// `name` as AT-SPI's GetRoleName gives it.
+/// AT-SPI's role numbers. Its role names differ between toolkits.
 #[cfg(any(test, target_os = "linux"))]
-pub fn linux(name: &str) -> &'static str {
-    match name {
-        "frame" | "window" => "window",
-        "dialog" | "alert" | "file chooser" | "color chooser" => "dialog",
-        "push button" | "button" | "toggle button" | "push button menu" => "button",
-        "check box" => "checkbox",
-        "switch" => "switch",
-        "radio button" => "radio",
-        "link" => "link",
-        "text" | "entry" | "password text" | "editbar" | "document text" | "terminal" => "field",
-        "label" | "static" | "paragraph" | "caption" => "text",
-        "heading" => "heading",
-        "image" | "icon" => "image",
-        "combo box" => "choice",
-        "slider" | "spin button" | "dial" => "slider",
-        "progress bar" | "level bar" => "progress",
-        "menu bar" | "popup menu" => "menu",
-        "menu" | "menu item" | "check menu item" | "radio menu item" => "menuitem",
-        "tool bar" => "toolbar",
-        "page tab list" => "tabs",
-        "page tab" => "tab",
-        "table" | "tree table" => "table",
-        "tree" => "outline",
-        "list" | "list box" => "list",
-        "list item" | "tree item" | "table row" => "row",
-        "table cell" => "cell",
-        "scroll pane" | "viewport" => "scroll",
-        "document web" | "document frame" => "page",
-        "unknown" => "unknown",
+pub fn linux(role: u32) -> &'static str {
+    match role {
+        23 | 69 => "window",
+        2 | 9 | 16 | 19 | 22 => "dialog",
+        43 | 62 | 129 | 132 => "button",
+        7 => "checkbox",
+        130 => "switch",
+        44 => "radio",
+        88 => "link",
+        40 | 60 | 61 | 76 | 77 | 79 | 94 => "field",
+        29 | 73 | 81 | 116 => "text",
+        83 => "heading",
+        26 | 27 => "image",
+        11 => "choice",
+        15 | 51 | 52 => "slider",
+        42 | 103 => "progress",
+        34 | 41 => "menu",
+        8 | 33 | 35 | 45 => "menuitem",
+        63 => "toolbar",
+        38 => "tabs",
+        37 => "tab",
+        55 | 66 => "table",
+        65 => "outline",
+        31 | 98 => "list",
+        32 | 90 | 91 => "row",
+        56 => "cell",
+        49 | 68 => "scroll",
+        82 | 95 => "page",
+        67 => "unknown",
         _ => "group",
     }
 }
@@ -82,8 +82,8 @@ mod tests {
     fn both_systems_share_a_vocabulary() {
         assert_eq!(macos("AXTextField", "AXSecureTextField"), "field");
         assert_eq!(macos("AXCheckBox", "AXSwitch"), "switch");
-        assert_eq!(macos("AXCheckBox", ""), linux("check box"));
-        assert_eq!(macos("AXButton", ""), linux("push button"));
-        assert_eq!(macos("AXSplitGroup", ""), linux("filler"));
+        assert_eq!(macos("AXCheckBox", ""), linux(7));
+        assert_eq!(macos("AXButton", ""), linux(43));
+        assert_eq!(macos("AXSplitGroup", ""), linux(20));
     }
 }

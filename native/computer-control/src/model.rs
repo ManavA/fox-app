@@ -142,6 +142,7 @@ pub fn missing(permission: Permission, message: impl Into<String>) -> Fail {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Via {
     Element,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Background,
     Pointer,
     #[cfg_attr(target_os = "macos", expect(dead_code))]
