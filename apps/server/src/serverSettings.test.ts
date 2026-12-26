@@ -234,7 +234,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("reads telemetry as off from a settings file that exists but cannot be read", () =>
+  it.effect("reads telemetry as off unless the settings file holds a level someone chose", () =>
     Effect.gen(function* () {
       const { settingsPath } = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
@@ -243,8 +243,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         (settings) => settings.telemetryTier,
       );
       // No file is a first run.
-      assert.equal(yield* savedTier, "minimal");
-      yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "full" }`);
+      assert.equal(yield* savedTier, "off");
+      // A level without the time of the choice is a saved default.
+      yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "minimal" }`);
+      assert.equal(yield* savedTier, "off");
+      const chosenAt = `"telemetryTierUpdatedAt": "2026-02-01T00:00:00.000Z"`;
+      yield* fs.writeFileString(settingsPath, `{ ${chosenAt} }`);
+      assert.equal(yield* savedTier, "off");
+      yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "full", ${chosenAt} }`);
       assert.equal(yield* savedTier, "full");
       yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "off"`);
       assert.equal(yield* savedTier, "off");
@@ -260,6 +266,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         ),
       ),
     ),
+  );
+
+  // The settings file can be shared with a T3 Code install, which reads a missing level as Minimal.
+  it.effect("writes Off to the settings file when someone chose it", () =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* service.updateSettings({
+        telemetryTier: "off",
+        telemetryTierUpdatedAt: "2026-02-01T00:00:00.000Z",
+      });
+      assert.include(yield* fs.readFileString(settingsPath), `"telemetryTier": "off"`);
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>

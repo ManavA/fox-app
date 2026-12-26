@@ -1,6 +1,8 @@
 # Product usage data and diagnostics
 
-Choose **Off**, **Minimal** (the default), or **Full** for telemetry. Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
+**Fox sends no usage data unless you turn it on.** Data you turn on goes to T3 Tools, the makers of T3 Code, and not to the makers of Fox. A level saved by an older version counts only when someone chose it; otherwise Fox uses Off. This page describes the T3 Code telemetry that Fox contains.
+
+Choose **Off** (the default), **Minimal**, or **Full** for telemetry. Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
 
 Change the level in **Settings → General → Privacy & telemetry** in the web and desktop apps. Settings lists a computer only when its level differs from this device. The mobile app has no level: the computer a phone is connected to sends the usage events, at that computer's level.
 

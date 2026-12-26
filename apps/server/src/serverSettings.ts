@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
 import {
+  chosenTelemetryTier,
   DEFAULT_SERVER_SETTINGS,
   keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
@@ -881,7 +882,9 @@ function decodeSettingsFile(
       ? legacy.cause
       : undefined;
   const settings: ServerSettings =
-    Exit.isSuccess(decoded) && failure === undefined ? decoded.value : unreadableSettings(managed);
+    Exit.isSuccess(decoded) && failure === undefined
+      ? { ...decoded.value, telemetryTier: chosenTelemetryTier(decoded.value) }
+      : unreadableSettings(managed);
   return {
     settings,
     legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
@@ -1234,7 +1237,13 @@ const make = Effect.gen(function* () {
       settings: ServerSettings,
       skippedProviderInstances: SkippedProviderInstances = EMPTY_SKIPPED_PROVIDER_INSTANCES,
     ) {
-      const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
+      const stripped = {
+        ...(stripDefaultServerSettings(settings, managed.defaults) as Partial<ServerSettings>),
+        // T3 Code can share this file and reads a missing tier as `minimal`, so a chosen `off` stays.
+        ...(settings.telemetryTierUpdatedAt === undefined
+          ? {}
+          : { telemetryTier: settings.telemetryTier }),
+      };
       const sparseSettings =
         managed.keepStored === undefined
           ? stripped

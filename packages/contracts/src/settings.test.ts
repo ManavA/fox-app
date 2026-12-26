@@ -21,6 +21,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
+  chosenTelemetryTier,
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
@@ -405,6 +406,15 @@ describe("server model preferences", () => {
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
+});
+
+it("counts a telemetry level only when someone chose it", () => {
+  const level = (saved: object) => chosenTelemetryTier(decodeClientSettings(saved));
+  const telemetryTierUpdatedAt = "2026-02-01T00:00:00.000Z";
+  expect(level({})).toBe("off");
+  expect(level({ telemetryTier: "minimal" })).toBe("off");
+  expect(level({ telemetryTierUpdatedAt })).toBe("off");
+  expect(level({ telemetryTier: "minimal", telemetryTierUpdatedAt })).toBe("minimal");
 });
 
 it.each(["chatgpt", "openai"])(

@@ -33,6 +33,19 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+function PolicyLink() {
+  return (
+    <a
+      className="underline underline-offset-2 hover:text-foreground"
+      href={PRIVACY_POLICY_URL}
+      target="_blank"
+      rel="noreferrer noopener"
+    >
+      <T>T3 Tools privacy policy</T>
+    </a>
+  );
+}
+
 /** This browser's level, or null until its settings load. */
 function useLocalTelemetryTier(): TelemetryTier | null {
   return useSyncExternalStore(
@@ -157,7 +170,7 @@ function TelemetryChangeDialog({
               : gt`Use ${{ level: m(TIER_LABELS[tier]) }} telemetry?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {m(tier === "off" ? OFF_CONFIRMATION : TIER_DESCRIPTIONS[tier])}
+            {m(tier === "off" ? OFF_CONFIRMATION : TIER_DESCRIPTIONS[tier])} <PolicyLink />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex flex-col gap-3 px-6 pb-4 text-sm">
@@ -258,14 +271,7 @@ export function TelemetrySettings() {
             : tier === null
               ? gt`Loading…`
               : m(TIER_DESCRIPTIONS[tier])}{" "}
-          <a
-            className="underline underline-offset-2 hover:text-foreground"
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            <T>Learn more</T>
-          </a>
+          <PolicyLink />
         </>
       }
       control={

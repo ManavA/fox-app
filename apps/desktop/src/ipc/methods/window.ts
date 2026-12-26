@@ -151,7 +151,12 @@ export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.instal
         handler: () =>
           shellEnvironment.discoveryFinished.pipe(
             Effect.map((known) =>
-              !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
+              // The page checks this device's own tier, so only the environment decides here.
+              !policyAllows || !isRelayTracingEnabled(env, { configuredTier: "minimal" })
+                ? false
+                : known
+                  ? true
+                  : null,
             ),
           ),
       }),

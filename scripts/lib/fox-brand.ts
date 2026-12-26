@@ -3,7 +3,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 // Profile folders, app bundles and user agents of upstream installs keep their name.
-const UPSTREAM_NAME = /T3 Code(?! \((?:Alpha|Beta|Dev|Nightly)\)|\/|\.app)/g;
+// So does the text that says where data goes: "T3 Tools, the makers of T3 Code".
+const UPSTREAM_NAME =
+  /(?<!T3 Tools[^"\n]{0,40})T3 Code(?! \((?:Alpha|Beta|Dev|Nightly)\)|\/|\.app)/g;
 const GERMAN_COMPOUND = /T3-Code-(?=\p{Lu}\p{Ll})/gu;
 const BRANDED_FILE = /\.(?:js|mjs|cjs|json|html|webmanifest)$/;
 const LEGAL_FILE = "third-party-licenses.json";
