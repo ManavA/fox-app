@@ -1,3 +1,4 @@
+import { FOX_HOME_DIRECTORY } from "@t3tools/shared/foxHome";
 import * as Option from "effect/Option";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
@@ -14,11 +15,9 @@ export function resolveDesktopBaseDir(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
-  readonly platform?: NodeJS.Platform;
 }): string {
-  // Fox began on Linux in T3 Code's folder; on macOS it never shares data with an installed T3 Code.
   return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, input.platform === "darwin" ? ".fox" : ".t3"),
+    input.joinPath(input.homeDirectory, FOX_HOME_DIRECTORY),
   );
 }
 

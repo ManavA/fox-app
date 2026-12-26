@@ -2,6 +2,7 @@ import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentPreviewOpenUrl } from "@t3tools/contracts/environmentHttp";
 import type { BrowserLinkTarget } from "@t3tools/contracts/settings";
+import { FOX_HOME_DIRECTORY } from "@t3tools/shared/foxHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
@@ -61,7 +62,7 @@ const runStep = Effect.fn("browserSetup.runStep")(function* (
   }
 });
 
-/** Under sudo, an unspecified home uses the invoking user's ~/.t3. */
+/** Under sudo, an unspecified home uses the invoking user's ~/.fox. */
 const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Option.Option<string>) {
   const env = yield* HostProcess.Environment;
   const raw = Option.getOrUndefined(explicit) ?? env.T3CODE_HOME;
@@ -74,7 +75,7 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
     .pipe(Effect.orElseSucceed(() => ""));
   const home = entry.trim().split(":")[5];
   const path = yield* Path.Path;
-  return home ? path.join(home, ".t3") : yield* resolveBaseDir(undefined);
+  return home ? path.join(home, FOX_HOME_DIRECTORY) : yield* resolveBaseDir(undefined);
 });
 
 // One `apt-cache policy` call for every name: each call loads the whole package cache, which takes about a second.

@@ -6,38 +6,28 @@ import * as Path from "effect/Path";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect.each(["t3code", "T3 Code (Alpha)"])(
-  "preserves Windows credential keys from %s without copying browser databases",
-  (sourceName) =>
+it.effect.each([
+  { platform: "linux", isDevelopment: false, name: "Fox" },
+  { platform: "win32", isDevelopment: false, name: "Fox" },
+  { platform: "darwin", isDevelopment: false, name: "Fox" },
+  { platform: "linux", isDevelopment: true, name: "fox-dev" },
+] as const)(
+  "keeps its own profile beside T3 Code's on $platform (development $isDevelopment)",
+  ({ isDevelopment, name }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-profile-" });
-      const source = path.join(directory, sourceName);
-      const destination = path.join(directory, "t3code-v2");
-      const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(directory, "T3 Code (Alpha)"), { recursive: true });
-      yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
-      yield* fs.writeFileString(path.join(source, "Local State"), state);
-      yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
-      assert.equal(yield* fs.readFileString(path.join(destination, "Local State")), state);
-      assert.equal(yield* fs.readFileString(path.join(source, "Local State")), state);
-      assert.isFalse(yield* fs.exists(path.join(destination, "IndexedDB")));
-      yield* fs.writeFileString(path.join(destination, "Local State"), "existing V2 state");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fox-profile-" });
+      const upstream = ["T3 Code (Alpha)", "T3 Code (Dev)", "t3code", "t3code-v2", "t3code-dev"];
+      for (const profile of upstream) {
+        yield* fs.makeDirectory(path.join(directory, profile));
+        yield* fs.writeFileString(path.join(directory, profile, "Local State"), "T3 Code's");
+      }
       assert.equal(
-        yield* fs.readFileString(path.join(destination, "Local State")),
-        "existing V2 state",
+        yield* resolveUserDataPath({ appDataDirectory: directory, isDevelopment }),
+        path.join(directory, name),
       );
+      assert.sameMembers(yield* fs.readDirectory(directory), upstream);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

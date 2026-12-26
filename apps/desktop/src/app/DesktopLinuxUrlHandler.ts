@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -388,6 +389,24 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  /** The desktop entry that opens the scheme now, or "" when there is none or it cannot be read. */
+  const currentDefaultHandler = Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make("xdg-mime", ["query", "default", `x-scheme-handler/${scheme}`], {
+          stdin: "ignore",
+          stderr: "ignore",
+          forceKillAfter: "1 second",
+        }),
+      );
+      const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
+      return output.trim();
+    }),
+  ).pipe(
+    Effect.timeout("5 seconds"),
+    Effect.orElseSucceed(() => ""),
+  );
+
   const setDefaultHandler = Effect.scoped(
     Effect.gen(function* () {
       const command = ChildProcess.make(
@@ -455,6 +474,12 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+    // T3 Code uses the same scheme. Its links keep opening it when it is installed.
+    const current = yield* currentDefaultHandler;
+    if (current !== "" && current !== environment.linuxDesktopEntryName) {
+      yield* logInfo("left the URL scheme with its current handler", { scheme, current });
+      return;
+    }
     yield* setDefaultHandler;
     yield* logInfo("registered URL scheme handler", { scheme });
   }).pipe(

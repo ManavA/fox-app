@@ -84,6 +84,22 @@ Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude
 - Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
+## Fox and T3 Code on one computer
+
+Fox and T3 Code can be installed side by side. Fox keeps its threads and settings in `~/.fox` and its window profile in a folder named `Fox`. It never opens, copies or moves T3 Code's `~/.t3`, so Fox starts empty even when T3 Code has threads. Earlier Fox builds for Linux used `~/.t3`; their threads are still there.
+
+To use an existing T3 Code folder on purpose, set `T3CODE_HOME` before you start Fox:
+
+```bash
+T3CODE_HOME=~/.t3 t3 serve
+```
+
+> **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own threads. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
+
+- **Links:** both apps open `t3code://` links. On Linux, Fox leaves them to T3 Code when T3 Code already opens them. A browser sign-in that returns through such a link then opens T3 Code.
+- **The `t3` command:** Fox leaves an existing `t3` command from T3 Code in place. Fox then has no command of its own on `PATH`.
+- **Port:** both use port 3773 first, and take the next free port when it is in use.
+
 ## Providers
 
 Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when T3 Code can't update that installation.

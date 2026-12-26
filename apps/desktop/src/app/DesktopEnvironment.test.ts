@@ -73,12 +73,12 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
-  it.effect("keeps the T3 home on other platforms and honors an explicit one on macOS", () =>
+  it.effect("uses the same Fox home on Linux and honors an explicit one", () =>
     Effect.gen(function* () {
       const linux = yield* makeEnvironment({ platform: "linux", homeDirectory: "/home/alice" });
       const explicit = yield* makeEnvironment({}, { T3CODE_HOME: "/scratch" });
 
-      assert.equal(linux.stateDir, "/home/alice/.t3/userdata");
+      assert.equal(linux.stateDir, "/home/alice/.fox/userdata");
       assert.equal(explicit.stateDir, "/scratch/userdata");
     }),
   );
