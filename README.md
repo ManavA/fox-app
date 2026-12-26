@@ -26,7 +26,7 @@ chmod +x Fox-*.AppImage
 sudo apt install ./Fox-*.deb
 ```
 
-Install [FoxDB](https://github.com/ManavA/fox-db) on the machine hosting your project. The welcome flow checks for `fox` and `foxd` before indexing your project. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it. On a computer without FoxDB, the first start puts it in `~/.foxdb`, where your other tools can use it too. An installed FoxDB stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
 For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
 
@@ -45,8 +45,18 @@ Run `vp run dev` for the web client and open the pairing URL printed by the dev 
 To build the desktop app and server, run `vp run build:desktop`. On Linux, install Rust stable and the [Linux build prerequisites](./docs/operations/00_development.md#linux-appimage-prerequisites), plus `patchelf` as in the release workflow. Build both Linux packages locally with this command.
 
 ```sh
-vp run dist:desktop:linux --output-dir release/fox-linux
+vp run dist:desktop:linux --foxdb-dir <folder> --output-dir release/fox-linux
 ```
+
+Every Fox package includes FoxDB. `<folder>` holds `fox` and `foxd` built for the package's platform, and `LICENSE` and `skill/` from the FoxDB source.
+
+For Apple silicon, run `scripts/fox-mac/build.sh` on Linux with ssh access to a Mac that has Xcode. The script needs the Rust target `aarch64-apple-darwin` and `llvm-ar`, and leaves an unsigned `Fox.app` on the Mac. Sign it there in a terminal:
+
+```sh
+./sign.sh Fox.app "<signing identity>"
+```
+
+Without an identity the signature is ad hoc. macOS then forgets Accessibility and Screen Recording permissions at every new build.
 
 The [development runbook](./docs/operations/00_development.md) covers dev servers, state, and checks. The [architecture overview](./docs/internals/01_architecture.md) explains how the app fits together.
 

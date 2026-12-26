@@ -12,7 +12,7 @@ import { onboardingProjectKey } from "../../onboarding/projectImport.logic";
 import { readProjects, waitForProject } from "../../state/entities";
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { installCommand } from "../fox/installCommand";
+import { FoxdbInstallHelp, FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -111,13 +111,8 @@ export function FoxdbSetup({
 
   if (!status.fox || !status.foxd) {
     return (
-      <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          <T>Run this command on the computer that hosts your project to install FoxDB.</T>
-        </p>
-        <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 text-xs">
-          <code>{installCommand}</code>
-        </pre>
+      <div className="space-y-3 text-sm text-muted-foreground">
+        <FoxdbInstallHelp environmentId={environmentId} />
         <Button size="sm" variant="outline" onClick={refresh} disabled={result.waiting}>
           <T>Check again</T>
         </Button>
@@ -127,6 +122,7 @@ export function FoxdbSetup({
 
   return (
     <form className="space-y-3" onSubmit={openProject}>
+      <FoxdbUpdateNotice environmentId={environmentId} />
       <p className="text-sm text-muted-foreground">
         <T>FoxDB is ready. Open a project folder on this computer to index its code.</T>
       </p>

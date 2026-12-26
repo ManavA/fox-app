@@ -8,3 +8,7 @@ distributed under the MIT License reproduced in LICENSE.
 
 T3 Tools, Inc. has no affiliation with Fox and does not endorse
 or maintain it. T3 Code trademarks belong to T3 Tools, Inc.
+
+The desktop app includes the separate programs fox and foxd from foxdb,
+under the GNU Affero General Public License, version 3 or later. Its text
+is in the app's foxdb folder. Source: https://github.com/ManavA/fox-db

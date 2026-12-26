@@ -68,8 +68,18 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.fox/dev");
+      assert.equal(production.stateDir, "/Users/alice/.fox/userdata");
+    }),
+  );
+
+  it.effect("keeps the T3 home on other platforms and honors an explicit one on macOS", () =>
+    Effect.gen(function* () {
+      const linux = yield* makeEnvironment({ platform: "linux", homeDirectory: "/home/alice" });
+      const explicit = yield* makeEnvironment({}, { T3CODE_HOME: "/scratch" });
+
+      assert.equal(linux.stateDir, "/home/alice/.t3/userdata");
+      assert.equal(explicit.stateDir, "/scratch/userdata");
     }),
   );
 });

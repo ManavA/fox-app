@@ -12,6 +12,7 @@ import { useState } from "react";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
 
 export function FoxdbAgents({ environmentId }: { readonly environmentId: EnvironmentId }) {
@@ -37,6 +38,7 @@ export function FoxdbAgents({ environmentId }: { readonly environmentId: Environ
   };
   return (
     <div className="flex flex-col items-start gap-2 px-3 py-3 text-sm text-muted-foreground sm:px-4">
+      <FoxdbUpdateNotice environmentId={environmentId} />
       {canManage ? (
         <Button size="sm" variant="outline" disabled={adding} onClick={() => void add()}>
           {gt`Add foxdb to every agent`}

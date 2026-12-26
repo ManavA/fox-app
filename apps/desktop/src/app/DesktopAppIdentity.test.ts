@@ -145,15 +145,24 @@ const withIdentity = <A, E, R>(
 };
 
 describe("DesktopAppIdentity", () => {
-  it.effect("isolates the V2 profile even when the legacy V1 profile exists", () =>
+  it.effect.each([
+    { environment: {}, expected: "/Users/alice/Library/Application Support/Fox" },
+    {
+      environment: { platform: "linux" as const, homeDirectory: "/home/alice" },
+      expected: "/home/alice/.config/t3code-v2",
+    },
+    {
+      environment: { env: { T3CODE_DESKTOP_USER_DATA_DIR: "/scratch/profile" } },
+      expected: "/scratch/profile",
+    },
+  ])("resolves the packaged profile to $expected", ({ environment, expected }) =>
     withIdentity(
       Effect.gen(function* () {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
-        const userDataPath = yield* identity.resolveUserDataPath;
 
-        assert.equal(userDataPath, "/Users/alice/Library/Application Support/t3code-v2");
+        assert.equal(yield* identity.resolveUserDataPath, expected);
       }),
-      { legacyPathExists: true },
+      { environment, legacyPathExists: true },
     ),
   );
 

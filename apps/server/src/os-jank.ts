@@ -28,6 +28,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
+import { restoreFoxdbPath } from "./project/FoxdbPath.ts";
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForKoffi = NodeModule.createRequire(import.meta.url);
@@ -88,6 +89,7 @@ function applyLoginShellEnvironment(
   );
   if (mergedPath) {
     env.PATH = mergedPath;
+    restoreFoxdbPath(env);
   }
   if (shellPath && shellEnvironment.__MISE_DIFF) {
     env.__MISE_DIFF = shellEnvironment.__MISE_DIFF;

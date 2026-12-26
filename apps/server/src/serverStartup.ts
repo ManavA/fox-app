@@ -11,6 +11,7 @@ import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as ProcessRunner from "./processRunner.ts";
+import * as FoxdbInstall from "./project/FoxdbInstall.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 
 const layerServer = Layer.unwrap(
@@ -38,7 +39,20 @@ const layerServer = Layer.unwrap(
       ],
       { concurrency: 2 },
     );
+    // After fixPath, which rewrites PATH, and before any service copies it.
+    const bundle = yield* FoxdbInstall.bundledDirectory;
+    const foxdb =
+      bundle === undefined
+        ? undefined
+        : yield* FoxdbInstall.make({ stateDir: config.stateDir, bundle }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not set up the bundled foxdb.", cause).pipe(
+                Effect.as(FoxdbInstall.unavailable),
+              ),
+            ),
+          );
     return layerApplication.pipe(
+      Layer.provide(Layer.succeed(FoxdbInstall.FoxdbInstall, foxdb)),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
       Layer.provide(Layer.succeed(ServerOwnership.ServerOwnership, ownership)),
     );

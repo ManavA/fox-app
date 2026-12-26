@@ -65,7 +65,7 @@ it("keeps the panel usable on a host without Fox", async () => {
   await using screen = await render(<FoxProjectPanel project={project} workspaceRoot="/demo" />);
   await screen.getByRole("button", { name: "Memory and handoffs" }).click();
   await expect
-    .element(page.getByText(/^Fox is not installed on this project's host\./))
+    .element(page.getByText(/^foxdb is not installed on this project's host\./))
     .toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
