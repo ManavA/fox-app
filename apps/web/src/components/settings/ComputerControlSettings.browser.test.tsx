@@ -1,0 +1,75 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ComputerControlStatus } from "@t3tools/contracts/computerControl";
+import { expect, it } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { ComputerControlStatusSections } from "./ComputerControlSettings";
+
+const ready: ComputerControlStatus = {
+  availability: "ready",
+  platform: "darwin",
+  permissions: [
+    { id: "accessibility", granted: true },
+    { id: "screen_recording", granted: false },
+  ],
+  controller: null,
+};
+
+const sections = (
+  status: ComputerControlStatus,
+  done: Array<string>,
+  access: { readonly allowed: boolean } = { allowed: true },
+) => (
+  <ComputerControlStatusSections
+    status={status}
+    error={null}
+    onRetry={() => {}}
+    onStop={access.allowed ? () => done.push("stop") : null}
+    onRequest={
+      access.allowed
+        ? async (permission) => {
+            done.push(permission);
+          }
+        : null
+    }
+  />
+);
+
+it("shows each permission and opens the page of the missing one", async () => {
+  const done: Array<string> = [];
+  await using screen = await render(sections(ready, done));
+  await expect.element(screen.getByText("Allowed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Not allowed yet", { exact: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open Accessibility settings" }).elements()).toEqual(
+    [],
+  );
+  await screen.getByRole("button", { name: "Open Screen Recording settings" }).click();
+  expect(done).toEqual(["screen_recording"]);
+});
+
+it("names the thread in control and stops it", async () => {
+  const done: Array<string> = [];
+  await using screen = await render(
+    sections(
+      { ...ready, controller: { threadId: ThreadId.make("thread-1"), title: "Fix the menu" } },
+      done,
+    ),
+  );
+  await expect.element(screen.getByText("Fix the menu")).toBeVisible();
+  await screen.getByRole("button", { name: "Stop", exact: true }).click();
+  expect(done).toEqual(["stop"]);
+});
+
+it("says why it is unavailable without the desktop app", async () => {
+  await using screen = await render(
+    sections({ ...ready, availability: "no-desktop-app", permissions: [] }, []),
+  );
+  await expect.element(screen.getByText("Not available on this environment")).toBeVisible();
+  await expect.element(screen.getByText(/needs the desktop app running/)).toBeVisible();
+});
+
+it("does not let a read-only connection open system pages", async () => {
+  await using screen = await render(sections(ready, [], { allowed: false }));
+  await expect
+    .element(screen.getByRole("button", { name: "Open Screen Recording settings" }))
+    .toBeDisabled();
+});
