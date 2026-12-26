@@ -51,6 +51,7 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { APP_BASE_NAME } from "../../branding";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
@@ -470,14 +471,15 @@ export const ChatHeader = memo(function ChatHeader({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="sm"
               aria-label={gt`Open Fox`}
               onClick={() => useRightPanelStore.getState().open(activeThreadRef, "fox")}
             />
           }
-          label={gt`Open Fox`}
+          label={gt`Check this branch, search its code and read its memory`}
         >
           <RadarIcon />
+          <span aria-hidden>{APP_BASE_NAME}</span>
         </SharedTooltipTrigger>
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
