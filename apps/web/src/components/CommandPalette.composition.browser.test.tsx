@@ -254,6 +254,18 @@ it("rejects a picked POSIX folder whose name ends in a space instead of adding i
   expect(scopes.openDraft).not.toHaveBeenCalled();
 });
 
+it("names the folder that Add takes", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Local folder", { exact: true }).click();
+  await page.getByRole("combobox").fill("/workspace/missing");
+  await expect
+    .element(page.getByText("Create this new folder and add it as a project"))
+    .toBeVisible();
+  await expect.element(page.getByText("/workspace/missing", { exact: true })).toBeVisible();
+});
+
 it.each([
   {
     submits: ["next", "right"],
