@@ -164,6 +164,22 @@ export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boole
   }
 }
 
+/**
+ * T3 Code's Clerk returns a browser sign-in only to `t3code://`, which opens T3 Code. Another
+ * deployment can allow `fox-app://app/`.
+ */
+export function browserSignInReachesFox(): boolean {
+  const { clerkPublishableKey } = resolveCloudPublicConfig();
+  try {
+    return (
+      clerkPublishableKey === null ||
+      clerkFrontendApiHostnameFromPublishableKey(clerkPublishableKey) !== "clerk.t3.codes"
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function resolveRelayClerkTokenOptions() {
   const { clerkJwtTemplate } = resolveCloudPublicConfig();
   if (!clerkJwtTemplate) {

@@ -1,10 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
+import {
+  browserSignInReachesFox,
+  hasCloudPublicConfig,
+  resolveCloudPublicConfig,
+} from "./publicConfig.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("browserSignInReachesFox", () => {
+  it.each([
+    ["clerk.t3.codes", false],
+    ["clerk.example.com", true],
+  ])("asks for no browser sign-in from T3 Code's own Clerk: %s", (host, reaches) => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa(`${host}$`)}`);
+    expect(browserSignInReachesFox()).toBe(reaches);
+  });
 });
 
 describe("hasCloudPublicConfig", () => {

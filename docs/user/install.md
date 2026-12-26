@@ -96,7 +96,8 @@ T3CODE_HOME=~/.t3 t3 serve
 
 > **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own threads. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
 
-- **Links:** both apps open `t3code://` links. On Linux, Fox leaves them to T3 Code when T3 Code already opens them. A browser sign-in that returns through such a link then opens T3 Code.
+- **Links:** Fox opens `fox-app://` links and T3 Code opens `t3code://` links. A pairing link or browser sign-in started in Fox returns to Fox. An earlier Fox could open `t3code://` links too; on Linux and Windows, Fox gives them back when it starts.
+- **T3 Connect:** T3 Code's sign-in service returns GitHub and Google sign-in only to T3 Code. If your build uses that service, sign in to T3 Connect with email in the Fox desktop app, or connect devices with a pairing link.
 - **The `t3` command:** Fox leaves an existing `t3` command from T3 Code in place. Fox then has no command of its own on `PATH`.
 - **Port:** both use port 3773 first, and take the next free port when it is in use.
 

@@ -7,13 +7,13 @@ import { T, useGT } from "gt-react";
 import { FingerprintPatternIcon, MailIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { browserSignInReachesFox, hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../../hooks/useSettings";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
-import { resolveClerkSignInProps } from "../clerk/authRedirect";
+import { EMAIL_SIGN_IN_ONLY, resolveClerkSignInProps } from "../clerk/authRedirect";
 import { GitHubIcon, GoogleIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
@@ -40,7 +40,7 @@ function hasEnvironment(clerk: object): clerk is Pick<Clerk, "__internal_environ
 function availableMethods(clerk: object): SignInMethod[] {
   const settings = hasEnvironment(clerk) ? clerk.__internal_environment?.userSettings : undefined;
   if (!settings) return [];
-  const social = settings.authenticatableSocialStrategies;
+  const social = browserSignInReachesFox() ? settings.authenticatableSocialStrategies : [];
   const firstFactor = (attribute: "email_address" | "passkey") =>
     settings.attributes[attribute]?.enabled === true &&
     settings.attributes[attribute].used_for_first_factor;
@@ -58,9 +58,11 @@ function availableMethods(clerk: object): SignInMethod[] {
  * can only go away when Clerk loads and Skip never moves down onto a sign-in row.
  */
 function likelyMethods(): SignInMethod[] {
-  return passkeys.isSupported()
-    ? ["github", "google", "email", "passkey"]
-    : ["github", "google", "email"];
+  return [
+    ...(browserSignInReachesFox() ? (["github", "google"] as const) : []),
+    "email",
+    ...(passkeys.isSupported() ? (["passkey"] as const) : []),
+  ];
 }
 
 function isCancelled(error: unknown) {
@@ -238,7 +240,7 @@ function SignInPage({
       // Clerk's own email flow covers codes, passwords and new accounts; hide the providers.
       clerk.openSignIn({
         ...signInModalProps(),
-        appearance: { elements: { socialButtonsRoot: "hidden", dividerRow: "hidden" } },
+        appearance: EMAIL_SIGN_IN_ONLY,
       });
       return;
     }
@@ -269,11 +271,19 @@ function SignInPage({
         <div className="flex min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-5 pt-3 pb-10 [@media(max-height:30rem)]:pt-1 [@media(max-height:30rem)]:pb-3">
           <div className="m-auto w-full max-w-98">
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-              <T>Welcome to T3 Code</T>
+              <T>Welcome to Fox</T>
             </h1>
             <p className="mt-2.5 text-sm text-muted-foreground [@media(max-height:30rem)]:mt-1.5">
               <T>Sign in below for the best experience</T>
             </p>
+            {browserSignInReachesFox() ? null : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                <T>
+                  GitHub and Google sign-in would open T3 Code, so Fox does not offer them. You can
+                  also skip this and connect devices with a pairing link.
+                </T>
+              </p>
+            )}
             <div
               className="mt-6 grid gap-2 [@media(max-height:30rem)]:mt-3 [@media(max-height:30rem)]:gap-1.5"
               aria-busy={methods === undefined || busy}

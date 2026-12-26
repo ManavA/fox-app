@@ -64,6 +64,7 @@ const layerElectronApp = (calls: ElectronAppCalls) =>
     appendCommandLineSwitch: () => Effect.void,
     onBeforeQuitForUpdate: () => Effect.void,
     removeCommandLineSwitch: () => Effect.void,
+    removeAsDefaultProtocolClient: () => Effect.void,
     on: () => Effect.void,
   } satisfies ElectronApp.ElectronApp["Service"]);
 

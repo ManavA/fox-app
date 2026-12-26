@@ -57,6 +57,7 @@ export class ElectronApp extends Context.Service<
       name: Parameters<Electron.App["setPath"]>[0],
       path: string,
     ) => Effect.Effect<void>;
+    readonly removeAsDefaultProtocolClient: (scheme: string) => Effect.Effect<void>;
     readonly setName: (name: string) => Effect.Effect<void>;
     readonly setAboutPanelOptions: (
       options: Electron.AboutPanelOptionsOptions,
@@ -181,6 +182,13 @@ export const make = ElectronApp.of({
       Electron.app.setPath(name, path);
     });
   }),
+  removeAsDefaultProtocolClient: Effect.fn("ElectronApp.removeAsDefaultProtocolClient")(
+    function (scheme) {
+      return Effect.sync(() => {
+        Electron.app.removeAsDefaultProtocolClient(scheme);
+      });
+    },
+  ),
   setName: Effect.fn("ElectronApp.setName")(function (name) {
     return Effect.sync(() => {
       Electron.app.setName(name);

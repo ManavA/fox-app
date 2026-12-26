@@ -14,4 +14,10 @@ describe("resolveClerkSignInProps", () => {
       signUpForceRedirectUrl: "t3code://app/#/settings/connections",
     });
   });
+
+  it("offers no browser sign-in in the desktop app when it would return to T3 Code", () => {
+    const hidden = { elements: { socialButtonsRoot: "hidden", dividerRow: "hidden" } };
+    expect(resolveClerkSignInProps("t3code://app/", true, false).appearance).toEqual(hidden);
+    expect(resolveClerkSignInProps("https://x.example/", false, false).appearance).toBeUndefined();
+  });
 });

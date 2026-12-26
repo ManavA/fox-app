@@ -32,7 +32,7 @@ Create a Clerk JWT template named `t3-relay` with `{ "aud": "t3-code-relay" }`. 
 
 ### Desktop OAuth redirects
 
-Enable Clerk's Native API, add `t3code-dev://app/` and `t3code://app/` to the SSO redirect allowlist, and add `t3code-dev://app` and `t3code://app` to `allowed_origins` via `PATCH https://api.clerk.com/v1/instance` (preserving existing entries).
+Enable Clerk's Native API, add `fox-app-dev://app/` and `fox-app://app/` to the SSO redirect allowlist, and add `t3code-dev://app` and `t3code://app` to `allowed_origins` via `PATCH https://api.clerk.com/v1/instance` (preserving existing entries). The two differ on purpose: the desktop page loads from `t3code://app`, but only `fox-app://` links reach Fox from a browser. T3 Code's own Clerk allows only `t3code://` redirects, so `browserSignInReachesFox` hides GitHub and Google sign-in for it.
 
 ### Android native sign-in redirects
 
