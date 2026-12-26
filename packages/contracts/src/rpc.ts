@@ -1963,6 +1963,8 @@ export const FoxdbSelection = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   /** Version of the older installed foxdb that the bundled copy can replace. */
   outdated: Schema.NullOr(Schema.String),
+  /** The installed foxdb has this version number too, but is another build that the person may replace. */
+  otherBuild: Schema.optionalKey(Schema.Boolean),
 });
 export type FoxdbSelection = typeof FoxdbSelection.Type;
 

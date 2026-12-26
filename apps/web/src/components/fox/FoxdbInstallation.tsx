@@ -45,7 +45,7 @@ export function FoxdbInstallText({ bundled }: { readonly bundled: boolean }) {
   );
 }
 
-/** Says when Fox runs its own foxdb beside an older installed one, and offers to update that. */
+/** Says when the installed foxdb is older than, or another build of, the one Fox brings. */
 export function FoxdbUpdateNotice({
   environmentId,
   className,
@@ -107,27 +107,32 @@ export function FoxdbUpdateCard({
       </p>
     );
   }
-  if (selection === null || outdated === null) return null;
-  const versions = { bundled: selection.version ?? "", installed: outdated };
+  const otherBuild = selection?.otherBuild === true;
+  if (selection === null || (outdated === null && !otherBuild)) return null;
+  const versions = { bundled: selection.version ?? "", installed: outdated ?? "" };
   return (
     <div className={className}>
       <div className="flex flex-col items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
         <p>
-          {selection.store === "separate"
-            ? gt`Fox runs its own foxdb ${{ bundled: versions.bundled }} with a separate store. Your other tools use foxdb ${{ installed: versions.installed }}, and the new version would change the store they share. Their notes and indexes do not show here until you update.`
-            : gt`Fox runs its own foxdb ${{ bundled: versions.bundled }}. Your other tools use foxdb ${{ installed: versions.installed }}.`}
+          {otherBuild
+            ? gt`Fox brings another build of foxdb ${{ bundled: versions.bundled }}. It keeps the installed one, because you may have put that there yourself.`
+            : selection.store === "separate"
+              ? gt`Fox runs its own foxdb ${{ bundled: versions.bundled }} with a separate store. Your other tools use foxdb ${{ installed: versions.installed }}, and the new version would change the store they share. Their notes and indexes do not show here until you update.`
+              : gt`Fox runs its own foxdb ${{ bundled: versions.bundled }}. Your other tools use foxdb ${{ installed: versions.installed }}.`}
         </p>
         {canUpdate ? (
           <Button size="sm" variant="outline" disabled={updating} onClick={() => void run()}>
-            {gt`Update foxdb for your other tools`}
+            {otherBuild ? gt`Use the build from Fox` : gt`Update foxdb for your other tools`}
           </Button>
         ) : (
           <p>{gt`This device may not update foxdb on that computer.`}</p>
         )}
         <p>
-          {selection.store === "separate"
-            ? gt`This keeps a backup of the old program files. Notes saved in Fox until now stay in the separate store.`
-            : gt`This keeps a backup of the old program files.`}
+          {otherBuild
+            ? gt`This keeps a backup of the old program files. The build from Fox may upgrade the store, which cannot be undone.`
+            : selection.store === "separate"
+              ? gt`This keeps a backup of the old program files. Notes saved in Fox until now stay in the separate store.`
+              : gt`This keeps a backup of the old program files.`}
         </p>
         {outcome !== null && "error" in outcome ? (
           <p role="alert" className="text-destructive-foreground">

@@ -1,9 +1,14 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Hashes large files as a stream.
+import * as NodeCrypto from "node:crypto";
+
 import type { FoxdbSelection } from "@t3tools/contracts/rpc";
+import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -12,12 +17,29 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as Foxdb from "./Foxdb.ts";
 import { pinFoxdbPath } from "./FoxdbPath.ts";
 
 const EXECUTABLES = ["fox", "foxd"] as const;
+
+/** What Fox itself last put in foxdb's folder. */
+const InstallRecord = Schema.fromJsonString(
+  Schema.Struct({
+    /** When the bundle was packaged, in milliseconds. */
+    packaged: Schema.Number,
+    /** SHA-256 of each file. */
+    fox: Schema.String,
+    foxd: Schema.String,
+    skill: Schema.String,
+  }),
+);
+const encodeRecord = Schema.encodeEffect(InstallRecord);
+const decodeRecord = Schema.decodeUnknownEffect(InstallRecord);
 
 export class FoxdbUpdateFailure extends Schema.TaggedError<FoxdbUpdateFailure>()(
   "FoxdbUpdateFailure",
@@ -30,7 +52,7 @@ export class FoxdbUpdateFailure extends Schema.TaggedError<FoxdbUpdateFailure>()
 
 export interface FoxdbInstallShape {
   readonly current: Effect.Effect<FoxdbSelection>;
-  /** Replaces every older copy with the bundled one and keeps the old files in `backup`. */
+  /** Replaces every other copy that is not newer with the bundled one and keeps the old files in `backup`. */
   readonly update: Effect.Effect<{ readonly backup: string }, FoxdbUpdateFailure>;
 }
 
@@ -73,6 +95,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const resolve = yield* SpawnExecutableResolution;
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
@@ -81,6 +104,9 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     cwd,
     env.FOXDB_HOME ?? path.join(yield* HostProcess.HomeDirectory, ".foxdb"),
   );
+  const homeBin = path.join(home, "bin");
+  const skillFile = path.join(home, "skill/SKILL.md");
+  const recordFile = path.join(home, "fox-app.json");
   const own = path.join(stateDir, "foxdb");
   const [active, copy, separateStore] = ["bin", "app", "store"].map((name) =>
     path.join(own, name),
@@ -115,7 +141,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   /** Installed copies, newest first. One that cannot say its version counts as the oldest. */
   const installed = Effect.gen(function* () {
     // The usual folder comes first: a link to it elsewhere on PATH is the same copy.
-    const found = [yield* find(path.join(home, "bin/fox")), yield* find("fox")];
+    const found = [yield* find(path.join(homeBin, "fox")), yield* find("fox")];
     const copies = new Map<
       string,
       { readonly fox: string; readonly file: string; readonly version: string | null }
@@ -138,25 +164,131 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     const temporary = `${target}.new`;
     yield* fs.remove(temporary, { force: true });
     yield* write(temporary);
-    // A rename keeps a daemon that runs the old file going.
     yield* fs.rename(temporary, target);
   });
   const copyExecutables = Effect.fnUntraced(function* (from: string, to: string) {
     yield* fs.makeDirectory(to, { recursive: true });
+    // Copy both before replacing either, so a full disk does not leave two builds mixed.
     for (const name of EXECUTABLES) {
-      yield* replaceFile(path.join(to, name), (temporary) =>
-        fs
-          .copyFile(path.join(from, name), temporary)
-          .pipe(Effect.andThen(fs.chmod(temporary, 0o755))),
-      );
+      const temporary = path.join(to, `${name}.new`);
+      yield* fs.remove(temporary, { force: true });
+      yield* fs.copyFile(path.join(from, name), temporary);
+      yield* fs.chmod(temporary, 0o755);
+    }
+    // A rename keeps a daemon that runs the old file going.
+    for (const name of EXECUTABLES) {
+      yield* fs.rename(path.join(to, `${name}.new`), path.join(to, name));
     }
   });
   const copySkill = Effect.gen(function* () {
-    yield* fs.makeDirectory(path.join(home, "skill"), { recursive: true });
-    yield* replaceFile(path.join(home, "skill/SKILL.md"), (temporary) =>
+    yield* fs.makeDirectory(path.dirname(skillFile), { recursive: true });
+    yield* replaceFile(skillFile, (temporary) =>
       fs.copyFile(path.join(bundle, "skill/SKILL.md"), temporary),
     );
   });
+
+  const hashOf = (file: string) =>
+    fs.stream(file, { chunkSize: 1_048_576 }).pipe(
+      Stream.runFold(
+        () => NodeCrypto.createHash("sha256"),
+        (hash, chunk) => hash.update(chunk),
+      ),
+      Effect.map((hash) => hash.digest("hex")),
+    );
+  const modified = (file: string) =>
+    fs.stat(file).pipe(Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime() ?? 0));
+  const packaged = Effect.forEach(EXECUTABLES, (name) => modified(path.join(bundle, name))).pipe(
+    Effect.map((times) => Math.max(...times)),
+  );
+  const readRecord = fs.readFileString(recordFile).pipe(
+    Effect.flatMap(decodeRecord),
+    Effect.orElseSucceed(() => undefined),
+  );
+  const writeRecord = Effect.gen(function* () {
+    const text = yield* encodeRecord({
+      packaged: yield* packaged,
+      fox: yield* hashOf(path.join(bundle, "fox")),
+      foxd: yield* hashOf(path.join(bundle, "foxd")),
+      skill: yield* hashOf(path.join(bundle, "skill/SKILL.md")),
+    }).pipe(Effect.orDie);
+    yield* replaceFile(recordFile, (temporary) => fs.writeFileString(temporary, text));
+  });
+  const isBundled = Effect.fnUntraced(function* (directory: string) {
+    for (const name of EXECUTABLES) {
+      const [ours, theirs] = [path.join(bundle, name), path.join(directory, name)];
+      if (!(yield* fs.exists(theirs))) return false;
+      if ((yield* fs.stat(ours)).size !== (yield* fs.stat(theirs)).size) return false;
+      if ((yield* hashOf(ours)) !== (yield* hashOf(theirs))) return false;
+    }
+    return true;
+  });
+
+  /** Keeps the files of these folders, and the skill, in a new folder and returns that. */
+  const backUp = Effect.fnUntraced(function* (directories: Iterable<string>) {
+    const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(/[:.]/g, "-");
+    const backup = path.join(home, "backup", stamp);
+    yield* fs.makeDirectory(backup, { recursive: true });
+    for (const directory of directories) {
+      // The usual folder's files lie at the top; those of any other keep their folder's path.
+      const target = directory === homeBin ? backup : path.join(backup, "other", directory);
+      yield* fs.makeDirectory(target, { recursive: true });
+      for (const name of EXECUTABLES) {
+        const file = path.join(directory, name);
+        if (yield* fs.exists(file)) yield* fs.copyFile(file, path.join(target, name));
+      }
+    }
+    if (yield* fs.exists(skillFile)) yield* fs.copyFile(skillFile, path.join(backup, "SKILL.md"));
+    return backup;
+  });
+
+  /**
+   * A running foxd answers with the old code until it ends, and foxdb never restarts it. Starts
+   * the new one only where one ran.
+   */
+  const restartDaemon = Effect.gen(function* () {
+    const fox = path.join(homeBin, "fox");
+    const socketOf = run(fox, ["daemon", "status"]).pipe(
+      Effect.map((output) => /^foxd running at (.+)$/m.exec(output ?? "")?.[1]),
+    );
+    const socket = yield* socketOf;
+    if (socket === undefined) return;
+    yield* run(fox, ["daemon", "stop"]);
+    // It removes its socket last. One started before that would lose its own socket.
+    const poll = Duration.millis(200);
+    for (let tries = 0; yield* fs.exists(socket); tries++) {
+      // Already the next one: a stopping daemon does not answer.
+      if ((yield* socketOf) !== undefined) return;
+      if (tries === 50) return yield* Effect.logWarning("The old foxd did not stop.", { home });
+      yield* Effect.sleep(poll);
+    }
+    const comesUp = Effect.gen(function* () {
+      for (let tries = 0; tries < 10; tries++) {
+        if ((yield* socketOf) !== undefined) return true;
+        yield* Effect.sleep(poll);
+      }
+      return false;
+    });
+    // A service manager starts it again by itself.
+    if (yield* comesUp) return;
+    // Unreferenced, so it outlives Fox as the old one would have.
+    yield* spawner
+      .spawn(
+        ChildProcess.make(path.join(homeBin, "foxd"), [], {
+          cwd: home,
+          env: { ...stripAppImageRuntimeEnv(env), FOXDB_HOME: home },
+          detached: true,
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        }),
+      )
+      .pipe(
+        Effect.flatMap((child) => child.unref),
+        Effect.asVoid,
+        Effect.scoped,
+      );
+    if (!(yield* comesUp)) yield* Effect.logWarning("The new foxd did not start.", { home });
+  }).pipe(Effect.catch((cause) => Effect.logWarning("Could not restart foxd.", cause)));
 
   /** Refreshes the copy in the state directory when the app brought another build. */
   const copyBundle = Effect.gen(function* () {
@@ -213,12 +345,50 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     ),
   );
 
+  /**
+   * For an installed foxdb with the bundled version number: replaces it when the bundle is a later
+   * build and Fox itself put the installed files there. Returns whether another build stays that
+   * the person may replace.
+   */
+  const refresh = Effect.fnUntraced(function* (
+    newest: { readonly fox: string; readonly file: string },
+    others: boolean,
+  ) {
+    const record = yield* readRecord;
+    const built = yield* packaged;
+    if (record !== undefined && built <= record.packaged) return false;
+    const directory = path.dirname(newest.file);
+    if (yield* isBundled(directory)) return false;
+    const target = path.join(homeBin, "fox");
+    const untouched =
+      record !== undefined &&
+      newest.fox === target &&
+      (yield* hashOf(target)) === record.fox &&
+      (yield* hashOf(path.join(homeBin, "foxd")).pipe(Effect.orElseSucceed(() => ""))) ===
+        record.foxd;
+    // Files put there after this bundle was packaged may be the later build.
+    if (!untouched) return built > (yield* modified(newest.file));
+    // The bundle would upgrade the store for good, under a copy that Fox does not replace here.
+    if (others && (yield* wouldMigrate)) return true;
+    const backup = yield* backUp([homeBin]);
+    const skillUntouched =
+      (yield* hashOf(skillFile).pipe(Effect.orElseSucceed(() => ""))) === record.skill;
+    yield* copyExecutables(bundle, homeBin);
+    if (skillUntouched) yield* copySkill;
+    yield* writeRecord;
+    yield* Effect.logInfo("Replaced foxdb with the later build in this Fox.", { home, backup });
+    // Not awaited: it may take seconds, and the app waits for this server.
+    yield* Effect.forkDetach(restartDaemon);
+    return false;
+  });
+
   const select = Effect.gen(function* () {
     const bundledVersion = yield* versionOf(path.join(bundle, "fox"));
-    let [newest] = yield* installed;
-    if (newest === undefined && (yield* find(path.join(home, "bin/foxd"))) === undefined) {
-      yield* copyExecutables(bundle, path.join(home, "bin"));
+    let [newest, ...others] = yield* installed;
+    if (newest === undefined && (yield* find(path.join(homeBin, "foxd"))) === undefined) {
+      yield* copyExecutables(bundle, homeBin);
       yield* copySkill;
+      yield* writeRecord;
       yield* Effect.logInfo("Installed the bundled foxdb.", { home });
       [newest] = yield* installed;
     }
@@ -226,14 +396,25 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       newest?.version != null &&
       (bundledVersion === null || compareSemverVersions(newest.version, bundledVersion) >= 0)
     ) {
+      const otherBuild =
+        bundledVersion !== null &&
+        compareSemverVersions(newest.version, bundledVersion) === 0 &&
+        (yield* refresh(newest, others.length > 0).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not replace foxdb with the later build.", cause).pipe(
+              Effect.as(true),
+            ),
+          ),
+        ));
       const beside = yield* find(path.join(path.dirname(newest.file), "foxd"));
-      const foxd = beside ?? (yield* find("foxd")) ?? (yield* find(path.join(home, "bin/foxd")));
+      const foxd = beside ?? (yield* find("foxd")) ?? (yield* find(path.join(homeBin, "foxd")));
       yield* activate({ fox: newest.file, foxd }, "shared");
       return {
         source: "installed",
         store: "shared",
         version: newest.version,
         outdated: null,
+        ...(otherBuild ? { otherBuild } : {}),
       } satisfies FoxdbSelection;
     }
     const store = (yield* wouldMigrate) ? "separate" : "shared";
@@ -254,15 +435,14 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
 
   const update = Effect.gen(function* () {
     const { version } = yield* Ref.get(selection);
-    const outdated = (yield* installed).filter(
-      (copy) =>
-        copy.version === null ||
-        (version !== null && compareSemverVersions(copy.version, version) < 0),
-    );
-    const directories = new Set([
-      ...outdated.map(({ fox }) => path.dirname(fox)),
-      path.join(home, "bin"),
-    ]);
+    const directories = new Set([homeBin]);
+    for (const copy of yield* installed) {
+      const order =
+        copy.version === null ? -1 : compareSemverVersions(copy.version, version ?? "0.0.0");
+      if (order < 0 || (order === 0 && !(yield* isBundled(path.dirname(copy.file))))) {
+        directories.add(path.dirname(copy.fox));
+      }
+    }
     // Check every folder first, so a refusal leaves all of them as they were.
     for (const directory of directories) {
       yield* fs.makeDirectory(directory, { recursive: true }).pipe(
@@ -270,24 +450,12 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
         Effect.mapError((cause) => new FoxdbUpdateFailure({ directory, cause })),
       );
     }
-    const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(/[:.]/g, "-");
-    const backup = path.join(home, "backup", stamp);
-    yield* fs.makeDirectory(backup, { recursive: true });
-    for (const directory of directories) {
-      // The usual folder's files lie at the top; those of any other keep their folder's path.
-      const target =
-        directory === path.join(home, "bin") ? backup : path.join(backup, "other", directory);
-      yield* fs.makeDirectory(target, { recursive: true });
-      for (const name of EXECUTABLES) {
-        const file = path.join(directory, name);
-        if (yield* fs.exists(file)) yield* fs.copyFile(file, path.join(target, name));
-      }
-    }
-    const skill = path.join(home, "skill/SKILL.md");
-    if (yield* fs.exists(skill)) yield* fs.copyFile(skill, path.join(backup, "SKILL.md"));
+    const backup = yield* backUp(directories);
     // Replaces a link itself, not the file it points to.
     for (const directory of directories) yield* copyExecutables(bundle, directory);
     yield* copySkill;
+    yield* writeRecord;
+    yield* restartDaemon;
     yield* Ref.set(selection, yield* select);
     return { backup };
   }).pipe(
