@@ -1455,7 +1455,10 @@ function coldClaudeThread(threadId = "thread-claude") {
 
 it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
   const thread = coldClaudeThread();
-  using _environment = installFakeEnvironment([thread], { providers: [CLAUDE_PROVIDER] });
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CLAUDE_PROVIDER],
+  });
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
@@ -1472,6 +1475,15 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
 
   await returnButton.click();
   await expect.element(returnButton).not.toBeInTheDocument();
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("back in Fox{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", text: "back in Fox" }),
+    ),
+  );
 });
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
