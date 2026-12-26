@@ -436,6 +436,8 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
+import { useAgentTerminalBannerItem } from "./chat/AgentTerminalBanner";
+import { isAgentTerminalOpen } from "../state/agentTerminal";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -3207,8 +3209,14 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const inAgentTerminal = isAgentTerminalOpen(activeThreadKnownSessions);
+  const agentTerminalBannerItem = useAgentTerminalBannerItem(
+    inAgentTerminal ? activeThreadRef : null,
+  );
   const composerBannerItems = (() => {
-    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
+    const handoffItems = [threadHandoffBannerItem, agentTerminalBannerItem].filter(
+      (item) => item !== null,
+    );
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -4592,6 +4600,9 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`Workspace folder missing`
                                         : null) ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
+                                      (inAgentTerminal
+                                        ? gt`This conversation continues in the terminal`
+                                        : null) ??
                                       (isEnvironmentChanging
                                         ? gt`Preparing machine`
                                         : isRevertingCheckpoint

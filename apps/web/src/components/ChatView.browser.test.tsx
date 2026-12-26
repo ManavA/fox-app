@@ -1405,6 +1405,27 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
+it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
+  const thread = coldClaudeThread();
+  using _environment = installFakeEnvironment([thread], { providers: [CLAUDE_PROVIDER] });
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+
+  await page.getByRole("button", { name: `Thread actions for ${thread.title}` }).click();
+  await page.getByText("Continue in terminal", { exact: true }).click();
+  const returnButton = page.getByRole("button", { name: "Return to Fox" });
+  await expect.element(returnButton).toBeVisible();
+  await expect
+    .element(page.getByText(/Fox cannot show those messages in this thread/))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "This conversation continues in the terminal" }))
+    .toBeDisabled();
+
+  await returnButton.click();
+  await expect.element(returnButton).not.toBeInTheDocument();
+});
+
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {

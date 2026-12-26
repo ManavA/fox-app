@@ -71,6 +71,21 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it.each([
+    [{ isRunning: false, hasProviderThread: true }, undefined, undefined],
+    [{ isRunning: true, hasProviderThread: true }, true, "Agent is working"],
+    [{ isRunning: false, hasProviderThread: false }, true, "Send a message first"],
+  ])("offers Continue in terminal or says why not (%o)", (state, disabled, detail) => {
+    const find = (canContinueInTerminal: boolean) =>
+      buildThreadActionMenuItems({ ...baseState, ...state, canContinueInTerminal }).find(
+        ({ id }) => id === "continue-in-terminal",
+      );
+    expect(find(false)).toBeUndefined();
+    expect(find(true)).toMatchObject({ label: "Continue in terminal" });
+    expect(find(true)?.disabled).toBe(disabled);
+    expect(find(true)?.detail).toBe(detail);
+  });
+
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
