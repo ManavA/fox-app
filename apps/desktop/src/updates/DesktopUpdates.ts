@@ -17,6 +17,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -385,7 +386,13 @@ function getAutoUpdateDisabledReason(args: {
   manualInstall: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
+  published: boolean;
 }): string | null {
+  if (!args.published) {
+    return m(
+      msg("Fox does not update itself yet. To get a newer version, install a newer Fox build."),
+    );
+  }
   if (args.policy.mode === "off") {
     return args.policy.message ?? "Updates are turned off on this machine.";
   }
@@ -435,6 +442,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const published = yield* FoxReleasesPublished;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
@@ -541,6 +549,7 @@ export const make = Effect.gen(function* () {
         isDebPackage,
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
+        published: published || mockUpdates,
         hasUpdateFeedConfig:
           Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
       }),

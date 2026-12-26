@@ -2,6 +2,7 @@ import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBo
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { FOX_SERVICE_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -268,6 +269,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     insideService = false,
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
+    published = true,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -285,6 +287,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(HostProcess.Platform, platform),
+          Layer.succeed(FoxReleasesPublished, published),
           Layer.succeed(HostProcess.UserId, underSudo ? 0 : 501),
           Layer.succeed(HostProcess.ExecutablePath, hostExecPath),
           Layer.succeed(
@@ -341,6 +344,26 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
+  it.effect("installs nothing while Fox has no releases", () =>
+    Effect.gen(function* () {
+      const { makeService, commands, fs, statePath } = yield* makeHarness();
+      const service = yield* makeService(
+        undefined,
+        "1.2.3",
+        undefined,
+        false,
+        undefined,
+        false,
+        false,
+      );
+      const before = [...commands];
+      const failure = yield* Effect.flip(service.install());
+      expect(failure.message).toBe(FOX_SERVICE_OFF);
+      expect(commands).toEqual(before);
+      expect(yield* fs.exists(statePath)).toBe(false);
+    }),
+  );
+
   it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, markersAtStop } = yield* makeHarness();

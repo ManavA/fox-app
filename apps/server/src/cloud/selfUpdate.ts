@@ -7,6 +7,7 @@ import {
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
 } from "@t3tools/contracts/server";
+import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -168,6 +169,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const installing = yield* Ref.make(false);
+  const published = yield* FoxReleasesPublished;
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -191,6 +193,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+    if (!published) return yield* failWith(FOX_UPDATES_OFF);
     const policyRefusal = managedUpdateRefusal(
       policy.document,
       capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
@@ -313,6 +316,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const channel = cliReleaseChannelOf(packageJson.version);
   if (
+    published &&
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&

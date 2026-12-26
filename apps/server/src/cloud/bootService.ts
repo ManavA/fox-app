@@ -1,4 +1,5 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import { FOX_SERVICE_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -823,6 +824,19 @@ export class BootServiceOtherBaseDirError extends Schema.TaggedError<BootService
   }
 }
 
+export class BootServiceUnpublishedError extends Schema.TaggedError<BootServiceUnpublishedError>()(
+  "BootServiceUnpublishedError",
+  {},
+) {
+  override get message(): string {
+    return FOX_SERVICE_OFF;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export class BootServiceBaseDirUnsupportedError extends Schema.TaggedError<BootServiceBaseDirUnsupportedError>()(
   "BootServiceBaseDirUnsupportedError",
   { baseDir: Schema.String },
@@ -839,6 +853,7 @@ export class BootServiceBaseDirUnsupportedError extends Schema.TaggedError<BootS
 export type BootServiceError =
   | BootServiceUnsupportedError
   | BootServiceBaseDirUnsupportedError
+  | BootServiceUnpublishedError
   | BootServiceOtherBaseDirError
   | BootServiceCommandError
   | BootServiceInstallError
@@ -902,6 +917,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const uid = yield* HostProcess.UserId;
+  const published = yield* FoxReleasesPublished;
   const httpClient = yield* HttpClient.HttpClient;
   const releaseBaseUrl = Option.getOrUndefined(
     yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option),
@@ -1513,6 +1529,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly start?: boolean;
     readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
   }) {
+    if (!published) return yield* new BootServiceUnpublishedError({});
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {
       return yield* new BootServiceBaseDirUnsupportedError({ baseDir: input.baseDir });
@@ -1572,6 +1589,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           databasePath: dbPath,
         }),
     }).pipe(
+      Effect.provideService(FoxReleasesPublished, published),
       Effect.mapError((error) =>
         error._tag === "PinnedRuntimeInstallError"
           ? new BootServiceCommandError({

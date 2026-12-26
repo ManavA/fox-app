@@ -12,6 +12,45 @@ import { describe, expect, it } from "vite-plus/test";
 const launcherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
 
+/** The installers as they work once Fox publishes releases. */
+const publishReleases = (source: string) =>
+  source
+    .replace("fox_releases_published=false", "fox_releases_published=true")
+    .replace("$foxReleasesPublished = $false", "$foxReleasesPublished = $true");
+
+async function writePublishedInstaller(script: string, directory: string) {
+  const installer = NodePath.join(directory, script);
+  const source = await NodeFSP.readFile(NodePath.resolve(import.meta.dirname, script), "utf8");
+  await NodeFSP.writeFile(installer, publishReleases(source));
+  return installer;
+}
+
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("without Fox releases", () => {
+  it("install.sh stops before it writes or downloads anything", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-off-"));
+    try {
+      const result = NodeChildProcess.spawnSync(
+        "sh",
+        [NodePath.resolve(import.meta.dirname, "install.sh")],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            T3CODE_VERSION: "1.2.3",
+            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+          },
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Fox has no published releases yet");
+      expect(await NodeFSP.readdir(root)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 const nightlies = Array.from({ length: 100 }, (_, index) => ({
   tag_name: `v1.2.4-nightly.20261020.${200 - index}`,
 }));
@@ -55,7 +94,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
         "utf8",
       );
       const installer = NodePath.join(root, "install.sh");
-      await NodeFSP.writeFile(installer, source.replace(/https:\/\/(api\.)?github\.com/g, origin));
+      await NodeFSP.writeFile(
+        installer,
+        publishReleases(source.replace(/https:\/\/(api\.)?github\.com/g, origin)),
+      );
       const { code, output } = await new Promise<{ code: number | null; output: string }>(
         (resolve, reject) => {
           const child = NodeChildProcess.spawn("sh", [installer], {
@@ -100,7 +142,7 @@ async function installOver(input: {
   await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), "1.2.3\n");
   const binary = input.script === "install.sh" ? "t3" : "t3.exe";
   await NodeFSP.writeFile(NodePath.join(target, binary), "", { mode: 0o755 });
-  const installer = NodePath.resolve(import.meta.dirname, input.script);
+  const installer = await writePublishedInstaller(input.script, input.home);
   const [command, args] =
     input.script === "install.sh"
       ? ["sh", [installer]]
@@ -398,23 +440,20 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer arch
           await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
           const address = server.address();
           if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+          const installer = await writePublishedInstaller("install.sh", root);
           const { code, output } = await new Promise<{ code: number | null; output: string }>(
             (resolve, reject) => {
-              const child = NodeChildProcess.spawn(
-                "sh",
-                [NodePath.resolve(import.meta.dirname, "install.sh")],
-                {
-                  env: {
-                    ...process.env,
-                    PATH: tools,
-                    T3CODE_VERSION: version,
-                    T3CODE_HOME: home,
-                    T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                    T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
-                  },
-                  stdio: ["ignore", "pipe", "pipe"],
+              const child = NodeChildProcess.spawn("sh", [installer], {
+                env: {
+                  ...process.env,
+                  PATH: tools,
+                  T3CODE_VERSION: version,
+                  T3CODE_HOME: home,
+                  T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                  T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
                 },
-              );
+                stdio: ["ignore", "pipe", "pipe"],
+              });
               let output = "";
               child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
               child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));

@@ -2,6 +2,8 @@
 
 Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
 
+> **Fox cannot install the service yet.** The service runs a published release, and Fox has none. Keep the desktop app open or run `t3 serve` instead.
+
 ## Manage the service
 
 Install the `t3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:

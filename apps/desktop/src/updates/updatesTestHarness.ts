@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
+import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
@@ -52,6 +53,8 @@ export interface UpdatesHarnessOptions {
   readonly wslBackend?: boolean;
   readonly metered?: boolean;
   readonly alwaysOn?: boolean;
+  /** Whether Fox publishes releases to update from. */
+  readonly published?: boolean;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -331,6 +334,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
+    Layer.provide(Layer.succeed(FoxReleasesPublished, options.published !== false)),
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provide(

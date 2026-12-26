@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ServerNpmReleaseError } from "@t3tools/contracts/server";
+import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -35,6 +36,7 @@ const makeService = Effect.fnUntraced(function* (
   run: ProcessRunner.ProcessRunner["Service"]["run"],
   publicRegistry: HttpClient.HttpClient = noPublicRegistry,
   npmInstalled = true,
+  published = true,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -45,6 +47,7 @@ const makeService = Effect.fnUntraced(function* (
   return yield* NpmRelease.make().pipe(
     Effect.provideService(ProcessRunner.ProcessRunner, { run }),
     Effect.provideService(HttpClient.HttpClient, publicRegistry),
+    Effect.provideService(FoxReleasesPublished, published),
     Effect.provideService(HostProcess.Environment, {
       PATH: npmInstalled ? npmBin : "",
       PATHEXT: ".CMD",
@@ -86,6 +89,19 @@ it.effect.each([
     yield* TestClock.adjust("1 minute");
     expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
     expect(calls).toHaveLength(2);
+  }),
+);
+
+it.effect("does not look up T3 Code while Fox has no releases", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService(
+      () => Effect.die("unexpected npm lookup"),
+      noPublicRegistry,
+      true,
+      false,
+    );
+    const error = yield* Effect.flip(service.get({ spec: "latest" }));
+    expect(error.reason).toBe(FOX_UPDATES_OFF);
   }),
 );
 

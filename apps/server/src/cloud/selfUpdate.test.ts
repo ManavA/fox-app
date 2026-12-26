@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -197,285 +198,311 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   return { selfUpdate, order, urls, baseDir, preflightProtocols };
 });
 
-it.layer(NodeServices.layer)("server self update", (it) => {
-  it.effect.each([{ asset: "checksums", status: 504 }])(
-    "reports an HTTP $status downloading $asset and allows retry",
-    ({ asset, status }) =>
-      Effect.gen(function* () {
-        let failDownload = true;
-        const downloadFailed = yield* Deferred.make<void>();
-        const { selfUpdate, order, baseDir } = yield* makeHarness({
-          httpClient: releaseHttpClient([], []).pipe(
-            HttpClient.transform((response, request) => {
-              if (!failDownload || request.url.endsWith("/SHA256SUMS") !== (asset === "checksums"))
-                return response;
-              Deferred.doneUnsafe(downloadFailed, Effect.void);
-              return Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  HttpClientRequest.get("https://user:password@cdn.example/private?token=secret"),
-                  new Response("private response body", { status }),
-                ),
-              );
-            }),
-          ),
-        });
-        const failing = yield* selfUpdate
-          .update({ targetVersion: "1.1.0" })
-          .pipe(Effect.flip, Effect.forkScoped);
-        yield* Deferred.await(downloadFailed);
-        // A 5xx is retried after 2, 4, then 8 seconds before the update gives up.
-        yield* TestClock.adjust("14 seconds");
-        const error = yield* Fiber.join(failing);
-        expect(error.reason).toBe(
-          `Could not prepare t3@1.1.0 while downloading the t3 release ${asset} (HTTP ${status} from cdn.example).`,
-        );
-        expect(order).toEqual([]);
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        expect(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions"))).toEqual([]);
-        failDownload = false;
-        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
-        expect(order).toEqual(["extract", "preflight", "accept"]);
-      }),
-  );
-
-  // regression: #34502 a remote update never replaces the launcher, so it can be older than the server
-  it.effect("names its launcher's protocol to the staged preflight, not its own", () =>
+it.layer(NodeServices.layer)("server self update without Fox releases", (it) => {
+  it.effect("refuses an update and downloads nothing", () =>
     Effect.gen(function* () {
-      const { selfUpdate, preflightProtocols, baseDir } = yield* makeHarness({
-        launcherProtocol: 3,
-      });
-      yield* TestClock.setTime(5_000);
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
-      expect(preflightProtocols).toEqual(["3"]);
-      // That launcher holds no lock between its servers; SSH launches wait on this marker instead.
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      expect(
-        JSON.parse(
-          yield* fs.readFileString(path.join(baseDir, "runtime", "desktop-update-in-progress")),
-        ),
-      ).toEqual({ startedAt: 5_000, expiresAt: 65_000 });
-    }),
-  );
-
-  it.effect("refuses every update when the managed policy turns updates off", () =>
-    Effect.gen(function* () {
-      const policy: ManagedPolicyDocument = {
-        schemaVersion: 1,
-        organization: "Example Corp",
-        limits: { updates: { mode: "off" } },
-      };
-      const service = yield* makeHarness({ policy });
-      const desktop = yield* makeHarness({
-        mode: "desktop",
-        policy,
-        desktopAppUpdate: {
-          available: true,
-          run: () => Effect.die("unexpected desktop app update run"),
-          commit: () => Effect.never,
-        },
-      });
-      for (const harness of [service, desktop]) {
-        expect(
-          (yield* harness.selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
-        ).toBe("Example Corp manages T3 Code updates.");
-      }
-      yield* TestClock.adjust("1 hour");
-      expect([...service.urls, ...desktop.urls]).toEqual([]);
-      expect([...service.order, ...desktop.order]).toEqual([]);
-    }),
-  );
-
-  it.effect("lets a user start an update, but only to stable without nightly", () =>
-    Effect.gen(function* () {
-      const { selfUpdate, order, urls } = yield* makeHarness({
-        policy: {
-          schemaVersion: 1,
-          organization: "Example Corp",
-          limits: {
-            updates: {
-              mode: "auto",
-              allowNightly: false,
-              feedUrl: "https://updates.example.com/t3code/",
-            },
-          },
-        },
-      });
-      expect(
-        (yield* selfUpdate.update({ targetVersion: "1.2.0-nightly.20261028.1" }).pipe(Effect.flip))
-          .reason,
-      ).toBe("Example Corp manages T3 Code updates. Only stable releases can be installed.");
-      expect(order).toEqual([]);
-      // The mirror lists only 1.1.0's archive.
-      expect((yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason).toBe(
-        "Example Corp's update mirror has no t3@1.2.0 for this machine.",
-      );
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
-      // The release comes from the policy's mirror, not GitHub.
-      expect(urls.length).toBeGreaterThan(0);
-      for (const url of urls)
-        expect(url).toMatch(/^https:\/\/updates\.example\.com\/t3code\/v1\.[12]\.0\//);
-    }),
-  );
-
-  it.effect("delegates desktop-managed updates to the desktop app when available", () =>
-    Effect.gen(function* () {
-      const stages: string[] = [];
-      const { selfUpdate, order } = yield* makeHarness({
-        mode: "desktop",
-        desktopAppUpdate: {
-          available: true,
-          run: (reportProgress, target) => {
-            expect(target).toEqual({ targetVersion: "1.1.0" });
-            return reportProgress("downloading").pipe(
-              Effect.andThen(reportProgress("installing")),
-              Effect.as({ targetVersion: "1.2.0", method: "desktop-app" as const }),
-            );
-          },
-          commit: () => Effect.never,
-        },
-      });
-      const result = yield* selfUpdate.update({ targetVersion: "1.1.0" }, (stage) =>
-        Effect.sync(() => void stages.push(stage)),
-      );
-      expect(result).toEqual({ targetVersion: "1.2.0", method: "desktop-app" });
-      expect(stages).toEqual(["downloading", "installing"]);
-      expect(order).toEqual([]);
-    }),
-  );
-
-  it.effect("allows only one update at a time", () =>
-    Effect.gen(function* () {
-      const requested = yield* Deferred.make<void>();
-      const accepted = yield* Deferred.make<string>();
-      const { selfUpdate } = yield* makeHarness({
-        requestUpdate: () =>
-          Deferred.succeed(requested, undefined).pipe(Effect.andThen(Deferred.await(accepted))),
-      });
-      const first = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
-        startImmediately: true,
-      });
-      yield* Deferred.await(requested);
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.1" }).pipe(Effect.flip)).reason).toBe(
-        "A server update is already in progress.",
-      );
-      yield* Deferred.succeed(accepted, "launcher-id");
-      expect((yield* Fiber.join(first)).updateId).toBe("launcher-id");
-    }),
-  );
-
-  it.effect("stages the runtime without asking the launcher to restart", () =>
-    Effect.gen(function* () {
-      const { selfUpdate, order } = yield* makeHarness();
-      expect(yield* selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true })).toEqual({
-        targetVersion: "1.1.0",
-        method: "boot-service",
-      });
-      expect(order).toEqual(["download", "extract", "preflight"]);
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
-      expect(order).toEqual(["download", "extract", "preflight", "preflight", "accept"]);
-    }),
-  );
-
-  it.effect(
-    "an update during a background mirror download shares the archive and restarts once",
-    () =>
-      Effect.gen(function* () {
-        const downloading = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const transfers: string[] = [];
-        const { selfUpdate, order } = yield* makeHarness({
-          policy: {
-            schemaVersion: 1,
-            organization: "Example Corp",
-            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
-          },
-          httpClient: releaseHttpClient(
-            transfers,
-            [],
-            Deferred.succeed(downloading, undefined).pipe(Effect.andThen(Deferred.await(release))),
-          ).pipe(
-            HttpClient.transform((response, request) =>
-              request.url.startsWith("https://updates.example.com/latest")
-                ? Effect.succeed(
-                    HttpClientResponse.fromWeb(request, new Response("version: 1.1.0")),
-                  )
-                : response,
-            ),
-          ),
-        });
-        yield* TestClock.adjust("1 minute");
-        yield* Deferred.await(downloading);
-        expect(order).toEqual([]);
-        const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
-          startImmediately: true,
-        });
-        yield* Deferred.succeed(release, undefined);
-        expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
-        expect(transfers).toEqual(["download"]);
-        expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
-      }),
-  );
-
-  it.effect("keeps preparing after the progress stream closes", () =>
-    Effect.gen(function* () {
-      const releaseDownload = yield* Deferred.make<void>();
-      const sawDownloading = yield* Deferred.make<void>();
-      const accepted = yield* Deferred.make<void>();
-      const markerPublished = yield* Deferred.make<void>();
-      const fs = yield* FileSystem.FileSystem;
-      const { selfUpdate, order } = yield* makeHarness({
-        beforeDownload: Deferred.await(releaseDownload),
-        requestUpdate: () =>
-          Effect.sync(() => {
-            order.push("accept");
-          }).pipe(Effect.andThen(Deferred.succeed(accepted, undefined)), Effect.as("launcher-id")),
-      }).pipe(
-        // The detached update writes this marker after the handoff; cleanup must not race it.
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fs,
-          rename: (from, to) =>
-            fs
-              .rename(from, to)
-              .pipe(
-                Effect.tap(() =>
-                  to.endsWith(DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE)
-                    ? Deferred.succeed(markerPublished, undefined)
-                    : Effect.void,
-                ),
-              ),
-        }),
-      );
-
-      const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
-        targetVersion: "1.1.0",
-      }).pipe(
-        Stream.tap((event) =>
-          event.type === "progress" && event.stage === "downloading"
-            ? Deferred.succeed(sawDownloading, undefined)
-            : Effect.void,
-        ),
-        Stream.runDrain,
-        Effect.forkChild,
-      );
-
-      yield* Deferred.await(sawDownloading);
-      yield* Fiber.interrupt(consumed);
-      expect((yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason).toBe(
-        "A server update is already in progress.",
-      );
-
-      yield* Deferred.succeed(releaseDownload, undefined);
-      yield* Deferred.await(accepted);
-      expect(order).toEqual(["download", "extract", "preflight", "accept"]);
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
-        "A server update is already in progress.",
-      );
-      yield* Deferred.await(markerPublished);
+      const { selfUpdate, order, urls } = yield* makeHarness();
+      const error = yield* Effect.flip(selfUpdate.update({ targetVersion: "1.1.0" }));
+      expect(error.message).toContain(FOX_UPDATES_OFF);
+      yield* TestClock.adjust("2 hours");
+      expect([order, urls]).toEqual([[], []]);
     }),
   );
 });
+
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, true)))(
+  "server self update",
+  (it) => {
+    it.effect.each([{ asset: "checksums", status: 504 }])(
+      "reports an HTTP $status downloading $asset and allows retry",
+      ({ asset, status }) =>
+        Effect.gen(function* () {
+          let failDownload = true;
+          const downloadFailed = yield* Deferred.make<void>();
+          const { selfUpdate, order, baseDir } = yield* makeHarness({
+            httpClient: releaseHttpClient([], []).pipe(
+              HttpClient.transform((response, request) => {
+                if (
+                  !failDownload ||
+                  request.url.endsWith("/SHA256SUMS") !== (asset === "checksums")
+                )
+                  return response;
+                Deferred.doneUnsafe(downloadFailed, Effect.void);
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    HttpClientRequest.get("https://user:password@cdn.example/private?token=secret"),
+                    new Response("private response body", { status }),
+                  ),
+                );
+              }),
+            ),
+          });
+          const failing = yield* selfUpdate
+            .update({ targetVersion: "1.1.0" })
+            .pipe(Effect.flip, Effect.forkScoped);
+          yield* Deferred.await(downloadFailed);
+          // A 5xx is retried after 2, 4, then 8 seconds before the update gives up.
+          yield* TestClock.adjust("14 seconds");
+          const error = yield* Fiber.join(failing);
+          expect(error.reason).toBe(
+            `Could not prepare t3@1.1.0 while downloading the t3 release ${asset} (HTTP ${status} from cdn.example).`,
+          );
+          expect(order).toEqual([]);
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          expect(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions"))).toEqual([]);
+          failDownload = false;
+          expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe(
+            "launcher-id",
+          );
+          expect(order).toEqual(["extract", "preflight", "accept"]);
+        }),
+    );
+
+    // regression: #34502 a remote update never replaces the launcher, so it can be older than the server
+    it.effect("names its launcher's protocol to the staged preflight, not its own", () =>
+      Effect.gen(function* () {
+        const { selfUpdate, preflightProtocols, baseDir } = yield* makeHarness({
+          launcherProtocol: 3,
+        });
+        yield* TestClock.setTime(5_000);
+        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+        expect(preflightProtocols).toEqual(["3"]);
+        // That launcher holds no lock between its servers; SSH launches wait on this marker instead.
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(
+          JSON.parse(
+            yield* fs.readFileString(path.join(baseDir, "runtime", "desktop-update-in-progress")),
+          ),
+        ).toEqual({ startedAt: 5_000, expiresAt: 65_000 });
+      }),
+    );
+
+    it.effect("refuses every update when the managed policy turns updates off", () =>
+      Effect.gen(function* () {
+        const policy: ManagedPolicyDocument = {
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { updates: { mode: "off" } },
+        };
+        const service = yield* makeHarness({ policy });
+        const desktop = yield* makeHarness({
+          mode: "desktop",
+          policy,
+          desktopAppUpdate: {
+            available: true,
+            run: () => Effect.die("unexpected desktop app update run"),
+            commit: () => Effect.never,
+          },
+        });
+        for (const harness of [service, desktop]) {
+          expect(
+            (yield* harness.selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
+          ).toBe("Example Corp manages T3 Code updates.");
+        }
+        yield* TestClock.adjust("1 hour");
+        expect([...service.urls, ...desktop.urls]).toEqual([]);
+        expect([...service.order, ...desktop.order]).toEqual([]);
+      }),
+    );
+
+    it.effect("lets a user start an update, but only to stable without nightly", () =>
+      Effect.gen(function* () {
+        const { selfUpdate, order, urls } = yield* makeHarness({
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: {
+              updates: {
+                mode: "auto",
+                allowNightly: false,
+                feedUrl: "https://updates.example.com/t3code/",
+              },
+            },
+          },
+        });
+        expect(
+          (yield* selfUpdate
+            .update({ targetVersion: "1.2.0-nightly.20261028.1" })
+            .pipe(Effect.flip)).reason,
+        ).toBe("Example Corp manages T3 Code updates. Only stable releases can be installed.");
+        expect(order).toEqual([]);
+        // The mirror lists only 1.1.0's archive.
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason,
+        ).toBe("Example Corp's update mirror has no t3@1.2.0 for this machine.");
+        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+        // The release comes from the policy's mirror, not GitHub.
+        expect(urls.length).toBeGreaterThan(0);
+        for (const url of urls)
+          expect(url).toMatch(/^https:\/\/updates\.example\.com\/t3code\/v1\.[12]\.0\//);
+      }),
+    );
+
+    it.effect("delegates desktop-managed updates to the desktop app when available", () =>
+      Effect.gen(function* () {
+        const stages: string[] = [];
+        const { selfUpdate, order } = yield* makeHarness({
+          mode: "desktop",
+          desktopAppUpdate: {
+            available: true,
+            run: (reportProgress, target) => {
+              expect(target).toEqual({ targetVersion: "1.1.0" });
+              return reportProgress("downloading").pipe(
+                Effect.andThen(reportProgress("installing")),
+                Effect.as({ targetVersion: "1.2.0", method: "desktop-app" as const }),
+              );
+            },
+            commit: () => Effect.never,
+          },
+        });
+        const result = yield* selfUpdate.update({ targetVersion: "1.1.0" }, (stage) =>
+          Effect.sync(() => void stages.push(stage)),
+        );
+        expect(result).toEqual({ targetVersion: "1.2.0", method: "desktop-app" });
+        expect(stages).toEqual(["downloading", "installing"]);
+        expect(order).toEqual([]);
+      }),
+    );
+
+    it.effect("allows only one update at a time", () =>
+      Effect.gen(function* () {
+        const requested = yield* Deferred.make<void>();
+        const accepted = yield* Deferred.make<string>();
+        const { selfUpdate } = yield* makeHarness({
+          requestUpdate: () =>
+            Deferred.succeed(requested, undefined).pipe(Effect.andThen(Deferred.await(accepted))),
+        });
+        const first = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(requested);
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.1.1" }).pipe(Effect.flip)).reason,
+        ).toBe("A server update is already in progress.");
+        yield* Deferred.succeed(accepted, "launcher-id");
+        expect((yield* Fiber.join(first)).updateId).toBe("launcher-id");
+      }),
+    );
+
+    it.effect("stages the runtime without asking the launcher to restart", () =>
+      Effect.gen(function* () {
+        const { selfUpdate, order } = yield* makeHarness();
+        expect(yield* selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true })).toEqual({
+          targetVersion: "1.1.0",
+          method: "boot-service",
+        });
+        expect(order).toEqual(["download", "extract", "preflight"]);
+        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+        expect(order).toEqual(["download", "extract", "preflight", "preflight", "accept"]);
+      }),
+    );
+
+    it.effect(
+      "an update during a background mirror download shares the archive and restarts once",
+      () =>
+        Effect.gen(function* () {
+          const downloading = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const transfers: string[] = [];
+          const { selfUpdate, order } = yield* makeHarness({
+            policy: {
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+            },
+            httpClient: releaseHttpClient(
+              transfers,
+              [],
+              Deferred.succeed(downloading, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+              ),
+            ).pipe(
+              HttpClient.transform((response, request) =>
+                request.url.startsWith("https://updates.example.com/latest")
+                  ? Effect.succeed(
+                      HttpClientResponse.fromWeb(request, new Response("version: 1.1.0")),
+                    )
+                  : response,
+              ),
+            ),
+          });
+          yield* TestClock.adjust("1 minute");
+          yield* Deferred.await(downloading);
+          expect(order).toEqual([]);
+          const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
+            startImmediately: true,
+          });
+          yield* Deferred.succeed(release, undefined);
+          expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
+          expect(transfers).toEqual(["download"]);
+          expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+        }),
+    );
+
+    it.effect("keeps preparing after the progress stream closes", () =>
+      Effect.gen(function* () {
+        const releaseDownload = yield* Deferred.make<void>();
+        const sawDownloading = yield* Deferred.make<void>();
+        const accepted = yield* Deferred.make<void>();
+        const markerPublished = yield* Deferred.make<void>();
+        const fs = yield* FileSystem.FileSystem;
+        const { selfUpdate, order } = yield* makeHarness({
+          beforeDownload: Deferred.await(releaseDownload),
+          requestUpdate: () =>
+            Effect.sync(() => {
+              order.push("accept");
+            }).pipe(
+              Effect.andThen(Deferred.succeed(accepted, undefined)),
+              Effect.as("launcher-id"),
+            ),
+        }).pipe(
+          // The detached update writes this marker after the handoff; cleanup must not race it.
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            rename: (from, to) =>
+              fs
+                .rename(from, to)
+                .pipe(
+                  Effect.tap(() =>
+                    to.endsWith(DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE)
+                      ? Deferred.succeed(markerPublished, undefined)
+                      : Effect.void,
+                  ),
+                ),
+          }),
+        );
+
+        const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
+          targetVersion: "1.1.0",
+        }).pipe(
+          Stream.tap((event) =>
+            event.type === "progress" && event.stage === "downloading"
+              ? Deferred.succeed(sawDownloading, undefined)
+              : Effect.void,
+          ),
+          Stream.runDrain,
+          Effect.forkChild,
+        );
+
+        yield* Deferred.await(sawDownloading);
+        yield* Fiber.interrupt(consumed);
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason,
+        ).toBe("A server update is already in progress.");
+
+        yield* Deferred.succeed(releaseDownload, undefined);
+        yield* Deferred.await(accepted);
+        expect(order).toEqual(["download", "extract", "preflight", "accept"]);
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
+        ).toBe("A server update is already in progress.");
+        yield* Deferred.await(markerPublished);
+      }),
+    );
+  },
+);
 
 it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
   const staleVersion = "0.0.1";

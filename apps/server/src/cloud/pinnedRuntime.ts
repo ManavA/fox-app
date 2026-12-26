@@ -28,6 +28,7 @@ import {
   parseChecksums,
 } from "@t3tools/shared/cliRelease";
 
+import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 
@@ -704,8 +705,15 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   );
 });
 
-export const ensurePinnedRuntimeInstalled = (input: PinnedRuntimeInstallInput) =>
-  pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
+export const ensurePinnedRuntimeInstalled = Effect.fn("cloud.pinned_runtime.ensure")(function* (
+  input: PinnedRuntimeInstallInput,
+) {
+  // Callers refuse earlier with a full explanation. This stops any path that does not.
+  if (!(yield* FoxReleasesPublished)) {
+    return yield* new PinnedRuntimeInstallError({ step: "finding a published Fox release" });
+  }
+  return yield* pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
+});
 
 const PINNED_RUNTIME_STAGING_PREFIX = ".staging-";
 const PINNED_RUNTIME_PRUNED_PREFIX = ".pruned-";

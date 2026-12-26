@@ -209,7 +209,7 @@ describe("DesktopHomeOwner.homeOwnedMessage", () => {
   it("names a known home when no owner is recorded, and stays generic when the home is unknown", () => {
     assert.include(
       DesktopHomeOwner.unknownHomeOwnerMessage("/home/me/.t3"),
-      '`--base-dir "/home/me/.t3"`',
+      '`t3 service uninstall --base-dir "/home/me/.t3"`',
     );
     assert.notInclude(DesktopHomeOwner.unknownHomeOwnerMessage(null), '--base-dir "');
   });

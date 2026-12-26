@@ -14,6 +14,13 @@
 # The archive is unpacked into $T3CODE_HOME\runtime\versions\<version>, the
 # same layout `t3 service install` uses, so the service reuses this download.
 $ErrorActionPreference = "Stop"
+
+# Fox publishes no releases yet, and the addresses below are T3 Code's.
+$foxReleasesPublished = $false
+if (-not $foxReleasesPublished) {
+  [Console]::Error.WriteLine("Fox has no published releases yet, so this script installs nothing. It would install T3 Code.")
+  exit 1
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $repo = "pingdotgg/t3code"

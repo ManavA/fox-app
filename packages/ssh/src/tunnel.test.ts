@@ -10,6 +10,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DATABASE_MIGRATION_PROGRESS_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
+import { FOX_SSH_SETUP_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Clock from "effect/Clock";
@@ -378,6 +379,45 @@ describe("ssh tunnel scripts", () => {
       }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("starts nothing on another computer while Fox has no releases", () =>
+    Effect.gen(function* () {
+      const commands: Array<ReadonlyArray<string>> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        commands.push(commandArgs(command));
+        return Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n'));
+      });
+      const error = yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        return yield* Effect.flip(
+          manager.ensureEnvironment({
+            alias: "devbox",
+            hostname: "devbox",
+            username: null,
+            port: null,
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("unexpected request")),
+            ),
+            Layer.succeed(NetService.NetService, testNetService),
+            SshAuth.SshPasswordPrompt.disabledLayer,
+            SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          ),
+        ),
+        Effect.scoped,
+      );
+      assert.equal(error.message, FOX_SSH_SETUP_OFF);
+      assert.deepEqual(commands, []);
+    }),
+  );
+
   it.effect("waits for a tunnel whose ssh connection outlasts the readiness timeout", () =>
     Effect.gen(function* () {
       const LOCAL_PORT = 41_773;
@@ -433,6 +473,7 @@ describe("ssh tunnel scripts", () => {
         Layer.succeed(NetService.NetService, net),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -522,6 +563,7 @@ describe("ssh tunnel scripts", () => {
         ),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -609,6 +651,7 @@ describe("ssh tunnel scripts", () => {
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -663,6 +706,7 @@ describe("ssh tunnel scripts", () => {
           Layer.succeed(NetService.NetService, testNetService),
           SshAuth.SshPasswordPrompt.disabledLayer,
           SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          Layer.succeed(FoxReleasesPublished, true),
         );
         yield* Effect.gen(function* () {
           const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -721,6 +765,7 @@ describe("ssh tunnel scripts", () => {
         ),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -766,6 +811,7 @@ describe("ssh tunnel scripts", () => {
         ),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -835,6 +881,7 @@ describe("ssh tunnel scripts", () => {
           }),
         ),
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
       yield* Effect.gen(function* () {
         const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -930,6 +977,7 @@ describe("ssh tunnel scripts", () => {
           Layer.succeed(NetService.NetService, testNetService),
           SshAuth.SshPasswordPrompt.disabledLayer,
           SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          Layer.succeed(FoxReleasesPublished, true),
         );
         yield* Effect.gen(function* () {
           const manager = yield* SshTunnel.SshEnvironmentManager;
@@ -1019,6 +1067,7 @@ describe("ssh tunnel scripts", () => {
           Layer.succeed(NetService.NetService, testNetService),
           SshAuth.SshPasswordPrompt.disabledLayer,
           SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          Layer.succeed(FoxReleasesPublished, true),
         );
         const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
         yield* Effect.gen(function* () {
@@ -1267,6 +1316,7 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
           Layer.succeed(HttpClient.HttpClient, testHttpClient),
           Layer.succeed(NetService.NetService, testNetService),
           SshAuth.SshPasswordPrompt.disabledLayer,
+          Layer.succeed(FoxReleasesPublished, true),
           SshTunnel.SshEnvironmentManager.layer({
             resolveCliRunner: Effect.succeed(ARCHIVE),
             resolveLauncherId: Effect.succeed("b".repeat(32)),
@@ -1295,6 +1345,7 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
 
       yield* Effect.flatMap(SshTunnel.SshEnvironmentManager, (manager) =>
@@ -1846,6 +1897,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("remote stop sc
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(FoxReleasesPublished, true),
       );
 
       yield* Effect.flatMap(SshTunnel.SshEnvironmentManager, (manager) =>

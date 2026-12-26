@@ -4,6 +4,8 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 Official upstream distributions include the [T3 Code desktop downloads](https://t3.codes/download), [GitHub releases](https://github.com/pingdotgg/t3code/releases), [iOS app](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android app](https://play.google.com/store/apps/details?id=com.t3tools.t3code), [hosted web app](https://app.t3.codes), and [npm package](https://www.npmjs.com/package/t3).
 
+> **Fox has no published releases yet.** The downloads, install scripts, package managers and app stores on this page install T3 Code, not Fox. To get Fox, follow the [README](../../README.md#install). The scripts in this repository stop with a message, and Fox's own `t3 update` and `t3 service install` do too.
+
 ## Requirements
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.

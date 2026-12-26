@@ -1,3 +1,4 @@
+import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
@@ -17,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -67,6 +69,11 @@ export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpd
   override get message(): string {
     return this.reason;
   }
+
+  // Printed alone, without a stack trace.
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 const ReleaseIndex = Schema.Array(
@@ -114,6 +121,7 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
   explicitGithubToken?: string | undefined,
   retryCommand?: string | undefined,
 ) {
+  if (!(yield* FoxReleasesPublished)) return yield* new CliUpdateError({ reason: FOX_UPDATES_OFF });
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
   const githubToken = resolveGithubToken(explicitGithubToken, environment);
@@ -466,6 +474,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly assumeYes: boolean;
   readonly githubToken?: string | undefined;
 }) {
+  if (!(yield* FoxReleasesPublished)) return yield* new CliUpdateError({ reason: FOX_UPDATES_OFF });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;

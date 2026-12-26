@@ -17,6 +17,13 @@
 # instead of fetching the release again.
 set -eu
 
+# Fox publishes no releases yet, and the addresses below are T3 Code's.
+fox_releases_published=false
+if [ "$fox_releases_published" != true ]; then
+  printf 'Fox has no published releases yet, so this script installs nothing. It would install T3 Code.\n' >&2
+  exit 1
+fi
+
 repo="pingdotgg/t3code"
 base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 t3_home="${T3CODE_HOME:-$HOME/.t3}"
