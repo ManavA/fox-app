@@ -4,7 +4,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
+import { hasNoRecordsToRecover } from "./DesktopBackendRecoveryDirectory.ts";
 
 export type RecoveryWorkerMessage =
   | { readonly type: "recovering"; readonly pid: number }
@@ -113,7 +113,7 @@ export function make(input: {
         timer.unref();
         signal.addEventListener("abort", onAbort, { once: true });
         void Promise.resolve()
-          .then(() => recoveryDirectory(input.appDataDirectory).hasNoPendingRecords())
+          .then(() => hasNoRecordsToRecover(input.appDataDirectory))
           .then(finish, () => finish(false));
       });
       if (!skipWorker && !signal.aborted) await run("recover", recoverDeadlineMs, { signal });

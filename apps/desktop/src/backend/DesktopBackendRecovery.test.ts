@@ -10,7 +10,7 @@ import * as NodeProcess from "node:process";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import { make } from "./DesktopBackendRecovery.ts";
-import { recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
+import { hasNoRecordsToRecover, recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
 import { linuxProcessIdentity } from "./LinuxProcessIdentity.ts";
 import { loadMacProcessAuditToken } from "./MacProcessAuditToken.ts";
 
@@ -173,6 +173,49 @@ describe.runIf(NodeProcess.platform === "darwin" || NodeProcess.platform === "li
       assert.isUndefined(native.read(orphan.pid));
       await checkPortIsFree(orphan.port);
       assert.equal(native.read(live.pid), live.token);
+    });
+
+    it("stops only its own server from the folder an older Fox shared with T3 Code, once", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      const appDataDirectory = await NodeFSP.mkdtemp(
+        NodePath.join(NodeOS.tmpdir(), "t3-backend-legacy-"),
+      );
+      cleanup.defer(() => NodeFSP.rm(appDataDirectory, { recursive: true, force: true }));
+      const stateDir = NodePath.join(appDataDirectory, "fox", "userdata");
+      const t3StateDir = NodePath.join(appDataDirectory, "t3", "userdata");
+      const orphan = await spawnTrackedBackend(appDataDirectory, stateDir, cleanup);
+      const t3Orphan = await spawnTrackedBackend(appDataDirectory, t3StateDir, cleanup);
+      const current = recoveryDirectory(appDataDirectory).path;
+      const legacy = NodePath.join(appDataDirectory, "t3code-backend-recovery");
+      await NodeFSP.rename(current, legacy);
+      const files = await NodeFSP.readdir(legacy);
+      await orphan.stopLauncher();
+      await t3Orphan.stopLauncher();
+
+      const native = await loadNative();
+      const recovered: number[] = [];
+      const errors: unknown[] = [];
+      const recovery = make({
+        appDataDirectory,
+        stateDir,
+        launcherPid: NodeProcess.pid,
+        onRecovery: (pid) => recovered.push(pid),
+        onError: (_, error) => errors.push(error),
+      });
+      assert.isFalse(await hasNoRecordsToRecover(appDataDirectory));
+      // Once Fox has a folder of its own, it leaves the shared one alone.
+      await NodeFSP.mkdir(current, { mode: 0o700 });
+      assert.isTrue(await hasNoRecordsToRecover(appDataDirectory));
+      await recovery.recover();
+      assert.deepEqual(recovered, []);
+      await NodeFSP.rmdir(current);
+
+      await recovery.recover();
+      assert.deepEqual(errors, []);
+      assert.deepEqual(recovered, [orphan.pid]);
+      assert.isUndefined(native.read(orphan.pid));
+      assert.equal(native.read(t3Orphan.pid), t3Orphan.token);
+      assert.deepEqual(await NodeFSP.readdir(legacy), files);
     });
   },
 );
