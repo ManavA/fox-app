@@ -38,6 +38,8 @@ export interface ProviderClientDefinition {
   readonly icon?: ProviderIcon;
   /** Model-name family prefixes the provider's own icon already shows, e.g. "Claude ". */
   readonly modelFamilies?: ReadonlyArray<string>;
+  /** Other names people search for the provider by, such as its maker. */
+  readonly searchNames?: ReadonlyArray<string>;
   readonly settingsSchema: ProviderSettingsSchema;
   readonly environmentFields?: ReadonlyArray<ProviderEnvironmentField>;
   readonly hasDefaultInstance?: boolean;

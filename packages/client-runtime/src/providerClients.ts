@@ -1,7 +1,11 @@
 import { isProviderDriverKind, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
+import {
+  makeProviderClientRegistry,
+  type ProviderClientDefinition,
+  type ProviderIcon,
+} from "@t3tools/provider-core/client";
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
 import { copilotClient } from "@t3tools/provider-copilot/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
@@ -66,6 +70,7 @@ export const providerClients = makeProviderClientRegistry([
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",
     modelFamilies: ["Gemini "],
+    searchNames: ["Google"],
     acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
     nativeCommandsShadowSkills: true,
@@ -79,6 +84,15 @@ export const providerClients = makeProviderClientRegistry([
 export function getProviderClient(driver: string | null | undefined) {
   return isProviderDriverKind(driver) ? providerClients.get(driver) : undefined;
 }
+
+/** Every name a search finds the provider by: its own, its maker's and its models'. */
+export const providerSearchNames = (
+  definition: ProviderClientDefinition,
+): ReadonlyArray<string> => [
+  definition.label,
+  ...(definition.searchNames ?? []),
+  ...(definition.modelFamilies ?? []),
+];
 
 export function resolveModelShortName(
   model: { readonly name: string; readonly shortName?: string | undefined },

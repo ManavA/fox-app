@@ -1,12 +1,14 @@
 # Antigravity
 
-T3 Code runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
+Use Antigravity to run Gemini models with your Google account. T3 Code runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 
-Click **Set up** next to Antigravity on the Welcome page. It turns Antigravity on, installs Google's Antigravity CLI, then starts Google sign-in. If Google's installer fails or your platform has none, T3 Code downloads its managed runtime instead.
+Click **Set up** next to Antigravity on the Welcome page or in **Settings → Providers**. It turns Antigravity on, installs Google's Antigravity CLI if you have none, then starts Google sign-in. If Google's installer fails or your platform has none, T3 Code downloads its managed runtime instead. If the `agy` on your computer is too old, T3 Code downloads its managed runtime next to it and leaves yours as it is.
 
-To set it up from Settings:
+The separate Gemini CLI (`gemini`) is not used, and a sign-in you already have in a terminal `agy` or in Gemini CLI does not carry over. Sign in once in T3 Code.
+
+To go step by step in Settings instead:
 
 1. Open **Settings → Providers**, choose your environment, and enable **Antigravity**.
 2. If you do not already have a compatible `agy` on `PATH`, install the managed runtime (requires 1.25+ GiB free disk space; supports macOS Apple Silicon/Intel, Linux x64/ARM64 glibc/musl, and Windows x64/ARM64). Skip this step when a compatible `PATH` runtime is active.
@@ -18,7 +20,7 @@ To set it up from Settings:
 
 ### Sign-in methods
 
-Choose **Sign-in method** in the Antigravity instance settings:
+Antigravity uses your Google account unless you choose another method. Click **Other ways to sign in** in the Antigravity instance settings to see the rest:
 
 | Method                         | Credentials                                                             |
 | ------------------------------ | ----------------------------------------------------------------------- |

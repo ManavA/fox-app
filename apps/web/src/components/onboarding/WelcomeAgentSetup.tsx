@@ -13,7 +13,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { plaintextStorageQuestion } from "@t3tools/client-runtime/provider-sign-in";
 import { vendorInstallerNote } from "@t3tools/client-runtime/provider-install";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import {
+  isVendorCliInstallDriver,
+  vendorCliInstallCommand,
+} from "@t3tools/shared/vendorCliInstall";
 import type * as Atom from "effect/reactivity/Atom";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -36,7 +39,12 @@ import {
   type AgentSetupStep,
   type WelcomeSetupStep,
 } from "../../onboarding/welcomeSetup.logic";
-import { isFirstClassAgentDriver, welcomeAgentState } from "../../onboarding/welcomePage.logic";
+import {
+  isBrokenVersion,
+  isBundledAgent,
+  welcomeAgentNote,
+  welcomeAgentState,
+} from "../../onboarding/welcomePage.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -569,6 +577,8 @@ export function SetupAgentRow({
   const auth = authQuery.data;
   const name = agentName(provider);
   const state = welcomeAgentState(provider, settings);
+  const note = welcomeAgentNote(provider.driver);
+  const bundled = isBundledAgent(provider.driver);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server's sign-in flow when its step becomes current, so the vendor's link is ready before the user presses Open
   useEffect(() => {
@@ -598,7 +608,8 @@ export function SetupAgentRow({
       ) : waiting ? (
         installedLine
       ) : (
-        gt`Not set up`
+        ((state === "attention" && !isBrokenVersion(provider) ? provider.message : null) ??
+        (note === null ? gt`Not set up` : messages(note)))
       );
     const trailing =
       state === "ready" ? (
@@ -613,11 +624,11 @@ export function SetupAgentRow({
         <Button
           size="xs"
           variant={primary ? "default" : "outline"}
-          aria-label={gt`Set up ${{ agent: name }}`}
+          aria-label={bundled ? gt`Sign in to ${{ agent: name }}` : gt`Set up ${{ agent: name }}`}
           disabled={!canSetUp}
           onClick={() => setup.start([instanceId])}
         >
-          <T>Set up</T>
+          {bundled ? gt`Sign in` : <T>Set up</T>}
         </Button>
       );
     return <AgentRowLayout provider={provider} detail={detail} trailing={trailing} />;
@@ -640,6 +651,7 @@ export function SetupAgentRow({
       platform={platform}
       setup={setup}
       onOpenTerminal={onOpenTerminal}
+      settingsLink={settingsLink}
     />
   );
 }
@@ -665,6 +677,7 @@ function OpenAgentSetup({
   platform,
   setup,
   onOpenTerminal,
+  settingsLink,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -679,6 +692,7 @@ function OpenAgentSetup({
   readonly platform: Platform;
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
+  readonly settingsLink: (label: string) => ReactNode;
 }) {
   const gt = useGT();
   const instanceId = provider.instanceId;
@@ -689,6 +703,7 @@ function OpenAgentSetup({
     auth,
     marks,
     canAuthenticate: provider.setup?.canAuthenticate === true,
+    bundled: isBundledAgent(provider.driver),
   });
   const shown = Math.min(current, steps.length - 1);
   return (
@@ -750,6 +765,7 @@ function OpenAgentSetup({
               platform={platform}
               setup={setup}
               onOpenTerminal={onOpenTerminal}
+              settingsLink={settingsLink}
             />
           </StepItem>
         ))}
@@ -834,6 +850,7 @@ function StepBody({
   platform,
   setup,
   onOpenTerminal,
+  settingsLink,
 }: {
   readonly step: AgentSetupStep;
   readonly status: StepStatus;
@@ -852,6 +869,7 @@ function StepBody({
   readonly platform: Platform;
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
+  readonly settingsLink: (label: string) => ReactNode;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -917,6 +935,11 @@ function StepBody({
       activeMethod={setup.methods.get(instanceId) ?? null}
       disabled={disabled}
       terminalAvailable={terminalAvailable}
+      settingsLink={
+        provider.driver === "antigravity"
+          ? settingsLink(gt`Gemini Enterprise, API key or Vertex AI`)
+          : null
+      }
       onPickMethod={(methodId) => setup.switchMethod(provider, methodId)}
       onUseTerminal={() => {
         void setup.stopSignIn(instanceId).then((stopped) => {
@@ -973,9 +996,11 @@ function StepBody({
       const startError = setup.installErrors.get(instanceId) ?? null;
       const failed = startError !== null || install?.phase === "failed";
       const installerNote = vendorInstallerNote(provider, install);
-      const command = isFirstClassAgentDriver(provider.driver)
-        ? vendorCliInstallCommand(provider.driver, platform)
-        : null;
+      // Next to an installed CLI the server downloads its own copy, which no command shows.
+      const command =
+        !provider.installed && isVendorCliInstallDriver(provider.driver)
+          ? vendorCliInstallCommand(provider.driver, platform)
+          : null;
       return (
         <>
           {title}
@@ -1001,6 +1026,9 @@ function StepBody({
                 </StepText>
               ) : setup.preparing.has(instanceId) ? (
                 <StepText>{gt`Starting the official installer…`}</StepText>
+              ) : null}
+              {isBrokenVersion(provider) && provider.version ? (
+                <StepText>{gt`Version ${{ version: provider.version }} on this computer is too old. This installs a newer copy and leaves yours as it is.`}</StepText>
               ) : null}
             </>
           )}
@@ -1052,6 +1080,8 @@ function StepBody({
       const failed = startError !== null || step.status === "failed";
       // An idle sign-in is about to start by itself; only a failed or cancelled one needs a click.
       const canRestart = !starting && (failed || step.status === "stopped");
+      // Turning the agent on failed, so its sign-in cannot start until that is tried again.
+      const stillOff = !provider.enabled && !setup.preparing.has(instanceId);
       if (authError !== null) {
         return (
           <>
@@ -1086,8 +1116,14 @@ function StepBody({
             </StepText>
           )}
           <StepActions>
-            {canRestart ? (
-              <Button size="xs" disabled={disabled} onClick={() => setup.restartSignIn(provider)}>
+            {canRestart || stillOff ? (
+              <Button
+                size="xs"
+                disabled={disabled}
+                onClick={() =>
+                  stillOff ? setup.retryInstall(instanceId) : setup.restartSignIn(provider)
+                }
+              >
                 <T>Start again</T>
               </Button>
             ) : null}
@@ -1422,6 +1458,7 @@ function OtherWaysToSignIn({
   activeMethod,
   disabled,
   terminalAvailable,
+  settingsLink,
   onPickMethod,
   onUseTerminal,
 }: {
@@ -1430,6 +1467,8 @@ function OtherWaysToSignIn({
   readonly activeMethod: string | null;
   readonly disabled: boolean;
   readonly terminalAvailable: boolean;
+  // Methods the agent keeps in its settings.
+  readonly settingsLink: ReactNode;
   readonly onPickMethod: (methodId: string) => void;
   readonly onUseTerminal: () => void;
 }) {
@@ -1437,7 +1476,7 @@ function OtherWaysToSignIn({
   const methods = auth?.methods ?? [];
   const active = activeMethod ?? methods[0]?.id ?? null;
   const others = methods.filter((method) => method.id !== active);
-  if (others.length === 0 && !terminalAvailable) return null;
+  if (others.length === 0 && !terminalAvailable && settingsLink === null) return null;
   if (!open) {
     return (
       <InlineButton tone="muted" aria-expanded={false} onClick={() => setOpen(true)}>
@@ -1466,6 +1505,7 @@ function OtherWaysToSignIn({
           <T>Use a terminal</T>
         </Button>
       ) : null}
+      {settingsLink}
     </span>
   );
 }

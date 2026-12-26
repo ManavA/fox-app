@@ -13,7 +13,13 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  onOpenProviderSetup,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -37,7 +43,22 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             slashCommands: [],
             skills: [],
           },
+          {
+            instanceId: ProviderInstanceId.make("antigravity"),
+            driver: ProviderDriverKind.make("antigravity"),
+            displayName: "Antigravity",
+            enabled: false,
+            installed: false,
+            version: null,
+            status: "disabled",
+            auth: { status: "unknown" },
+            checkedAt: "2026-01-01T00:00:00.000Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          },
         ])}
+        {...(onOpenProviderSetup ? { onOpenProviderSetup } : {})}
         keybindings={keybindings}
         modelOptionsByInstance={
           new Map([
@@ -56,6 +77,18 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
     </>
   );
 }
+
+it("offers to set up a provider that is off when a search names it or its models", async () => {
+  const onOpenProviderSetup = vi.fn();
+  await using _screen = await render(<Picker onOpenProviderSetup={onOpenProviderSetup} />);
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const setUp = page.getByRole("button", { name: "Set up Antigravity" });
+  await page.getByPlaceholder("Search models...").fill("Target");
+  await expect.element(setUp).not.toBeInTheDocument();
+  await page.getByPlaceholder("Search models...").fill("gemini");
+  await setUp.click();
+  expect(onOpenProviderSetup).toHaveBeenCalledWith("antigravity");
+});
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);

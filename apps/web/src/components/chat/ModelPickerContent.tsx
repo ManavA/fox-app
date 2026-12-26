@@ -38,7 +38,7 @@ import {
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
-import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
+import { matchesProviderSearch, rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   Combobox,
   ComboboxEmpty,
@@ -240,7 +240,7 @@ function ModelPickerProviderNotices({
                   onOpenProviderSetup?.(entry.instanceId);
                 }}
               >
-                {setupEntries.length > 1
+                {setupEntries.length > 1 || !entry.enabled
                   ? gt`Set up ${{ provider: entry.displayName }}`
                   : gt`Open provider setup`}
               </InlineButton>
@@ -814,9 +814,21 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const selectedEntry =
     selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
-  const providerSetupEntries =
-    !isSearching && canOpenProviderSetup
+  // A search for a provider that is off or not signed in finds its setup, since it has no models.
+  const providerSetupEntries = !canOpenProviderSetup
+    ? []
+    : isSearching
       ? instanceEntries.filter(
+          (entry) =>
+            matchesLockedProvider(entry) &&
+            matchesProviderSearch(entry.driverKind, searchQuery) &&
+            (!entry.enabled ||
+              shouldOfferModelPickerSetup(
+                entry,
+                modelOptionsByInstance.get(entry.instanceId) ?? [],
+              )),
+        )
+      : instanceEntries.filter(
           (entry) =>
             matchesLockedProvider(entry) &&
             shouldOfferModelPickerSetup(
@@ -826,8 +838,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             (selectedEntry
               ? entry.instanceId === selectedEntry.instanceId
               : filteredModels.length === 0),
-        )
-      : [];
+        );
 
   const updateRequiredNotices = instanceEntries.flatMap((entry) => {
     const shown = isSearching

@@ -1,6 +1,8 @@
 import { foldSearchText } from "@t3tools/shared/path";
 import { scoreQueryMatch, scoreSubsequenceMatch } from "@t3tools/shared/searchRanking";
 
+import { getProviderClient, providerSearchNames } from "./providerClients.ts";
+
 const normalizeModelSearchText = (value: string) => foldSearchText(value.trim());
 
 export type ModelPickerSearchableModel = {
@@ -34,6 +36,7 @@ function getModelPickerSearchFields(
     normalizeOptionalField(model.providerDisplayName),
     buildModelPickerSearchText(model),
     slug,
+    normalizeOptionalField(getProviderClient(model.driverKind)?.searchNames?.join(" ")),
   ];
 }
 
@@ -117,6 +120,25 @@ function scoreParsedModelPickerSearch(
   }
 
   return model.isFavorite ? score - MODEL_PICKER_FAVORITE_SCORE_BOOST : score;
+}
+
+const MIN_PROVIDER_QUERY_LENGTH = 3;
+
+/** Whether a search names the provider itself, which can have no models to list until it is set up. */
+export function matchesProviderSearch(driverKind: string, query: string): boolean {
+  const parsed = parseModelPickerQuery(query);
+  const definition = getProviderClient(driverKind);
+  if (
+    parsed === null ||
+    definition === undefined ||
+    parsed.normalizedQuery.length < MIN_PROVIDER_QUERY_LENGTH
+  ) {
+    return false;
+  }
+  const words = normalizeModelSearchText(providerSearchNames(definition).join(" ")).split(
+    /[\s-]+/u,
+  );
+  return parsed.tokens.every((token) => words.some((word) => word.startsWith(token)));
 }
 
 export function rankModelPickerSearch<T>(
