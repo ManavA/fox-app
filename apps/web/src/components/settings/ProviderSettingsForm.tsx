@@ -254,6 +254,26 @@ function ProviderSettingsFieldRow({
 }: ProviderSettingsFieldRowProps) {
   const gt = useGT();
   const inputId = `${idPrefix}-${field.key}`;
+  const [choosingMethod, setChoosingMethod] = useState(false);
+  if (
+    field.key === "authMethod" &&
+    !choosingMethod &&
+    managedReason === undefined &&
+    field.options !== undefined &&
+    readSelectValue(value, field.key, field.options) === field.options[0]?.value
+  ) {
+    return (
+      <SettingsRow
+        title={field.label}
+        description={field.options[0]?.label}
+        control={
+          <InlineButton tone="muted" onClick={() => setChoosingMethod(true)}>
+            <T>Other ways to sign in</T>
+          </InlineButton>
+        }
+      />
+    );
+  }
   const descriptionContent =
     field.description || field.descriptionLink ? (
       <>

@@ -151,6 +151,27 @@ describe("welcomeSetupStep", () => {
   });
 });
 
+describe("welcomeSetupStep for Antigravity", () => {
+  it("installs next to a CLI that is too old, and leaves one it cannot replace to Settings", () => {
+    const tooOld = (canInstall: boolean) =>
+      codex({
+        instanceId: ProviderInstanceId.make("antigravity"),
+        driver: ProviderDriverKind.make("antigravity"),
+        status: "error",
+        auth: { status: "unknown" },
+        compatibilityAdvisory: {
+          status: "broken",
+          message: null,
+          recommendedVersion: null,
+          recommendedRange: null,
+        },
+        setup: { canInstall, canAuthenticate: true },
+      });
+    expect(welcomeSetupStep(tooOld(true), null, false)).toBe("install");
+    expect(welcomeSetupStep(tooOld(false), null, false)).toBe("done");
+  });
+});
+
 describe("setUpInstance", () => {
   it("turns the agent on and out of ChatGPT account mode unless policy holds the mode", () => {
     const driver = ProviderDriverKind.make("codex");

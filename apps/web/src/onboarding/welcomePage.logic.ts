@@ -8,6 +8,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings,
 } from "@t3tools/contracts/settings";
+import { msg } from "gt-react";
 
 import { getOnboardingProviderState } from "./providerReadiness.logic";
 
@@ -43,11 +44,18 @@ export function welcomeAgentState(
   return state === "checking" && provider.driver === ACP_REGISTRY_DRIVER ? "attention" : state;
 }
 
-/** Claude Code, Codex, and Antigravity head the Welcome page in this order, whatever their state. */
-const FIRST_CLASS_AGENT_DRIVERS = ["claudeAgent", "codex", "antigravity"] as const;
-export type FirstClassAgentDriver = (typeof FIRST_CLASS_AGENT_DRIVERS)[number];
-export const isFirstClassAgentDriver = (driver: string): driver is FirstClassAgentDriver =>
-  (FIRST_CLASS_AGENT_DRIVERS as ReadonlyArray<string>).includes(driver);
+/** These head the Welcome page in this order, whatever their state. */
+const FIRST_CLASS_AGENT_DRIVERS = ["claudeAgent", "codex", "antigravity", "cursor"] as const;
+
+/** Grok Build ships with the server, so setting it up is only a sign-in. */
+export const isBundledAgent = (driver: string) => driver === "cursor";
+
+/** What a user has to know before setting the agent up: the models it runs, or the plan it needs. */
+export function welcomeAgentNote(driver: string): string | null {
+  if (driver === "antigravity") return msg("Use Gemini models with your Google account.");
+  if (driver === "cursor") return msg("Sign in at cursor.com. Needs a paid Grok Build plan.");
+  return null;
+}
 
 const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {

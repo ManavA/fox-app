@@ -131,7 +131,7 @@ const CAN_SET_UP = { canInstall: true, canAuthenticate: true } as const;
 const NO_CHATGPT_CONNECTION = /Sign in with ChatGPT|Continue with ChatGPT|ChatGPT account|sharing/i;
 
 function agent(
-  id: "claudeAgent" | "codex" | "antigravity",
+  id: "claudeAgent" | "codex" | "antigravity" | "cursor",
   displayName: string,
   overrides: Partial<ServerProvider> = {},
 ): ServerProvider {
@@ -818,4 +818,68 @@ it("follows the Codex CLI install after Set up moves a signed-out ChatGPT accoun
     }),
   );
   expect(pageText()).not.toContain("Installing");
+});
+
+it("signs in to Grok Build in one step, with its plan said first and nothing to install", async () => {
+  const bundled = { canInstall: false, canAuthenticate: true } as const;
+  const off = { enabled: false, installed: false, status: "disabled" } as const;
+  setup([agent("cursor", "Grok Build", { ...off, setup: bundled })], {});
+  signInsStartWith({
+    cursor: {
+      interaction: {
+        type: "browser",
+        id: "browser",
+        url: "https://cursor.com/loginDeepControl",
+        requiresConsent: false,
+      },
+    },
+  });
+  await using _screen = await mountWelcome();
+
+  expect(pageText()).toContain("Sign in at cursor.com. Needs a paid Grok Build plan.");
+  await click("Sign in to Grok Build");
+  await vi.waitFor(() =>
+    expect(
+      state.mutateProviderInstance.mock.calls[0]?.[0].input.providerInstanceMutation,
+    ).toMatchObject({ instanceId: "cursor", instance: { enabled: true } }),
+  );
+  expect(pageText()).toContain("Step 1 of 1");
+  expect(pageText()).not.toContain("Install Grok Build");
+  await act(async () => {
+    appAtomRegistry.update(state.config as Atom.Writable<{ settings: object }>, (config) => ({
+      ...config,
+      settings: {
+        providerInstances: {
+          cursor: { driver: ProviderDriverKind.make("cursor"), enabled: true },
+        },
+        projectSettingsOverrides: {},
+      },
+    }));
+    setProviders([agent("cursor", "Grok Build", { ...signedOut, setup: bundled })]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("Open cursor.com"));
+  // Nothing opens until the user asks.
+  expect(state.openExternal).not.toHaveBeenCalled();
+});
+
+it("says Antigravity is how to use Gemini, and replaces a CLI that is too old", async () => {
+  setup([
+    agent("antigravity", "Antigravity", {
+      version: "1.3.4",
+      status: "error",
+      auth: { status: "unknown" },
+      compatibilityAdvisory: {
+        status: "broken",
+        message: null,
+        recommendedVersion: null,
+        recommendedRange: null,
+      },
+    }),
+  ]);
+  await using _screen = await mountWelcome();
+
+  expect(pageText()).toContain("Use Gemini models with your Google account");
+  await click("Set up Antigravity");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalled());
+  expect(pageText()).toContain("Version 1.3.4 on this computer is too old");
 });

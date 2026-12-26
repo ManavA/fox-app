@@ -9,6 +9,7 @@ import {
   sourceControlClients,
   type SourceControlDefinition,
 } from "@t3tools/client-runtime/source-control-clients";
+import { providerClients, providerSearchNames } from "@t3tools/client-runtime/provider-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
 import { mSource, msg, useMessages, type Msg } from "gt-react";
@@ -248,6 +249,19 @@ function sourceControlHostSearchItems(
     ];
   });
 }
+
+export const providerSettingsSearchId = (driver: string) => `provider-${driver}` as const;
+
+/** Each provider's own page, so its name, its maker's or its models' names open it. */
+const PROVIDER_SEARCH_ITEMS = providerClients.definitions
+  .filter((definition) => definition.hasDefaultInstance !== false)
+  .map((definition) => ({
+    id: providerSettingsSearchId(definition.driverKind),
+    title: definition.label,
+    to: "/settings/providers" as const,
+    searchTerms: [providerSearchNames(definition).join(" "), msg("Set up"), msg("Sign in")],
+    providerSettingsOnly: true,
+  }));
 
 /** For settings that apply to every host. */
 const SOURCE_CONTROL_HOST_LABELS = sourceControlClients.definitions
@@ -1286,6 +1300,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/snap-shot",
     targetId: "snap-shot-enabled",
   },
+  ...PROVIDER_SEARCH_ITEMS,
   {
     id: "providers",
     title: msg("Providers"),

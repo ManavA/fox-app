@@ -25,7 +25,10 @@ import {
   withProviderUsageAccess,
 } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import {
+  isVendorCliInstallDriver,
+  vendorCliInstallCommand,
+} from "@t3tools/shared/vendorCliInstall";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -74,7 +77,6 @@ import { resolveOnboardingProviderLoginCommand } from "../../onboarding/provider
 import {
   groupWelcomeAgents,
   isBrokenVersion,
-  isFirstClassAgentDriver,
   welcomeGuidesSignIn,
   welcomeAgentState,
   welcomeOffersPhone,
@@ -569,7 +571,7 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
   if (provider.installed) {
     return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
   }
-  return isFirstClassAgentDriver(provider.driver)
+  return isVendorCliInstallDriver(provider.driver)
     ? vendorCliInstallCommand(provider.driver, os)
     : null;
 }

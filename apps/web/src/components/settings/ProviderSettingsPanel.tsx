@@ -11,6 +11,7 @@ import {
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
@@ -59,6 +60,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
+import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { getMessages, msg, plural, T, useGT, useMessages, Var } from "gt-react";
@@ -112,6 +114,8 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { isBundledAgent, welcomeAgentNote } from "../../onboarding/welcomePage.logic";
+import { welcomeSetupStep } from "../../onboarding/welcomeSetup.logic";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
@@ -124,7 +128,7 @@ import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetup
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { providerClients } from "./providerDriverMeta";
-import { useSearchableSetting } from "./settingsSearch";
+import { providerSettingsSearchId, useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import { durationToSeconds, PROVIDER_HEALTH_INTERVAL_STEP_SECONDS } from "./SettingsPanels.logic";
 import {
@@ -132,6 +136,7 @@ import {
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
+  SettingsSearchTarget,
   SettingsSection,
   useSettingsSearchTargetId,
 } from "./settingsLayout";
@@ -295,10 +300,16 @@ interface ProviderSettingsTarget {
 }
 
 export function ProviderSettingsPanel(target: ProviderSettingsTarget) {
+  // A settings search drops the link's target from the URL. Starting over then would lose the
+  // provider the search opened, so only a new target does.
+  const [linked, setLinked] = useState(target.instanceId);
+  if (target.instanceId !== undefined && target.instanceId !== linked) {
+    setLinked(target.instanceId);
+  }
   return (
     <SettingsPageContainer className="@container/providers gap-8">
       <ProviderSettingsPanelContent
-        key={`${target.environmentId ?? ""}:${target.instanceId ?? ""}`}
+        key={`${target.environmentId ?? ""}:${target.instanceId ?? linked ?? ""}`}
         {...target}
       />
     </SettingsPageContainer>
@@ -586,6 +597,21 @@ export function EnvironmentProviderSettings({
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
   );
+  // A settings search names a provider by its driver, and is cleared once its page has shown.
+  const searchTargetId = useSettingsSearchTargetId();
+  const [searched, setSearched] = useState<ProviderInstanceId | null>(null);
+  const searchedDefinition = providerClients.definitions.find(
+    ({ driverKind }) => providerSettingsSearchId(driverKind) === searchTargetId,
+  );
+  const searchedInstanceId =
+    searchedDefinition && defaultInstanceIdForDriver(searchedDefinition.driverKind);
+  if (
+    searchedInstanceId !== undefined &&
+    (searched !== searchedInstanceId || selectedInstanceId !== searchedInstanceId)
+  ) {
+    setSearched(searchedInstanceId);
+    setSelectedInstanceId(searchedInstanceId);
+  }
   const [updatingProviderInstanceIds, setUpdatingProviderInstanceIds] = useState<
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
@@ -705,7 +731,7 @@ export function EnvironmentProviderSettings({
     },
   );
 
-  const rows = deriveProviderInstanceRows(settings, serverProviders, targetInstanceId);
+  const rows = deriveProviderInstanceRows(settings, serverProviders, searched ?? targetInstanceId);
 
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
@@ -852,6 +878,7 @@ export function EnvironmentProviderSettings({
         }
         modelPreferences={settings.providerModelPreferences?.[row.instanceId]}
         favorites={favorites}
+        settings={settings}
         actions={actions}
       />
     );
@@ -958,7 +985,13 @@ export function EnvironmentProviderSettings({
             </ScrollArea>
           </div>
 
-          <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
+          <SettingsSearchTarget
+            {...(selectedRow?.isDefault
+              ? { id: providerSettingsSearchId(selectedRow.driver) }
+              : {})}
+            data-provider-detail
+            className="min-w-0 outline-none @min-[48rem]/providers:min-h-0"
+          >
             {selectedRow ? (
               <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
@@ -973,7 +1006,7 @@ export function EnvironmentProviderSettings({
                   : gt`No providers configured.`}
               </div>
             )}
-          </div>
+          </SettingsSearchTarget>
         </SettingsGroup>
       </SettingsSection>
 
@@ -1136,6 +1169,49 @@ interface ProviderInstanceRowActions {
 
 const NO_MODELS: ReadonlyArray<string> = [];
 
+/** One button that starts the Welcome page's guided setup, for a provider that still needs one. */
+function GuidedSetupRow({
+  environmentId,
+  provider,
+  settings,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly provider: ServerProvider;
+  readonly settings: Pick<UnifiedSettings, "providerInstances" | "projectSettingsOverrides">;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const note = welcomeAgentNote(provider.driver);
+  const step = welcomeSetupStep(provider, settings, true);
+  // Once Grok Build is on, its own Account row has the only step left.
+  const bundled = isBundledAgent(provider.driver);
+  if (note === null || step === "wait" || step === "done" || (bundled && step !== "turnOn")) {
+    return null;
+  }
+  const name = providerClients.get(provider.driver)?.label ?? String(provider.driver);
+  return (
+    <SettingsRow
+      title={gt`Set up ${{ agent: name }}`}
+      description={m(note)}
+      control={
+        <Button
+          size="sm"
+          aria-label={bundled ? gt`Sign in to ${{ agent: name }}` : gt`Set up ${{ agent: name }}`}
+          render={
+            <Link
+              to="/welcome"
+              search={{ setup: provider.instanceId }}
+              hash={`agents:${environmentId}`}
+            />
+          }
+        >
+          {bundled ? gt`Sign in` : <T>Set up</T>}
+        </Button>
+      }
+    />
+  );
+}
+
 /** Stable props let this boundary return cached cards even when settings rebuild parent row elements. */
 function ProviderInstanceRow({
   environmentId,
@@ -1158,6 +1234,7 @@ function ProviderInstanceRow({
   projectOverrideDisabled,
   modelPreferences,
   favorites,
+  settings,
   actions,
 }: {
   readonly environmentId: EnvironmentId;
@@ -1182,6 +1259,7 @@ function ProviderInstanceRow({
     | { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> }
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
+  readonly settings: Pick<UnifiedSettings, "providerInstances" | "projectSettingsOverrides">;
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
@@ -1241,6 +1319,15 @@ function ProviderInstanceRow({
         ) : undefined
       }
       canWriteSettings={canWriteSettings}
+      guidedSetup={
+        mode === "editor" && !readOnly && isDefault && liveProvider ? (
+          <GuidedSetupRow
+            environmentId={environmentId}
+            provider={liveProvider}
+            settings={settings}
+          />
+        ) : null
+      }
       setup={
         mode === "editor" && driver === "antigravity" ? (
           <ProviderSetupSection
@@ -1287,7 +1374,9 @@ function ProviderInstanceRow({
         ) : mode === "editor" &&
           !readOnly &&
           liveProvider &&
-          canManageProviderAccount(liveProvider) ? (
+          canManageProviderAccount(liveProvider) &&
+          // While Grok Build is off, its guided row has the button that turns it on and signs in.
+          !(isDefault && isBundledAgent(driver) && !resolveProviderInstanceEnabled(instance)) ? (
           <ProviderAuthenticationSection
             key={`${environmentId}:${instanceId}`}
             environmentId={environmentId}

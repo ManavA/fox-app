@@ -60,7 +60,10 @@ export function welcomeSetupStep(
     provider.auth.status !== "authenticated" &&
     readCodexSetupMode(settings?.providerInstances[provider.instanceId]?.config) === "managed";
   if (managed && !setupModeLocked) return "turnOn";
-  if (isBrokenVersion(provider)) return "done";
+  // Antigravity installs its own copy next to a CLI that is too old; Settings updates the others.
+  if (isBrokenVersion(provider)) {
+    return provider.driver === "antigravity" && provider.setup?.canInstall ? "install" : "done";
+  }
   if (state === "install") {
     // An older server sends no `setup`. One that cannot install this instance, such as one with a
     // custom binary path, leaves it to Settings: the terminal would install the default CLI.
@@ -180,6 +183,8 @@ export function agentSetupSteps(input: {
   readonly auth: ProviderAuthState | null;
   readonly marks: AgentSetupMarks;
   readonly canAuthenticate: boolean;
+  // The agent ships with the server, so there is no install step.
+  readonly bundled?: boolean;
 }): { readonly steps: ReadonlyArray<AgentSetupStep>; readonly current: number } {
   const { phase, auth, marks } = input;
   const installing =
@@ -191,14 +196,15 @@ export function agentSetupSteps(input: {
     phase === "terminalSignIn" || (installing && !input.canAuthenticate)
       ? [{ kind: "terminalSignIn" } as const]
       : signInSteps(auth);
-  const steps = [install, ...signIn];
+  const steps = input.bundled ? signIn : [install, ...signIn];
+  const firstSignIn = input.bundled ? 0 : 1;
   if (phase === "done") return { steps, current: steps.length };
   if (installing) return { steps, current: 0 };
   const [first, second] = signIn;
   const advanced =
     second !== undefined &&
     ((first?.kind === "openPage" && marks.opened) || (first?.kind === "copyCode" && marks.copied));
-  return { steps, current: advanced ? 2 : 1 };
+  return { steps, current: advanced ? firstSignIn + 1 : firstSignIn };
 }
 
 function signInSteps(auth: ProviderAuthState | null): ReadonlyArray<AgentSetupStep> {

@@ -81,6 +81,22 @@ describe("searchSettings", () => {
     }
   });
 
+  it("opens the matching provider for the names people know it by", () => {
+    for (const [query, id] of [
+      ["gemini", "provider-antigravity"],
+      ["google", "provider-antigravity"],
+      ["antigravity", "provider-antigravity"],
+      ["grok", "provider-cursor"],
+    ] as const) {
+      expect(
+        searchSettings(query)
+          .filter((item) => item.to === "/settings/providers")
+          .map((item) => item.id)[0],
+        query,
+      ).toBe(id);
+    }
+  });
+
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(

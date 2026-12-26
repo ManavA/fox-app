@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankModelPickerSearch, scoreModelPickerSearch } from "./modelSearch.ts";
+import {
+  matchesProviderSearch,
+  rankModelPickerSearch,
+  scoreModelPickerSearch,
+} from "./modelSearch.ts";
 
 describe("scoreModelPickerSearch", () => {
   it("ranks exact token matches ahead of fuzzier matches", () => {
@@ -160,6 +164,15 @@ describe("rankModelPickerSearch", () => {
     ).toEqual(["Alpha", "Beta"]);
   });
 
+  it("finds a provider's models by its maker's name", () => {
+    const antigravity = { driverKind: "antigravity", providerDisplayName: "Antigravity" };
+    const models = [
+      { ...antigravity, name: "Gemini 3 Pro" },
+      { driverKind: "codex", providerDisplayName: "Codex", name: "GPT-6 Sol" },
+    ];
+    expect(search("google", models)).toEqual(["Gemini 3 Pro"]);
+  });
+
   it("ranks a direct match in a later field above a fuzzy match in the name", () => {
     expect(
       search("gpt", [
@@ -187,5 +200,17 @@ describe("rankModelPickerSearch", () => {
         },
       ]),
     ).toEqual(["GPT-5.6 Sol", "GPT-5.6 Sol Fast"]);
+  });
+});
+
+describe("matchesProviderSearch", () => {
+  it("finds a provider by its name, its maker and its models, once three letters are typed", () => {
+    for (const query of ["Antigravity", "google", "gemini", "Google Gemini"]) {
+      expect(matchesProviderSearch("antigravity", query), query).toBe(true);
+      expect(matchesProviderSearch("cursor", query), query).toBe(false);
+    }
+    expect(matchesProviderSearch("cursor", "grok")).toBe(true);
+    expect(matchesProviderSearch("antigravity", "go")).toBe(false);
+    expect(matchesProviderSearch("antigravity", "gemini pro")).toBe(false);
   });
 });

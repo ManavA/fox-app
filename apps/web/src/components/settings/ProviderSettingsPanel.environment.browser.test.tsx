@@ -256,6 +256,26 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("lists Antigravity and Grok Build while they are off, and opens the one a search asked for", async () => {
+    await setup();
+    const off = (id: string): ServerProvider => ({
+      ...provider(),
+      instanceId: ProviderInstanceId.make(id),
+      driver: ProviderDriverKind.make(id),
+      enabled: false,
+      status: "disabled",
+      setup: { canInstall: false, canAuthenticate: true },
+    });
+    await setProviders([provider(), off("antigravity"), off("cursor")]);
+    state.searchTargetId = "provider-cursor";
+    await using screen = await render(panel());
+
+    expect(page.getByRole("switch", { name: "Enable Antigravity" }).elements()).not.toHaveLength(0);
+    expect(screen.container.querySelector("[data-provider-detail]")?.textContent).toContain(
+      "Needs a paid Grok Build plan",
+    );
+  });
+
   it("updates one provider instance without sending a stale whole map", async () => {
     await setup();
     state.settings = {

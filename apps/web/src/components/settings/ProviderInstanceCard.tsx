@@ -563,6 +563,8 @@ interface ProviderInstanceCardProps {
   readonly onUpdate: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
   readonly onDelete?: (() => void) | undefined;
   readonly headerAction?: ReactNode | undefined;
+  /** A button that walks through the whole setup, shown before every other setting. */
+  readonly guidedSetup?: ReactNode;
   readonly setup?: ReactNode;
   readonly runtime?: ReactNode;
   readonly hiddenModels: ReadonlyArray<string>;
@@ -637,6 +639,7 @@ export function ProviderInstanceCard({
   onUpdate,
   onDelete,
   headerAction,
+  guidedSetup,
   setup,
   runtime,
   hiddenModels,
@@ -1144,6 +1147,7 @@ export function ProviderInstanceCard({
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
         <SettingsRow title={gt`Status`} status={statusContent} />
+        {guidedSetup}
         <SettingsRow
           title={gt`Display name`}
           control={
