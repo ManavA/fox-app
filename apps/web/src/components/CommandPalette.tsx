@@ -64,6 +64,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  RadarIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -1877,6 +1878,24 @@ function OpenCommandPaletteDialog(props: {
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+    const project = projects.find(
+      ({ environmentId, id }) =>
+        environmentId === activeThread.environmentId && id === activeThread.projectId,
+    );
+    actionItems.push({
+      kind: "action",
+      value: "action:open-fox",
+      searchTerms: ["fox", "ready", "callers", "tests", "code graph", "memory", "map", "panel"],
+      title: gt`Open Fox`,
+      disabled:
+        !project ||
+        project.isScratch === true ||
+        !readEnvironmentScope(activeThread.environmentId, AuthFilesystemReadScope),
+      icon: <RadarIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "fox");
       },
     });
   }

@@ -51,6 +51,7 @@ import {
   Globe2,
   MessagesSquare,
   Plus,
+  RadarIcon,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -181,6 +182,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where the Fox tab is not offered. */
+  onAddFox?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -191,6 +194,7 @@ export interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
+  foxAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
@@ -213,6 +217,8 @@ function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | unde
   return pointerType !== "touch";
 }
 
+const FOX_TITLE = "Fox";
+
 const SURFACE_DISABLED_REASONS = {
   browser: msg("Browser previews are only available in the T3 Code desktop app."),
   terminal: msg("Terminal surfaces are only available from a project thread."),
@@ -222,6 +228,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
   subagents: msg("This thread has no subagents yet."),
+  fox: msg("Fox needs a project and permission to read its files."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
 
@@ -250,6 +257,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
   subagents: msg("No subagents in this thread yet."),
+  fox: msg("Fox needs a project and permission to read its files."),
   sideChat: msg("Available after the first message."),
 } as const;
 
@@ -376,6 +384,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where the Fox tab is not offered. */
+  onAddFox?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -385,6 +395,7 @@ function RightPanelEmptyState(props: {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  foxAvailable: boolean;
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
@@ -463,6 +474,19 @@ function RightPanelEmptyState(props: {
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
             onClick: props.onAddSubagents,
+          },
+        ]
+      : []),
+    ...(props.onAddFox
+      ? [
+          {
+            label: FOX_TITLE,
+            description: msg("See what this work needs before it can land."),
+            icon: RadarIcon,
+            shortcut: "X",
+            available: props.foxAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.fox),
+            onClick: props.onAddFox,
           },
         ]
       : []),
@@ -680,6 +704,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "fox":
+      return FOX_TITLE;
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -797,6 +823,8 @@ function SurfaceIcon({
           ) : null}
         </>
       );
+    case "fox":
+      return <RadarIcon className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1438,6 +1466,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddFox
+      ? [
+          {
+            label: FOX_TITLE,
+            icon: RadarIcon,
+            shortcut: "X",
+            available: props.foxAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.fox),
+            onClick: props.onAddFox,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1997,6 +2037,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
+            onAddFox={props.onAddFox}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
@@ -2006,6 +2047,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             subagentsAvailable={props.subagentsAvailable === true}
+            foxAvailable={props.foxAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />

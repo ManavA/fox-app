@@ -1,8 +1,4 @@
-import {
-  AuthFilesystemReadScope,
-  AuthOrchestrationOperateScope,
-  AuthTerminalOperateScope,
-} from "@t3tools/contracts/auth";
+import { AuthFilesystemReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -19,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, RadarIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -57,14 +53,13 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { CheckCallersPanel } from "./CheckCallersPanel";
-import { CodeGraphPanel } from "./CodeGraphPanel";
+import { Button } from "../ui/button";
+import { useRightPanelStore } from "../../rightPanelStore";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
-  workspaceRoot: string | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -76,7 +71,6 @@ interface ChatHeaderProps {
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label. */
   onNewThreadInProject?: (() => void) | undefined;
-  onInsertGraphContext?: ((text: string) => boolean) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
@@ -95,7 +89,6 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
-  workspaceRoot,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -104,7 +97,6 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenOrigin,
   rightPanelOpen,
   onNewThreadInProject,
-  onInsertGraphContext,
   onOpenProjectSettings,
   onFindInThread,
 }: ChatHeaderProps) {
@@ -127,7 +119,6 @@ export const ChatHeader = memo(function ChatHeader({
     AuthOrchestrationOperateScope,
   );
   const canReadFiles = useEnvironmentScope(activeThreadEnvironmentId, AuthFilesystemReadScope);
-  const canRunFox = useEnvironmentScope(activeThreadEnvironmentId, AuthTerminalOperateScope);
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -474,25 +465,20 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {activeProject && !activeProject.isScratch && canReadFiles ? (
-        <CodeGraphPanel
-          key={JSON.stringify([activeThreadEnvironmentId, activeThreadId, activeProject.id])}
-          projectId={activeProject.id}
-          threadRef={activeThreadRef}
-          isServerThread={isServerThread}
-          onInsertContext={onInsertGraphContext}
-        />
-      ) : null}
-      {activeProject && !activeProject.isScratch && canReadFiles && canRunFox && isServerThread ? (
-        <CheckCallersPanel
-          key={JSON.stringify([
-            activeThreadEnvironmentId,
-            activeThreadId,
-            activeProject.id,
-            workspaceRoot,
-          ])}
-          projectId={activeProject.id}
-          threadRef={activeThreadRef}
-        />
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={gt`Open Fox`}
+              onClick={() => useRightPanelStore.getState().open(activeThreadRef, "fox")}
+            />
+          }
+          label={gt`Open Fox`}
+        >
+          <RadarIcon />
+        </SharedTooltipTrigger>
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

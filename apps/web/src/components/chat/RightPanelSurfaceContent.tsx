@@ -25,6 +25,7 @@ import {
   type RightPanelSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
+import type { FoxWorkspace } from "../fox/foxWorkspace";
 import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
@@ -48,6 +49,7 @@ const DiffPanel = lazyPanel(() => import("../DiffPanel"));
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
+const FoxPanel = lazyPanel(() => import("../fox/FoxPanel"));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
@@ -103,6 +105,8 @@ interface RightPanelSurfaceContentProps {
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
+  /** Null while Fox has no project it may read. */
+  readonly fox: Omit<FoxWorkspace, "visible"> | null;
   readonly sideChatParentPanel: SideChatParentPanel;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?:
@@ -409,6 +413,17 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+    case "fox":
+      return props.fox === null ? (
+        <p role="status" className="p-3 text-sm text-muted-foreground">
+          {gt`Fox needs a project and permission to read its files.`}
+        </p>
+      ) : (
+        <FoxPanel
+          key={`${scopedThreadKey(threadRef)} ${props.fox.worktreePath}`}
+          workspace={{ ...props.fox, visible }}
+        />
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

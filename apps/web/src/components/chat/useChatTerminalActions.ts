@@ -205,6 +205,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     storeCloseTerminal(activeThreadRef, terminalId);
     focusActiveDrawerTerminal(activeThreadRef);
   };
+  /** Resolves to the terminal that took the command, or null when none did. */
   const runProjectScript = async (
     script: ProjectScript,
     options?: {
@@ -215,8 +216,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       rememberAsLastInvoked?: boolean;
       shellHistory?: "preserve" | "suppress";
     },
-  ) => {
-    if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
+  ): Promise<string | null> => {
+    if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) {
+      return null;
+    }
     if (options?.rememberAsLastInvoked !== false) {
       setLastInvokedScriptByProjectId((current) => {
         if (current[activeProject.id] === script.id) return current;
@@ -249,7 +252,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       worktreePath: targetWorktreePath,
     });
     if (!activeThreadRef) {
-      return;
+      return null;
     }
 
     const openPanel = startPanelOpen();
@@ -267,7 +270,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       stopOnSettle: script.stopOnSettle ?? false,
       ...(options?.env ? { extraEnv: options.env } : {}),
     });
-    if (!launched) return;
+    if (!launched) return null;
     const targetTerminalId = launched.terminalId;
     focusTerminal(activeThreadRef, targetTerminalId);
     const reportFailure = (error?: unknown) =>
@@ -279,7 +282,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (openResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(openResult))
         reportFailure(squashAtomCommandFailure(openResult));
-      return;
+      return null;
     }
 
     const writeResult = await terminalActions.writeToTerminal(
@@ -289,11 +292,11 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         : projectScriptTerminalInput(script.command),
       reportFailure,
     );
-    if (!writeResult) return;
+    if (!writeResult) return null;
     if (writeResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(writeResult))
         reportFailure(squashAtomCommandFailure(writeResult));
-      return;
+      return null;
     }
     if (
       script.autoOpenPreview &&
@@ -317,6 +320,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         );
       }
     }
+    return targetTerminalId;
   };
   const runProjectScriptStable = useStableCallback(runProjectScript);
 
@@ -333,6 +337,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     );
   };
   const runShellCommandStable = useStableCallback(runShellCommand);
+  const runFoxCommandStable = useStableCallback((name: string, command: string) =>
+    runProjectScript(
+      { id: "fox", name, command, icon: "play", runOnWorktreeCreate: false },
+      { rememberAsLastInvoked: false },
+    ),
+  );
   const addTerminalSurface = () => {
     if (!activeThreadRef) return;
     const launched = terminalActions.launchTerminal({
@@ -470,6 +480,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     requestCloseTerminalStable,
     runProjectScriptStable,
     runShellCommandStable,
+    runFoxCommandStable,
     setTerminalOpenStable,
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,

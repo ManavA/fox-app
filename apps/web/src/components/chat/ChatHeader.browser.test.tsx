@@ -1,8 +1,6 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 const openMenu = vi.hoisted(() => vi.fn());
@@ -23,39 +21,11 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   useThreadActionMenu: () => ({ openMenu, closeMenu: () => {}, readMenu: () => null }),
 }));
 
-vi.mock(import("../../state/filesystem"), async (original) => {
-  const actual = await original();
-  const check = Atom.make(
-    AsyncResult.success({
-      status: "misses" as const,
-      callers: [{ path: "src/dispatch.ts", line: 12, caller: "dispatch", target: "enqueue" }],
-      omitted: 0,
-    }),
-  );
-  return {
-    ...actual,
-    filesystemEnvironment: { ...actual.filesystemEnvironment, checkCallers: () => check },
-  };
-});
-
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string, workspaceRoot?: string) {
+function header(title: string) {
   const environmentId = EnvironmentId.make("environment");
-  const activeProject = workspaceRoot
-    ? {
-        id: ProjectId.make("project"),
-        environmentId,
-        title: "Project",
-        workspaceRoot: "/workspace/project",
-        repositoryIdentity: null,
-        defaultModelSelection: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        scripts: [],
-      }
-    : null;
   return (
     <>
       <ChatHeader
@@ -63,8 +33,7 @@ function header(title: string, workspaceRoot?: string) {
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
         isServerThread
-        activeProject={activeProject}
-        workspaceRoot={workspaceRoot}
+        activeProject={null}
         originTitle={null}
         originDescription={null}
         onOpenOrigin={() => {}}
@@ -148,15 +117,4 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
-});
-
-it("closes a caller report when the same thread switches checkouts", async () => {
-  await using screen = await render(header("New thread", "/workspace/project"));
-  await screen.getByRole("button", { name: "Check callers" }).click();
-  const report = page.getByRole("dialog", { name: "Check callers" });
-  await expect.element(report.getByText("src/dispatch.ts:12")).toBeVisible();
-
-  await screen.rerender(header("New thread", "/workspace/worktree"));
-
-  await expect.element(report).not.toBeInTheDocument();
 });

@@ -1,97 +1,54 @@
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { CodeGraphInput } from "@t3tools/contracts/project";
-import { useGT, useMessages } from "gt-react";
-import { WorkflowIcon } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { useGT } from "gt-react";
+import { useState } from "react";
 
+import { useFoxPanelSelection, useFoxPanelStore } from "../../foxPanelStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { filesystemEnvironment } from "../../state/filesystem";
-import { useEnvironmentQuery } from "../../state/query";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { FoxNotice, FoxProblem, FoxQueryProblem } from "./FoxNotice";
+import type { FoxWorkspace } from "./foxWorkspace";
+import { FoxWhySection } from "./FoxWhySection";
+import { useFoxQuery } from "./useFoxQuery";
 
-interface CodeGraphPanelProps {
-  readonly projectId: ProjectId;
-  readonly threadRef: ScopedThreadRef;
-  readonly isServerThread: boolean;
-  readonly onInsertContext?: ((text: string) => boolean) | undefined;
-}
-
-export function CodeGraphPanel(props: CodeGraphPanelProps) {
+/** Symbol search with callers and impact. It opens on the thread's last symbol. */
+export function FoxCodeView({ workspace }: { readonly workspace: FoxWorkspace }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const symbolInput = useRef<HTMLInputElement>(null);
-
-  return (
-    <>
-      <Button
-        ref={trigger}
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title={gt`Code graph`}
-        aria-label={gt`Code graph`}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        <WorkflowIcon />
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetPopup initialFocus={symbolInput} finalFocus={trigger}>
-          <SheetHeader>
-            <SheetTitle>{gt`Code graph`}</SheetTitle>
-            <SheetDescription>
-              {gt`Find callers or trace the impact of changing a symbol.`}
-            </SheetDescription>
-          </SheetHeader>
-          <CodeGraphSearch
-            {...props}
-            symbolInput={symbolInput}
-            onContextInserted={() => setOpen(false)}
-            onOpenFile={(path, line) => {
-              useRightPanelStore.getState().openFile(props.threadRef, path, line);
-              setOpen(false);
-            }}
-          />
-        </SheetPopup>
-      </Sheet>
-    </>
+  const { threadRef, threadId, project } = workspace;
+  const saved = useFoxPanelSelection(threadRef);
+  const requestFor = (
+    target: string,
+    relationship: CodeGraphInput["relation"],
+  ): CodeGraphInput => ({
+    projectId: project.id,
+    ...(threadId === null ? {} : { threadId }),
+    symbol: target,
+    relation: relationship,
+  });
+  const [symbol, setSymbol] = useState(saved.symbol);
+  const [relation, setRelation] = useState<CodeGraphInput["relation"]>(saved.relation);
+  const [request, setRequest] = useState<CodeGraphInput | null>(() =>
+    saved.symbol === "" ? null : requestFor(saved.symbol, saved.relation),
   );
-}
-
-function CodeGraphSearch({
-  projectId,
-  threadRef,
-  isServerThread,
-  symbolInput,
-  onOpenFile,
-  onInsertContext,
-  onContextInserted,
-}: CodeGraphPanelProps & {
-  readonly symbolInput: RefObject<HTMLInputElement | null>;
-  readonly onContextInserted: () => void;
-  readonly onOpenFile: (path: string, line: number) => void;
-}) {
-  const gt = useGT();
-  const messages = useMessages();
-  const [symbol, setSymbol] = useState("");
-  const [relation, setRelation] = useState<CodeGraphInput["relation"]>("callers");
-  const [request, setRequest] = useState<CodeGraphInput | null>(null);
   const [insertFailed, setInsertFailed] = useState(false);
   const [previousPages, setPreviousPages] = useState<ReadonlyArray<CodeGraphInput>>([]);
-  const query = useEnvironmentQuery(
+  const query = useFoxQuery(workspace, () =>
     request === null
       ? null
       : filesystemEnvironment.codeGraph({ environmentId: threadRef.environmentId, input: request }),
-    messages,
   );
+  const problem = {
+    environmentId: threadRef.environmentId,
+    projectId: project.id,
+    worktreePath: workspace.worktreePath,
+    onRetry: query.refresh,
+  };
 
   function search(target: string, relationship: CodeGraphInput["relation"]) {
     setInsertFailed(false);
+    useFoxPanelStore.getState().select(threadRef, { symbol: target, relation: relationship });
     if (
       request?.symbol === target &&
       request.relation === relationship &&
@@ -101,12 +58,7 @@ function CodeGraphSearch({
       return;
     }
     setPreviousPages([]);
-    setRequest({
-      projectId,
-      ...(isServerThread ? { threadId: threadRef.threadId } : {}),
-      symbol: target,
-      relation: relationship,
-    });
+    setRequest(requestFor(target, relationship));
   }
 
   const result = query.data;
@@ -115,7 +67,7 @@ function CodeGraphSearch({
   const previousPage = previousPages.at(-1);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 pb-6">
+    <div className="flex flex-col gap-4">
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
@@ -126,11 +78,7 @@ function CodeGraphSearch({
       >
         <label className="flex min-w-32 flex-1 flex-col gap-1.5 text-sm">
           {gt`Symbol`}
-          <Input
-            ref={symbolInput}
-            value={symbol}
-            onChange={(event) => setSymbol(event.target.value)}
-          />
+          <Input value={symbol} onChange={(event) => setSymbol(event.target.value)} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
           {gt`Relationship`}
@@ -150,15 +98,13 @@ function CodeGraphSearch({
         </Button>
       </form>
       {request && (
-        <div className="min-h-0 flex-1 overflow-y-auto text-sm">
+        <div className="text-sm">
           {query.isPending ? (
             <p role="status" className="text-muted-foreground">
               {gt`Searching code graph…`}
             </p>
           ) : query.error ? (
-            <p role="alert" className="text-destructive-foreground">
-              {query.error}
-            </p>
+            <FoxQueryProblem {...problem} failure={query.failure} error={query.error} />
           ) : result ? (
             <>
               {result.stale && (
@@ -172,13 +118,12 @@ function CodeGraphSearch({
                 </p>
               )}
               {result.status === "unavailable" && (
-                <p role="status">{gt`Fox is unavailable on this environment.`}</p>
+                <FoxNotice>
+                  <p>{gt`Fox cannot read the code graph now. Wait for indexing to finish, then search again.`}</p>
+                </FoxNotice>
               )}
-              {result.status === "too-old" && (
-                <p role="status">{gt`Update fox to a version that supports read-only diagnostics.`}</p>
-              )}
-              {result.status === "unindexed" && (
-                <p role="status">{gt`This workspace needs its own Fox index.`}</p>
+              {(result.status === "too-old" || result.status === "unindexed") && (
+                <FoxProblem {...problem} reason={result.status} />
               )}
               {result.status === "ambiguous" && (
                 <p role="status" className="mb-2">
@@ -212,7 +157,11 @@ function CodeGraphSearch({
                         <button
                           type="button"
                           className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-md px-2 py-2 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                          onClick={() => onOpenFile(location.path, location.line)}
+                          onClick={() =>
+                            useRightPanelStore
+                              .getState()
+                              .openFile(workspace.threadRef, location.path, location.line)
+                          }
                         >
                           <span className="break-all font-medium">{location.name}</span>
                           {(guessed || confidence !== null) && (
@@ -241,7 +190,6 @@ function CodeGraphSearch({
         !query.error &&
         result?.status === "ok" &&
         request &&
-        onInsertContext &&
         (result.target || result.edges.length > 0) && (
           <Button
             type="button"
@@ -253,11 +201,11 @@ function CodeGraphSearch({
                   ({ path, line }) => `${path}:${line}`,
                 ),
               );
-              if (onInsertContext([result.target?.name ?? request.symbol, ...anchors].join("\n"))) {
-                onContextInserted();
-              } else {
-                setInsertFailed(true);
-              }
+              setInsertFailed(
+                !workspace.onInsertText(
+                  [result.target?.name ?? request.symbol, ...anchors].join("\n"),
+                ),
+              );
             }}
           >
             {gt`Insert in composer`}
@@ -298,6 +246,9 @@ function CodeGraphSearch({
           </Button>
         </div>
       )}
+      {result?.status === "ok" && request ? (
+        <FoxWhySection key={request.symbol} workspace={workspace} symbol={request.symbol} />
+      ) : null}
     </div>
   );
 }

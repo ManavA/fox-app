@@ -1,4 +1,5 @@
 import { getAppModalReturnThreadTarget } from "../sidebar/mainAppLocation";
+import { FoxdbAgents } from "./FoxdbAgents";
 import { FoxdbCheckoutDiagnostics } from "./FoxdbDiagnostics";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
@@ -660,6 +661,11 @@ function ProjectDetail({
                 workspaceRoot={member.workspaceRoot}
               />
             ))}
+            {[...new Set(diagnosticMembers.map((member) => member.environmentId))].map(
+              (environmentId) => (
+                <FoxdbAgents key={environmentId} environmentId={environmentId} />
+              ),
+            )}
           </SettingsSection>
         ) : null}
         <SettingsSection title={gt`Danger`}>

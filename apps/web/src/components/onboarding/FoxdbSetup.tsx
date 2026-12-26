@@ -12,11 +12,9 @@ import { onboardingProjectKey } from "../../onboarding/projectImport.logic";
 import { readProjects, waitForProject } from "../../state/entities";
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { installCommand } from "../fox/installCommand";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-
-const installCommand =
-  "curl -fsSL https://raw.githubusercontent.com/ManavA/fox-db/main/scripts/install.sh | sh";
 
 interface FoxdbSetupProps {
   readonly environmentId: EnvironmentId;

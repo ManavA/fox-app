@@ -82,6 +82,7 @@ import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/stat
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
@@ -911,7 +912,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
-  const insertGraphContext = useStableCallback(
+  const insertFoxText = useStableCallback(
     (text: string) => composerRef.current?.insertTextAtEnd(`\n${text}\n`) ?? false,
   );
 
@@ -2330,6 +2331,7 @@ export default function ChatView(props: ChatViewProps) {
     lastInvokedScriptByProjectId,
     runProjectScriptStable,
     runShellCommandStable,
+    runFoxCommandStable,
     setTerminalOpenStable,
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,
@@ -2428,6 +2430,11 @@ export default function ChatView(props: ChatViewProps) {
     childSubagentShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
   });
+  const canReadFiles = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthFilesystemReadScope,
+  );
+  const foxSurfaceAvailable = canReadFiles && activeProject !== null && !activeProject.isScratch;
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&
@@ -2898,6 +2905,7 @@ export default function ChatView(props: ChatViewProps) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
+    addFoxSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -2932,6 +2940,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
+    foxSurfaceAvailable,
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
@@ -4118,6 +4127,22 @@ export default function ChatView(props: ChatViewProps) {
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onPendingChange: handleFilePendingChangeStable,
       }}
+      fox={
+        activeProject && foxSurfaceAvailable
+          ? {
+              threadRef: activeThreadRef,
+              project: {
+                id: activeProject.id,
+                workspaceRoot: activeProject.workspaceRoot,
+                gitRoot: activeProject.repositoryIdentity?.rootPath,
+              },
+              threadId: isServerThread ? activeThreadRef.threadId : null,
+              worktreePath: isServerThread ? activeThread.worktreePath : null,
+              onInsertText: insertFoxText,
+              onRunCommand: runFoxCommandStable,
+            }
+          : null
+      }
     />
   ) : null;
   const panelToggleControlProps = {
@@ -4228,7 +4253,6 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
               activeThreadTitle={activeThread.title}
-              workspaceRoot={activeWorkspaceRoot}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4238,7 +4262,6 @@ export default function ChatView(props: ChatViewProps) {
               originTitle={originLink?.title ?? null}
               originDescription={originLink?.description ?? null}
               onOpenOrigin={openOriginStable}
-              onInsertGraphContext={insertGraphContext}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4978,6 +5001,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
+          onAddFox={addFoxSurfaceStable}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
@@ -4988,6 +5012,7 @@ export default function ChatView(props: ChatViewProps) {
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}
+          foxAvailable={foxSurfaceAvailable}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
         >
