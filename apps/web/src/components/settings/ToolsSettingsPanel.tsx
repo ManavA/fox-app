@@ -16,6 +16,7 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+import { isFoxMcpServer } from "@t3tools/shared/foxMcpServer";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -50,6 +51,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { FoxdbServer } from "./FoxdbAgents";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -314,6 +316,11 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           ) : null
         }
       />
+      {canManage && settings !== null && !Object.values(configs).some(isFoxMcpServer) ? (
+        <SettingsSection id="foxdb-mcp-server" title={gt`Fox's own server`}>
+          <FoxdbServer environmentId={environmentId} />
+        </SettingsSection>
+      ) : null}
       {canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}

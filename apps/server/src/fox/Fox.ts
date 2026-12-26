@@ -12,6 +12,7 @@ import {
   FoxWhyResult,
 } from "@t3tools/contracts/fox";
 import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
+import { isFoxMcpServer } from "@t3tools/shared/foxMcpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,12 +36,7 @@ export class Fox extends Context.Service<
 const MCP_SERVER_NAME = "foxdb";
 
 const foxServer = (settings: ServerSettings) =>
-  Object.entries(settings.mcpServers).find(
-    ([, { transport }]) =>
-      transport.type === "stdio" &&
-      /(?:^|[\\/])fox(?:\.exe|\.cmd)?$/i.test(transport.command) &&
-      transport.args.includes("mcp"),
-  );
+  Object.entries(settings.mcpServers).find(([, server]) => isFoxMcpServer(server));
 
 const make = Effect.gen(function* () {
   const { resolve, share, checkout, localize } = yield* FoxWorkspace.FoxWorkspace;
