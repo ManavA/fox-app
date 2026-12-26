@@ -27,6 +27,10 @@ import { pinFoxdbPath } from "./FoxdbPath.ts";
 
 const EXECUTABLES = ["fox", "foxd"] as const;
 
+/** Marks a backup that Fox made, and so may delete. */
+const BACKUP_MARKER = "made-by-fox-app";
+const BACKUP_FILES: ReadonlySet<string> = new Set([...EXECUTABLES, "SKILL.md", BACKUP_MARKER]);
+
 /** What Fox itself last put in foxdb's folder. */
 const InstallRecord = Schema.fromJsonString(
   Schema.Struct({
@@ -228,6 +232,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(/[:.]/g, "-");
     const backup = path.join(home, "backup", stamp);
     yield* fs.makeDirectory(backup, { recursive: true });
+    yield* fs.writeFileString(path.join(backup, BACKUP_MARKER), "");
     for (const directory of directories) {
       // The usual folder's files lie at the top; those of any other keep their folder's path.
       const target = directory === homeBin ? backup : path.join(backup, "other", directory);
@@ -240,6 +245,32 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     if (yield* fs.exists(skillFile)) yield* fs.copyFile(skillFile, path.join(backup, "SKILL.md"));
     return backup;
   });
+
+  /** Whether Fox made this backup and nothing was added to it since. */
+  const isOwnBackup = Effect.fnUntraced(function* (backup: string) {
+    if (!(yield* fs.exists(path.join(backup, BACKUP_MARKER)))) return false;
+    for (const entry of yield* fs.readDirectory(backup, { recursive: true })) {
+      if (BACKUP_FILES.has(path.basename(entry))) continue;
+      if ((yield* fs.stat(path.join(backup, entry))).type !== "Directory") return false;
+    }
+    return true;
+  });
+  /** Deletes Fox's own backups except this new one and the newest before it. */
+  const pruneBackups = Effect.fnUntraced(
+    function* (latest: string) {
+      const directory = path.dirname(latest);
+      const earlier: Array<string> = [];
+      for (const name of yield* fs.readDirectory(directory)) {
+        const backup = path.join(directory, name);
+        if (backup !== latest && (yield* isOwnBackup(backup))) earlier.push(backup);
+      }
+      // The names are times, so the last is the newest.
+      for (const backup of earlier.toSorted().slice(0, -1)) {
+        yield* fs.remove(backup, { recursive: true });
+      }
+    },
+    Effect.catch((cause) => Effect.logWarning("Could not delete old foxdb backups.", cause)),
+  );
 
   /**
    * A running foxd answers with the old code until it ends, and foxdb never restarts it. Starts
@@ -377,6 +408,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     if (skillUntouched) yield* copySkill;
     yield* writeRecord;
     yield* Effect.logInfo("Replaced foxdb with the later build in this Fox.", { home, backup });
+    yield* pruneBackups(backup);
     // Not awaited: it may take seconds, and the app waits for this server.
     yield* Effect.forkDetach(restartDaemon);
     return false;
@@ -455,6 +487,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     for (const directory of directories) yield* copyExecutables(bundle, directory);
     yield* copySkill;
     yield* writeRecord;
+    yield* pruneBackups(backup);
     yield* restartDaemon;
     yield* Ref.set(selection, yield* select);
     return { backup };

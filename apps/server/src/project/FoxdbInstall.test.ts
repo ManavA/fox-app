@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import { refreshPathFromLoginShell } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -294,6 +295,35 @@ it.layer(services)("FoxdbInstall", (it) => {
       yield* at.ship("third", 2101);
       yield* at.prepare;
       expect(yield* at.fs.readFileString(fox)).toContain("# third");
+    }),
+  );
+
+  it.effect("keeps only the two newest backups that it made itself", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      yield* at.prepare;
+      const backups = at.path.join(at.home, "backup");
+      for (const name of ["mine", "1969-01-01T00-00-00-000Z"]) {
+        yield* at.place(at.path.join(backups, name), "0.4.0", "theirs");
+      }
+      const made: Array<string> = [];
+      for (const year of [2100, 2101, 2102, 2103]) {
+        yield* TestClock.adjust("1 hour");
+        const before = yield* at.fs.readDirectory(backups);
+        yield* at.ship(`build ${year}`, year);
+        yield* at.prepare;
+        const after = yield* at.fs.readDirectory(backups);
+        made.push(...after.filter((name) => !before.includes(name)));
+        // Something the person put into a backup keeps it.
+        if (year === 2100) {
+          yield* at.fs.writeFileString(at.path.join(backups, made[0]!, "note.txt"), "keep");
+        }
+      }
+
+      expect(made).toHaveLength(4);
+      expect((yield* at.fs.readDirectory(backups)).toSorted()).toEqual(
+        ["1969-01-01T00-00-00-000Z", "mine", made[0]!, made[2]!, made[3]!].toSorted(),
+      );
     }),
   );
 
