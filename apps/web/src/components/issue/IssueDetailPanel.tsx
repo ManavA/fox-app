@@ -544,7 +544,7 @@ export function IssueDetailPanel({
   }
 
   const markdownContext = {
-    extensions: { mediaPage: { provider: detail.tracker, url: detail.url } },
+    extensions: { mediaPage: { provider: detail.tracker, url: detail.url }, singleTilde: true },
     lineBreaks: false,
     threadRef,
     repository: null,
