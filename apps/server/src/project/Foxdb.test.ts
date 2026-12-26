@@ -87,7 +87,7 @@ it.layer(
       expect(yield* foxdb.status).toEqual({
         fox: true,
         foxd: true,
-        version: { state: "ok", path: "/usr/bin/fox", version: "0.3.0" },
+        version: { state: "ok", path: "/usr/bin/fox", version: "0.4.0" },
       });
       yield* foxdb.indexProject(projectId);
     }).pipe(
@@ -103,7 +103,7 @@ it.layer(
         run: (input) => {
           if (input.args[0] === "--version") {
             expect(input.command).toBe("/usr/bin/fox");
-            return Effect.succeed(processOutput("fox 0.3.0"));
+            return Effect.succeed(processOutput("fox 0.4.0"));
           }
           expect(input).toMatchObject({
             command: "/usr/bin/fox",
@@ -125,13 +125,13 @@ it("classifies the installed Fox version", () => {
     version: null,
   });
   for (const [output, state, version] of [
-    ["fox 0.3.0\n", "ok", "0.3.0"],
+    ["fox 0.4.0\n", "ok", "0.4.0"],
     ["fox 0.10.0", "ok", "0.10.0"],
-    ["fox 0.2.99", "too-old", "0.2.99"],
-    ["fox 0.3.0-rc.1", "too-old", "0.3.0-rc.1"],
-    ["fox 0.3.0+build..1", "unreadable", null],
-    ["fox 0.3.1-01", "unreadable", null],
-    ["fox 0.3.1-01a+build.01", "ok", "0.3.1-01a+build.01"],
+    ["fox 0.3.99", "too-old", "0.3.99"],
+    ["fox 0.4.0-rc.1", "too-old", "0.4.0-rc.1"],
+    ["fox 0.4.0+build..1", "unreadable", null],
+    ["fox 0.4.1-01", "unreadable", null],
+    ["fox 0.4.1-01a+build.01", "ok", "0.4.1-01a+build.01"],
     ["unknown", "unreadable", null],
     [undefined, "unreadable", null],
   ] as const) {
@@ -141,7 +141,7 @@ it("classifies the installed Fox version", () => {
 
 const indexedReport = {
   version: 1,
-  fox_version: "0.3.1",
+  fox_version: "0.4.1",
   indexed: true,
   root: "/work/a project",
   daemon: { running: true },
@@ -173,7 +173,7 @@ const diagnose = (
     ),
     Effect.provideService(ProcessRunner.ProcessRunner, {
       run: (input) => {
-        if (input.args[0] === "--version") return Effect.succeed(processOutput("fox 0.3.0"));
+        if (input.args[0] === "--version") return Effect.succeed(processOutput("fox 0.4.0"));
         if (input.args[0] === "daemon") {
           expect(input.args).toEqual(["daemon", "status"]);
           return Effect.succeed(processOutput(daemonOutput));
@@ -208,7 +208,7 @@ it.layer(
           jsonOutput({ ...indexedReport, indexed: false, root: null }),
         ),
       ).toEqual({
-        version: { state: "ok", path: "/usr/bin/fox", version: "0.3.1" },
+        version: { state: "ok", path: "/usr/bin/fox", version: "0.4.1" },
         daemon: "running",
         projectIndex: "indexed",
         worktreeIndex: "unindexed",
@@ -223,7 +223,7 @@ it.layer(
       ]) {
         expect(yield* diagnose(output, null, "foxd running at /fixture/socket")).toMatchObject({
           daemon: "running",
-          version: { state: "too-old", path: "/usr/bin/fox", version: "0.3.0" },
+          version: { state: "too-old", path: "/usr/bin/fox", version: "0.4.0" },
           projectIndex: "unavailable",
           worktreeIndex: null,
         });
@@ -260,7 +260,7 @@ it.layer(
         { ...jsonOutput(indexedReport), timedOut: true },
       ]) {
         expect(yield* diagnose(output)).toMatchObject({
-          version: { state: "ok", version: "0.3.0" },
+          version: { state: "ok", version: "0.4.0" },
           projectIndex: "unavailable",
           worktreeIndex: null,
           daemon: "unavailable",

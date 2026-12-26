@@ -1,37 +1,18 @@
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import {
-  type FoxEntry,
-  FoxReadError,
-  type FoxReadInput,
-  FoxReadResult,
-} from "@t3tools/contracts/fox";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { FoxError, type FoxReadInput, FoxReadResult } from "@t3tools/contracts/fox";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- execFile bounds stdout and stderr for this CLI.
-import * as NodeChildProcess from "node:child_process";
-import { ProjectStoreV2, type ProjectStoreV2Error } from "../orchestration-v2/ProjectStore.ts";
-import * as Foxdb from "../project/Foxdb.ts";
+
+import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 
 export class FoxRead extends Context.Service<
   FoxRead,
   {
-    readonly read: (input: FoxReadInput) => Effect.Effect<FoxReadResult, FoxReadError>;
+    readonly read: (input: FoxReadInput) => Effect.Effect<FoxReadResult, FoxError>;
   }
 >()("t3/fox/FoxRead") {}
 
-export class FoxCommandError extends Schema.TaggedError<FoxCommandError>()("FoxCommandError", {
-  reason: Schema.Literals(["unsupported", "unavailable", "unindexed", "failed"]),
-  cause: Schema.optional(Schema.Defect()),
-}) {}
-
-const isFoxCommandError = Schema.is(FoxCommandError);
-const decodeJson = Schema.decodeEffect(Schema.fromJsonString(FoxReadResult));
+const MAX_CLI_PAGES = 4;
 const boardKinds = new Set([
   "packet",
   "handoff",
@@ -42,203 +23,61 @@ const boardKinds = new Set([
   "question",
 ]);
 
-function readError(reason: FoxReadError["reason"]): FoxReadError {
-  const messages = {
-    unavailable: "The fox CLI is unavailable on this host.",
-    unindexed: "This project is not indexed in foxdb.",
-    "project-not-found": "The project could not be found.",
-    failed: "The fox CLI could not return a memory page.",
-  };
-  return new FoxReadError({ reason, message: messages[reason] });
-}
+const make = Effect.gen(function* () {
+  const { resolve, inspect, answer } = yield* FoxWorkspace.FoxWorkspace;
 
-const commandReadError = (error: FoxCommandError) =>
-  readError(error.reason === "unsupported" ? "failed" : error.reason);
+  const read = Effect.fn("FoxRead.read")(function* (input: FoxReadInput) {
+    const cwd = yield* resolve({ projectId: input.projectId });
+    const { executable } = yield* inspect(cwd);
+    const query = input.query?.replaceAll("%", "").trim();
+    const page = (cursor: number) =>
+      answer(
+        executable,
+        cwd,
+        [
+          "mem",
+          "read",
+          "--json",
+          "--cursor",
+          String(cursor),
+          "--budget",
+          input.reference === undefined ? "1000" : "4000",
+          ...(input.kind === undefined ? [] : ["--kind", input.kind]),
+          // Fox drops the %: with it, a query can be neither a flag nor a handle, and a handle
+          // reads any project's entry.
+          ...(query ? [`%${query}`] : []),
+        ],
+        FoxReadResult,
+      );
 
-const legacyRow = /^(h:[0-9a-f]+) ([a-z-]+) (\d{4}-\d{2}-\d{2}) (\S+?)(?: #(.+?))? {2}(.*)$/;
-const legacyCursor = /^\+\d+ more \(answer cut\) · cursor=(\d+)$/;
-
-function readLegacyPage(output: string): FoxReadResult | undefined {
-  const content = output.trim();
-  if (!content || content === "no handoffs yet (fox_memory op=post)") {
-    return { entries: [], nextCursor: null };
-  }
-
-  const lines = content.split(/\r?\n/);
-  const cursor = legacyCursor.exec(lines.at(-1) ?? "")?.[1];
-  if (cursor !== undefined) lines.pop();
-  const entries: FoxEntry[] = [];
-  for (const line of lines) {
-    const fields = legacyRow.exec(line);
-    if (!fields) {
-      const previous = entries.pop();
-      if (!previous) return undefined;
-      entries.push({ ...previous, title: previous.title + "\n" + line });
-      continue;
-    }
-    const [, id, kind, date, author, topic, description = ""] = fields;
-    if (id === undefined || kind === undefined || date === undefined || author === undefined) {
-      return undefined;
-    }
-    const claim = /  \[claimed by (.+)\]$/.exec(description);
-    const title = description.slice(0, claim?.index).split("  @")[0] ?? "";
-    entries.push({
-      id,
-      kind,
-      date,
-      author: author === "-" ? null : author,
-      title,
-      topic: topic ?? null,
-      claimedBy: claim?.[1] ?? null,
-      parentId: null,
-    });
-  }
-  return { entries, nextCursor: cursor === undefined ? null : Number(cursor) };
-}
-
-export const makeRead = (
-  getProject: (
-    id: ProjectId,
-  ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string }>, ProjectStoreV2Error>,
-  run: (cwd: string, args: ReadonlyArray<string>) => Effect.Effect<string, FoxCommandError>,
-) =>
-  Effect.fn("FoxRead.read")(function* (input: FoxReadInput) {
-    const project = yield* getProject(input.projectId).pipe(
-      Effect.mapError(() => readError("failed")),
-    );
-    if (Option.isNone(project)) return yield* readError("project-not-found");
-
-    const cwd = project.value.workspaceRoot;
-    const query = input.query?.trim();
-    const foldedQuery = query?.toLowerCase();
-    let legacySearch: string | undefined;
-    let command = input.view === "board" ? "board" : "mem";
     let cursor = input.cursor ?? 0;
-    for (let page = 0; page < 4; page++) {
-      const args = ["read", "--json", "--cursor", String(cursor), "--budget", "1000"];
-      const output = yield* run(cwd, [
-        command,
-        ...args,
-        ...(legacySearch ? [legacySearch] : []),
-      ]).pipe(
-        Effect.catch((error) => {
-          if (command !== "board" || error.reason !== "unsupported") return Effect.fail(error);
-          command = "mem";
-          return run(cwd, [command, ...args]);
-        }),
-        Effect.mapError(commandReadError),
-      );
-      const result = yield* decodeJson(output).pipe(
-        Effect.catch(() => {
-          const legacy = readLegacyPage(output);
-          if (legacy === undefined) return Effect.fail(readError("failed"));
-          if (!legacySearch && command === "mem" && query && !/[%_\u0000]/.test(query)) {
-            // Legacy fox strips '%' for LIKE matching. The prefix prevents flag parsing and
-            // the project-independent direct lookup for h: handles.
-            legacySearch = "%" + query;
-            return run(cwd, [command, ...args, legacySearch]).pipe(
-              Effect.mapError(commandReadError),
-              Effect.flatMap((searched) => {
-                const matching = readLegacyPage(searched);
-                return matching === undefined
-                  ? Effect.fail(readError("failed"))
-                  : Effect.succeed(matching);
-              }),
-            );
-          }
-          return Effect.succeed(legacy);
-        }),
-      );
-      const nextCursor = result.nextCursor;
-      if (nextCursor !== null && (!Number.isSafeInteger(nextCursor) || nextCursor <= cursor)) {
-        return yield* readError("failed");
+    for (let count = 0; count < MAX_CLI_PAGES; count++) {
+      const { entries, nextCursor } = yield* page(cursor);
+      if (nextCursor !== null && nextCursor <= cursor) {
+        return yield* new FoxError({ reason: "failed" });
       }
-      const entries = result.entries.filter(
+      const matching = entries.filter(
         (entry) =>
-          (input.view !== "board" || command === "board" || boardKinds.has(entry.kind)) &&
-          (input.kind === undefined || entry.kind === input.kind) &&
-          (input.reference === undefined || entry.id === input.reference) &&
-          (legacySearch !== undefined ||
-            !foldedQuery ||
-            [
-              entry.id,
-              entry.kind,
-              entry.title,
-              entry.body,
-              entry.topic,
-              entry.author,
-              entry.claimedBy,
-              entry.parentId,
-            ].some((value) => value?.toLowerCase().includes(foldedQuery))),
+          (input.view !== "board" || boardKinds.has(entry.kind)) &&
+          (input.reference === undefined || entry.handle === input.reference),
       );
-      if (entries.length > 0 || nextCursor === null) {
-        return { entries, nextCursor: input.reference === undefined ? nextCursor : null };
+      if (input.reference !== undefined && matching.length > 0) {
+        // The project's own list names it, so reading it by handle stays in the project.
+        const { entries: whole } = yield* answer(
+          executable,
+          cwd,
+          ["mem", "read", input.reference, "--json"],
+          FoxReadResult,
+        );
+        return { entries: whole, nextCursor: null };
       }
+      if (matching.length > 0 || nextCursor === null) return { entries: matching, nextCursor };
       cursor = nextCursor;
     }
     return { entries: [], nextCursor: cursor };
   });
 
-const make = Effect.gen(function* () {
-  const projects = yield* ProjectStoreV2;
-  const environment = yield* HostProcess.Environment;
-  const hostCwd = yield* HostProcess.WorkingDirectory;
-  const home = yield* HostProcess.HomeDirectory;
-  const path = yield* Path.Path;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const findFoxExecutable = yield* Foxdb.makeExecutableFinder;
-  const env = {
-    ...environment,
-    FOXDB_HOME: path.resolve(hostCwd, environment.FOXDB_HOME ?? path.join(home, ".foxdb")),
-  };
-
-  const run = Effect.fn("FoxRead.run")(function* (cwd: string, args: ReadonlyArray<string>) {
-    const executable = yield* findFoxExecutable("fox");
-    if (!executable) return yield* new FoxCommandError({ reason: "unavailable" });
-
-    // Legacy mem read opens the store read-write and creates it if missing.
-    if (args[0] === "mem") {
-      const storeExists = yield* fileSystem
-        .exists(path.join(env.FOXDB_HOME, "fox.db"))
-        .pipe(Effect.mapError((cause) => new FoxCommandError({ reason: "failed", cause })));
-      if (!storeExists) return yield* new FoxCommandError({ reason: "unindexed" });
-    }
-
-    return yield* Effect.tryPromise({
-      try: (signal) =>
-        new Promise<string>((resolve, reject) => {
-          NodeChildProcess.execFile(
-            executable,
-            args,
-            {
-              cwd,
-              env,
-              signal,
-              timeout: 2_000,
-              killSignal: "SIGKILL",
-              maxBuffer: 64 * 1024,
-              windowsHide: true,
-            },
-            (error, stdout, stderr) => {
-              if (!error) return resolve(stdout);
-              const reason =
-                error.code === 2 && /(?:^|\n)\s*fox mem read\b/.test(stdout)
-                  ? "unsupported"
-                  : /project not indexed/i.test(stderr)
-                    ? "unindexed"
-                    : error.code === "ENOENT" || error.code === "EACCES"
-                      ? "unavailable"
-                      : "failed";
-              reject(new FoxCommandError({ reason }));
-            },
-          );
-        }),
-      catch: (cause) =>
-        isFoxCommandError(cause) ? cause : new FoxCommandError({ reason: "failed" }),
-    });
-  });
-
-  return FoxRead.of({ read: makeRead(projects.getShell, run) });
+  return FoxRead.of({ read });
 });
 
 export const layer = Layer.effect(FoxRead, make);

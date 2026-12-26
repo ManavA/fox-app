@@ -1,73 +1,38 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as FoxCodeGraph from "./FoxCodeGraph.ts";
-import * as ProjectService from "./ProjectService.ts";
+import { exited, layerFoxWorkspace, projectId, statusJson } from "./FoxWorkspace.testkit.ts";
 
-const projectId = ProjectId.make("project");
 const input = { projectId, symbol: "target", relation: "callers" } as const;
 
-const graphLayers = (
-  workspaceRoot: string,
-  run: ProcessRunner.ProcessRunner["Service"]["run"],
-  resolveExecutable: typeof SpawnExecutableResolution.Service = (name) =>
-    name === "fox" ? "/usr/bin/fox" : undefined,
-) => {
-  const time = "2026-01-01T00:00:00.000Z";
-  return FoxCodeGraph.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        WorkspacePaths.layer,
-        Layer.succeed(ProcessRunner.ProcessRunner, { run }),
-        Layer.succeed(SpawnExecutableResolution, resolveExecutable),
-        Layer.succeed(HostProcess.Environment, { FOXDB_HOME: workspaceRoot }),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: (id) =>
-            Effect.succeed(
-              id === projectId
-                ? Option.some({
-                    id,
-                    title: "Project",
-                    workspaceRoot,
-                    defaultModelSelection: null,
-                    scripts: [],
-                    createdAt: time,
-                    updatedAt: time,
-                    deletedAt: null,
-                  })
-                : Option.none(),
-            ),
-        }),
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: () => Effect.succeed(null),
-        }),
-      ),
-    ),
-    Layer.provide(NodeServices.layer),
-  );
-};
+const graphLayers = (...args: Parameters<typeof layerFoxWorkspace>) =>
+  FoxCodeGraph.layer.pipe(Layer.provide(layerFoxWorkspace(...args)));
 
-const exited = (stdout: string): ProcessRunner.ProcessRunOutput => ({
-  stdout,
-  stderr: "",
-  code: ChildProcessSpawner.ExitCode(0),
-  timedOut: false,
-  stdoutTruncated: false,
-  stderrTruncated: false,
-  stdoutInvalidUtf8: false,
-  stderrInvalidUtf8: false,
+const graphJson = (fields: object) =>
+  JSON.stringify({
+    version: 1,
+    target: "target",
+    rel: "callers",
+    matches: [{ handle: "c:d2", name: "target", path: "local.ts", line: 1 }],
+    ambiguous: false,
+    edges: [],
+    stale: false,
+    coverage: { complete: true, notes: [] },
+    next_cursor: null,
+    ...fields,
+  });
+const edge = (name: string, path: string, line = 1) => ({
+  name,
+  path,
+  line,
+  certainty: "certain",
+  resolver: "tree-sitter",
 });
 
 it.effect("uses the FoxDB installation directory and filters locations outside the workspace", () =>
@@ -95,17 +60,14 @@ it.effect("uses the FoxDB installation directory and filters locations outside t
             return Effect.succeed(
               exited(
                 args[0] === "status"
-                  ? `* project [repo] ${workspace}  files=3 sections=0 milestones=0 summary_dirs=1 memory=0  indexed 0s ago in 2ms\n`
-                  : `callers of ~c:d2 function target  local.ts:1
-3 call sites in 3 files, certain
-../elsewhere.ts (1)
-  :1 escaped c:d3
-linked.ts (1)
-  :1 linked c:d4
-local.ts (1)
-  :1 local c:d5
-~ tree-sitter, name-resolved
-`,
+                  ? statusJson(workspace)
+                  : graphJson({
+                      edges: [
+                        edge("escaped", "../elsewhere.ts"),
+                        edge("linked", "linked.ts"),
+                        edge("local", "local.ts"),
+                      ],
+                    }),
               ),
             );
           },
@@ -129,12 +91,8 @@ it.effect("never queries a fallback repository and degrades without Fox", () =>
     const unindexed = yield* query.pipe(
       Effect.provide(
         graphLayers(workspace, ({ args }) => {
-          expect(args).toEqual(["status"]);
-          return Effect.succeed(
-            exited(
-              "* parent [repo] /different/workspace  files=3 sections=0 milestones=0 summary_dirs=1 memory=0  indexed today in 2ms\n",
-            ),
-          );
+          expect(args[0]).toBe("status");
+          return Effect.succeed(exited(statusJson("/different/workspace")));
         }),
       ),
     );
@@ -147,7 +105,25 @@ it.effect("never queries a fallback repository and degrades without Fox", () =>
         ),
       ),
     );
-    expect([unindexed.status, noFox.status]).toEqual(["unindexed", "unavailable"]);
+    // foxd keeps the store busy, so only Git can tell a linked worktree from the main checkout.
+    const busyWorktree = yield* query.pipe(
+      Effect.provide(
+        graphLayers(workspace, ({ command, args }) =>
+          command === "git"
+            ? Effect.succeed(exited("\n/repo/.git/worktrees/x\n/repo/.git\n"))
+            : args[0] === "--version"
+              ? Effect.succeed(exited("fox 0.4.0"))
+              : args[0] === "status"
+                ? Effect.succeed(exited("", 1, "fox: store is busy"))
+                : Effect.die("unexpected Fox query"),
+        ),
+      ),
+    );
+    expect([unindexed.status, noFox.status, busyWorktree.status]).toEqual([
+      "unindexed",
+      "unavailable",
+      "unavailable",
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -176,31 +152,15 @@ it.effect("follows JSON CLI cursors before returning workspace-scoped results", 
       Effect.provide(
         graphLayers(workspace, ({ args }) => {
           if (args[0] === "status") {
-            return Effect.succeed(
-              exited(
-                `* project [repo] ${workspace}  files=1 sections=0 milestones=0 summary_dirs=1 memory=0  indexed today in 2ms`,
-              ),
-            );
+            return Effect.succeed(exited(statusJson(workspace)));
           }
           const cursor = args.includes("--cursor") ? args.at(-1) : undefined;
           cursors.push(cursor);
           return Effect.succeed(
             exited(
-              JSON.stringify({
-                version: 1,
-                target: "target",
-                rel: "callers",
+              graphJson({
                 matches: [{ name: "target", path: "lib.py", line: 1 }],
-                ambiguous: false,
-                edges: [
-                  {
-                    name: cursor ? "second" : "first",
-                    path: "lib.py",
-                    line: cursor ? 3 : 2,
-                    certainty: "certain",
-                    resolver: "tree-sitter",
-                  },
-                ],
+                edges: [edge(cursor ? "second" : "first", "lib.py", cursor ? 3 : 2)],
                 stale: cursor !== undefined,
                 coverage: { complete: cursor === undefined, notes: [] },
                 next_cursor: cursor === undefined ? 1 : null,
@@ -230,29 +190,11 @@ it.effect("keeps symbol suggestions when the JSON graph has no matching definiti
         graphLayers(workspace, ({ args }) => {
           switch (args[0]) {
             case "status":
-              return Effect.succeed(
-                exited(
-                  `* project [repo] ${workspace}  files=1 sections=0 milestones=0 summary_dirs=1 memory=0  indexed today in 2ms`,
-                ),
-              );
+              return Effect.succeed(exited(statusJson(workspace)));
             case "find":
               return Effect.succeed(exited("~c:d2 function target_name  lib.py:1"));
             default:
-              return Effect.succeed(
-                exited(
-                  JSON.stringify({
-                    version: 1,
-                    target: "target",
-                    rel: "callers",
-                    matches: [],
-                    ambiguous: false,
-                    edges: [],
-                    stale: false,
-                    coverage: { complete: false, notes: [] },
-                    next_cursor: null,
-                  }),
-                ),
-              );
+              return Effect.succeed(exited(graphJson({ matches: [] })));
           }
         }),
       ),

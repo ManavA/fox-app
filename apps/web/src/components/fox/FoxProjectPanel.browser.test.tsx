@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { FoxReadError, type FoxReadInput } from "@t3tools/contracts/fox";
+import { FoxError, type FoxReadInput } from "@t3tools/contracts/fox";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
@@ -29,14 +29,15 @@ it("searches memories and reads the board on the checkout's environment", async 
       AsyncResult.success({
         entries: [
           {
-            id: "h:1a",
+            handle: "h:1a",
             kind: input.view === "board" ? "report" : "finding",
-            date: null,
+            at: null,
             author: null,
             title,
+            body: null,
             topic: null,
             claimedBy: null,
-            parentId: null,
+            parent: null,
           },
         ],
         nextCursor: null,
@@ -60,11 +61,7 @@ it("searches memories and reads the board on the checkout's environment", async 
 it("keeps the panel usable on a host without Fox", async () => {
   read
     .mockReset()
-    .mockImplementation(() =>
-      Atom.make(
-        AsyncResult.fail(new FoxReadError({ reason: "unavailable", message: "Fox unavailable" })),
-      ),
-    );
+    .mockImplementation(() => Atom.make(AsyncResult.fail(new FoxError({ reason: "missing" }))));
   await using screen = await render(<FoxProjectPanel project={project} workspaceRoot="/demo" />);
   await screen.getByRole("button", { name: "Memory and handoffs" }).click();
   await expect.element(page.getByText("Fox is unavailable on this project's host.")).toBeVisible();

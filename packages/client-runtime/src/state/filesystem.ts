@@ -316,6 +316,26 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       tag: WS_METHODS.projectsCodeGraph,
       staleTimeMs: 0,
     }),
+    foxReady: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:fox:ready",
+      tag: WS_METHODS.foxReady,
+      staleTimeMs: 0,
+    }),
+    foxRadar: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:fox:radar",
+      tag: WS_METHODS.foxRadar,
+      staleTimeMs: 0,
+    }),
+    foxMap: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:fox:map",
+      tag: WS_METHODS.foxMap,
+      staleTimeMs: 0,
+    }),
+    foxWhy: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:fox:why",
+      tag: WS_METHODS.foxWhy,
+      staleTimeMs: 0,
+    }),
     /** The task folder a thread's `worktreePath` belongs to, with each repository's worktree. */
     taskFolder: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:task-folder",

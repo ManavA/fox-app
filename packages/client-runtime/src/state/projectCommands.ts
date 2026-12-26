@@ -236,6 +236,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    foxAddToAgents: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fox:add-to-agents",
+      tag: WS_METHODS.foxAddToAgents,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     foxdbIndex: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:foxdb:index",
       tag: WS_METHODS.foxdbIndexProject,

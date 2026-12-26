@@ -146,6 +146,7 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as Foxdb from "./project/Foxdb.ts";
+import * as Fox from "./fox/Fox.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -176,6 +177,7 @@ import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
+import * as FoxWorkspace from "./project/FoxWorkspace.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovals from "./workspace/LayoutCommandApprovals.ts";
@@ -962,9 +964,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
   Layer.provideMerge(layerWorkspace),
   Layer.provideMerge(
-    Layer.merge(Foxdb.layer.pipe(Layer.provide(ProcessRunner.layer)), FoxRead.layer).pipe(
-      Layer.provide(ProjectStore.layer),
-    ),
+    Foxdb.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(ProjectStore.layer)),
   ),
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
@@ -987,7 +987,13 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerFoxProjectQueries = Layer.merge(FoxCodeGraph.layer, FoxCheck.layer).pipe(
+const layerFoxProjectQueries = Layer.mergeAll(
+  Fox.layer,
+  FoxRead.layer,
+  FoxCodeGraph.layer,
+  FoxCheck.layer,
+).pipe(
+  Layer.provide(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
 );

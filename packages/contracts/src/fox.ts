@@ -1,7 +1,38 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { NonNegativeInt, ProjectId } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "./baseSchemas.ts";
 
 const FoxReference = Schema.String.check(Schema.isPattern(/^h:[0-9a-f]+$/));
+// A leading dash would read as a flag, and a bare c: or s: handle can name another project's code.
+const FoxTarget = Schema.String.check(
+  Schema.isMaxLength(512),
+  Schema.isPattern(/^(?![cs]:)[^-\s\u0000-\u001f\u007f][^\u0000-\u001f\u007f]*$/u),
+);
+
+/**
+ * `unindexed` covers a missing store too. `not-found` is a project or thread this server lacks,
+ * never a symbol.
+ */
+export class FoxError extends Schema.TaggedError<FoxError>()("FoxError", {
+  reason: Schema.Literals(["missing", "too-old", "unindexed", "not-found", "timed-out", "failed"]),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "missing":
+        return "The fox CLI is unavailable on this host.";
+      case "too-old":
+        return "The fox CLI on this host is too old.";
+      case "unindexed":
+        return "This project is not indexed in FoxDB.";
+      case "not-found":
+        return "The project or thread could not be found.";
+      case "timed-out":
+        return "The fox CLI took too long to answer.";
+      case "failed":
+        return "The fox CLI could not answer.";
+    }
+  }
+}
 
 export const FoxReadInput = Schema.Struct({
   projectId: ProjectId,
@@ -14,15 +45,16 @@ export const FoxReadInput = Schema.Struct({
 export type FoxReadInput = typeof FoxReadInput.Type;
 
 export const FoxEntry = Schema.Struct({
-  id: FoxReference,
+  handle: FoxReference,
   kind: Schema.String,
-  date: Schema.NullOr(Schema.String),
+  at: Schema.NullOr(Schema.String),
   author: Schema.NullOr(Schema.String),
   title: Schema.String,
+  /** Null in a list; set when one reference is read. */
+  body: Schema.NullOr(Schema.String),
   topic: Schema.NullOr(Schema.String),
   claimedBy: Schema.NullOr(Schema.String),
-  parentId: Schema.NullOr(FoxReference),
-  body: Schema.optional(Schema.String),
+  parent: Schema.NullOr(FoxReference),
 });
 export type FoxEntry = typeof FoxEntry.Type;
 
@@ -32,7 +64,233 @@ export const FoxReadResult = Schema.Struct({
 });
 export type FoxReadResult = typeof FoxReadResult.Type;
 
-export class FoxReadError extends Schema.TaggedError<FoxReadError>()("FoxReadError", {
-  reason: Schema.Literals(["unavailable", "unindexed", "project-not-found", "failed"]),
-  message: Schema.String,
-}) {}
+const workspaceInput = {
+  projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
+  /** Run fox again even when an answer from the last seconds is at hand. */
+  fresh: Schema.optionalKey(Schema.Boolean),
+};
+
+export const FoxReadyInput = Schema.Struct(workspaceInput);
+export type FoxReadyInput = typeof FoxReadyInput.Type;
+export const FoxRadarInput = Schema.Struct(workspaceInput);
+export type FoxRadarInput = typeof FoxRadarInput.Type;
+export const FoxMapInput = Schema.Struct({
+  ...workspaceInput,
+  /** A path, a symbol, or `diff` for the uncommitted change. */
+  focus: Schema.optionalKey(FoxTarget),
+});
+export type FoxMapInput = typeof FoxMapInput.Type;
+export const FoxWhyInput = Schema.Struct({
+  ...workspaceInput,
+  /** A symbol, a path or `path:line`. */
+  target: FoxTarget,
+  cursor: Schema.optionalKey(NonNegativeInt),
+});
+export type FoxWhyInput = typeof FoxWhyInput.Type;
+
+const Version = Schema.Literal(1);
+const NullableString = Schema.NullOr(Schema.String);
+const Certainty = Schema.Literals(["certain", "guessed"]);
+const Coverage = Schema.Struct({
+  complete: Schema.Boolean,
+  notes: Schema.Array(Schema.String),
+});
+/** Where the row opens in the workspace, set by the server. Null: show `path` without a link. */
+const file = NullableString.pipe(Schema.withDecodingDefault(Effect.succeed(null)));
+
+const agents = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    harness: Schema.String,
+    role: NullableString,
+    status: Schema.String,
+    seen: Schema.String,
+  }),
+);
+const checkoutFields = {
+  /** Unique in one answer; `checkout` in a radar row names it. */
+  name: Schema.String,
+  branch: NullableString,
+  worktree: NullableString,
+  current: Schema.Boolean,
+  dirty: Schema.Boolean,
+  changedFiles: NonNegativeInt,
+  agents,
+};
+
+const RadarSide = Schema.Struct({
+  checkout: Schema.String,
+  path: Schema.String,
+  file,
+  line: PositiveInt,
+  change: Schema.Literals(["added", "removed", "signature", "body", "call"]),
+  before: NullableString,
+  after: NullableString,
+  caller: NullableString,
+});
+export const FoxRadarRow = Schema.Struct({
+  kind: Schema.Literals([
+    "same_definition",
+    "stale_call",
+    "duplicate_definition",
+    "changed_callee",
+  ]),
+  level: Schema.Literals(["conflict", "risk"]),
+  certainty: Certainty,
+  definition: Schema.String,
+  git: Schema.NullOr(Schema.Literals(["clean", "conflict"])),
+  left: RadarSide,
+  right: RadarSide,
+});
+export type FoxRadarRow = typeof FoxRadarRow.Type;
+
+export const FoxRadarResult = Schema.Struct({
+  version: Version,
+  project: Schema.String,
+  checkouts: Schema.Array(Schema.Struct({ ...checkoutFields, head: Schema.String })),
+  rows: Schema.Array(FoxRadarRow),
+  conflicts: NonNegativeInt,
+  risks: NonNegativeInt,
+  coverage: Coverage,
+});
+export type FoxRadarResult = typeof FoxRadarResult.Type;
+
+const ReadyStatus = Schema.Literals([
+  "passed",
+  "failed",
+  "warning",
+  "not_run",
+  "not_needed",
+  "unknown",
+]);
+export const FoxReadyResult = Schema.Struct({
+  version: Version,
+  state: Schema.Literals(["ready", "blocked", "unproven"]),
+  branch: NullableString,
+  head: NullableString,
+  tree: NullableString,
+  dirty: Schema.Boolean,
+  base: NullableString,
+  baseRef: NullableString,
+  callers: Schema.Struct({
+    status: ReadyStatus,
+    changed: NonNegativeInt,
+    untouched: NonNegativeInt,
+    guessed: NonNegativeInt,
+    rows: Schema.Array(
+      Schema.Struct({
+        path: Schema.String,
+        file,
+        line: PositiveInt,
+        caller: NullableString,
+        targets: Schema.Array(Schema.String),
+      }),
+    ),
+  }),
+  radar: Schema.Struct({
+    status: ReadyStatus,
+    checkouts: NonNegativeInt,
+    conflicts: NonNegativeInt,
+    risks: NonNegativeInt,
+    rows: Schema.Array(FoxRadarRow),
+  }),
+  tests: Schema.Struct({
+    status: ReadyStatus,
+    selected: NonNegativeInt,
+    certain: NonNegativeInt,
+    complete: Schema.Boolean,
+    at: NullableString,
+  }),
+  notes: Schema.Struct({
+    status: ReadyStatus,
+    stale: NonNegativeInt,
+    rows: Schema.Array(
+      Schema.Struct({ path: Schema.String, file, line: PositiveInt, text: Schema.String }),
+    ),
+  }),
+  next: Schema.Array(Schema.Struct({ why: Schema.String, command: Schema.String })),
+  coverage: Coverage,
+});
+export type FoxReadyResult = typeof FoxReadyResult.Type;
+
+export const FoxMapResult = Schema.Struct({
+  version: Version,
+  project: Schema.String,
+  focus: NullableString,
+  modules: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      files: NonNegativeInt,
+      symbols: NonNegativeInt,
+      rank: Schema.Finite,
+    }),
+  ),
+  edges: Schema.Array(
+    Schema.Struct({
+      from: Schema.String,
+      to: Schema.String,
+      calls: NonNegativeInt,
+      certain: NonNegativeInt,
+    }),
+  ),
+  symbols: Schema.Array(
+    Schema.Struct({
+      handle: Schema.String,
+      name: Schema.String,
+      kind: Schema.String,
+      path: Schema.String,
+      file,
+      line: PositiveInt,
+      rank: Schema.Finite,
+      module: Schema.String,
+    }),
+  ),
+  checkouts: Schema.Array(
+    Schema.Struct({
+      ...checkoutFields,
+      modules: Schema.Array(Schema.Struct({ id: Schema.String, files: NonNegativeInt })),
+    }),
+  ),
+  coverage: Coverage,
+  stale: Schema.Boolean,
+});
+export type FoxMapResult = typeof FoxMapResult.Type;
+
+export const FoxWhyResult = Schema.Struct({
+  version: Version,
+  target: Schema.Struct({
+    handle: NullableString,
+    name: Schema.String,
+    path: Schema.String,
+    file,
+    line: PositiveInt,
+    endLine: NonNegativeInt,
+  }),
+  events: Schema.Array(
+    Schema.Struct({
+      at: NullableString,
+      kind: Schema.Literals(["commit", "session", "decision", "handoff", "note", "doc"]),
+      /** A commit id or a Fox handle. */
+      id: Schema.String,
+      title: Schema.String,
+      detail: NullableString,
+      match: Schema.Literals(["symbol", "file"]),
+      /** An inference from the commit's time and files: show it as likely. */
+      session: Schema.NullOr(
+        Schema.Struct({ handle: Schema.String, title: Schema.String, harness: Schema.String }),
+      ),
+    }),
+  ),
+  coverage: Coverage,
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+export type FoxWhyResult = typeof FoxWhyResult.Type;
+
+export const FoxAddToAgentsResult = Schema.Struct({
+  /** False when a server in T3's list already ran fox; that entry is left as it was. */
+  added: Schema.Boolean,
+  name: Schema.String,
+  enabled: Schema.Boolean,
+});
+export type FoxAddToAgentsResult = typeof FoxAddToAgentsResult.Type;

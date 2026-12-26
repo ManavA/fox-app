@@ -1,4 +1,17 @@
-import { FoxReadError, FoxReadInput, FoxReadResult } from "./fox.ts";
+import {
+  FoxAddToAgentsResult,
+  FoxError,
+  FoxMapInput,
+  FoxMapResult,
+  FoxRadarInput,
+  FoxRadarResult,
+  FoxReadInput,
+  FoxReadResult,
+  FoxReadyInput,
+  FoxReadyResult,
+  FoxWhyInput,
+  FoxWhyResult,
+} from "./fox.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -551,6 +564,11 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   foxRead: "fox.read",
+  foxReady: "fox.ready",
+  foxRadar: "fox.radar",
+  foxMap: "fox.map",
+  foxWhy: "fox.why",
+  foxAddToAgents: "fox.addToAgents",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
   projectsCheckCallers: "projects.checkCallers",
@@ -2887,11 +2905,46 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   payload: FoxReadInput,
   success: FoxReadResult,
-  error: FoxReadError,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxReadyRpc = Rpc.make(WS_METHODS.foxReady, {
+  payload: FoxReadyInput,
+  success: FoxReadyResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxRadarRpc = Rpc.make(WS_METHODS.foxRadar, {
+  payload: FoxRadarInput,
+  success: FoxRadarResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxMapRpc = Rpc.make(WS_METHODS.foxMap, {
+  payload: FoxMapInput,
+  success: FoxMapResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxWhyRpc = Rpc.make(WS_METHODS.foxWhy, {
+  payload: FoxWhyInput,
+  success: FoxWhyResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxAddToAgentsRpc = Rpc.make(WS_METHODS.foxAddToAgents, {
+  payload: Schema.Struct({}),
+  success: FoxAddToAgentsResult,
+  error: Schema.Union([FoxError, ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 export const WsRpcGroup = RpcGroup.make(
   WsFoxReadRpc,
+  WsFoxReadyRpc,
+  WsFoxRadarRpc,
+  WsFoxMapRpc,
+  WsFoxWhyRpc,
+  WsFoxAddToAgentsRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

@@ -104,8 +104,8 @@ export const readVersion = (
   }
   const supported =
     Number(major) > 0 ||
-    Number(minor) > 3 ||
-    (Number(minor) === 3 && (prerelease === undefined || Number(patch) > 0));
+    Number(minor) > 4 ||
+    (Number(minor) === 4 && (prerelease === undefined || Number(patch) > 0));
   return { state: supported ? "ok" : "too-old", path: executable, version };
 };
 
@@ -115,10 +115,16 @@ const WorkspaceStatus = Schema.Struct({
   indexed: Schema.Boolean,
   root: Schema.NullOr(Schema.String),
   busy: Schema.optionalKey(Schema.Boolean),
-  store: Schema.Struct({ migration_needed: Schema.Boolean }),
+  store: Schema.Struct({
+    migration_needed: Schema.Boolean,
+    /** Null when there is no store yet. */
+    schema: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  }),
   daemon: Schema.Struct({ running: Schema.Boolean }),
 });
-const decodeWorkspaceStatus = Schema.decodeUnknownOption(Schema.fromJsonString(WorkspaceStatus));
+export const decodeWorkspaceStatus = Schema.decodeUnknownOption(
+  Schema.fromJsonString(WorkspaceStatus),
+);
 
 const usableStdout = (result: ProcessRunner.ProcessRunOutput | undefined) =>
   result?.code === 0 && !result.timedOut && !result.stdoutTruncated && !result.stdoutInvalidUtf8

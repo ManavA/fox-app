@@ -1,5 +1,5 @@
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { FoxReadError, type FoxEntry, type FoxReadInput } from "@t3tools/contracts/fox";
+import { FoxError, type FoxEntry, type FoxReadInput } from "@t3tools/contracts/fox";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -22,7 +22,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
-const isFoxReadError = Schema.is(FoxReadError);
+const isFoxError = Schema.is(FoxError);
 const referencePattern = /^(memory|board)\/(h:[0-9a-f]+)$/;
 
 export function FoxProjectPanel({
@@ -164,7 +164,7 @@ function FoxFeed({
       },
     }),
   );
-  const reason = isFoxReadError(result.failure) ? result.failure.reason : null;
+  const reason = isFoxError(result.failure) ? result.failure.reason : null;
   const nextCursor = result.data?.nextCursor;
   const entries = result.data?.entries ?? [];
 
@@ -266,13 +266,15 @@ function FoxFeed({
       </div>
       {result.error ? (
         <p className="text-sm text-muted-foreground" role="status">
-          {reason === "unavailable"
+          {reason === "missing"
             ? gt`Fox is unavailable on this project's host.`
             : reason === "unindexed"
               ? gt`This project is not indexed by Fox.`
-              : reason === "project-not-found"
+              : reason === "not-found"
                 ? gt`This project is no longer available.`
-                : result.error}
+                : reason === "too-old"
+                  ? gt`Update fox to a version that supports read-only diagnostics.`
+                  : result.error}
         </p>
       ) : result.isPending && result.data === null ? (
         <p className="text-sm text-muted-foreground" role="status">
@@ -291,7 +293,7 @@ function FoxFeed({
       ) : (
         <ul className="divide-y divide-border/60 rounded-md border border-border/60">
           {entries.map((entry) => (
-            <FoxFeedEntry key={entry.id} entry={entry} linkPrefix={`${prefix}${view}/`} />
+            <FoxFeedEntry key={entry.handle} entry={entry} linkPrefix={`${prefix}${view}/`} />
           ))}
         </ul>
       )}
@@ -323,7 +325,7 @@ function FoxFeed({
 
 function FoxFeedEntry({ entry, linkPrefix }: { entry: FoxEntry; linkPrefix: string }) {
   const gt = useGT();
-  const parent = entry.parentId;
+  const parent = entry.parent;
   return (
     <li className="space-y-1 px-3 py-2.5 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
@@ -331,12 +333,12 @@ function FoxFeedEntry({ entry, linkPrefix }: { entry: FoxEntry; linkPrefix: stri
           className="font-mono underline-offset-2 hover:underline"
           to="."
           search={true}
-          hash={`${linkPrefix}${entry.id}`}
+          hash={`${linkPrefix}${entry.handle}`}
         >
-          {entry.id}
+          {entry.handle}
         </Link>
         <span>{entry.kind}</span>
-        {entry.date && <time dateTime={entry.date}>{entry.date}</time>}
+        {entry.at && <time dateTime={entry.at}>{entry.at.slice(0, 10)}</time>}
         {entry.author && <span>{entry.author}</span>}
         {entry.topic && <span>#{entry.topic}</span>}
       </div>

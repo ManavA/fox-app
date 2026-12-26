@@ -174,6 +174,9 @@ function CodeGraphSearch({
               {result.status === "unavailable" && (
                 <p role="status">{gt`Fox is unavailable on this environment.`}</p>
               )}
+              {result.status === "too-old" && (
+                <p role="status">{gt`Update fox to a version that supports read-only diagnostics.`}</p>
+              )}
               {result.status === "unindexed" && (
                 <p role="status">{gt`This workspace needs its own Fox index.`}</p>
               )}

@@ -9,11 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import {
-  parseFoxCodeGraph,
-  parseFoxJsonCodeGraph,
-  parseFoxSymbolMatches,
-} from "./FoxCodeGraphOutput.ts";
+import { FoxGraphPage, parseFoxSymbolMatches, readFoxGraphPage } from "./FoxCodeGraphOutput.ts";
 import * as FoxWorkspace from "./FoxWorkspace.ts";
 
 const PAGE_SIZE = 40;
@@ -37,70 +33,58 @@ export class FoxCodeGraph extends Context.Service<
 >()("t3/project/FoxCodeGraph") {}
 
 const make = Effect.gen(function* () {
-  const { resolveWorkspace, findFoxExecutable, run, localize } = yield* FoxWorkspace.make;
+  const { resolve, inspect, answer, run, isMainCheckout, localize } =
+    yield* FoxWorkspace.FoxWorkspace;
 
   const queryWorkspace = Effect.fn("FoxCodeGraph.queryWorkspace")(function* (
     cwd: string,
     input: CodeGraphInput,
   ) {
-    const executable = yield* findFoxExecutable("fox");
-    if (!executable) return empty("unavailable");
-    const status = yield* run(executable, cwd, ["status"]);
-    if (status.code !== 0 || status.stdoutInvalidUtf8) return empty("unavailable");
-    // Fox can resolve a nested directory or an unindexed worktree to its main repository.
-    const indexRoot = FoxWorkspace.parseIndexRoot(status.stdout);
-    if (indexRoot !== cwd) return empty("unindexed");
+    const { executable, root } = yield* inspect(cwd);
+    // Fox answers for a nested directory or an unindexed worktree from the main repository's index.
+    if (root === undefined) {
+      if (!(yield* isMainCheckout(cwd))) return empty("unavailable");
+    } else if (root !== cwd) return empty("unindexed");
 
-    const args = ["code", input.symbol, "--rel", input.relation, "--json", "--budget", "4000"];
-    let output = "";
-    const jsonPages: CodeGraphResult[] = [];
+    const pages: CodeGraphResult[] = [];
     let cliCursor = 0;
     let truncated = false;
     for (let page = 0; page < MAX_CLI_PAGES; page++) {
-      const code = yield* run(
-        executable,
-        cwd,
-        cliCursor === 0 ? args : [...args, "--cursor", String(cliCursor)],
+      const result = readFoxGraphPage(
+        yield* answer(
+          executable,
+          cwd,
+          [
+            "code",
+            input.symbol,
+            "--rel",
+            input.relation,
+            "--json",
+            "--budget",
+            "4000",
+            ...(cliCursor === 0 ? [] : ["--cursor", String(cliCursor)]),
+          ],
+          FoxGraphPage,
+        ),
       );
-      if (code.stdoutInvalidUtf8) return empty("unavailable");
-      if (code.code !== 0) {
-        return empty(
-          /no store yet|project not indexed/u.test(code.stderr) ? "unindexed" : "unavailable",
-        );
-      }
-      if (code.stdout.trimStart().startsWith("{")) {
-        if (output) return empty("unavailable");
-        const pageResult = parseFoxJsonCodeGraph(input.relation, code.stdout);
-        if (!pageResult) return empty("unavailable");
-        jsonPages.push(pageResult);
-        const next = pageResult.nextCursor;
-        truncated = next !== undefined;
-        if (next === undefined || next <= cliCursor) break;
-        cliCursor = next;
-        continue;
-      }
-      if (jsonPages.length > 0) return empty("unavailable");
-      const cut = /^\+\d+ more \(answer cut\) · cursor=(\d+)\s*$/mu.exec(code.stdout);
-      output += cut ? code.stdout.slice(0, cut.index) : code.stdout;
-      const next = Number(cut?.[1]);
-      truncated = Number.isSafeInteger(next) && next > cliCursor;
-      if (!truncated) break;
+      pages.push(result);
+      const next = result.nextCursor;
+      truncated = next !== undefined;
+      if (next === undefined || next <= cliCursor) break;
       cliCursor = next;
     }
 
-    const [firstPage] = jsonPages;
-    const graph = firstPage
-      ? {
-          ...firstPage,
-          edges: jsonPages.flatMap((page) => page.edges),
-          stale: jsonPages.some((page) => page.stale),
-          incomplete: jsonPages.some((page) => page.incomplete),
-        }
-      : parseFoxCodeGraph(input.relation, output);
-    if (!graph) return empty("unavailable");
+    const [firstPage] = pages;
+    if (!firstPage) return empty("unavailable");
+    const graph = {
+      ...firstPage,
+      edges: pages.flatMap((page) => page.edges),
+      stale: pages.some((page) => page.stale),
+      incomplete: pages.some((page) => page.incomplete),
+    };
 
     let matches: ReadonlyArray<CodeGraphMatch> = graph.matches;
-    if (graph.status === "not-found" || (!firstPage && graph.status === "ambiguous")) {
+    if (graph.status === "not-found") {
       const found = yield* run(executable, cwd, [
         "find",
         input.symbol,
@@ -110,13 +94,13 @@ const make = Effect.gen(function* () {
         "12",
         "--budget",
         "4000",
-        "--json",
       ]).pipe(Effect.orElseSucceed(() => undefined));
       if (found?.code === 0 && !found.stdoutInvalidUtf8) {
-        matches = [...matches, ...parseFoxSymbolMatches(found.stdout)];
+        matches = parseFoxSymbolMatches(found.stdout);
       }
     }
-    const safeMatches = yield* Effect.forEach(matches, (row) => localize(cwd, row), {
+    const top = { cwd, prefix: "" };
+    const safeMatches = yield* Effect.forEach(matches, (row) => localize(top, row), {
       concurrency: 8,
     });
     const definitions = new Map(
@@ -124,14 +108,14 @@ const make = Effect.gen(function* () {
         match === null ? [] : [[JSON.stringify([match.path, match.line, match.name]), match]],
       ),
     );
-    const safeEdges = yield* Effect.forEach(graph.edges, (row) => localize(cwd, row), {
+    const safeEdges = yield* Effect.forEach(graph.edges, (row) => localize(top, row), {
       concurrency: 8,
     });
     const edges = safeEdges.filter((edge) => edge !== null);
     const cursor = input.cursor ?? 0;
     const nextCursor = cursor + PAGE_SIZE;
     const { target, nextCursor: _cliCursor, ...result } = graph;
-    const safeTarget = target ? yield* localize(cwd, target) : null;
+    const safeTarget = target ? yield* localize(top, target) : null;
     return yield* decodeGraphResult({
       ...result,
       ...(safeTarget ? { target: safeTarget } : {}),
@@ -150,21 +134,24 @@ const make = Effect.gen(function* () {
           () => new CodeGraphError({ message: "The code graph request is invalid." }),
         ),
       );
-      const workspace = yield* resolveWorkspace(request).pipe(
-        Effect.tapError((error) =>
-          Effect.logWarning("Could not resolve the code graph workspace", error),
+      const workspace = yield* resolve(request).pipe(
+        Effect.tapError(({ reason }) =>
+          Effect.logDebug("No workspace for the code graph", { reason }),
         ),
         Effect.mapError(
           () => new CodeGraphError({ message: "The code graph workspace is unavailable." }),
         ),
       );
-      if (workspace === undefined) {
-        return yield* new CodeGraphError({ message: "The code graph workspace is unavailable." });
-      }
       return yield* queryWorkspace(workspace, request).pipe(
         Effect.timeoutOrElse({
-          duration: "8 seconds",
+          duration: "20 seconds",
           orElse: () => Effect.succeed(empty("unavailable")),
+        }),
+        Effect.catchTags({
+          FoxError: ({ reason }) =>
+            Effect.succeed(
+              empty(reason === "too-old" || reason === "unindexed" ? reason : "unavailable"),
+            ),
         }),
         Effect.orElseSucceed(() => empty("unavailable")),
       );
