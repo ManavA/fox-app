@@ -221,6 +221,8 @@ export const FoxMapResult = Schema.Struct({
   version: Version,
   project: Schema.String,
   focus: NullableString,
+  /** Fox lists only the first modules; this counts all of them. */
+  modulesTotal: NonNegativeInt,
   modules: Schema.Array(
     Schema.Struct({
       id: Schema.String,

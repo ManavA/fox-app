@@ -105,6 +105,7 @@ const samples: Record<string, object> = {
     version: 1,
     project: "shop",
     focus: null,
+    modules_total: 1,
     modules: [{ id: "src/api", files: 7, symbols: 120, rank: 0.21 }],
     edges: [{ from: "src/api", to: "src/db", calls: 31, certain: 28 }],
     symbols: [

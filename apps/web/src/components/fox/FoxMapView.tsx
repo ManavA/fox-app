@@ -1,7 +1,6 @@
 import {
   foxCheckoutSlots,
   foxMapChanges,
-  foxMapModuleCount,
   foxModuleCalls,
   type FoxMapModule,
 } from "@t3tools/client-runtime/state/foxMap";
@@ -87,7 +86,7 @@ export default function FoxMapView({ workspace }: { readonly workspace: FoxWorks
 
 function Summary({ map }: { readonly map: FoxMapResult }) {
   const gt = useGT();
-  const total = foxMapModuleCount(map);
+  const total = map.modulesTotal;
   const shown = map.modules.length;
   return (
     <div className="flex flex-col gap-1 text-sm">

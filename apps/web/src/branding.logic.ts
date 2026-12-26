@@ -10,7 +10,7 @@ export function formatAppDisplayName(input: {
     return input.baseName;
   }
 
-  return `${input.baseName} (${input.stageLabel})`;
+  return input.stageLabel === "Beta" ? input.baseName : `${input.baseName} (${input.stageLabel})`;
 }
 
 export function resolveHostedAppChannelLabel(channel: string | null | undefined): string | null {

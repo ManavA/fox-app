@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { foxCheckoutSlots, foxMapLayout, foxMapModuleCount, foxModuleCalls } from "./foxMap.ts";
+import { foxCheckoutSlots, foxMapLayout, foxModuleCalls } from "./foxMap.ts";
 
 const module = (id: string, symbols: number) => ({ id, files: 1, symbols, rank: 0.1 });
 const layout = (
@@ -60,30 +60,14 @@ describe("foxMapLayout", () => {
   });
 });
 
-it("reads the number of modules fox left out from its note", () => {
+it("lists a module's calls in both directions, the most proven first", () => {
   const map = {
-    version: 1,
-    project: "shop",
-    focus: null,
-    modules: [module("a", 1)],
     edges: [
       { from: "a", to: "b", calls: 3, certain: 1 },
       { from: "a", to: "c", calls: 2, certain: 2 },
       { from: "b", to: "a", calls: 2, certain: 2 },
     ],
-    symbols: [],
-    checkouts: [],
-    coverage: {
-      complete: false,
-      notes: [
-        "400 of 803 module edges are listed, the most certain calls first.",
-        "60 of 200 modules are listed, the highest ranks first.",
-      ],
-    },
-    stale: false,
-  } as const;
-  expect(foxMapModuleCount(map)).toBe(200);
-  expect(foxMapModuleCount({ ...map, coverage: { complete: true, notes: [] } })).toBe(1);
+  };
   expect(foxModuleCalls(map, "a")).toEqual({
     calls: [
       { id: "c", calls: 2, guessed: 0 },

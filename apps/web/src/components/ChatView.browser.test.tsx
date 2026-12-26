@@ -1594,6 +1594,7 @@ const FOX_MAP: FoxMapResult = {
   version: 1,
   project: "shop",
   focus: null,
+  modulesTotal: 2,
   modules: [
     { id: "src", files: 3, symbols: 4, rank: 0.99668307 },
     { id: "tests", files: 1, symbols: 2, rank: 0.00331693 },
@@ -1687,6 +1688,7 @@ it("the Fox map says how many modules of a large project are not shown and lists
   using _map = answerRpc(WS_METHODS.foxMap, () =>
     Effect.succeed({
       ...FOX_MAP,
+      modulesTotal: 200,
       modules: Array.from({ length: 60 }, (_, index) => ({
         id: `src/module${index + 1}`,
         files: 2,
@@ -1698,7 +1700,7 @@ it("the Fox map says how many modules of a large project are not shown and lists
       checkouts: [],
       coverage: {
         complete: false,
-        notes: ["60 of 200 modules are listed, the highest ranks first."],
+        notes: [],
       },
     } satisfies FoxMapResult),
   );

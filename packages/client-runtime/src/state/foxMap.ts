@@ -127,15 +127,6 @@ export function foxMapLayout(input: {
   }
 }
 
-/** How many modules the project has. Fox lists only the first ones and says the total in a note. */
-export function foxMapModuleCount({ modules, coverage }: FoxMapResult): number {
-  for (const note of coverage.notes) {
-    const total = /^\d+ of (\d+) modules are listed/.exec(note)?.[1];
-    if (total !== undefined) return Math.max(modules.length, Number(total));
-  }
-  return modules.length;
-}
-
 /** The checkouts that change files in each module, by module id. */
 export function foxMapChanges(checkouts: ReadonlyArray<FoxMapCheckout>) {
   const changes = new Map<string, Array<{ checkout: FoxMapCheckout; files: number }>>();
