@@ -5,10 +5,10 @@ Run Grok Build locally in T3 Code through the bundled Cursor SDK.
 ## Prerequisites and sign-in
 
 - **Node.js 22.13+** on the environment's machine.
-- A **paid Grok Build plan** via browser sign-in or `CURSOR_API_KEY`.
-- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on remote environments and configured mobile instances too).
+- A **paid Grok Build plan** via browser sign-in or an API key.
+- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on remote environments and configured mobile instances too). To use a key, open **Settings → Providers → Grok Build** and choose **Use API key**.
 
-Each Grok Build instance keeps its own login separate from the desktop app and CLI. A configured `CURSOR_API_KEY` overrides browser sign-in. **Change account** or **Sign out** stops running threads for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
+Each Grok Build instance keeps its own login separate from the desktop app and CLI. An API key replaces browser sign-in until you remove it. **Switch account** or **Sign out** stops running threads for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
 
 ## Upgrading
 
