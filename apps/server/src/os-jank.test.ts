@@ -12,7 +12,13 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { fixPath, PosixAccountShell, PosixShellProbe, refreshWindowsPath } from "./os-jank.ts";
+import {
+  fixPath,
+  PosixAccountShell,
+  PosixShellProbe,
+  refreshWindowsPath,
+  resolveBaseDir,
+} from "./os-jank.ts";
 
 it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "keeps the event loop free while the login shell runs",
@@ -214,4 +220,14 @@ it.effect("adds a directory an installer wrote to the registry after launch", ()
 
     assert.deepEqual(env, { PATH: `C:\\Tools;C:\\Windows;${installed}` });
   }),
+);
+
+it.effect("keeps Fox's data apart from T3 Code's unless a home is named", () =>
+  Effect.gen(function* () {
+    assert.equal(yield* resolveBaseDir(undefined), "/home/me/.fox");
+    assert.equal(yield* resolveBaseDir("~/.t3"), "/home/me/.t3");
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/me"),
+    Effect.provide(NodeServices.layer),
+  ),
 );

@@ -430,6 +430,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
           Effect.ensuring(Effect.sync(progress.finish)),
           Effect.catchTags({
             BootServicePrerequisiteError: (error) => Effect.succeed({ failed: error.message }),
+            BootServiceUnpublishedError: (error) => Effect.succeed({ failed: error.message }),
             BootServiceUnsupportedError: (error) => Effect.succeed({ failed: error.message }),
           }),
           Effect.tapError(() => rollBack),

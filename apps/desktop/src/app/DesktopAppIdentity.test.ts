@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
 
 import type * as Electron from "electron";
 
@@ -108,8 +107,6 @@ const withIdentity = <A, E, R>(
   input: {
     readonly calls?: ElectronAppCalls;
     readonly environment?: TestEnvironmentInput;
-    readonly legacyPathExists?: boolean;
-    readonly legacyPathProbeError?: PlatformError.PlatformError;
     readonly packageJson?: string;
     readonly pngIconPath?: Option.Option<string>;
   } = {},
@@ -126,12 +123,6 @@ const withIdentity = <A, E, R>(
         Layer.provide(NodePath.layerPosix),
         Layer.provideMerge(
           FileSystem.layerNoop({
-            exists: (path) =>
-              input.legacyPathProbeError
-                ? Effect.fail(input.legacyPathProbeError)
-                : Effect.succeed(
-                    input.legacyPathExists === true && /T3 Code \((Alpha|Dev)\)/.test(path),
-                  ),
             readFileString: () =>
               Effect.succeed(input.packageJson ?? '{"t3codeCommitHash":"abcdef1234567890"}'),
           }),
@@ -149,7 +140,7 @@ describe("DesktopAppIdentity", () => {
     { environment: {}, expected: "/Users/alice/Library/Application Support/Fox" },
     {
       environment: { platform: "linux" as const, homeDirectory: "/home/alice" },
-      expected: "/home/alice/.config/t3code-v2",
+      expected: "/home/alice/.config/Fox",
     },
     {
       environment: { env: { T3CODE_DESKTOP_USER_DATA_DIR: "/scratch/profile" } },
@@ -162,7 +153,7 @@ describe("DesktopAppIdentity", () => {
 
         assert.equal(yield* identity.resolveUserDataPath, expected);
       }),
-      { environment, legacyPathExists: true },
+      { environment },
     ),
   );
 

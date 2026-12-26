@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
+import { FOX_UPDATES_OFF } from "@t3tools/shared/foxReleases";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -1095,6 +1096,27 @@ describe("DesktopUpdates under a managed policy", () => {
         assert.deepEqual(yield* updates.disabledReason, Option.some(message));
         assert.equal(harness.checkCount(), 0);
         assert.equal(harness.listenerCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("never checks while Fox has no releases, not even an administrator's feed", () => {
+    const harness = makeHarness({
+      policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
+      published: false,
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("10 minutes");
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "disabled");
+        assert.equal(state.message, FOX_UPDATES_OFF);
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.equal(harness.checkCount(), 0);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

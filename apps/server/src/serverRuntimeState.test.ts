@@ -28,6 +28,8 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
   readonly activeVersion?: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly connected?: boolean;
+  /** Fox's own service instead of T3 Code's. */
+  readonly fox?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -60,11 +62,22 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
   const [unitPath, unit] =
     input.platform === "darwin"
       ? [
-          path.join(root, "Library", "LaunchAgents", "com.t3tools.t3code.service.plist"),
+          path.join(
+            root,
+            "Library",
+            "LaunchAgents",
+            `${input.fox ? "com.foxapp.server" : "com.t3tools.t3code.service"}.plist`,
+          ),
           renderBootServicePlist(plan, { homeDir: root, environmentPath: "" }),
         ]
       : [
-          path.join(root, ".config", "systemd", "user", "t3code.service"),
+          path.join(
+            root,
+            ".config",
+            "systemd",
+            "user",
+            input.fox ? "fox-server.service" : "t3code.service",
+          ),
           renderBootServiceUnit(plan),
         ];
   yield* fs.makeDirectory(path.dirname(unitPath), { recursive: true });
@@ -227,14 +240,19 @@ describe("server ownership", () => {
   );
 
   describe("beside an installed boot service", () => {
-    it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL] as const)(
-      "reserves the home between children during a protocol %i update",
-      (pendingUpdateProtocol) =>
+    it.effect.each([
+      { pendingUpdateProtocol: 3, fox: false },
+      { pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL, fox: false },
+      { pendingUpdateProtocol: SERVICE_LAUNCHER_PROTOCOL, fox: true },
+    ] as const)(
+      "reserves the home between children during a protocol $pendingUpdateProtocol update (Fox $fox)",
+      ({ pendingUpdateProtocol, fox }) =>
         Effect.gen(function* () {
           const { result } = yield* startBesideBootService({
             platform: "linux",
             activeVersion: "0.1.14",
             pendingUpdateProtocol,
+            fox,
             outputs: { "systemctl is-active": { code: 0, stdout: "active\n" } },
           });
           assert.equal(result._tag, "Failure");
@@ -288,7 +306,7 @@ describe("server ownership", () => {
           assert.equal(result.failure._tag, "OlderBootServiceError");
           assert.equal(Runtime.getErrorExitCode(result.failure), 78);
           assert.include(result.failure.message, t3Home);
-          assert.include(result.failure.message, "t3 update");
+          assert.include(result.failure.message, "t3 service uninstall");
           assert.include(result.failure.message, "t3 service restart");
           assert.include(result.failure.message, "No server was stopped");
         }

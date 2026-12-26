@@ -14,21 +14,10 @@ type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const testState = vi.hoisted(() => ({
   updateServer: vi.fn(),
   toast: vi.fn(),
-  clipboard: vi.fn(),
   sessionAtom: null as unknown,
   serverVersions: new Map<string, string>(),
 }));
 
-vi.mock(import("~/hooks/useCopyToClipboard"), async (original) => ({
-  ...(await original()),
-  useCopyToClipboard: ((options: { onCopy: (context: { command: string }) => void }) => ({
-    copyToClipboard: (command: string, context: { command: string }) => {
-      testState.clipboard(command);
-      options.onCopy(context);
-    },
-    isCopied: false,
-  })) as never,
-}));
 vi.mock(import("~/state/session"), async (original) => {
   const actual = await original();
   return {
@@ -96,7 +85,6 @@ function setSession(session: SessionResult) {
 function setup(): Disposable {
   testState.updateServer.mockReset();
   testState.toast.mockReset();
-  testState.clipboard.mockReset();
   testState.serverVersions.clear();
   sessionAtom = Atom.make<SessionResult>(AsyncResult.success(currentSession));
   testState.sessionAtom = sessionAtom;
@@ -191,6 +179,22 @@ describe("ServerUpdatesAction", () => {
   ];
 
   const mount = (batch = targets) => renderUpdate(<ServerUpdatesAction targets={batch} />);
+
+  it("offers no T3 Code command for a server that cannot update itself", async () => {
+    using _setup = setup();
+    await using screen = await renderUpdate(
+      <ServerUpdateAction
+        environmentId={"remote" as EnvironmentId}
+        serverLabel="Remote server"
+        selfUpdate={null}
+        targetVersion="0.0.31"
+      />,
+    );
+    await expect
+      .element(screen.getByText("Fox cannot update this server. Update it on that machine."))
+      .toBeVisible();
+    expect(screen.container.querySelector("button")).toBeNull();
+  });
 
   it("names a failed machine while letting the other machine complete", async () => {
     using _state = setup();

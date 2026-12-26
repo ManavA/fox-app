@@ -427,7 +427,6 @@ describe("resolveRestoredRetry", () => {
       environmentId: "remote",
       serverLabel: "remote",
       selfUpdate: "boot-service",
-      installation: undefined,
       desktopAppUpdate: false,
       targetVersion: "0.1.12",
     });

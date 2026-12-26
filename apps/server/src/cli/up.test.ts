@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { FOX_SERVICE_OFF } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
@@ -61,7 +62,7 @@ const SERVICE = {
   supported: true,
   installed: true,
   current: true,
-  unitPath: "/home/me/.config/systemd/user/t3code.service",
+  unitPath: "/home/me/.config/systemd/user/fox-server.service",
   logPath: "/home/me/.t3/userdata/logs/boot-service.log",
 } as const;
 
@@ -144,7 +145,7 @@ it.layer(
     readonly label: string;
     readonly installed: boolean;
     readonly status?: Partial<BootService.BootServiceStatus>;
-    readonly installFails?: boolean;
+    readonly installFails?: boolean | "unpublished";
     readonly restartFails?: boolean;
     readonly fails?: boolean;
     readonly reportStatus?: boolean;
@@ -210,6 +211,17 @@ it.layer(
       installs: 0,
       restarts: 0,
       envAfter: "",
+    },
+    {
+      label: "without Fox releases it offers the foreground command",
+      prints: [FOX_SERVICE_OFF, "serve --base-dir <baseDir> --lan"],
+      installed: false,
+      installFails: "unpublished",
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
     },
     {
       label: "a failed restart puts service.env back and restarts on it",
@@ -282,19 +294,21 @@ it.layer(
                   baseDir,
                 }),
               )
-            : input.installFails === true
-              ? Effect.fail(
-                  new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
-                )
-              : Effect.sync(() => {
-                  installs++;
-                  return {
-                    program: ["t3"],
-                    baseDir,
-                    unitPath: status.unitPath,
-                    logPath: status.logPath,
-                  };
-                }),
+            : input.installFails === "unpublished"
+              ? Effect.fail(new BootService.BootServiceUnpublishedError({}))
+              : input.installFails === true
+                ? Effect.fail(
+                    new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
+                  )
+                : Effect.sync(() => {
+                    installs++;
+                    return {
+                      program: ["t3"],
+                      baseDir,
+                      unitPath: status.unitPath,
+                      logPath: status.logPath,
+                    };
+                  }),
         uninstall: Effect.succeed(false),
       });
 

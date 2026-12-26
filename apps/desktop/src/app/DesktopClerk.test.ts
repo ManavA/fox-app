@@ -147,13 +147,13 @@ describe("DesktopClerk", () => {
       name: "packaged Windows",
       isDevelopment: false,
       platform: "win32" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/Fox",
     },
     {
       name: "development",
       isDevelopment: true,
       platform: "win32" as const,
-      userData: "/tmp/app-data/t3code-dev",
+      userData: "/tmp/app-data/fox-dev",
     },
   ])(
     "creates the bridge before startup can yield to the event loop ($name)",
@@ -355,7 +355,7 @@ describe("DesktopClerk", () => {
 
         assert.isTrue(Exit.hasInterrupts(exit));
         assert.deepEqual(events, [
-          `setPath:userData:/tmp/app-data/${platform === "darwin" ? "Fox" : "t3code-v2"}`,
+          "setPath:userData:/tmp/app-data/Fox",
           "requestSingleInstanceLock",
           "quit",
         ]);

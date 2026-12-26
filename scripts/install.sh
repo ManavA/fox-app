@@ -8,7 +8,7 @@
 #   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   T3CODE_HOME              T3 home directory (default: ~/.t3)
+#   T3CODE_HOME              T3 home directory (default: ~/.fox)
 #   T3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
@@ -17,9 +17,16 @@
 # instead of fetching the release again.
 set -eu
 
+# Fox publishes no releases yet, and the addresses below are T3 Code's.
+fox_releases_published=false
+if [ "$fox_releases_published" != true ]; then
+  printf 'Fox has no published releases yet, so this script installs nothing. It would install T3 Code.\n' >&2
+  exit 1
+fi
+
 repo="pingdotgg/t3code"
 base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
-t3_home="${T3CODE_HOME:-$HOME/.t3}"
+t3_home="${T3CODE_HOME:-$HOME/.fox}"
 case "$t3_home" in
   /*) ;;
   *)

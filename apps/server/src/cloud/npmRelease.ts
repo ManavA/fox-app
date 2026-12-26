@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts/server";
 import { npmReleaseDatabaseMigration } from "@t3tools/shared/cliRelease";
 import { resolveCommandPath } from "@t3tools/shared/shell";
+import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -59,6 +60,7 @@ function toRelease(spec: string, json: string) {
 export const make = Effect.fn("NpmRelease.make")(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const http = yield* HttpClient.HttpClient;
+  const published = yield* FoxReleasesPublished;
   const lookupPublic = Effect.fn("NpmRelease.lookupPublic")(function* (spec: string) {
     const unreachable = new ServerNpmReleaseError({
       reason: "npm is not installed and the public npm registry could not be reached.",
@@ -120,6 +122,7 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   );
   return NpmRelease.of({
     get: Effect.fn("NpmRelease.get")(function* (input) {
+      if (!published) return yield* new ServerNpmReleaseError({ reason: FOX_UPDATES_OFF });
       const { spec } = yield* decodeInput(input).pipe(
         Effect.mapError(
           // oxlint-disable-next-line t3code/require-error-cause -- RPC wire error with no cause field; the reason already names the invalid input

@@ -4,6 +4,8 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 Official upstream distributions include the [T3 Code desktop downloads](https://t3.codes/download), [GitHub releases](https://github.com/pingdotgg/t3code/releases), [iOS app](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android app](https://play.google.com/store/apps/details?id=com.t3tools.t3code), [hosted web app](https://app.t3.codes), and [npm package](https://www.npmjs.com/package/t3).
 
+> **Fox has no published releases yet.** The downloads, install scripts, package managers and app stores on this page install T3 Code, not Fox. To get Fox, follow the [README](../../README.md#install). The scripts in this repository stop with a message, and Fox's own `t3 update` and `t3 service install` do too.
+
 ## Requirements
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
@@ -81,6 +83,22 @@ Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude
 
 - Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
+
+## Fox and T3 Code on one computer
+
+Fox and T3 Code can be installed side by side. Fox keeps its threads and settings in `~/.fox` and its window profile in a folder named `Fox`. It never opens, copies or moves T3 Code's `~/.t3`, so Fox starts empty even when T3 Code has threads. Earlier Fox builds for Linux used `~/.t3`; their threads are still there.
+
+To use an existing T3 Code folder on purpose, set `T3CODE_HOME` before you start Fox:
+
+```bash
+T3CODE_HOME=~/.t3 t3 serve
+```
+
+> **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own threads. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
+
+- **Links:** both apps open `t3code://` links. On Linux, Fox leaves them to T3 Code when T3 Code already opens them. A browser sign-in that returns through such a link then opens T3 Code.
+- **The `t3` command:** Fox leaves an existing `t3` command from T3 Code in place. Fox then has no command of its own on `PATH`.
+- **Port:** both use port 3773 first, and take the next free port when it is in use.
 
 ## Providers
 

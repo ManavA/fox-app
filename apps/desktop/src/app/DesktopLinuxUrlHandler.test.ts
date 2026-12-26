@@ -48,7 +48,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     ...overrides,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
-const mockProcess = (exitCode: number, stalled = false) =>
+const mockProcess = (exitCode: number, stalled = false, stdout = "") =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: stalled ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
@@ -59,7 +59,7 @@ const mockProcess = (exitCode: number, stalled = false) =>
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
     stdin: Sink.drain,
-    stdout: Stream.empty,
+    stdout: Stream.make(new TextEncoder().encode(stdout)),
     stderr: Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -75,6 +75,7 @@ const layerHandler = (
     readonly updateDesktopDatabaseStalled?: boolean;
     readonly updateDesktopDatabaseStarted?: Deferred.Deferred<void>;
     readonly xdgMimeExitCode?: number;
+    readonly currentDefault?: string;
     readonly writeError?: PlatformError.PlatformError;
     readonly existingEntry?: string;
     readonly existingHandler?: string;
@@ -173,6 +174,7 @@ const layerHandler = (
               exitCode,
               childProcess.command === "update-desktop-database" &&
                 input.updateDesktopDatabaseStalled === true,
+              childProcess.args[0] === "query" ? input.currentDefault : undefined,
             );
             return childProcess.command === "update-desktop-database" &&
               input.updateDesktopDatabaseStarted
@@ -248,6 +250,7 @@ describe("DesktopLinuxUrlHandler", () => {
             command: "update-desktop-database",
             args: ["/home/alice/.local/share/applications"],
           },
+          { command: "xdg-mime", args: ["query", "default", "x-scheme-handler/t3code"] },
           {
             command: "xdg-mime",
             args: ["default", "fox-desktop.desktop", "x-scheme-handler/t3code"],
@@ -256,6 +259,22 @@ describe("DesktopLinuxUrlHandler", () => {
       });
     },
   );
+
+  it.effect.each([
+    { currentDefault: "t3code.desktop\n", claims: false },
+    { currentDefault: "fox-desktop.desktop\n", claims: true },
+  ])("claims the scheme $claims when $currentDefault opens it", ({ currentDefault, claims }) => {
+    const recorded = emptyRecording();
+
+    return Effect.gen(function* () {
+      yield* runRegister(recorded, { currentDefault });
+
+      assert.equal(
+        recorded.commands.some(({ args }) => args[0] === "default"),
+        claims,
+      );
+    });
+  });
 
   it.effect("routes AppImage links through a handler that reuses the running mount", () => {
     const recorded = emptyRecording();
@@ -343,7 +362,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(
         desktopDatabaseFailed.commands.map(({ command }) => command),
-        ["update-desktop-database", "xdg-mime"],
+        ["update-desktop-database", "xdg-mime", "xdg-mime"],
       );
       assert.equal(xdgMimeFailed.files.length, 1);
       assert.deepEqual(writeFailed.commands, []);
