@@ -45,13 +45,13 @@ Pin a fox-dev release and stage its Claude and Codex plugin layouts, MIT license
 
 The five milestone branches are integrated in `fox/main` from upstream merge-base `66cc44d75b`.
 
-| Branch | Integrated feature |
-| --- | --- |
+| Branch   | Integrated feature                                                                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `fox/m1` | Fox desktop and web branding with automatic foxdb MCP registration in native Claude Code and Codex sessions. Explicit Fox MCP settings take precedence. |
-| `fox/m2` | The chat header opens the project host's callers and impact graph. Results link to workspace files and lines. |
-| `fox/m3` | Project Settings opens the read-only memory feed and handoff board with filtering, pagination, and packet links. |
-| `fox/m4` | Welcome checks and indexes FoxDB on the selected host. Fox ships the fox-dev plugin for Claude Code with a per-provider opt-out. |
-| `fox/m5` | Linux packaging targets and a manually triggered workflow build Fox AppImage and Debian artifacts. |
+| `fox/m2` | The chat header opens the project host's callers and impact graph. Results link to workspace files and lines.                                           |
+| `fox/m3` | Project Settings opens the read-only memory feed and handoff board with filtering, pagination, and packet links.                                        |
+| `fox/m4` | Welcome checks and indexes FoxDB on the selected host. Fox ships the fox-dev plugin for Claude Code with a per-provider opt-out.                        |
+| `fox/m5` | Linux packaging targets and a manually triggered workflow build Fox AppImage and Debian artifacts.                                                      |
 
 Setup, the graph, memory reads, and MCP registration use the same host executable lookup. The web
 and Electron clients use the same navigation and translation catalogs. Indexing the project root
