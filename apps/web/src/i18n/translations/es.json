@@ -10735,7 +10735,7 @@
   "cc22eec86729f47a": "Un agente está controlando este ordenador",
   "b8b3e650381eb27a": "Agentes con su propio control del ordenador",
   "2e721964b4cee284": "Codex usa el control del ordenador de Fox",
-  "f51016b1d3360f8e": "En los hilos con acceso completo, los complementos Computer Use de Codex permanecen desactivados mientras el control del ordenador esté activado aquí, para que el botón Detener funcione siempre. Tu configuración de Codex no cambia. En los demás hilos, y cuando el control del ordenador está desactivado, Codex usa el suyo.",
+  "ecc18a67fadef7ff": "En los hilos con acceso completo, los complementos Computer Use de Codex permanecen desactivados mientras el control del ordenador esté activado aquí y tenga todos los permisos, para que el botón Detener funcione siempre. Tu configuración de Codex no cambia. En los demás casos, Codex usa el suyo.",
   "f9b2b1de6e5fba04": "Permitido",
   "cfe086570060ae84": "Aún no permitido",
   "e7b8d35176110ab4": "Preguntar en la aplicación de escritorio",

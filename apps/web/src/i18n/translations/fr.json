@@ -10791,7 +10791,7 @@
   "cc22eec86729f47a": "Un agent contrôle cet ordinateur",
   "b8b3e650381eb27a": "Agents avec leur propre contrôle de l’ordinateur",
   "2e721964b4cee284": "Codex utilise le contrôle de l’ordinateur de Fox",
-  "f51016b1d3360f8e": "Dans les fils avec accès complet, les plugins Computer Use de Codex restent désactivés tant que le contrôle de l’ordinateur est activé ici, afin que le bouton Arrêter fonctionne toujours. Vos réglages Codex ne changent pas. Dans tous les autres fils, et lorsque le contrôle de l’ordinateur est désactivé, Codex utilise le sien.",
+  "ecc18a67fadef7ff": "Dans les fils avec accès complet, les plugins Computer Use de Codex restent désactivés tant que le contrôle de l’ordinateur est activé ici et dispose de toutes ses autorisations, afin que le bouton Arrêter fonctionne toujours. Vos réglages Codex ne changent pas. Dans tous les autres cas, Codex utilise le sien.",
   "f9b2b1de6e5fba04": "Autorisé",
   "cfe086570060ae84": "Pas encore autorisé",
   "e7b8d35176110ab4": "Demander dans l’application de bureau",

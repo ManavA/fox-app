@@ -10204,7 +10204,7 @@
   "cc22eec86729f47a": "An agent is controlling this computer",
   "b8b3e650381eb27a": "Agents with their own computer use",
   "2e721964b4cee284": "Codex uses Fox's computer control",
-  "f51016b1d3360f8e": "In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here, so that the Stop button always works. Your Codex settings do not change. In all other threads, and when computer control is off, Codex uses its own.",
+  "ecc18a67fadef7ff": "In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here and has all its permissions, so that the Stop button always works. Your Codex settings do not change. In all other cases, Codex uses its own.",
   "f9b2b1de6e5fba04": "Allowed",
   "cfe086570060ae84": "Not allowed yet",
   "e7b8d35176110ab4": "Ask in the desktop app",

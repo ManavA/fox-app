@@ -253,7 +253,7 @@ export function ComputerControlStatusSections({
         <SettingsSection title={gt`Agents with their own computer use`}>
           <SettingsRow
             title={gt`Codex uses Fox's computer control`}
-            description={gt`In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here, so that the Stop button always works. Your Codex settings do not change. In all other threads, and when computer control is off, Codex uses its own.`}
+            description={gt`In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here and has all its permissions, so that the Stop button always works. Your Codex settings do not change. In all other cases, Codex uses its own.`}
           />
         </SettingsSection>
       ) : null}

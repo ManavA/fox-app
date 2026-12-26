@@ -10476,7 +10476,7 @@
   "cc22eec86729f47a": "En agent styr den här datorn",
   "b8b3e650381eb27a": "Agenter med egen datorstyrning",
   "2e721964b4cee284": "Codex använder datorstyrningen i Fox",
-  "f51016b1d3360f8e": "I trådar med full åtkomst är Codex egna Computer Use-tillägg avstängda medan datorstyrning är på här, så att Stopp-knappen alltid fungerar. Dina Codex-inställningar ändras inte. I alla andra trådar, och när datorstyrning är av, använder Codex sin egen.",
+  "ecc18a67fadef7ff": "I trådar med full åtkomst är Codex egna Computer Use-tillägg avstängda medan datorstyrning är på här och har alla behörigheter, så att Stopp-knappen alltid fungerar. Dina Codex-inställningar ändras inte. I alla andra fall använder Codex sin egen.",
   "f9b2b1de6e5fba04": "Tillåtet",
   "cfe086570060ae84": "Inte tillåtet än",
   "e7b8d35176110ab4": "Fråga i skrivbordsappen",

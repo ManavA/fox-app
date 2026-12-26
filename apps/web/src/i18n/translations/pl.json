@@ -11401,7 +11401,7 @@
   "cc22eec86729f47a": "Agent steruje tym komputerem",
   "b8b3e650381eb27a": "Agenci z własnym sterowaniem komputerem",
   "2e721964b4cee284": "Codex używa sterowania komputerem z Fox",
-  "f51016b1d3360f8e": "W wątkach z pełnym dostępem własne wtyczki Computer Use w Codex pozostają wyłączone, gdy sterowanie komputerem jest tu włączone, aby przycisk Zatrzymaj zawsze działał. Ustawienia Codex się nie zmieniają. We wszystkich innych wątkach oraz gdy sterowanie komputerem jest wyłączone, Codex używa własnego.",
+  "ecc18a67fadef7ff": "W wątkach z pełnym dostępem własne wtyczki Computer Use w Codex pozostają wyłączone, gdy sterowanie komputerem jest tu włączone i ma wszystkie uprawnienia, aby przycisk Zatrzymaj zawsze działał. Ustawienia Codex się nie zmieniają. We wszystkich innych przypadkach Codex używa własnego.",
   "f9b2b1de6e5fba04": "Dozwolone",
   "cfe086570060ae84": "Jeszcze niedozwolone",
   "e7b8d35176110ab4": "Zapytaj w aplikacji desktopowej",

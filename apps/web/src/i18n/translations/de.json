@@ -10982,7 +10982,7 @@
   "cc22eec86729f47a": "Ein Agent steuert diesen Computer",
   "b8b3e650381eb27a": "Agenten mit eigener Computersteuerung",
   "2e721964b4cee284": "Codex nutzt die Computersteuerung von Fox",
-  "f51016b1d3360f8e": "In Threads mit Vollzugriff bleiben die eigenen Computer-Use-Plugins von Codex aus, solange die Computersteuerung hier eingeschaltet ist, damit die Stopp-Taste immer wirkt. Deine Codex-Einstellungen ändern sich nicht. In allen anderen Threads und bei ausgeschalteter Computersteuerung nutzt Codex seine eigene.",
+  "ecc18a67fadef7ff": "In Threads mit Vollzugriff bleiben die eigenen Computer-Use-Plugins von Codex aus, solange die Computersteuerung hier eingeschaltet ist und alle Berechtigungen hat, damit die Stopp-Taste immer wirkt. Deine Codex-Einstellungen ändern sich nicht. In allen anderen Fällen nutzt Codex seine eigene.",
   "f9b2b1de6e5fba04": "Erlaubt",
   "cfe086570060ae84": "Noch nicht erlaubt",
   "e7b8d35176110ab4": "In der Desktop-App fragen",

@@ -10696,7 +10696,7 @@
   "cc22eec86729f47a": "Um agente está controlando este computador",
   "b8b3e650381eb27a": "Agentes com controle próprio do computador",
   "2e721964b4cee284": "O Codex usa o controle do computador do Fox",
-  "f51016b1d3360f8e": "Em threads com acesso total, os plugins Computer Use do próprio Codex ficam desativados enquanto o controle do computador estiver ativado aqui, para que o botão Parar sempre funcione. Suas configurações do Codex não mudam. Em todas as outras threads, e quando o controle do computador está desativado, o Codex usa o dele.",
+  "ecc18a67fadef7ff": "Em threads com acesso total, os plugins Computer Use do próprio Codex ficam desativados enquanto o controle do computador estiver ativado aqui e tiver todas as permissões, para que o botão Parar sempre funcione. Suas configurações do Codex não mudam. Em todos os outros casos, o Codex usa o dele.",
   "f9b2b1de6e5fba04": "Permitido",
   "cfe086570060ae84": "Ainda não permitido",
   "e7b8d35176110ab4": "Perguntar no aplicativo para desktop",
