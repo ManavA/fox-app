@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -24,26 +25,32 @@ import * as DesktopComputerChannel from "./DesktopComputerChannel.ts";
 /** Long enough for a model to think between two calls. */
 const IDLE = "60 seconds";
 const INDICATOR_WAIT = "5 seconds";
+const APPROVAL_WAIT = "5 seconds";
 
 export interface ComputerCaller {
   readonly threadId: ThreadId;
   readonly title: string;
-  readonly latestUserMessageAt: DateTime.Utc | null;
+  /** Written by the user: a wake or another agent's message must not undo Stop. */
+  readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
 }
 
 const refuse = (code: string, message: string) => new ComputerControlError({ code, message });
 
-const decodeStatus = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    permissions: Schema.Array(ComputerPermission),
-    systemVersion: Schema.optionalKey(Schema.String),
-  }),
+const SystemStatus = Schema.Struct({
+  permissions: Schema.Array(ComputerPermission),
+  systemVersion: Schema.optionalKey(Schema.String),
+});
+const decodeStatus = Schema.decodeUnknownEffect(SystemStatus);
+
+const stopped = refuse(
+  "stopped",
+  "The user stopped computer control. Do not try again until they write to you.",
 );
 
 export class ComputerControl extends Context.Service<
   ComputerControl,
   {
-    /** Whether the switch is on and this server can act on it. Permissions may still be missing. */
+    /** Whether an agent can use it now: it is on, and the system grants what it needs. */
     readonly available: Effect.Effect<boolean>;
     readonly status: Effect.Effect<ComputerControlStatus, ComputerControlError>;
     /** Opens the system's own page or request. Only a person's click in Settings calls this. */
@@ -55,6 +62,8 @@ export class ComputerControl extends Context.Service<
       method: "apps" | "look" | "act",
       params: unknown,
     ) => Effect.Effect<ComputerHelper.HelperResult, ComputerControlError>;
+    /** Turns the setting on once the person says yes in the desktop app. */
+    readonly turnOn: Effect.Effect<ComputerControlStatus, ComputerControlError>;
     /** Ends control now. No thread gets it back until its user writes again. */
     readonly stop: Effect.Effect<void>;
   }
@@ -70,12 +79,48 @@ export const make = Effect.gen(function* () {
 
   let holder: { readonly caller: ComputerCaller; calls: number } | undefined;
   let stoppedAt: number | undefined;
+  let stops = 0;
+  let approved: boolean | undefined;
+  let system: typeof SystemStatus.Type | undefined;
   let idle: Fiber.Fiber<void> | undefined;
 
-  const enabled = settings.getSettings.pipe(
+  const askDesktop = (ask: boolean) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const events = yield* PubSub.subscribe(desktop.events);
+        yield* desktop.send({ type: "checkApproval", ask });
+        while (true) {
+          const event = yield* PubSub.take(events);
+          if (event.type === "approval" && event.asked === ask) return event.approved;
+        }
+      }),
+    );
+
+  const isApproved = Effect.gen(function* () {
+    if (!desktop.available) return false;
+    if (approved === undefined) {
+      const answer = yield* askDesktop(false).pipe(Effect.timeoutOption(APPROVAL_WAIT));
+      if (Option.isNone(answer)) return false;
+      approved ??= answer.value;
+    }
+    return approved;
+  });
+
+  const forgetApproval = Effect.suspend(() => {
+    if (approved === false) return Effect.void;
+    approved = false;
+    return desktop.send({ type: "forgetApproval" });
+  });
+
+  const switchedOn = settings.getSettings.pipe(
     Effect.map((value) => value.enableComputerControl),
     Effect.orElseSucceed(() => false),
   );
+
+  // Any agent can write the settings file, so its value counts only with the person's approval.
+  const enabled = Effect.gen(function* () {
+    return (yield* switchedOn) && (yield* isApproved);
+  });
 
   const release = Effect.suspend(() => {
     if (holder === undefined) return Effect.void;
@@ -86,6 +131,7 @@ export const make = Effect.gen(function* () {
   });
 
   const stop = Effect.gen(function* () {
+    stops++;
     stoppedAt = yield* Clock.currentTimeMillis;
     yield* helper.cancel;
     yield* release;
@@ -100,10 +146,18 @@ export const make = Effect.gen(function* () {
   yield* Stream.unwrap(settings.subscribeChanges).pipe(
     Stream.filter((value) => !value.enableComputerControl),
     Stream.runForEach(() =>
-      helper.cancel.pipe(Effect.andThen(release), Effect.andThen(helper.stop)),
+      Effect.gen(function* () {
+        stops++;
+        yield* helper.cancel;
+        yield* release;
+        yield* forgetApproval;
+        yield* helper.stop;
+      }),
     ),
     Effect.forkScoped({ startImmediately: true }),
   );
+  // It may have been turned off while Fox was closed.
+  if (!(yield* switchedOn)) yield* forgetApproval;
   yield* Effect.addFinalizer(() => desktop.send({ type: "hideIndicator" }));
 
   /** The agent acts only once the desktop app says its Stop button is on the screen. */
@@ -132,10 +186,10 @@ export const make = Effect.gen(function* () {
   });
 
   const allow = Effect.fnUntraced(function* (caller: ComputerCaller) {
-    if (!(yield* enabled)) {
+    if (!(yield* desktop.available ? enabled : switchedOn)) {
       return yield* refuse(
         "off",
-        "Computer control is off. The user can turn it on in Settings, Computer control.",
+        "Computer control is off. The user can turn it on in the Fox desktop app: Settings, Computer control.",
       );
     }
     if (!desktop.available) {
@@ -151,13 +205,23 @@ export const make = Effect.gen(function* () {
       );
     }
     const wroteAt =
-      caller.latestUserMessageAt === null ? 0 : DateTime.toEpochMillis(caller.latestUserMessageAt);
-    if (stoppedAt !== undefined && wroteAt <= stoppedAt) {
-      return yield* refuse(
-        "stopped",
-        "The user stopped computer control. Do not try again until they write to you.",
-      );
-    }
+      caller.latestUserAuthoredMessageAt === null
+        ? 0
+        : DateTime.toEpochMillis(caller.latestUserAuthoredMessageAt);
+    if (stoppedAt !== undefined && wroteAt <= stoppedAt) return yield* stopped;
+  });
+
+  /** The helper answers one call at a time, so a running batch does not hold this up. */
+  const readSystem = Effect.gen(function* () {
+    if (system !== undefined && holder !== undefined && holder.calls > 0) return system;
+    system = yield* helper.call("status").pipe(
+      Effect.flatMap(decodeStatus),
+      Effect.catchTags({
+        SchemaError: () =>
+          Effect.fail(refuse("helper_failed", "The computer control helper sent bad data.")),
+      }),
+    );
+    return system;
   });
 
   const status = Effect.gen(function* () {
@@ -166,20 +230,11 @@ export const make = Effect.gen(function* () {
       : (yield* helper.path) === undefined
         ? ("no-helper" as const)
         : ("ready" as const);
-    const system =
-      availability === "ready"
-        ? yield* helper.call("status").pipe(
-            Effect.flatMap(decodeStatus),
-            Effect.catchTags({
-              SchemaError: () =>
-                Effect.fail(refuse("helper_failed", "The computer control helper sent bad data.")),
-            }),
-          )
-        : { permissions: [] };
     return {
       availability,
+      approved: yield* isApproved,
       platform,
-      ...system,
+      ...(availability === "ready" ? yield* readSystem : { permissions: [] }),
       controller:
         holder === undefined
           ? null
@@ -190,7 +245,23 @@ export const make = Effect.gen(function* () {
   return ComputerControl.of({
     status,
     available: Effect.gen(function* () {
-      return desktop.available && (yield* enabled) && (yield* helper.path) !== undefined;
+      if (!(yield* enabled) || (yield* helper.path) === undefined) return false;
+      const { permissions } = yield* readSystem;
+      return permissions.length > 0 && permissions.every(({ granted }) => granted);
+    }).pipe(Effect.orElseSucceed(() => false)),
+    turnOn: Effect.gen(function* () {
+      if (!desktop.available) return yield* status;
+      if (yield* askDesktop(true)) {
+        yield* settings
+          .updateSettings({ enableComputerControl: true })
+          .pipe(
+            Effect.mapError((cause) =>
+              refuse("settings", `Could not save the setting: ${cause.message}`),
+            ),
+          );
+        approved = true;
+      }
+      return yield* status;
     }),
     stop,
     requestPermission: Effect.fn("ComputerControl.requestPermission")(function* (permission) {
@@ -199,6 +270,7 @@ export const make = Effect.gen(function* () {
       return yield* status;
     }),
     run: Effect.fn("ComputerControl.run")(function* (caller, method, params) {
+      const before = stops;
       const session = yield* turn.withPermits(1)(
         Effect.gen(function* () {
           yield* allow(caller);
@@ -215,7 +287,9 @@ export const make = Effect.gen(function* () {
           return holder;
         }),
       );
-      return yield* helper.call(method, params).pipe(
+      return yield* Effect.suspend(() =>
+        stops === before ? helper.call(method, params) : Effect.fail(stopped),
+      ).pipe(
         Effect.ensuring(
           Effect.gen(function* () {
             session.calls--;

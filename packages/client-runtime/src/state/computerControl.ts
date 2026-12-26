@@ -23,5 +23,10 @@ export function createComputerControlEnvironmentAtoms<R, E>(
       label: "environment-data:computer-control:stop",
       tag: WS_METHODS.computerControlStop,
     }),
+    /** Answers once the person has, in the desktop app. */
+    turnOn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:computer-control:turn-on",
+      tag: WS_METHODS.computerControlTurnOn,
+    }),
   };
 }

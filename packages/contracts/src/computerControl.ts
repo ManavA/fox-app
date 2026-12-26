@@ -19,6 +19,8 @@ export const ComputerControlStatus = Schema.Struct({
    * `no-helper`: this build has no helper for this system.
    */
   availability: Schema.Literals(["ready", "no-desktop-app", "no-helper"]),
+  /** Whether a person allowed it in the desktop app. The setting alone turns nothing on. */
+  approved: Schema.Boolean,
   platform: Schema.String,
   /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
   systemVersion: Schema.optionalKey(Schema.String),
@@ -44,6 +46,12 @@ export const DesktopComputerEvent = Schema.Union([
   /** The indicator with its Stop button is on the screen. */
   Schema.Struct({ type: Schema.Literal("indicatorShown") }),
   Schema.Struct({ type: Schema.Literal("stop") }),
+  Schema.Struct({
+    type: Schema.Literal("approval"),
+    approved: Schema.Boolean,
+    /** Repeats the command's `ask`. */
+    asked: Schema.Boolean,
+  }),
 ]);
 export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
 
@@ -54,6 +62,9 @@ export const DesktopComputerCommand = Schema.Union([
     type: Schema.Literal("openPermission"),
     permission: ComputerPermissionId,
   }),
+  /** With `ask`, the desktop app asks the person in its own window first. */
+  Schema.Struct({ type: Schema.Literal("checkApproval"), ask: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("forgetApproval") }),
 ]);
 export type DesktopComputerCommand = typeof DesktopComputerCommand.Type;
 

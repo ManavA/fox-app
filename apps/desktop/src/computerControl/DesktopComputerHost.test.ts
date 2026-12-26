@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
@@ -9,6 +10,7 @@ const setup = Effect.gen(function* () {
   const calls: Array<string> = [];
   let stop = () => {};
   let failToShow = false;
+  const answer = yield* Deferred.make<boolean>();
   const host = yield* DesktopComputerHost.makeWith({
     show: (title, onStop) =>
       Effect.suspend(() => {
@@ -17,6 +19,14 @@ const setup = Effect.gen(function* () {
         return failToShow ? Effect.fail("No display") : Effect.void;
       }),
     hide: () => calls.push("hide"),
+    approval: {
+      read: Effect.succeed(false),
+      ask: Effect.andThen(
+        Effect.sync(() => calls.push("ask")),
+        Deferred.await(answer),
+      ),
+      forget: Effect.sync(() => calls.push("forget")),
+    },
     openPermission: (permission) => Effect.sync(() => calls.push(`open ${permission}`)),
   });
   const lines: Array<string> = [];
@@ -30,6 +40,7 @@ const setup = Effect.gen(function* () {
     calls,
     lines,
     reading,
+    answer,
     pressStop: () => stop(),
     breakDisplay: () => {
       failToShow = true;
@@ -75,5 +86,26 @@ it.effect("opens system pages and ignores lines it does not know", () =>
     yield* host.handleCommandLine('{"type":"openPermission","permission":"accessibility"}');
     yield* host.handleCommandLine('{"type":"later"}');
     expect(calls).toEqual(["open accessibility"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("asks once, answers after the click, and still takes other commands meanwhile", () =>
+  Effect.gen(function* () {
+    const { host, calls, lines, answer } = yield* setup;
+    yield* host.handleCommandLine('{"type":"checkApproval","ask":false}');
+    yield* Effect.yieldNow;
+    expect(lines).toEqual(['{"type":"approval","approved":false,"asked":false}\n']);
+    yield* host.handleCommandLine('{"type":"checkApproval","ask":true}');
+    yield* host.handleCommandLine('{"type":"checkApproval","ask":true}');
+    yield* host.handleCommandLine('{"type":"hideIndicator"}');
+    yield* Effect.yieldNow;
+    expect(calls).toEqual(["hide", "ask"]);
+    expect(lines).toHaveLength(1);
+    yield* Deferred.succeed(answer, true);
+    yield* Effect.yieldNow;
+    yield* Effect.yieldNow;
+    expect(lines.at(-1)).toBe('{"type":"approval","approved":true,"asked":true}\n');
+    yield* host.handleCommandLine('{"type":"forgetApproval"}');
+    expect(calls.at(-1)).toBe("forget");
   }).pipe(Effect.scoped),
 );

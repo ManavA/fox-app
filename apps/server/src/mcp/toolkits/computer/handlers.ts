@@ -21,7 +21,7 @@ const run = (
       {
         threadId: caller.id,
         title: caller.title,
-        latestUserMessageAt: caller.latestUserMessageAt,
+        latestUserAuthoredMessageAt: caller.latestUserAuthoredMessageAt ?? null,
       },
       method,
       params,
