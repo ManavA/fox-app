@@ -109,9 +109,19 @@ export function FoxdbSetup({
     );
   }
 
-  if (!status.fox || !status.foxd) {
+  const tooOld = status.version?.state === "too-old";
+  if (!status.fox || !status.foxd || tooOld) {
     return (
       <div className="space-y-3 text-sm text-muted-foreground">
+        <p>
+          <T>
+            FoxDB indexes your code, so agents find it faster and the Fox tab shows what a change
+            breaks.
+          </T>{" "}
+          {tooOld
+            ? gt`The copy on this computer is too old.`
+            : gt`It is not installed on this computer yet.`}
+        </p>
         <FoxdbInstallHelp environmentId={environmentId} />
         <Button size="sm" variant="outline" onClick={refresh} disabled={result.waiting}>
           <T>Check again</T>
@@ -124,7 +134,10 @@ export function FoxdbSetup({
     <form className="space-y-3" onSubmit={openProject}>
       <FoxdbUpdateNotice environmentId={environmentId} />
       <p className="text-sm text-muted-foreground">
-        <T>FoxDB is ready. Open a project folder on this computer to index its code.</T>
+        <T>
+          FoxDB indexes your code, so agents find it faster and the Fox tab shows what a change
+          breaks. Open a project folder to index it now, or do it later in the Fox tab.
+        </T>
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={folderId} className="sr-only">
@@ -133,7 +146,7 @@ export function FoxdbSetup({
         <Input
           id={folderId}
           className="min-w-44 flex-1"
-          placeholder={gt`Project folder path`}
+          placeholder={gt`Folder path, such as ${{ example: "~/code/my-app" }}`}
           value={folder}
           onChange={(event) => setFolder(event.target.value)}
           disabled={disabled || indexing}
