@@ -7,11 +7,16 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
 
+export type FoxMapForm = "tiles" | "list";
+
 /** What the tab shows for a thread. Answers are never kept: each view asks for the latest one. */
 interface FoxPanelSelection {
   readonly view?: FoxView;
   readonly symbol?: string;
   readonly relation?: CodeGraphInput["relation"];
+  /** The module selected on the map. */
+  readonly module?: string;
+  readonly mapForm?: FoxMapForm;
 }
 
 interface FoxPanelStoreState {
@@ -66,6 +71,8 @@ export function useFoxPanelSelection(ref: ScopedThreadRef) {
     view: FOX_VIEWS.find((view) => view === selection.view) ?? "ready",
     symbol: selection.symbol ?? "",
     relation: selection.relation === "impact" ? ("impact" as const) : ("callers" as const),
+    module: selection.module ?? null,
+    mapForm: selection.mapForm === "list" ? ("list" as const) : ("tiles" as const),
   };
 }
 

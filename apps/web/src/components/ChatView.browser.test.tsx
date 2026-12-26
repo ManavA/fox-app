@@ -16,6 +16,8 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
+import type { FoxMapResult } from "@t3tools/contracts/fox";
+import type { CodeGraphInput, CodeGraphResult } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
@@ -49,6 +51,7 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
+import { useFoxPanelStore } from "~/foxPanelStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   addPreparingComposerImages,
@@ -1575,4 +1578,135 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
   await expect.element(page.getByText("Ran ls")).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
+});
+
+const foxSymbol = (
+  handle: string,
+  name: string,
+  path: string,
+  line: number,
+  rank: number,
+  module: string,
+) => ({ handle, name, kind: "function", path, file: path, line, rank, module });
+
+/** What `fox map --json` 0.4.0 printed for a small Python project with a second worktree. */
+const FOX_MAP: FoxMapResult = {
+  version: 1,
+  project: "shop",
+  focus: null,
+  modules: [
+    { id: "src", files: 3, symbols: 4, rank: 0.99668307 },
+    { id: "tests", files: 1, symbols: 2, rank: 0.00331693 },
+  ],
+  edges: [{ from: "tests", to: "src", calls: 2, certain: 2 }],
+  symbols: [
+    foxSymbol("c:e8", "total", "src/price.py", 1, 0.2635165, "src"),
+    foxSymbol("c:e9", "label", "src/price.py", 7, 0.16154845, "src"),
+    foxSymbol("c:e6", "checkout", "src/cart.py", 4, 0.11996241, "src"),
+    foxSymbol("c:e7", "preview", "src/cart.py", 8, 0.11996241, "src"),
+    foxSymbol("c:ea", "test_checkout", "tests/test_cart.py", 4, 0.00110564, "tests"),
+    foxSymbol("c:eb", "test_preview", "tests/test_cart.py", 8, 0.00110564, "tests"),
+  ],
+  checkouts: [
+    {
+      name: "change-tax",
+      branch: "change-tax",
+      worktree: ".",
+      current: true,
+      dirty: false,
+      changedFiles: 0,
+      modules: [],
+      agents: [],
+    },
+    {
+      name: "gift-cards",
+      branch: "gift-cards",
+      worktree: "~/shop-gift",
+      current: false,
+      dirty: false,
+      changedFiles: 1,
+      modules: [{ id: "src", files: 1 }],
+      agents: [],
+    },
+  ],
+  coverage: { complete: true, notes: [] },
+  stale: false,
+};
+
+async function openFoxMap(threadId: ThreadId) {
+  const ref = scopeThreadRef(ENVIRONMENT_ID, threadId);
+  await page.viewport(1280, 900);
+  useFoxPanelStore.getState().select(ref, { view: "map" });
+  useRightPanelStore.getState().open(ref, "fox");
+  return openApp(`/${ENVIRONMENT_ID}/${threadId}`);
+}
+
+it("the Fox map leads from a module to its symbols' callers and to the thread that changes it", async () => {
+  const here = threadWithHistory("tax", 1);
+  const gift = { ...threadWithHistory("gift", 1), worktreePath: "/root/shop-gift" };
+  using _environment = installFakeEnvironment([here, gift]);
+  using _map = answerRpc(WS_METHODS.foxMap, () => Effect.succeed(FOX_MAP));
+  const asked: CodeGraphInput[] = [];
+  using _graph = answerRpc(WS_METHODS.projectsCodeGraph, (input: CodeGraphInput) => {
+    asked.push(input);
+    return Effect.succeed({
+      version: 1,
+      status: "ok",
+      edges: [{ name: "checkout", path: "src/cart.py", line: 5, confidence: "certain" }],
+      matches: [],
+      stale: false,
+    } satisfies CodeGraphResult);
+  });
+  await using app = await openFoxMap(here.id);
+
+  await expect.element(page.getByText("This project has 2 modules.")).toBeVisible();
+  const tiles = page.getByRole("group", { name: "Modules, the most important first" });
+  await tiles.getByRole("button", { name: /^src/ }).click();
+  await userEvent.keyboard("{ArrowRight}{Enter}");
+  await expect
+    .element(tiles.getByRole("button", { name: /^tests/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  const details = page.getByRole("region", { name: "Details of tests" });
+  await expect.element(details.getByText("2 calls")).toBeVisible();
+  await details.getByRole("button", { name: "src", exact: true }).click();
+
+  await page.getByRole("button", { name: "total", exact: true }).click();
+  await expect.element(page.getByText("src/cart.py:5")).toBeVisible();
+  expect(asked[0]).toMatchObject({ symbol: "total", relation: "callers" });
+
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await tiles.getByRole("button", { name: "gift-cards: open thread Thread gift" }).click();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${gift.id}`),
+  );
+});
+
+it("the Fox map says how many modules of a large project are not shown and lists the others", async () => {
+  const thread = threadWithHistory("large", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _map = answerRpc(WS_METHODS.foxMap, () =>
+    Effect.succeed({
+      ...FOX_MAP,
+      modules: Array.from({ length: 60 }, (_, index) => ({
+        id: `src/module${index + 1}`,
+        files: 2,
+        symbols: 80 - index,
+        rank: 1 / (index + 2),
+      })),
+      edges: [],
+      symbols: [],
+      checkouts: [],
+      coverage: {
+        complete: false,
+        notes: ["60 of 200 modules are listed, the highest ranks first."],
+      },
+    } satisfies FoxMapResult),
+  );
+  await using _app = await openFoxMap(thread.id);
+
+  await expect
+    .element(page.getByText("The 60 most important of 200 modules. 140 are not shown."))
+    .toBeVisible();
+  await page.getByRole("button", { name: /^List \d+ more modules/ }).click();
+  await expect.element(page.getByRole("button", { name: /src\/module60/ })).toBeInTheDocument();
 });
