@@ -208,7 +208,7 @@ describe("readManagedPolicy", () => {
         }
         assert.include(
           yield* win32({}, new WindowsRegistryError({})),
-          "cannot load its registry reader; reinstall T3 Code",
+          "cannot load its registry reader; reinstall Fox",
         );
         assert.include(
           yield* win32({}, policyKey([{ name: "Policy", type: "other" }])),
@@ -464,7 +464,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("resolveRemotePol
         unenforceable,
       );
       assert.deepEqual(yield* resolve(undefined, true, false), unenforceable);
-      // `t3 policy check` on a draft leaves the installed policy's copy alone.
+      // `fox-app policy check` on a draft leaves the installed policy's copy alone.
       const draft: ManagedPolicyDocument = { ...strict, limits: { telemetry: true } };
       assert.deepEqual(yield* resolve(yield* sign(admin, draft), false, true, false), draft);
       for (const body of unusable) {

@@ -1225,7 +1225,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
-    title: msg("t3 command"),
+    title: msg("fox-app command"),
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
@@ -1527,7 +1527,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests and issues in T3 Code"),
+    title: msg("Open pull requests and issues in Fox"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit issue links ${SOURCE_CONTROL_HOST_LABELS} linear jira browser external click default pull request view panel`,

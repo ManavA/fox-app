@@ -15,7 +15,7 @@ describe("browserSignInReachesFox", () => {
   it.each([
     ["clerk.t3.codes", false],
     ["clerk.example.com", true],
-  ])("asks for no browser sign-in from T3 Code's own Clerk: %s", (host, reaches) => {
+  ])("asks for no browser sign-in from Fox's own Clerk: %s", (host, reaches) => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa(`${host}$`)}`);
     expect(browserSignInReachesFox()).toBe(reaches);
   });

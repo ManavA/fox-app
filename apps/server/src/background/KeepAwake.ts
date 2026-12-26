@@ -352,7 +352,7 @@ export const layer = Layer.effectDiscard(
         // desktop login or a new polkit rule can allow it without a restart.
         if (yield* Ref.getAndSet(denialLogged, true)) return;
         return yield* Effect.logWarning(
-          "keep-awake is on, but this system does not let T3 Code block sleep without a password, so it can sleep while agents work. Add a polkit rule that allows org.freedesktop.login1.inhibit-block-sleep for this user, or turn off Keep awake while agents work. T3 Code checks again the next time agents start working.",
+          "keep-awake is on, but this system does not let Fox block sleep without a password, so it can sleep while agents work. Add a polkit rule that allows org.freedesktop.login1.inhibit-block-sleep for this user, or turn off Keep awake while agents work. Fox checks again the next time agents start working.",
         );
       }
       return yield* new KeepAwakeInhibitorExited({ exitCode: Number(exitCode), stderr: reason });

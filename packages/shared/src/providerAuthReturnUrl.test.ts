@@ -27,7 +27,7 @@ describe("provider auth return destinations", () => {
       "fox-app://app/settings/providers?instanceId=work",
     ],
     ["t3code-dev://app/welcome#agents:machine-id", "fox-app-dev://app/welcome#agents:machine-id"],
-  ])("sends the browser back to Fox, not to T3 Code, from %s", (page, link) => {
+  ])("sends the browser back to Fox, not to Fox, from %s", (page, link) => {
     expect(externalPageUrl(page)).toBe(link);
     expect(pageUrlFromAppLink(link)).toBe(page);
   });
