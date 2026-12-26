@@ -14,39 +14,46 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
+import { SettingsRow } from "./settingsLayout";
 
-export function FoxdbAgents({ environmentId }: { readonly environmentId: EnvironmentId }) {
+type AddOutcome = FoxAddToAgentsResult | { readonly error: string } | null;
+
+/** Adds foxdb for every agent. Null when this device may not change agents. */
+function useAddFoxdb(environmentId: EnvironmentId): (() => Promise<AddOutcome>) | null {
   const gt = useGT();
   const m = useMessages();
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const addToAgents = useAtomCommand(projectEnvironment.foxAddToAgents, { reportFailure: false });
+  if (!canManage) return null;
+  return async () => {
+    const result = await addToAgents({ environmentId, input: {} });
+    if (result._tag === "Success") return result.value;
+    if (isAtomCommandInterrupted(result)) return null;
+    return {
+      error: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Could not add foxdb.`,
+    };
+  };
+}
+
+/** The button that adds foxdb, and what came of it. */
+function useAddControl(add: (() => Promise<AddOutcome>) | null) {
+  const gt = useGT();
   const [adding, setAdding] = useState(false);
-  const [outcome, setOutcome] = useState<FoxAddToAgentsResult | { readonly error: string } | null>(
-    null,
-  );
-  const add = async () => {
+  const [outcome, setOutcome] = useState<AddOutcome>(null);
+  const run = async () => {
     setAdding(true);
     setOutcome(null);
-    const result = await addToAgents({ environmentId, input: {} });
+    setOutcome((await add?.()) ?? null);
     setAdding(false);
-    if (result._tag === "Success") setOutcome(result.value);
-    else if (!isAtomCommandInterrupted(result)) {
-      setOutcome({
-        error: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Could not add foxdb.`,
-      });
-    }
   };
-  return (
-    <div className="flex flex-col items-start gap-2 px-3 py-3 text-sm text-muted-foreground sm:px-4">
-      <FoxdbUpdateNotice environmentId={environmentId} />
-      {canManage ? (
-        <Button size="sm" variant="outline" disabled={adding} onClick={() => void add()}>
-          {gt`Add foxdb to every agent`}
-        </Button>
-      ) : (
-        <p>{gt`This device may not change agents, so it cannot add foxdb to them.`}</p>
-      )}
-      {outcome === null ? null : "error" in outcome ? (
+  return {
+    button: add && (
+      <Button size="sm" variant="outline" disabled={adding} onClick={() => void run()}>
+        {gt`Add foxdb to every agent`}
+      </Button>
+    ),
+    message:
+      outcome === null ? null : "error" in outcome ? (
         <p role="alert" className="text-destructive-foreground">
           {outcome.error}
         </p>
@@ -58,7 +65,36 @@ export function FoxdbAgents({ environmentId }: { readonly environmentId: Environ
               ? gt`Agents already have foxdb through the server ${{ name: outcome.name }}.`
               : gt`The server ${{ name: outcome.name }} already runs foxdb but is off. Turn it on in Settings → Tools.`}
         </p>
-      )}
+      ),
+  };
+}
+
+/** Stands in for foxdb among the MCP servers while no server runs it. */
+export function FoxdbServer({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  return <FoxdbServerRow add={useAddFoxdb(environmentId)} />;
+}
+
+export function FoxdbServerRow({ add }: { readonly add: (() => Promise<AddOutcome>) | null }) {
+  const gt = useGT();
+  const { button, message } = useAddControl(add);
+  return (
+    <SettingsRow
+      title="foxdb"
+      description={gt`Not added yet. It gives every agent Fox's index of your code, and its memories and handoffs.`}
+      status={message}
+      control={button}
+    />
+  );
+}
+
+export function FoxdbAgents({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { button, message } = useAddControl(useAddFoxdb(environmentId));
+  return (
+    <div className="flex flex-col items-start gap-2 px-3 py-3 text-sm text-muted-foreground sm:px-4">
+      <FoxdbUpdateNotice environmentId={environmentId} />
+      {button ?? <p>{gt`This device may not change agents, so it cannot add foxdb to them.`}</p>}
+      {message}
       <p>
         {gt`To add dsh, open Settings → Providers → Local ACP command. Enter the command ${{ command: "dsh" }} and the arguments ${{ args: "--profile acp" }}.`}
       </p>

@@ -266,6 +266,7 @@ import {
 } from "./CommandPaletteProjectItems";
 import {
   CommandPaletteSubmitButton,
+  LocalFolderSummary,
   NewProjectPublishHostPicker,
   NewProjectSummary,
   RemoteRepositorySummary,
@@ -2759,7 +2760,10 @@ function OpenCommandPaletteDialog(props: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Repository name incomplete`,
+            title:
+              addProjectCloneFlow.source === "url"
+                ? gt`This is not a Git URL`
+                : gt`Repository name incomplete`,
             description: incompleteOwnerMessage,
           }),
         );
@@ -3799,6 +3803,13 @@ function OpenCommandPaletteDialog(props: {
           projectsRoot={newProjectsRoot}
           environmentLabel={newProjectEnvironmentLabel}
         />
+      ) : null}
+      {addProjectCloneFlow === null &&
+      canSubmitBrowsePath &&
+      workspaceFolder === null &&
+      browseAccessError === null &&
+      !isBrowsePending ? (
+        <LocalFolderSummary path={resolvedAddProjectPath} creates={willCreateProjectPath} />
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (
         <RemoteRepositorySummary

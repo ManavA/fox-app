@@ -1,5 +1,6 @@
 import type { ServerTelemetryStatus } from "@t3tools/contracts/server";
 import {
+  chosenTelemetryTier,
   isTelemetryTierBelow,
   CLIENT_LABS_SETTING_KEYS,
   isTelemetryTier,
@@ -33,8 +34,8 @@ import {
 /** This browser's saved choice. `null` until the settings load, and while they cannot be read. */
 function readLocalTelemetryChoice(): LocalTelemetryChoice {
   if (!getClientSettingsHydratedSnapshot()) return null;
-  const { telemetryTier, telemetryTierUpdatedAt } = getClientSettings();
-  return { tier: telemetryTier, updatedAt: telemetryTierUpdatedAt };
+  const settings = getClientSettings();
+  return { tier: chosenTelemetryTier(settings), updatedAt: settings.telemetryTierUpdatedAt };
 }
 
 function subscribeLocalTelemetryChoice(listener: () => void): () => void {

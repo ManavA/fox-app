@@ -119,6 +119,11 @@ describe("telemetryChangeStep", () => {
     expect(telemetryChangeStep("minimal", "minimal", [host("studio", "minimal")])).toBe("none");
     expect(telemetryChangeStep("minimal", "off", [])).toBe("review");
   });
+
+  it("reviews turning telemetry on at any level, so the user reads where the data goes", () => {
+    expect(telemetryChangeStep("full", "off", [])).toBe("review");
+    expect(telemetryChangeStep("full", null, [])).toBe("review");
+  });
 });
 
 describe("planTelemetrySync", () => {

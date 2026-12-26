@@ -84,5 +84,5 @@ it("opens a handoff directly from a stable project link", async () => {
     input: { projectId: project.projectId, view: "board", reference: "h:1a" },
   });
   await page.getByRole("button", { name: "Back to feed" }).click();
-  await expect.element(page.getByText("No handoffs found.")).toBeVisible();
+  await expect.element(page.getByText(/^No handoffs yet\./)).toBeVisible();
 });

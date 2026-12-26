@@ -17,7 +17,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { sendingTelemetryTier } from "@t3tools/contracts/server";
-import type { ServerSettings as Settings } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ServerSettings as Settings,
+} from "@t3tools/contracts/settings";
 
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -58,7 +61,7 @@ const sentBy = <E>(
   program: (
     analytics: AnalyticsService.AnalyticsService["Service"],
   ) => Effect.Effect<void, E, never>,
-  { env = {}, policy, settings = {}, statuses = [204], holdFirstSend }: Harness = {},
+  { env = {}, policy, settings, statuses = [204], holdFirstSend }: Harness = {},
 ) =>
   Effect.gen(function* () {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
@@ -89,7 +92,7 @@ const sentBy = <E>(
               Layer.succeed(HostProcess.Architecture, "arm64"),
               Layer.succeed(HttpClient.HttpClient, client),
               ManagedPolicy.layerTest(policy),
-              ServerSettings.layerTest(settings),
+              ServerSettings.layerTest({ telemetryTier: "minimal", ...settings }),
             ),
           ),
         ),
@@ -119,6 +122,20 @@ const TURN = {
 };
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService", (it) => {
+  it.effect("sends nothing until someone turns telemetry on", () =>
+    Effect.gen(function* () {
+      const batches = yield* sentBy(
+        (analytics) =>
+          Effect.gen(function* () {
+            assert.isFalse(yield* analytics.record("provider.turn.completed", TURN));
+            yield* analytics.flush;
+          }),
+        { settings: { telemetryTier: DEFAULT_SERVER_SETTINGS.telemetryTier } },
+      );
+      assert.deepEqual(batches, []);
+    }),
+  );
+
   it.effect("Minimal keeps only the listed fields and sends them in batches of one tier", () =>
     Effect.gen(function* () {
       const batches = yield* sentBy((analytics) =>

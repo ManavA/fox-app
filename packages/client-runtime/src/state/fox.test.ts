@@ -6,6 +6,7 @@ import {
   foxCheckoutThreads,
   foxRadarPrompt,
   foxTestEvidence,
+  foxTestRecheckMs,
   foxTestRunState,
   foxVerdictReason,
 } from "./fox.ts";
@@ -230,4 +231,16 @@ it("waits for new evidence after a test run was asked for", () => {
   expect(state({ answeredAt: 200 })).toBe("no-evidence");
   const later = { tests: { ...ready.tests, at: "2026-01-01T00:05:00Z" } };
   expect(state({ evidence: foxTestEvidence(later), runningTerminalIds: ["one"] })).toBe("idle");
+});
+
+it("asks again for a while after a test run the terminal never reported", () => {
+  const request = { evidence: "none", sentAt: 100_000, terminalId: "one" };
+  const recheck = (change: Partial<Parameters<typeof foxTestRecheckMs>[0]>) =>
+    foxTestRecheckMs({ request, state: "waiting", now: 100_000, isPending: false, ...change });
+  expect(recheck({})).toBe(5_000);
+  expect(recheck({ state: "no-evidence", now: 110_000 })).toBe(15_000);
+  expect(recheck({ state: "no-evidence", now: 161_000 })).toBeNull();
+  expect(recheck({ isPending: true })).toBeNull();
+  expect(recheck({ state: "running" })).toBeNull();
+  expect(recheck({ state: "idle", request: null })).toBeNull();
 });

@@ -434,7 +434,8 @@ export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination
 export const TelemetryTier = Schema.Literals(["off", "minimal", "full"]);
 export type TelemetryTier = typeof TelemetryTier.Type;
 export const isTelemetryTier = Schema.is(TelemetryTier);
-export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "minimal";
+/** Fox sends nothing until someone turns it on. Upstream T3 Code defaults to `minimal`. */
+export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "off";
 
 const TELEMETRY_TIER_RANK = { off: 0, minimal: 1, full: 2 } as const satisfies Record<
   TelemetryTier,
@@ -460,6 +461,15 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
   ),
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_TELEMETRY_TIER)),
 );
+
+/**
+ * The saved tier, or `off` when it has no time. Only a person's choice has one, so a tier without
+ * it is an old default that was saved.
+ */
+export const chosenTelemetryTier = (saved: {
+  readonly telemetryTier: TelemetryTier;
+  readonly telemetryTierUpdatedAt?: string | undefined;
+}): TelemetryTier => (saved.telemetryTierUpdatedAt === undefined ? "off" : saved.telemetryTier);
 
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(

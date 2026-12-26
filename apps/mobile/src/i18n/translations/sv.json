@@ -3812,6 +3812,7 @@
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
+  "58e63e622cf8ff1c": "Ange en Git-URL, till exempel https://github.com/owner/repository.git.",
   "ea08b989910e23f7": "Ange hela namnet ägare/repo.",
   "b4fec19564e34b1e": "Leverantörens status är inte tillgänglig. Öppna inställningarna för versionshantering och sök igen.",
   "0511908e0194c518": [["provider"], " är inte autentiserad. Öppna inställningarna för versionshantering för hjälp med konfigurationen."],

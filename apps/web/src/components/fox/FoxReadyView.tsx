@@ -2,6 +2,7 @@ import {
   foxCallersPrompt,
   foxVerdictReason,
   foxTestEvidence,
+  foxTestRecheckMs,
   foxTestRunState,
 } from "@t3tools/client-runtime/state/fox";
 import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -278,6 +279,15 @@ function TestsSection({
     wasRunning.current = isRunning;
   }, [isRunning, visible, refresh]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a short run can end before the terminal reports its process, so nothing else asks for its evidence
+  useEffect(() => {
+    if (!visible) return;
+    const wait = foxTestRecheckMs({ request, state: runState, now: Date.now(), isPending });
+    if (wait === null) return;
+    const timer = setTimeout(refresh, wait);
+    return () => clearTimeout(timer);
+  }, [visible, request, runState, isPending, refresh]);
+
   const run = async () => {
     const { setTestRequest } = useFoxPanelStore.getState();
     const sent = { evidence, sentAt: Date.now() };
@@ -338,7 +348,7 @@ function TestsSection({
             ? gt`The tests are running in the terminal.`
             : runState === "waiting"
               ? gt`Sent to the terminal. Fox shows the result here when the run leaves one.`
-              : gt`No result for this exact code arrived. Look at the terminal, then run them again.`}
+              : gt`No result for this exact code yet. The terminal says why. When files changed during the run, the tests wrote files that Git does not ignore, such as ${{ folder: "__pycache__" }}: add them to ${{ file: ".gitignore" }}, then run the tests again.`}
         </p>
       )}
     </FoxSection>

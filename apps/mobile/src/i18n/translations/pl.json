@@ -4105,6 +4105,7 @@
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
+  "58e63e622cf8ff1c": "Wpisz adres URL Git, na przykład https://github.com/owner/repository.git.",
   "ea08b989910e23f7": "Podaj pełną nazwę właściciel/repozytorium.",
   "b4fec19564e34b1e": "Status dostawcy niedostępny. Otwórz ustawienia kontroli wersji i przeskanuj ponownie.",
   "0511908e0194c518": [["provider"], " nie jest uwierzytelniony. Otwórz ustawienia kontroli wersji, aby zobaczyć instrukcje konfiguracji."],

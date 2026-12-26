@@ -1678,6 +1678,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
   },
   {
+    id: "foxdb-diagnostics",
+    title: msg("FoxDB"),
+    to: "/settings/projects",
+    searchTerms: [msg("fox foxdb index indexed code graph memory handoffs diagnostics agents")],
+  },
+  {
     id: "project-repositories",
     title: msg("Repositories"),
     to: "/settings/projects",

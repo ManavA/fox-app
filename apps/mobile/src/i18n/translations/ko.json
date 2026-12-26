@@ -3762,6 +3762,7 @@
   "94bf1f38fc8b649e": [["host"], "이(가) 60초 안에 메시지를 확인하지 않았습니다."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
+  "58e63e622cf8ff1c": "https://github.com/owner/repository.git 같은 Git URL을 입력하세요.",
   "ea08b989910e23f7": "owner/repository 전체 이름을 입력하세요.",
   "b4fec19564e34b1e": "제공자 상태를 확인할 수 없습니다. 소스 제어 설정을 열고 다시 검색하세요.",
   "0511908e0194c518": [["provider"], " 인증이 되어 있지 않습니다. 설정 방법은 소스 제어 설정을 여세요."],

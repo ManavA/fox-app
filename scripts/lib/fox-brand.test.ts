@@ -10,6 +10,10 @@ it.each([
   ["Open T3 Code using the pairing URL.", "Open Fox using the pairing URL."],
   ["T3 Code's tools", "Fox's tools"],
   ["Ein anderer T3-Code-Server", "Ein anderer Fox-Server"],
+  [
+    "T3 Code sends data to T3 Tools, the makers of T3 Code.",
+    "Fox sends data to T3 Tools, the makers of T3 Code.",
+  ],
   ["T3 Code (Alpha)", "T3 Code (Alpha)"],
   ["/Applications/T3 Code.app", "/Applications/T3 Code.app"],
   ["T3 Code/0.200.0", "T3 Code/0.200.0"],

@@ -3808,6 +3808,7 @@
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
+  "58e63e622cf8ff1c": "Introduce una URL de Git, como https://github.com/owner/repository.git.",
   "ea08b989910e23f7": "Introduce el nombre completo propietario/repositorio.",
   "b4fec19564e34b1e": "El estado del proveedor no está disponible. Abre los ajustes de Control de versiones y vuelve a escanear.",
   "0511908e0194c518": [["provider"], " no está autenticado. Abre los ajustes de Control de versiones para ver cómo configurarlo."],

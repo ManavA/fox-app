@@ -230,6 +230,7 @@ import { useThreadChatGitStatus, useWorkspaceVisit } from "../hooks/useWorkspace
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
+import { closeRightPanel } from "../lib/closeRightPanel";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -920,10 +921,6 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
-  const insertFoxText = useStableCallback(
-    (text: string) => composerRef.current?.insertTextAtEnd(`\n${text}\n`) ?? false,
-  );
-
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
@@ -2552,6 +2549,16 @@ export default function ChatView(props: ChatViewProps) {
     terminalLabelsById: activeTerminalLabelsById,
   });
   const closeRightPanelSurfaceStable = closeRightPanelSurface;
+  const insertFoxText = useStableCallback((text: string) => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const inserted =
+      draft?.prompt.includes(text) === true ||
+      (composerRef.current?.insertTextAtEnd(`\n${text}\n`) ?? false);
+    // On a narrow window the panel covers the composer.
+    if (inserted && prefersPlanSidebarSheet)
+      closeRightPanel(routeThreadRef, activeRightPanelSurface);
+    return inserted;
+  });
   const persistThreadSettingsForNextTurn = async (input: {
     threadId: ThreadId;
     createdAt: string;

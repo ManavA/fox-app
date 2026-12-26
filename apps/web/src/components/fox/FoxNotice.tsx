@@ -108,6 +108,18 @@ export function FoxProblem(props: FoxProblemProps) {
           <FoxUnindexed {...props} />
         </FoxNotice>
       );
+    case "no-commit":
+      return (
+        <FoxNotice>
+          <p>{gt`This checkout has no commit yet. Fox compares your work with the last commit, so make a first commit, then refresh.`}</p>
+        </FoxNotice>
+      );
+    case "no-git":
+      return (
+        <FoxNotice>
+          <p>{gt`This folder is not a Git repository. Fox compares your work with the last commit, so it needs one. Run ${{ command: "git init" }} there and make a first commit, then refresh. Map, Code and Memory work without Git.`}</p>
+        </FoxNotice>
+      );
     case "not-found":
       return (
         <FoxNotice>

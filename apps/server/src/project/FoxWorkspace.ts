@@ -34,6 +34,13 @@ const COMMANDS = {
   mem: { ...light, answers: [0] },
 } as const satisfies Record<string, { readonly answers: ReadonlyArray<number> }>;
 
+/** What fox prints when it exits without an answer. */
+const FAILURES = [
+  [/no store yet|project not indexed|is a linked worktree; fox indexes /u, "unindexed"],
+  [/this checkout has no commit yet/u, "no-commit"],
+  [/not inside a Git checkout/u, "no-git"],
+] as const;
+
 export type FoxArguments = readonly [keyof typeof COMMANDS, ...ReadonlyArray<string>];
 
 /** A workspace, and where it sits in its Git checkout: fox prints paths from the checkout's top. */
@@ -203,13 +210,8 @@ const make = Effect.gen(function* () {
       if (output.code === 2) return yield* new FoxError({ reason: "too-old" });
       if (!answers.some((code) => code === output.code)) {
         yield* Effect.logWarning(`fox ${args[0]} failed`, { exitCode: output.code });
-        return yield* new FoxError({
-          reason: /no store yet|project not indexed|is a linked worktree; fox indexes /u.test(
-            output.stderr,
-          )
-            ? "unindexed"
-            : "failed",
-        });
+        const cause = FAILURES.find(([text]) => text.test(output.stderr));
+        return yield* new FoxError({ reason: cause?.[1] ?? "failed" });
       }
       return yield* parseJson(output.stdout).pipe(
         Effect.flatMap((json) => Schema.decodeUnknownEffect(schema)(camelCaseKeys(json))),

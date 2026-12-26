@@ -173,6 +173,7 @@ it("lists a project that has no threads by default", async () => {
 
   await expect.element(screen.getByRole("button", { name: "empty", exact: true })).toBeVisible();
   expect(screen.getByTestId("sidebar-project-folder").elements()).toHaveLength(1);
+  await expect.element(screen.getByRole("button", { name: "Start a thread" })).toBeVisible();
 });
 
 it("opens the add-project flow from the New project button", async () => {

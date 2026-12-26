@@ -3809,6 +3809,7 @@
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
+  "58e63e622cf8ff1c": "Enter a Git URL, such as https://github.com/owner/repository.git.",
   "ea08b989910e23f7": "Enter the full owner/repository name.",
   "b4fec19564e34b1e": "Provider status unavailable. Open Source Control settings and rescan.",
   "0511908e0194c518": [["provider"], " is not authenticated. Open Source Control settings for setup guidance."],

@@ -36,14 +36,20 @@ export const TIER_LABELS = {
 };
 
 export const TIER_DESCRIPTIONS = {
-  off: msg("Sends no usage data, error reports or diagnostics."),
-  minimal: msg("Sends basic usage data, such as the providers and models you use."),
-  full: msg("Also sends error reports, performance data and custom model names."),
+  off: msg(
+    "Sends no usage data, error reports or diagnostics. The other levels send data to T3 Tools, the makers of T3 Code.",
+  ),
+  minimal: msg(
+    "Sends basic usage data, such as the providers and models you use, to T3 Tools, the makers of T3 Code.",
+  ),
+  full: msg(
+    "Also sends error reports, performance data and custom model names to T3 Tools, the makers of T3 Code.",
+  ),
 } satisfies Record<TelemetryTier, string>;
 
 /** Shown before telemetry is turned off. */
 export const OFF_CONFIRMATION = msg(
-  "T3 Code is open source. Telemetry tells us how many people use it and which providers and models they use.",
+  "Telemetry tells T3 Tools, the makers of T3 Code, how many people use the app and which providers and models they use.",
 );
 
 /** A telemetry choice and when the user made it. A default nobody chose has no time. */
@@ -230,9 +236,8 @@ export function planTelemetryChange(
 
 /**
  * What choosing `tier` needs, also when this device already has it: a host can still differ.
- * Off asks once when it stops anything. Full applies at once to this device and its targets,
- * and asks first when a target is Off. Minimal asks with the hosts listed when it sends more
- * from this device or from any host. A plain reduction applies at once.
+ * Anything that sends more asks first, and says where the data goes, except Full from a device that
+ * already sends to hosts that are not Off. Off asks once. A plain reduction applies at once.
  */
 export function telemetryChangeStep(
   tier: TelemetryTier,
@@ -248,6 +253,7 @@ export function telemetryChangeStep(
     const targets = fullTelemetryTargets(hosts);
     // A computer the user turned off is never turned on without a question.
     if (targets.some((host) => host.choice?.tier === "off")) return "review";
+    if (local === null || local === "off") return "review";
     return changes || targets.length > 0 ? "apply" : "none";
   }
   const raisesLocal = local === null || isTelemetryTierBelow(local, tier);

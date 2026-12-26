@@ -166,6 +166,26 @@ export function foxTestRunState(input: {
   return input.isPending || input.answeredAt <= request.sentAt ? "waiting" : "no-evidence";
 }
 
+const FIRST_RECHECK_MS = 5_000;
+const RECHECK_MS = 15_000;
+const RECHECKS_END_MS = 60_000;
+
+/**
+ * When to ask fox again after a run was sent, or null. A short run can end between two of the
+ * terminal's process polls, so the terminal alone does not say when there is new evidence.
+ */
+export function foxTestRecheckMs(input: {
+  readonly request: FoxTestRequest | null;
+  readonly state: ReturnType<typeof foxTestRunState>;
+  readonly now: number;
+  readonly isPending: boolean;
+}): number | null {
+  const { request, state } = input;
+  if (request === null || input.isPending || state === "idle" || state === "running") return null;
+  if (input.now - request.sentAt > RECHECKS_END_MS) return null;
+  return state === "waiting" ? FIRST_RECHECK_MS : RECHECK_MS;
+}
+
 const place = (row: {
   readonly path: string;
   readonly file: string | null;

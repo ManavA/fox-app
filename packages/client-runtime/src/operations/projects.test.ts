@@ -14,12 +14,28 @@ import {
   getCloneDirectoryName,
   getCloneDirectoryPath,
   type KnownSourceControlHosts,
+  githubIncompleteOwnerRepositoryMessage,
   normalizePastedCloneUrl,
   resolveAddProjectEnvironment,
 } from "./projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
 
 describe("add project shared logic", () => {
+  it("refuses text that Git cannot clone, and takes every form it can", () => {
+    const message = (input: string) => githubIncompleteOwnerRepositoryMessage("url", input);
+    expect(message("not a url")).toMatch(/Git URL/);
+    for (const input of [
+      "https://example.com/owner/repo.git",
+      "git@example.com:repo",
+      "host:repo",
+      "../repo",
+      "C:\\repo",
+      "owner/repo",
+    ]) {
+      expect(message(input)).toBeNull();
+    }
+  });
+
   it("routes owner/repository shorthand to GitHub over HTTPS", () => {
     expect(normalizePastedCloneUrl("imputnet/helium")).toBe(
       "https://github.com/imputnet/helium.git",
