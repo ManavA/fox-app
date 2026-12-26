@@ -78,11 +78,14 @@ export function ComputerControlSettingsPanel() {
   const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState<ComputerControlStatus | null>(null);
   const ask =
     environmentId && canChange
       ? () => {
           setAsking(true);
-          void turnOn({ environmentId, input: {} }).finally(() => setAsking(false));
+          void turnOn({ environmentId, input: {} })
+            .then((result) => setAnswer(result._tag === "Success" ? result.value : null))
+            .finally(() => setAsking(false));
         }
       : null;
 
@@ -94,11 +97,7 @@ export function ComputerControlSettingsPanel() {
           serverScoped
           settingKeys={["enableComputerControl"]}
           description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Applies when an agent session next starts.`}
-          status={
-            asking ? (
-              <span role="status">{gt`Answer the question in the desktop app on that computer.`}</span>
-            ) : null
-          }
+          status={<ComputerControlAnswer asking={asking} answer={answer} />}
           control={
             <ScopedSwitch
               settingKeys={["enableComputerControl"]}
@@ -116,6 +115,26 @@ export function ComputerControlSettingsPanel() {
         <ComputerControlState environmentId={environmentId} onApprove={asking ? null : ask} />
       ) : null}
     </SettingsPageContainer>
+  );
+}
+
+/** What happens after the switch is pressed: the question, or why it stays off. */
+export function ComputerControlAnswer({
+  asking,
+  answer,
+}: {
+  asking: boolean;
+  answer: ComputerControlStatus | null;
+}) {
+  const gt = useGT();
+  if (asking) {
+    return (
+      <span role="status">{gt`Answer the question in the desktop app on that computer.`}</span>
+    );
+  }
+  if (answer?.availability !== "no-desktop-app") return null;
+  return (
+    <span role="status">{gt`Computer control needs the desktop app running on the computer that agents control.`}</span>
   );
 }
 

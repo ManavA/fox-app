@@ -2,7 +2,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComputerControlStatus } from "@t3tools/contracts/computerControl";
 import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
-import { ComputerControlStatusSections } from "./ComputerControlSettings";
+import { ComputerControlAnswer, ComputerControlStatusSections } from "./ComputerControlSettings";
 
 const ready: ComputerControlStatus = {
   availability: "ready",
@@ -88,6 +88,15 @@ it("says why it is unavailable without the desktop app", async () => {
   );
   await expect.element(screen.getByText("Not available on this environment")).toBeVisible();
   await expect.element(screen.getByText(/needs the desktop app running/)).toBeVisible();
+});
+
+it("says why the switch stays off without the desktop app", async () => {
+  await using screen = await render(
+    <ComputerControlAnswer asking={false} answer={{ ...ready, availability: "no-desktop-app" }} />,
+  );
+  await expect.element(screen.getByText(/needs the desktop app running/)).toBeVisible();
+  await using on = await render(<ComputerControlAnswer asking={false} answer={ready} />);
+  expect(on.container.textContent).toBe("");
 });
 
 it("does not let a read-only connection open system pages", async () => {
