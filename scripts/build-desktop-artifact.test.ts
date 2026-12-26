@@ -456,14 +456,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(config.appId, "com.foxapp.desktop");
       assert.equal(config.productName, "Fox");
       assert.isNull(config.publish);
-      // Only a Mac has iconutil, codesign and a compiler for macOS modules.
+      // Only a Mac has codesign and a compiler for macOS modules.
       assert.isFalse(config.npmRebuild);
       assert.include(config.files as string[], "!**/node_modules/node-pty/build/**/*");
-      assert.nestedPropertyVal(config, "mac.icon", "icon.png");
+      assert.nestedPropertyVal(config, "mac.icon", "icon.icns");
+      assert.nestedPropertyVal(config, "mac.extendInfo.CFBundleIconName", "AppIcon");
+      assert.deepInclude(config.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/Assets.car",
+        to: "Assets.car",
+      });
       assert.nestedPropertyVal(config, "electronFuses.resetAdHocDarwinSignature", false);
       const onMac = yield* fox("darwin");
       assert.notProperty(onMac, "npmRebuild");
-      assert.nestedPropertyVal(onMac, "mac.icon", "icon.icns");
       assert.nestedPropertyVal(onMac, "electronFuses.resetAdHocDarwinSignature", true);
     }).pipe(
       Effect.provide(

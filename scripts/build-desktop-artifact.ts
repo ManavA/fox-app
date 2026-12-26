@@ -132,6 +132,8 @@ export const readWorkspaceConfig = Effect.fn("readWorkspaceConfig")(function* ()
 
 interface DesktopBuildIconAssets {
   readonly macIconPng: string;
+  /** Holds the compiled macOS icon. */
+  readonly macIconDir: string;
   readonly linuxIconPng: string;
   readonly windowsIconIco: string;
 }
@@ -1179,7 +1181,12 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
   "hyprland-capture/t3-hyprland-snap-shot",
   "browser-secret/t3-browser-secret",
 ] as const;
-export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
+export const MAC_ICON_RESOURCE = {
+  from: "apps/desktop/prod-resources/Assets.car",
+  to: "Assets.car",
+};
+
+const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
 ] as const;
 
@@ -2748,73 +2755,25 @@ export const stageFoxdb = Effect.fn("stageFoxdb")(function* (input: {
   }
 });
 
-const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
-  sourcePng: string,
-  targetIcns: string,
-  tmpRoot: string,
-  path: Path.Path,
-  verbose: boolean,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const iconsetDir = path.join(tmpRoot, "icon.iconset");
-  yield* fs.makeDirectory(iconsetDir, { recursive: true });
-
-  const iconSizes = [16, 32, 128, 256, 512] as const;
-  for (const size of iconSizes) {
-    yield* runCommand(
-      ChildProcess.make(
-        {},
-      )`sips -z ${size} ${size} ${sourcePng} --out ${path.join(iconsetDir, `icon_${size}x${size}.png`)}`,
-      { label: `sips icon ${size}x${size}`, verbose },
-    );
-
-    const retinaSize = size * 2;
-    yield* runCommand(
-      ChildProcess.make(
-        {},
-      )`sips -z ${retinaSize} ${retinaSize} ${sourcePng} --out ${path.join(iconsetDir, `icon_${size}x${size}@2x.png`)}`,
-      { label: `sips icon ${size}x${size}@2x`, verbose },
-    );
-  }
-
-  yield* runCommand(ChildProcess.make({})`iconutil -c icns ${iconsetDir} -o ${targetIcns}`, {
-    label: "iconutil icns",
-    verbose,
-  });
-});
-
+// Only Xcode compiles the Icon Composer file, so its results are kept next to it:
+// `xcrun actool AppIcon.icon --compile . --app-icon AppIcon --platform macosx
+// --minimum-deployment-target 14.0 --output-partial-info-plist /dev/null`
 const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function* (
   stageResourcesDir: string,
-  sourcePng: string,
-  verbose: boolean,
+  icons: Pick<DesktopBuildIconAssets, "macIconPng" | "macIconDir">,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (!(yield* fs.exists(sourcePng))) {
-    return yield* new DesktopIconSourceMissingError({
-      platform: "mac",
-      sourcePath: sourcePng,
-    });
+  for (const [source, name] of [
+    [icons.macIconPng, "icon.png"],
+    [path.join(icons.macIconDir, "AppIcon.icns"), "icon.icns"],
+    [path.join(icons.macIconDir, "Assets.car"), "Assets.car"],
+  ] as const) {
+    if (!(yield* fs.exists(source))) {
+      return yield* new DesktopIconSourceMissingError({ platform: "mac", sourcePath: source });
+    }
+    yield* fs.copyFile(source, path.join(stageResourcesDir, name));
   }
-
-  const iconPngPath = path.join(stageResourcesDir, "icon.png");
-  if ((yield* HostProcess.Platform) !== "darwin") {
-    yield* fs.copyFile(sourcePng, iconPngPath);
-    return;
-  }
-
-  const tmpRoot = yield* fs.makeTempDirectoryScoped({
-    prefix: "t3code-icon-build-",
-  });
-
-  const iconIcnsPath = path.join(stageResourcesDir, "icon.icns");
-
-  yield* runCommand(ChildProcess.make({})`sips -z 512 512 ${sourcePng} --out ${iconPngPath}`, {
-    label: "sips mac icon",
-    verbose,
-  });
-
-  yield* generateMacIconSet(sourcePng, iconIcnsPath, tmpRoot, path, verbose);
 });
 
 export const stageDesktopDmgBackground = Effect.fn("stageDesktopDmgBackground")(function* (
@@ -3021,6 +2980,7 @@ export function resolveDesktopWebAssetBrand(version: string): WebAssetBrand {
 
 const DESKTOP_BUILD_ICON_ASSETS: DesktopBuildIconAssets = {
   macIconPng: "assets/fox/icon.png",
+  macIconDir: "assets/fox/macos",
   linuxIconPng: "assets/fox/icon.png",
   windowsIconIco: "assets/fox/favicon.ico",
 };
@@ -3117,7 +3077,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "win" ? [] : COMPUTER_CONTROL_EXTRA_RESOURCES),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
-      ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac" ? [...MAC_APPLE_SPEECH_EXTRA_RESOURCES, MAC_ICON_RESOURCE] : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3144,10 +3104,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (!onMacHost) buildConfig.npmRebuild = false;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
-      // electron-builder converts the PNG itself where iconutil is missing.
-      icon: onMacHost ? "icon.icns" : "icon.png",
+      icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
+        // From macOS 26 an icon that is not in Assets.car gets a light plate behind it.
+        CFBundleIconName: "AppIcon",
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
@@ -3323,7 +3284,7 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
   verbose: boolean,
 ) {
   if (platform === "mac") {
-    yield* stageMacIcons(stageResourcesDir, iconAssets.macIconPng, verbose);
+    yield* stageMacIcons(stageResourcesDir, iconAssets);
     return;
   }
 
@@ -4316,6 +4277,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     stageResourcesDir,
     {
       macIconPng: path.join(repoRoot, iconAssets.macIconPng),
+      macIconDir: path.join(repoRoot, iconAssets.macIconDir),
       linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
       windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
     },
