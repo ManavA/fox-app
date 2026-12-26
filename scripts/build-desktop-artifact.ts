@@ -65,8 +65,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.t3tools.t3code";
-const FOX_LINUX_APP_ID = "com.foxapp.desktop";
-const FOX_LINUX_PACKAGE_NAME = "fox-desktop";
+const FOX_APP_ID = "com.foxapp.desktop";
+const FOX_PACKAGE_NAME = "fox-desktop";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -182,7 +182,8 @@ const PLATFORM_CONFIG: Record<typeof BuildPlatform.Type, PlatformConfig> = {
 
 interface BuildCliInput {
   readonly platform: Option.Option<typeof BuildPlatform.Type>;
-  readonly foxLinux?: boolean;
+  readonly fox?: boolean;
+  readonly foxdbDir?: Option.Option<string>;
   readonly target: Option.Option<string>;
   readonly arch: Option.Option<typeof BuildArch.Type>;
   readonly buildVersion: Option.Option<string>;
@@ -979,7 +980,8 @@ const resolvePythonForNodeGyp = Effect.fn("resolvePythonForNodeGyp")(function* (
 });
 
 interface ResolvedBuildOptions {
-  readonly foxLinux: boolean;
+  readonly fox: boolean;
+  readonly foxdbDir: string | undefined;
   readonly platform: typeof BuildPlatform.Type;
   readonly target: string;
   readonly arch: typeof BuildArch.Type;
@@ -1031,6 +1033,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/{resources,prod-resources}/foxdb",
+  "!apps/desktop/{resources,prod-resources}/foxdb/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1043,6 +1047,8 @@ export const MAC_FILE_EXCLUSIONS = [
   "!**/node_modules/node-pty/prebuilds/win32-*/**/*",
   "!**/node_modules/node-pty/third_party/conpty/**/*",
 ] as const;
+// node-pty loads its own build before a prebuild, and off a Mac that build is for the host.
+const HOST_BUILT_FILE_EXCLUSIONS = ["!**/node_modules/node-pty/build/**/*"] as const;
 // Linux builds node-pty from source; its prebuilds target other platforms.
 export const LINUX_FILE_EXCLUSIONS = [
   ...MAC_FILE_EXCLUSIONS,
@@ -1140,6 +1146,9 @@ export const DESKTOP_EXTRA_RESOURCES = [
     from: "apps/desktop/prod-resources/resource-monitor",
     to: "resource-monitor",
   },
+] as const;
+export const FOXDB_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/foxdb", to: "foxdb" },
 ] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
@@ -1890,12 +1899,16 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
           ),
         ));
 
+  const foxdbDir = Option.getOrUndefined(
+    yield* Config.String("T3CODE_DESKTOP_FOXDB_DIR").pipe(Config.option),
+  );
   const wslRuntime =
     Option.getOrUndefined(input.wslRuntime) ?? Option.getOrUndefined(env.wslRuntime);
 
   return {
     platform,
-    foxLinux: platform === "linux" && input.foxLinux === true,
+    fox: platform !== "win" && input.fox === true,
+    foxdbDir: Option.getOrUndefined(input.foxdbDir ?? Option.none()) ?? foxdbDir,
     target,
     arch,
     version,
@@ -2626,6 +2639,17 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
 }) {
   if (input.platform !== "mac") return;
   const path = yield* Path.Path;
+  const output = path.join(input.stageResourcesDir, "apple-speech", "t3-apple-speech");
+  if ((yield* HostProcess.Platform) !== "darwin") {
+    // Swift needs a Mac; scripts/fox-mac/build.sh compiles the helper there first.
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.makeDirectory(path.dirname(output), { recursive: true });
+    yield* fs.copyFile(
+      path.join(input.repoRoot, "native/apple-speech/build", input.arch, "t3-apple-speech"),
+      output,
+    );
+    return;
+  }
   yield* runCommand(
     ChildProcess.make(
       "node",
@@ -2634,12 +2658,77 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
         "--arch",
         input.arch,
         "--output",
-        path.join(input.stageResourcesDir, "apple-speech", "t3-apple-speech"),
+        output,
       ],
       { cwd: input.repoRoot },
     ),
     { label: "build macOS Apple Speech helper", verbose: input.verbose },
   );
+});
+
+export class FoxdbStageError extends Schema.TaggedError<FoxdbStageError>()("FoxdbStageError", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return `Every Fox build ships foxdb: ${this.reason} Name the folder with fox, foxd, LICENSE and skill/SKILL.md in --foxdb-dir or T3CODE_DESKTOP_FOXDB_DIR.`;
+  }
+}
+
+/** Platform and architecture of a thin executable, from its ELF or Mach-O header. */
+export function readExecutableTarget(header: Uint8Array): string | undefined {
+  if (header.length < 20) return undefined;
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  if (view.getUint32(0) === 0x7f454c46) {
+    const machine = view.getUint16(18, true);
+    return machine === 0x3e ? "linux/x64" : machine === 0xb7 ? "linux/arm64" : undefined;
+  }
+  if (view.getUint32(0, true) === 0xfeedfacf) {
+    const cpu = view.getUint32(4, true);
+    return cpu === 0x01000007 ? "mac/x64" : cpu === 0x0100000c ? "mac/arm64" : undefined;
+  }
+  return undefined;
+}
+
+export const stageFoxdb = Effect.fn("stageFoxdb")(function* (input: {
+  readonly foxdbDir: string | undefined;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { foxdbDir } = input;
+  if (foxdbDir === undefined) return yield* new FoxdbStageError({ reason: "no folder was given." });
+  for (const file of ["fox", "foxd", "LICENSE", "skill/SKILL.md"]) {
+    if (!(yield* fs.exists(path.join(foxdbDir, file)))) {
+      return yield* new FoxdbStageError({ reason: `${file} is missing from ${foxdbDir}.` });
+    }
+  }
+  const target = `${input.platform}/${input.arch}`;
+  const host = `${detectHostBuildPlatform(yield* HostProcess.Platform)}/${yield* HostProcess.Architecture}`;
+  const destination = path.join(input.stageResourcesDir, "foxdb");
+  yield* fs.makeDirectory(path.join(destination, "skill"), { recursive: true });
+  for (const name of ["fox", "foxd"]) {
+    const source = path.join(foxdbDir, name);
+    const found = readExecutableTarget(yield* fs.readFile(source));
+    if (found !== target) {
+      return yield* new FoxdbStageError({
+        reason: `${source} is for ${found ?? "an unknown platform"}, not ${target}.`,
+      });
+    }
+    if (host === target) {
+      yield* runCommand(ChildProcess.make(source, ["--version"]), {
+        label: `${name} --version`,
+        verbose: input.verbose,
+      });
+    }
+    yield* fs.copyFile(source, path.join(destination, name));
+    yield* fs.chmod(path.join(destination, name), 0o755);
+  }
+  for (const file of ["LICENSE", "skill/SKILL.md"]) {
+    yield* fs.copyFile(path.join(foxdbDir, file), path.join(destination, file));
+  }
 });
 
 const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
@@ -2691,11 +2780,16 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
     });
   }
 
+  const iconPngPath = path.join(stageResourcesDir, "icon.png");
+  if ((yield* HostProcess.Platform) !== "darwin") {
+    yield* fs.copyFile(sourcePng, iconPngPath);
+    return;
+  }
+
   const tmpRoot = yield* fs.makeTempDirectoryScoped({
     prefix: "t3code-icon-build-",
   });
 
-  const iconPngPath = path.join(stageResourcesDir, "icon.png");
   const iconIcnsPath = path.join(stageResourcesDir, "icon.icns");
 
   yield* runCommand(ChildProcess.make({})`sips -z 512 512 ${sourcePng} --out ${iconPngPath}`, {
@@ -2951,17 +3045,17 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
   officeUnpack: readonly string[] = [],
-  foxLinux = false,
+  fox = false,
 ) {
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
   const updateChannel = resolveDesktopUpdateChannel(version);
-  const artifactPrefix = foxLinux ? "Fox" : "T3-Code";
+  const onMacHost = (yield* HostProcess.Platform) === "darwin";
+  const artifactPrefix = fox ? "Fox" : "T3-Code";
   const buildConfig: Record<string, unknown> = {
     afterPack: path.join(repoRoot, "scripts/prepare-server-compile-cache.cjs"),
-    appId: foxLinux ? FOX_LINUX_APP_ID : DESKTOP_APP_ID,
-    productName:
-      foxLinux && updateChannel === "latest" ? "Fox" : resolveDesktopProductName(version),
+    appId: fox ? FOX_APP_ID : DESKTOP_APP_ID,
+    productName: fox && updateChannel === "latest" ? "Fox" : resolveDesktopProductName(version),
     artifactName: artifactPrefix + "-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
@@ -2969,12 +3063,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     electronFuses: {
       enableNodeCliInspectArguments: false,
       // Nothing signs an unsigned macOS build after the flip, which voids its ad hoc signature.
-      resetAdHocDarwinSignature: platform === "mac" && !signed,
+      // Other hosts have no codesign; scripts/fox-mac/sign.sh signs their bundle on a Mac.
+      resetAdHocDarwinSignature: platform === "mac" && !signed && onMacHost,
     },
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
       ...(platform === "mac"
-        ? resolveMacFileExclusions(arch)
+        ? [...resolveMacFileExclusions(arch), ...(onMacHost ? [] : HOST_BUILT_FILE_EXCLUSIONS)]
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
           : []),
@@ -2996,8 +3091,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(foxLinux
-        ? ["LICENSE", "NOTICE"].map((file) => ({ from: path.join(repoRoot, file), to: file }))
+      ...(fox
+        ? [
+            ...["LICENSE", "NOTICE"].map((file) => ({ from: path.join(repoRoot, file), to: file })),
+            ...FOXDB_EXTRA_RESOURCES,
+          ]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
@@ -3009,7 +3107,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = foxLinux ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
+    const publishConfig = fox ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
@@ -3024,9 +3122,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "mac") {
     buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
+    // Another host cannot compile for macOS; the packages ship Darwin prebuilds.
+    if (!onMacHost) buildConfig.npmRebuild = false;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
-      icon: "icon.icns",
+      // electron-builder converts the PNG itself where iconutil is missing.
+      icon: onMacHost ? "icon.icns" : "icon.png",
       category: "public.app-category.developer-tools",
       extendInfo: {
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
@@ -3105,11 +3206,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: foxLinux ? FOX_LINUX_PACKAGE_NAME : "t3code",
+      executableName: fox ? FOX_PACKAGE_NAME : "t3code",
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: foxLinux ? "Fox" : "T3 Tools <hello@t3.codes>",
+      maintainer: fox ? "Fox" : "T3 Tools <hello@t3.codes>",
       protocols: [
         {
           name: "Fox",
@@ -3132,13 +3233,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             : artifactPrefix + "-${arch}.${ext}",
       };
     }
-    const metainfoId = foxLinux ? FOX_LINUX_APP_ID : DESKTOP_APP_ID;
+    const metainfoId = fox ? FOX_APP_ID : DESKTOP_APP_ID;
     const metainfo = path.join(
       repoRoot,
-      foxLinux ? "packaging/fox-linux" : "apps/desktop/resources/linux",
+      fox ? "packaging/fox-linux" : "apps/desktop/resources/linux",
       `${metainfoId}.metainfo.xml`,
     );
-    const packageName = foxLinux ? FOX_LINUX_PACKAGE_NAME : "t3code";
+    const packageName = fox ? FOX_PACKAGE_NAME : "t3code";
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
@@ -4175,6 +4276,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
 
+  if (options.fox) {
+    yield* stageFoxdb({
+      foxdbDir: options.foxdbDir,
+      stageResourcesDir,
+      platform: options.platform,
+      arch: options.arch,
+      verbose: options.verbose,
+    });
+  }
+
   yield* assertPlatformBuildResources(
     options.platform,
     stageResourcesDir,
@@ -4248,7 +4359,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
   const stagePackageJson: StagePackageJson = {
-    name: options.foxLinux ? FOX_LINUX_PACKAGE_NAME : "t3code",
+    name: options.fox ? FOX_PACKAGE_NAME : "t3code",
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -4260,7 +4371,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       "Fox is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
     homepage: "https://t3.codes",
-    author: options.foxLinux ? "Fox" : "T3 Tools",
+    author: options.fox ? "Fox" : "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -4278,7 +4389,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
       options.platform === "mac" ? yield* macOfficeUnpackPatterns(repoRoot, stageAppDir) : [],
-      options.foxLinux,
+      options.fox,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4538,8 +4649,14 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.withDescription("Build platform (env: T3CODE_DESKTOP_PLATFORM)."),
     Flag.optional,
   ),
-  foxLinux: Flag.Boolean("fox-linux").pipe(
-    Flag.withDescription("Use Fox branding and packaging metadata for Linux."),
+  fox: Flag.Boolean("fox").pipe(
+    Flag.withDescription("Use the Fox name, app id and packaging metadata (macOS and Linux)."),
+  ),
+  foxdbDir: Flag.String("foxdb-dir").pipe(
+    Flag.withDescription(
+      "Folder with the fox, foxd, LICENSE and skill/SKILL.md that a Fox build packages (env: T3CODE_DESKTOP_FOXDB_DIR).",
+    ),
+    Flag.optional,
   ),
   target: Flag.String("target").pipe(
     Flag.withDescription(

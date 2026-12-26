@@ -39,6 +39,7 @@ import {
   verifyPackagedBundleIsSelfContained,
   WindowsPackagedPayloadValidationError,
   stageCursorSdkPlatformPackages,
+  stageFoxdb,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
   WINDOWS_SERVER_ASAR_IGNORE_GLOBS,
   WINDOWS_SERVER_ASAR_RESOURCE,
@@ -370,6 +371,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
         createBuildConfig(platform, target, "0.0.33", signed, false, undefined, undefined).pipe(
           Effect.map((config) => config.electronFuses),
+          Effect.provideService(HostProcess.Platform, "darwin"),
         );
 
       // The desktop app starts its server and the `t3` shim by running its own binary as Node.
@@ -416,13 +418,52 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.nestedPropertyVal(config, "linux.icon", "icons");
       assert.deepEqual((config.linux as { target: string[] }).target, ["AppImage", "deb"]);
       assert.isNull(config.publish);
-      assert.includeDeepMembers(
-        config.extraResources as Array<{ from: string; to: string }>,
-        ["LICENSE", "NOTICE"].map((file) => ({
+      assert.includeDeepMembers(config.extraResources as Array<{ from: string; to: string }>, [
+        ...["LICENSE", "NOTICE"].map((file) => ({
           from: NodePath.resolve(import.meta.dirname, "..", file),
           to: file,
         })),
-      );
+        { from: "apps/desktop/prod-resources/foxdb", to: "foxdb" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("packages Fox for macOS under its own id with no upstream update feed", () =>
+    Effect.gen(function* () {
+      const fox = (host: NodeJS.Platform) =>
+        createBuildConfig(
+          "mac",
+          "dir",
+          "0.0.37",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "arm64",
+          [],
+          true,
+        ).pipe(Effect.provideService(HostProcess.Platform, host));
+      const config = yield* fox("linux");
+
+      assert.equal(config.appId, "com.foxapp.desktop");
+      assert.equal(config.productName, "Fox");
+      assert.isNull(config.publish);
+      // Only a Mac has iconutil, codesign and a compiler for macOS modules.
+      assert.isFalse(config.npmRebuild);
+      assert.include(config.files as string[], "!**/node_modules/node-pty/build/**/*");
+      assert.nestedPropertyVal(config, "mac.icon", "icon.png");
+      assert.nestedPropertyVal(config, "electronFuses.resetAdHocDarwinSignature", false);
+      const onMac = yield* fox("darwin");
+      assert.notProperty(onMac, "npmRebuild");
+      assert.nestedPropertyVal(onMac, "mac.icon", "icon.icns");
+      assert.nestedPropertyVal(onMac, "electronFuses.resetAdHocDarwinSignature", true);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -1129,6 +1170,59 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(hash, `${NodeCrypto.createHash("sha256").update(source).digest("hex")}\n`);
       }),
     ),
+  );
+
+  it.effect("stages foxdb for the build's target and fails without it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const foxdbDir = path.join(root, "foxdb");
+      const stageResourcesDir = path.join(root, "stage");
+      const stage = (arch: "arm64" | "x64", directory: string | undefined = foxdbDir) =>
+        stageFoxdb({
+          foxdbDir: directory,
+          stageResourcesDir,
+          platform: "mac",
+          arch,
+          verbose: false,
+        });
+      const failure = (effect: ReturnType<typeof stage>) =>
+        effect.pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+
+      assert.include(
+        yield* failure(
+          stageFoxdb({
+            foxdbDir: undefined,
+            stageResourcesDir,
+            platform: "linux",
+            arch: "x64",
+            verbose: false,
+          }),
+        ),
+        "no folder was given",
+      );
+      yield* fs.makeDirectory(path.join(foxdbDir, "skill"), { recursive: true });
+      const machO = new Uint8Array(32);
+      machO.set([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 0x01]);
+      yield* fs.writeFile(path.join(foxdbDir, "fox"), machO);
+      yield* fs.writeFileString(path.join(foxdbDir, "LICENSE"), "AGPL");
+      yield* fs.writeFileString(path.join(foxdbDir, "skill/SKILL.md"), "skill");
+      assert.include(yield* failure(stage("arm64")), "foxd is missing");
+      yield* fs.writeFile(path.join(foxdbDir, "foxd"), machO);
+      assert.include(yield* failure(stage("x64")), "is for mac/arm64, not mac/x64");
+
+      yield* stage("arm64");
+      assert.sameMembers(yield* fs.readDirectory(path.join(stageResourcesDir, "foxdb")), [
+        "fox",
+        "foxd",
+        "LICENSE",
+        "skill",
+      ]);
+    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("refuses to prune onnxruntime-node bindings that resolve outside the stage", () =>
