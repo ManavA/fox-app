@@ -662,7 +662,15 @@ export type CodeGraphMatch = typeof CodeGraphMatch.Type;
 
 export const CodeGraphResult = Schema.Struct({
   version: Schema.Literal(1),
-  status: Schema.Literals(["ok", "not-found", "ambiguous", "unindexed", "too-old", "unavailable"]),
+  status: Schema.Literals([
+    "ok",
+    "not-found",
+    "ambiguous",
+    "unindexed",
+    "missing",
+    "too-old",
+    "unavailable",
+  ]),
   edges: Schema.Array(CodeGraphEdge),
   target: Schema.optionalKey(CodeGraphMatch),
   matches: Schema.Array(CodeGraphMatch),

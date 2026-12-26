@@ -150,7 +150,11 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           FoxError: ({ reason }) =>
             Effect.succeed(
-              empty(reason === "too-old" || reason === "unindexed" ? reason : "unavailable"),
+              empty(
+                reason === "missing" || reason === "too-old" || reason === "unindexed"
+                  ? reason
+                  : "unavailable",
+              ),
             ),
         }),
         Effect.orElseSucceed(() => empty("unavailable")),

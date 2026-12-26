@@ -231,6 +231,10 @@ it.effect("tells an old fox, a missing index and a failure apart", () =>
 
     expect(yield* reason(statusJson(workspace, "0.3.9"), exited("{}"))).toBe("too-old");
     expect(yield* reason(current, exited("usage: fox", 2))).toBe("too-old");
+    expect(yield* reason(current, exited("", 1, "fox: this checkout has no commit yet"))).toBe(
+      "no-commit",
+    );
+    expect(yield* reason(current, exited("", 1, "fox: not inside a Git checkout"))).toBe("no-git");
     expect(yield* reason(current, exited("", 1, "fox: project not indexed; run `fox index`"))).toBe(
       "unindexed",
     );

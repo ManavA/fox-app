@@ -14,7 +14,16 @@ const FoxTarget = Schema.String.check(
  * never a symbol.
  */
 export class FoxError extends Schema.TaggedError<FoxError>()("FoxError", {
-  reason: Schema.Literals(["missing", "too-old", "unindexed", "not-found", "timed-out", "failed"]),
+  reason: Schema.Literals([
+    "missing",
+    "too-old",
+    "unindexed",
+    "no-commit",
+    "no-git",
+    "not-found",
+    "timed-out",
+    "failed",
+  ]),
 }) {
   override get message(): string {
     switch (this.reason) {
@@ -24,6 +33,10 @@ export class FoxError extends Schema.TaggedError<FoxError>()("FoxError", {
         return "The fox CLI on this host is too old.";
       case "unindexed":
         return "This project is not indexed in FoxDB.";
+      case "no-commit":
+        return "This checkout has no commit yet.";
+      case "no-git":
+        return "This folder is not in a Git repository.";
       case "not-found":
         return "The project or thread could not be found.";
       case "timed-out":

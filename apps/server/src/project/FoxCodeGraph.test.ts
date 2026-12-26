@@ -121,7 +121,7 @@ it.effect("never queries a fallback repository and degrades without Fox", () =>
     );
     expect([unindexed.status, noFox.status, busyWorktree.status]).toEqual([
       "unindexed",
-      "unavailable",
+      "missing",
       "unavailable",
     ]);
   }).pipe(Effect.provide(NodeServices.layer)),

@@ -78,7 +78,11 @@ export function FoxCodeView({ workspace }: { readonly workspace: FoxWorkspace })
       >
         <label className="flex min-w-32 flex-1 flex-col gap-1.5 text-sm">
           {gt`Symbol`}
-          <Input value={symbol} onChange={(event) => setSymbol(event.target.value)} />
+          <Input
+            value={symbol}
+            placeholder={gt`Function, class or method name`}
+            onChange={(event) => setSymbol(event.target.value)}
+          />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
           {gt`Relationship`}
@@ -97,7 +101,20 @@ export function FoxCodeView({ workspace }: { readonly workspace: FoxWorkspace })
           {gt`Search`}
         </Button>
       </form>
-      {request && (
+      {request === null ? (
+        <FoxNotice>
+          <p>{gt`Callers lists the code that calls a symbol. Impact also follows the callers of those callers.`}</p>
+          <p>{gt`The map lists the most used symbols of each module.`}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => useFoxPanelStore.getState().select(threadRef, { view: "map" })}
+          >
+            {gt`Open the map`}
+          </Button>
+        </FoxNotice>
+      ) : (
         <div className="text-sm">
           {query.isPending ? (
             <p role="status" className="text-muted-foreground">
@@ -122,7 +139,9 @@ export function FoxCodeView({ workspace }: { readonly workspace: FoxWorkspace })
                   <p>{gt`Fox cannot read the code graph now. Wait for indexing to finish, then search again.`}</p>
                 </FoxNotice>
               )}
-              {(result.status === "too-old" || result.status === "unindexed") && (
+              {(result.status === "missing" ||
+                result.status === "too-old" ||
+                result.status === "unindexed") && (
                 <FoxProblem {...problem} reason={result.status} />
               )}
               {result.status === "ambiguous" && (
