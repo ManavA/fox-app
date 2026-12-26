@@ -33,6 +33,7 @@ import {
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
 import { resolveWebAssetBrandForChannel, type WebAssetBrand } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
+import { brandFoxDirectory } from "./lib/fox-brand.ts";
 import {
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
@@ -3118,7 +3119,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       desktop: {
         entry: {
           // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
-          StartupWMClass: "com.t3tools.T3Code",
+          StartupWMClass: "fox-desktop",
         },
       },
     };
@@ -4141,6 +4142,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   }
+  yield* brandFoxDirectory(path.join(stageAppDir, "apps"));
   yield* stageResourceMonitor({
     repoRoot,
     stageResourcesDir,
