@@ -34,6 +34,9 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopAppUpdate: Schema.optionalKey(Schema.Boolean),
   desktopBrowserFd: Schema.optionalKey(PositiveInt),
   desktopBrowserControlFd: Schema.optionalKey(PositiveInt),
+  desktopComputerFd: Schema.optionalKey(PositiveInt),
+  desktopComputerControlFd: Schema.optionalKey(PositiveInt),
+  computerControlPath: Schema.optionalKey(TrimmedNonEmptyString),
   resourceMonitorPath: Schema.optionalKey(TrimmedNonEmptyString),
 });
 

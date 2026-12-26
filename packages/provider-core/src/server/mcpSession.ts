@@ -69,6 +69,8 @@ export interface McpProviderSessionConfig {
   readonly authorizationHeader: string;
   /** Omit preview_* instructions when the user withholds agent browser access. */
   readonly browserToolsAvailable: boolean;
+  /** True when T3's own computer tools can run here, so the agent's own must stay off. */
+  readonly controlsComputer?: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */

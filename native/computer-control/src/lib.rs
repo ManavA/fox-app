@@ -1,0 +1,36 @@
+//! Sees and controls the desktop for Fox's agents. One JSON object per line in and out.
+mod backend;
+mod image;
+mod keys;
+mod model;
+mod protocol;
+mod refuse;
+mod roles;
+mod session;
+mod settle;
+mod tree;
+
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+mod platform;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn run() {
+    platform::run();
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn run() {
+    eprintln!("Computer control supports macOS and Linux.");
+    std::process::exit(1);
+}
+
+/// Lets a Mac without Rust link the helper from a static library; see MAC-TEST.md.
+#[cfg(feature = "c-entry")]
+#[unsafe(no_mangle)]
+pub extern "C" fn t3_computer_control_main() {
+    run();
+}

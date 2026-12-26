@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="__locale__">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'"
+    />
+    <title>__title__</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --base: #fff;
+        --text: #292929;
+        --quiet: #5c5c5c;
+        --line: #d4d4d4;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --base: #242424;
+          --text: #f5f5f5;
+          --quiet: #b8b8b8;
+          --line: #555;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        height: 100vh;
+        margin: 0;
+        padding: 0 16px;
+        border: 2px solid #c2410c;
+        overflow: hidden;
+        background: var(--base);
+        color: var(--text);
+        font:
+          14px/20px system-ui,
+          sans-serif;
+        user-select: none;
+      }
+      div {
+        flex: 1;
+        min-width: 0;
+      }
+      p {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #heading {
+        font-weight: 600;
+      }
+      #details {
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      a {
+        flex: none;
+        padding: 8px 20px;
+        border-radius: 8px;
+        background: #b91c1c;
+        color: #fff;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div role="status">
+      <p id="heading">__heading__</p>
+      <p>__thread__</p>
+      <p id="details">__details__</p>
+    </div>
+    <a href="__stopUrl__" role="button" draggable="false">__stop__</a>
+  </body>
+</html>

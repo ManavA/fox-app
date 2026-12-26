@@ -1,0 +1,69 @@
+# Testing computer control on a Mac
+
+The Mac needs Xcode. It needs no Rust and no Node. Nothing is installed: everything stays in one folder, here `~/fox-computer-test`. Everything acts only on **Fox Test Window**, a small app that the kit builds and starts.
+
+## Who does what
+
+A person has to do one thing, once: step 3, granting two permissions. Everything else works over SSH, as long as that user is logged in on the Mac's screen.
+
+## 1. Build here
+
+From `native/computer-control`, on any system with Rust and the `aarch64-apple-darwin` target:
+
+```sh
+cargo rustc --lib --release --features c-entry --target aarch64-apple-darwin --crate-type staticlib
+```
+
+## 2. Copy, link and build the test apps
+
+```sh
+MAC=user@mac
+ssh $MAC mkdir -p fox-computer-test
+scp target/aarch64-apple-darwin/release/libt3_computer_control.a \
+  mac/entry.c mac/link.sh mac/build.sh mac/launcher.c mac/TestApp.swift mac/drive.py \
+  $MAC:fox-computer-test/
+ssh $MAC 'cd fox-computer-test && ./link.sh && ./build.sh'
+```
+
+`build.sh` builds **Fox Computer Test.app** only when it is missing. macOS ties the permissions to that build, so rebuilding, signing or moving it loses them. The helper itself can be linked again as often as needed.
+
+## 3. A person grants the permissions at the Mac
+
+Open **System Settings → Privacy & Security** and add `Fox Computer Test.app` from the test folder with **+** in both places:
+
+1. The permission to control the Mac. Its name depends on the version:
+   - up to macOS 26: **Accessibility**
+   - 27.0 to 27.2: **Device Control and Data Access**
+   - 27.3 and later: **System & App Protection Override**, then **Override System Protections**
+2. **Screen Recording**
+
+Nothing may answer these requests for the person.
+
+## 4. Run
+
+```sh
+ssh $MAC 'cd fox-computer-test && open -g -W "Fox Computer Test.app"; cat results.json'
+```
+
+Start it with `open`. macOS counts permissions for the app that starts the helper, so running `drive.py` directly over SSH has none.
+
+- `checks` must all have `"passed": true`. A check also fails if the test window came to the front.
+- `comparison` holds the same task done from the element list and from screenshots with coordinates. The picture runs already know where everything is, so they show the least a screenshot loop can cost, without any time for a model.
+- An empty file named `allow-foreground` in the folder adds picture runs that raise the window and move the real pointer. Use it only on a Mac that nobody is using.
+
+## 5. Real agents (optional)
+
+One run each of Claude Code and Codex, which must be installed in `~/.local/bin` and logged in. This uses the account's allowance.
+
+```sh
+scp mac/agents/bridge.py mac/agents/tools.json $MAC:fox-computer-test/
+scp mac/agents/run.py $MAC:fox-computer-test/drive.py
+ssh $MAC 'cd fox-computer-test && open -g -W "Fox Computer Test.app"; cat agents.json'
+scp mac/drive.py $MAC:fox-computer-test/
+```
+
+`bridge.py` offers the definitions in `tools.json`, which a server test keeps equal to Fox's own, and sends the models nothing but the test window. No configuration is changed.
+
+## 6. Remove it
+
+Take `Fox Computer Test.app` out of both permission lists, then delete the folder.
