@@ -52,18 +52,21 @@ export function FoxAskAgent({
   readonly prompt: () => string;
 }) {
   const gt = useGT();
-  const [refused, setRefused] = useState(false);
+  const [outcome, setOutcome] = useState<"added" | "refused" | null>(null);
   return (
     <>
       <Button
         type="button"
         size="xs"
         variant="outline"
-        onClick={() => setRefused(!workspace.onInsertText(prompt()))}
+        onClick={() => setOutcome(workspace.onInsertText(prompt()) ? "added" : "refused")}
       >
         {gt`Ask the agent`}
       </Button>
-      {refused ? (
+      {outcome === "added" ? (
+        <p role="status">{gt`Added to your message. Read it, then send it.`}</p>
+      ) : null}
+      {outcome === "refused" ? (
         <p role="alert" className="text-warning-foreground">
           {gt`The composer is not ready`}
         </p>
