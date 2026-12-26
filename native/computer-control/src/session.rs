@@ -1,0 +1,1173 @@
+//! Runs an agent's requests against a backend: ids, batches, waiting, refusals and changes.
+use crate::backend::{Backend, Button, ElementAction, Pointer};
+use crate::image::{self, Shot};
+use crate::keys;
+use crate::model::{Ability, Point, Rect, Result, Via, Window, fail};
+use crate::refuse::{self, Own};
+use crate::settle::Settle;
+use crate::tree::{self, Compact, Element, Ids, Line};
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+pub const MAX_STEPS: usize = 50;
+const MAX_EDGE: usize = 1_280;
+const LARGEST_EDGE: usize = 2_560;
+const FIND_LIMIT: Duration = Duration::from_secs(5);
+const OPEN_LIMIT: Duration = Duration::from_secs(15);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const SETTLE_LIMIT: Duration = Duration::from_secs(3);
+/// How often a wait notices that the user pressed Stop.
+const TICK: Duration = Duration::from_millis(50);
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct LookInput {
+    pub window: Option<String>,
+    pub app: Option<String>,
+    pub screenshot: bool,
+    pub region: Option<Rect>,
+    pub max_edge: Option<usize>,
+    pub find: Option<String>,
+    pub inside: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ActInput {
+    pub window: Option<String>,
+    pub app: Option<String>,
+    pub steps: Vec<Step>,
+    pub screenshot: bool,
+    pub max_edge: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Do {
+    Click,
+    Type,
+    Key,
+    Scroll,
+    Drag,
+    Set,
+    Menu,
+    Open,
+    Focus,
+    Wait,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub on: Option<String>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Step {
+    #[serde(rename = "do")]
+    pub action: Do,
+    #[serde(flatten)]
+    pub at: Place,
+    pub to: Option<Place>,
+    pub text: Option<String>,
+    pub keys: Option<String>,
+    pub path: Option<Vec<String>>,
+    pub app: Option<String>,
+    pub button: Option<Button>,
+    pub count: Option<u32>,
+    #[serde(default)]
+    pub modifiers: Vec<String>,
+    pub direction: Option<Direction>,
+    #[serde(default)]
+    pub gone: bool,
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub real_pointer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    Window(String),
+    Screen(usize),
+}
+
+impl Target {
+    fn key(&self) -> String {
+        match self {
+            Self::Window(key) => format!("window:{key}"),
+            Self::Screen(index) => format!("screen:{index}"),
+        }
+    }
+}
+
+enum Spot<H> {
+    Element(String, Element<H>),
+    Point(Point),
+}
+
+pub struct Session<B: Backend> {
+    pub backend: B,
+    own: Own,
+    cancelled: Arc<AtomicBool>,
+    elements: Ids<B::Handle>,
+    /// Every element an agent was told about, and the window it is in.
+    known: HashMap<String, (String, Element<B::Handle>)>,
+    window_ids: Ids<String>,
+    seen: HashMap<String, Vec<Line>>,
+    shots: HashMap<String, Shot>,
+    current: Option<Target>,
+    /// The app the last step acted on, to find its next window when one closes.
+    last_pid: Option<i32>,
+}
+
+impl<B: Backend> Session<B> {
+    pub fn new(backend: B, own: Own, cancelled: Arc<AtomicBool>) -> Self {
+        Self {
+            backend,
+            own,
+            cancelled,
+            elements: Ids::new('e'),
+            known: HashMap::new(),
+            window_ids: Ids::new('w'),
+            seen: HashMap::new(),
+            shots: HashMap::new(),
+            current: None,
+            last_pid: None,
+        }
+    }
+
+    /// Forgets what the last agent saw. Ids are not reused, so an old one cannot hit a new element.
+    pub fn release(&mut self) {
+        self.backend.release();
+        self.elements.forget();
+        self.known.clear();
+        self.seen.clear();
+        self.shots.clear();
+        self.current = None;
+        self.last_pid = None;
+    }
+
+    pub fn list(&mut self) -> Result<Value> {
+        let windows = self.backend.windows()?;
+        let displays = self.backend.displays()?;
+        let mut apps: Vec<(i32, Value, Vec<Value>)> = Vec::new();
+        for window in &windows {
+            let id = self.window_ids.id(&window.key);
+            let mut entry = json!({ "id": id, "title": tree::clip(&window.title, 120) });
+            if window.focused {
+                entry["focused"] = json!(true);
+            }
+            if window.minimized {
+                entry["minimized"] = json!(true);
+            }
+            match apps.iter_mut().find(|(pid, ..)| *pid == window.app.pid) {
+                Some((_, _, list)) => list.push(entry),
+                None => {
+                    let mut app = json!({ "name": window.app.name, "id": window.app.id });
+                    if window.app.active {
+                        app["active"] = json!(true);
+                    }
+                    if refuse::check(&window.app, &self.own).is_err() {
+                        app["off_limits"] = json!(true);
+                    }
+                    apps.push((window.app.pid, app, vec![entry]));
+                }
+            }
+        }
+        let apps: Vec<Value> = apps
+            .into_iter()
+            .map(|(_, mut app, windows)| {
+                app["windows"] = json!(windows);
+                app
+            })
+            .collect();
+        let screens: Vec<Value> = displays
+            .iter()
+            .enumerate()
+            .map(|(index, rect)| {
+                json!({ "id": format!("screen{}", index + 1), "width": rect.width, "height": rect.height })
+            })
+            .collect();
+        Ok(json!({ "apps": apps, "screens": screens }))
+    }
+
+    pub fn look(&mut self, input: &LookInput) -> Result<Value> {
+        let target = self.target(input.window.as_deref(), input.app.as_deref())?;
+        self.current = Some(target.clone());
+        let mut out = json!({});
+        match &target {
+            Target::Screen(index) => {
+                if input.find.is_some() || input.inside.is_some() {
+                    return Err(fail(
+                        "invalid",
+                        "find and inside read one window. Pass its window id instead of a screen.",
+                    ));
+                }
+                out["window"] = json!({ "id": format!("screen{}", index + 1) });
+            }
+            Target::Window(key) => {
+                let window = self.window(key)?;
+                out["window"] = self.describe(&window);
+                if !(input.region.is_some() && input.find.is_none() && input.inside.is_none()) {
+                    let text = if let Some(query) = &input.find {
+                        let root = self.backend.tree(&window)?;
+                        let found = tree::search(&root, query, &mut self.elements);
+                        self.learn(&window, &found);
+                        if found.lines.is_empty() {
+                            format!("Nothing in this window matches \"{query}\".")
+                        } else {
+                            found.text()
+                        }
+                    } else if let Some(id) = &input.inside {
+                        let element = self.known_element(id)?.1;
+                        let root = self.backend.tree(&window)?;
+                        let found = tree::inside(&root, &element.handle, &mut self.elements)
+                            .ok_or_else(|| gone(id, &element))?;
+                        self.learn(&window, &found);
+                        found.text()
+                    } else {
+                        let compact = self.read(&window)?;
+                        self.seen.insert(key.clone(), compact.lines.clone());
+                        compact.text()
+                    };
+                    out["screen_text"] = json!(text);
+                }
+            }
+        }
+        if input.screenshot || input.region.is_some() || matches!(target, Target::Screen(_)) {
+            out["screenshot"] = self.shoot(&target, input.region, input.max_edge)?;
+        }
+        Ok(out)
+    }
+
+    pub fn act(&mut self, input: &ActInput) -> Result<Value> {
+        if input.steps.is_empty() || input.steps.len() > MAX_STEPS {
+            return Err(fail("invalid", format!("Pass 1 to {MAX_STEPS} steps.")));
+        }
+        // An app that is not open yet is what an open step is for.
+        let opens = input.steps[0].action == Do::Open;
+        if !(opens && input.window.is_none() && input.app.is_none()) {
+            let target = self.target(input.window.as_deref(), input.app.as_deref())?;
+            if let Target::Window(key) = &target {
+                self.last_pid = Some(self.window(key)?.app.pid);
+            }
+            self.current = Some(target);
+        }
+        let mut used = BTreeSet::new();
+        let mut done = 0;
+        let mut failed = None;
+        let mut settled = true;
+        for (index, step) in input.steps.iter().enumerate() {
+            let focused = self.focused_window(self.last_pid);
+            let result = self.stopped().and_then(|()| self.step(step, &mut used));
+            if let Err(error) = result {
+                failed = Some((index, step.action, error));
+                break;
+            }
+            done += 1;
+            let limit = SETTLE_LIMIT;
+            settled = self.settle(if index + 1 == input.steps.len() {
+                Settle::after_last_step(limit)
+            } else {
+                Settle::between_steps(limit)
+            });
+            if step.action != Do::Open {
+                self.follow(focused);
+            }
+        }
+        let mut out = json!({ "done": done, "of": input.steps.len() });
+        if let Some((index, action, error)) = &failed {
+            out["failed"] = json!({
+                "step": index + 1,
+                "do": action,
+                "code": error.code,
+                "message": error.message,
+            });
+            if !error.missing.is_empty() {
+                out["failed"]["missing"] = json!(error.missing);
+            }
+            // The user took control back, so nothing more is read from their screen.
+            if error.code == "stopped" {
+                return Ok(out);
+            }
+        }
+        if !settled {
+            out["still_changing"] = json!(true);
+        }
+        if used.contains("pointer") {
+            out["used_real_pointer"] = json!(true);
+        }
+        if used.contains("keyboard") {
+            out["used_real_keyboard"] = json!(true);
+        }
+        let Some(target) = self.current.clone() else {
+            return Ok(out);
+        };
+        match &target {
+            Target::Window(key) => match self.window(key) {
+                Ok(window) => {
+                    out["window"] = self.describe(&window);
+                    match self.read(&window) {
+                        Ok(compact) => {
+                            let before = self.seen.insert(key.clone(), compact.lines.clone());
+                            out["changes"] = json!(match before {
+                                None => compact.text(),
+                                Some(before) => tree::diff(&before, &compact.lines)
+                                    .unwrap_or_else(|| nothing_changed(&used)),
+                            });
+                        }
+                        Err(error) => out["changes"] = json!(error.message),
+                    }
+                }
+                Err(_) => out["changes"] = json!("The window closed."),
+            },
+            Target::Screen(index) => {
+                out["window"] = json!({ "id": format!("screen{}", index + 1) });
+            }
+        }
+        if input.screenshot {
+            match self.shoot(&target, None, input.max_edge) {
+                Ok(shot) => out["screenshot"] = shot,
+                Err(error) => out["screenshot_failed"] = json!(error.message),
+            }
+        }
+        Ok(out)
+    }
+
+    fn stopped(&self) -> Result<()> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(fail(
+                "stopped",
+                "The user stopped computer control. Do not try again until they ask for it.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Waits up to `limit` for a change, and notices Stop within a tick.
+    fn wait(&mut self, limit: Duration) -> Result<bool> {
+        let start = Instant::now();
+        loop {
+            self.stopped()?;
+            let left = limit.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            if self.backend.wait_event(left.min(TICK)) {
+                return Ok(true);
+            }
+        }
+    }
+
+    fn settle(&mut self, settle: Settle) -> bool {
+        let start = Instant::now();
+        let mut last = None;
+        loop {
+            let left = settle.due(last).saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return settle.settled(last);
+            }
+            match self.wait(left) {
+                Ok(true) => last = Some(start.elapsed()),
+                Ok(false) => {}
+                Err(_) => return true,
+            }
+        }
+    }
+
+    fn describe(&mut self, window: &Window) -> Value {
+        json!({
+            "id": self.window_ids.id(&window.key),
+            "app": window.app.name,
+            "title": tree::clip(&window.title, 200),
+        })
+    }
+
+    fn window(&mut self, key: &str) -> Result<Window> {
+        self.backend
+            .windows()?
+            .into_iter()
+            .find(|window| window.key == key)
+            .ok_or_else(|| {
+                fail(
+                    "not_found",
+                    "That window is closed. List the windows again.",
+                )
+            })
+    }
+
+    fn target(&mut self, id: Option<&str>, app: Option<&str>) -> Result<Target> {
+        if let Some(id) = id {
+            if let Some(number) = id.strip_prefix("screen") {
+                let index = number.parse::<usize>().unwrap_or(1).max(1) - 1;
+                if index >= self.backend.displays()?.len() {
+                    return Err(fail("not_found", format!("There is no display \"{id}\".")));
+                }
+                return Ok(Target::Screen(index));
+            }
+            for window in self.backend.windows()? {
+                if self.window_ids.id(&window.key) == id {
+                    return Ok(Target::Window(window.key));
+                }
+            }
+            return Err(fail(
+                "not_found",
+                format!("There is no window \"{id}\". List the windows again."),
+            ));
+        }
+        let windows = self.backend.windows()?;
+        if let Some(app) = app {
+            let window = pick(windows.iter().filter(|window| is_app(window, app)));
+            return window
+                .map(|window| Target::Window(window.key.clone()))
+                .ok_or_else(|| {
+                    fail(
+                        "not_found",
+                        format!("\"{app}\" has no open window. Use an open step to start it."),
+                    )
+                });
+        }
+        match &self.current {
+            Some(Target::Window(key)) if windows.iter().any(|window| window.key == *key) => {
+                return Ok(Target::Window(key.clone()));
+            }
+            Some(Target::Screen(index)) => return Ok(Target::Screen(*index)),
+            _ => {}
+        }
+        let own = &self.own;
+        pick(
+            windows
+                .iter()
+                .filter(|window| !refuse::is_own(&window.app, own)),
+        )
+        .map(|window| Target::Window(window.key.clone()))
+        .ok_or_else(|| fail("not_found", "No window is open."))
+    }
+
+    fn read(&mut self, window: &Window) -> Result<Compact<B::Handle>> {
+        let root = self.backend.tree(window)?;
+        let compact = tree::compact(&root, window.rect, &mut self.elements);
+        self.learn(window, &compact);
+        Ok(compact)
+    }
+
+    fn learn(&mut self, window: &Window, compact: &Compact<B::Handle>) {
+        for (id, element) in &compact.elements {
+            self.known
+                .insert(id.clone(), (window.key.clone(), element.clone()));
+        }
+    }
+
+    fn known_element(&self, id: &str) -> Result<(String, Element<B::Handle>)> {
+        self.known.get(id).cloned().ok_or_else(|| {
+            fail(
+                "not_found",
+                format!("There is no element \"{id}\". Look at the window again."),
+            )
+        })
+    }
+
+    fn shoot(
+        &mut self,
+        target: &Target,
+        region: Option<Rect>,
+        max_edge: Option<usize>,
+    ) -> Result<Value> {
+        let area = region
+            .map(|region| self.shot(target)?.region(region))
+            .transpose()?;
+        let frame = match target {
+            Target::Window(key) => {
+                let window = self.window(key)?;
+                self.backend.capture_window(&window)?
+            }
+            Target::Screen(index) => self.backend.capture_display(*index, &self.own.pids)?,
+        };
+        let frame = match area {
+            Some(area) => image::crop(&frame, area)?,
+            None => frame,
+        };
+        let edge = max_edge.unwrap_or(MAX_EDGE).clamp(64, LARGEST_EDGE);
+        let frame = image::shrink(frame, edge);
+        let png = image::encode(&frame)?;
+        self.shots.insert(
+            target.key(),
+            Shot {
+                width: frame.width,
+                height: frame.height,
+                rect: frame.rect,
+            },
+        );
+        Ok(json!({
+            "mimeType": "image/png",
+            "width": frame.width,
+            "height": frame.height,
+            "data": base64::engine::general_purpose::STANDARD.encode(png),
+        }))
+    }
+
+    fn shot(&self, target: &Target) -> Result<&Shot> {
+        self.shots.get(&target.key()).ok_or_else(|| {
+            fail(
+                "invalid",
+                "x and y are positions in the last screenshot of this window. Look with screenshot first.",
+            )
+        })
+    }
+
+    fn focused_window(&mut self, pid: Option<i32>) -> Option<String> {
+        let windows = self.backend.windows().ok()?;
+        windows
+            .into_iter()
+            .find(|window| Some(window.app.pid) == pid && window.focused)
+            .map(|window| window.key)
+    }
+
+    /// Moves on to a dialog or window the last step opened, or away from one it closed.
+    fn follow(&mut self, focused_before: Option<String>) {
+        let Some(Target::Window(key)) = &self.current else {
+            return;
+        };
+        let Ok(windows) = self.backend.windows() else {
+            return;
+        };
+        let mut same_app = windows
+            .iter()
+            .filter(|window| Some(window.app.pid) == self.last_pid);
+        let focused = same_app.clone().find(|window| window.focused);
+        let next = if windows.iter().any(|window| window.key == *key) {
+            focused.filter(|window| Some(&window.key) != focused_before.as_ref())
+        } else {
+            focused.or_else(|| same_app.next())
+        };
+        if let Some(window) = next {
+            self.current = Some(Target::Window(window.key.clone()));
+            self.backend.watch(window);
+        }
+    }
+
+    fn step(&mut self, step: &Step, used: &mut BTreeSet<&'static str>) -> Result<()> {
+        if step.action == Do::Open {
+            let app = require(step.app.as_deref(), "app", "open")?;
+            return self.open(app);
+        }
+        if step.action == Do::Wait && step.text.is_none() {
+            let limit = Duration::from_millis(step.timeout_ms.unwrap_or(1_000)).min(LONGEST_WAIT);
+            self.settle(Settle {
+                first: limit,
+                quiet: Duration::from_millis(250),
+                limit,
+            });
+            return self.stopped();
+        }
+        let target = self
+            .current
+            .clone()
+            .ok_or_else(|| fail("not_found", "Name a window or an app first."))?;
+        let window = match &target {
+            Target::Window(key) => self.window(key)?,
+            Target::Screen(_) => match step.action {
+                Do::Click | Do::Scroll | Do::Drag => {
+                    let at = self.point(&target, &step.at)?;
+                    self.backend
+                        .window_at(at)?
+                        .ok_or_else(|| fail("not_found", "No window is at that position."))?
+                }
+                Do::Type | Do::Key => pick(self.backend.windows()?.iter())
+                    .cloned()
+                    .ok_or_else(|| fail("not_found", "No window is open."))?,
+                _ => {
+                    return Err(fail(
+                        "invalid",
+                        "This step needs a window. Pass its window id instead of a screen.",
+                    ));
+                }
+            },
+        };
+        refuse::check(&window.app, &self.own)?;
+        self.last_pid = Some(window.app.pid);
+        self.backend.watch(&window);
+        match step.action {
+            Do::Click => self.click(&target, &window, step, used),
+            Do::Set => {
+                let text = require(step.text.as_deref(), "text", "set")?;
+                self.set(&target, &window, step, text, used)
+            }
+            Do::Type => {
+                let text = require(step.text.as_deref(), "text", "type")?;
+                if has_place(&step.at) {
+                    self.focus(&target, &window, step, used)?;
+                }
+                self.type_text(&window, text, used)
+            }
+            Do::Key => {
+                let chord = keys::parse(require(step.keys.as_deref(), "keys", "key")?)?;
+                if has_place(&step.at) {
+                    self.focus(&target, &window, step, used)?;
+                }
+                for _ in 0..step.count.unwrap_or(1).clamp(1, 100) {
+                    self.stopped()?;
+                    self.check_keyboard(&window)?;
+                    note(used, self.backend.key(&window, chord)?);
+                }
+                Ok(())
+            }
+            Do::Scroll => {
+                let at = if has_place(&step.at) {
+                    self.spot_point(&target, &window, step)?
+                } else {
+                    window.rect.center()
+                };
+                let lines = step.count.unwrap_or(10).clamp(1, 1_000) as i32;
+                let (right, down) = match step.direction.unwrap_or(Direction::Down) {
+                    Direction::Up => (0, -lines),
+                    Direction::Down => (0, lines),
+                    Direction::Left => (-lines, 0),
+                    Direction::Right => (lines, 0),
+                };
+                let event = Pointer::Scroll { at, right, down };
+                self.pointer(&window, &event, step.real_pointer, used)
+            }
+            Do::Drag => {
+                let from = self.spot_point(&target, &window, step)?;
+                let place = step
+                    .to
+                    .as_ref()
+                    .ok_or_else(|| fail("invalid", "A drag step needs \"to\"."))?;
+                let to = match self.spot(&target, &window, place, FIND_LIMIT)? {
+                    Spot::Point(point) => point,
+                    Spot::Element(id, element) => center(&id, &element)?,
+                };
+                self.pointer(
+                    &window,
+                    &Pointer::Drag { from, to },
+                    step.real_pointer,
+                    used,
+                )
+            }
+            Do::Menu => {
+                let path = step.path.as_deref().unwrap_or_default();
+                if path.is_empty() {
+                    return Err(fail(
+                        "invalid",
+                        "A menu step needs \"path\", such as [\"File\", \"Save\"].",
+                    ));
+                }
+                self.backend.menu(&window, path)
+            }
+            Do::Focus => {
+                if has_place(&step.at) {
+                    self.focus(&target, &window, step, used)
+                } else {
+                    self.backend.raise(&window)
+                }
+            }
+            Do::Wait => self.wait_for(&window, step),
+            Do::Open => unreachable!("handled above"),
+        }
+    }
+
+    fn open(&mut self, app: &str) -> Result<()> {
+        let running = self.backend.windows()?;
+        if let Some(window) = running.iter().find(|window| is_app(window, app)) {
+            refuse::check(&window.app, &self.own)?;
+        }
+        // The name alone must be enough to refuse, before anything starts.
+        refuse::check(
+            &crate::model::App {
+                pid: -1,
+                id: app.to_owned(),
+                name: app.to_owned(),
+                active: false,
+            },
+            &self.own,
+        )?;
+        self.backend.open(app)?;
+        let start = Instant::now();
+        loop {
+            let windows = self.backend.windows()?;
+            if let Some(window) = pick(windows.iter().filter(|window| is_app(window, app))) {
+                refuse::check(&window.app, &self.own)?;
+                self.last_pid = Some(window.app.pid);
+                self.current = Some(Target::Window(window.key.clone()));
+                self.backend.watch(window);
+                return Ok(());
+            }
+            if start.elapsed() >= OPEN_LIMIT {
+                return Err(fail(
+                    "timeout",
+                    format!("\"{app}\" did not show a window. List the windows to see its name."),
+                ));
+            }
+            self.wait(Duration::from_millis(100))?;
+        }
+    }
+
+    fn wait_for(&mut self, window: &Window, step: &Step) -> Result<()> {
+        let text = step.text.as_deref().unwrap_or_default();
+        let limit = Duration::from_millis(step.timeout_ms.unwrap_or(10_000)).min(LONGEST_WAIT);
+        let start = Instant::now();
+        loop {
+            let present = match self.backend.tree(window) {
+                Ok(root) => {
+                    window.title.contains(text)
+                        || !tree::search(&root, text, &mut self.elements)
+                            .lines
+                            .is_empty()
+                }
+                Err(_) if step.gone => false,
+                Err(error) => return Err(error),
+            };
+            if present != step.gone {
+                return Ok(());
+            }
+            let left = limit.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Err(fail(
+                    "timeout",
+                    format!(
+                        "\"{text}\" {} within {} seconds.",
+                        if step.gone {
+                            "did not go away"
+                        } else {
+                            "did not appear"
+                        },
+                        limit.as_secs_f32()
+                    ),
+                ));
+            }
+            // Not every toolkit reports every change, so read again after a second regardless.
+            self.wait(left.min(Duration::from_secs(1)))?;
+        }
+    }
+
+    fn point(&self, target: &Target, place: &Place) -> Result<Point> {
+        match (place.x, place.y) {
+            (Some(x), Some(y)) => self.shot(target)?.to_screen(x, y),
+            _ => Err(fail(
+                "invalid",
+                "Say where: pass \"on\" with an element, or x and y.",
+            )),
+        }
+    }
+
+    fn spot(
+        &mut self,
+        target: &Target,
+        window: &Window,
+        place: &Place,
+        limit: Duration,
+    ) -> Result<Spot<B::Handle>> {
+        let Some(on) = place.on.as_deref() else {
+            return self.point(target, place).map(Spot::Point);
+        };
+        if is_id(on) {
+            let (key, element) = self.known_element(on)?;
+            if key != window.key {
+                return Err(fail(
+                    "not_found",
+                    format!("{on} is in another window. Pass that window's id."),
+                ));
+            }
+            return Ok(Spot::Element(on.to_owned(), element));
+        }
+        let start = Instant::now();
+        loop {
+            let root = self.backend.tree(window)?;
+            let all = tree::all(&root, &mut self.elements);
+            self.learn(window, &all);
+            match named(&all, on) {
+                Named::One(id) => {
+                    let element = all.elements[&id].clone();
+                    return Ok(Spot::Element(id, element));
+                }
+                Named::Many(lines) => {
+                    return Err(fail(
+                        "ambiguous",
+                        format!("Several elements are called \"{on}\". Use an id:\n{lines}"),
+                    ));
+                }
+                Named::None => {}
+            }
+            let left = limit.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Err(fail(
+                    "not_found",
+                    format!("Nothing in \"{}\" is called \"{on}\".", window.title),
+                ));
+            }
+            self.wait(left.min(Duration::from_secs(1)))?;
+        }
+    }
+
+    fn spot_point(&mut self, target: &Target, window: &Window, step: &Step) -> Result<Point> {
+        match self.spot(target, window, &step.at, find_limit(step))? {
+            Spot::Point(point) => Ok(point),
+            Spot::Element(id, element) => {
+                let element = self.reveal(window, &id, element)?;
+                center(&id, &element)
+            }
+        }
+    }
+
+    /// Scrolls an element into view and reads where it ended up.
+    fn reveal(
+        &mut self,
+        window: &Window,
+        id: &str,
+        element: Element<B::Handle>,
+    ) -> Result<Element<B::Handle>> {
+        let visible = element
+            .rect
+            .is_some_and(|rect| window.rect.contains(rect.center()));
+        if visible {
+            return Ok(element);
+        }
+        self.element(window, id, &element, &ElementAction::Reveal)?;
+        self.settle(Settle::between_steps(SETTLE_LIMIT));
+        let root = self.backend.tree(window)?;
+        let all = tree::all(&root, &mut self.elements);
+        self.learn(window, &all);
+        all.elements
+            .get(id)
+            .cloned()
+            .ok_or_else(|| gone(id, &element))
+    }
+
+    /// Runs an action. Pages often rebuild an element under the same name, so a
+    /// lost one is looked up again if exactly one element still matches it.
+    fn element(
+        &mut self,
+        window: &Window,
+        id: &str,
+        element: &Element<B::Handle>,
+        action: &ElementAction,
+    ) -> Result<()> {
+        match self.backend.element(window, &element.handle, action) {
+            Err(error) if error.code == "stale" && !element.name.is_empty() => {
+                let root = self.backend.tree(window)?;
+                let all = tree::all(&root, &mut self.elements);
+                self.learn(window, &all);
+                let mut same = all.elements.values().filter(|other| {
+                    other.role == element.role
+                        && other.name == element.name
+                        && other.secure == element.secure
+                });
+                match (same.next(), same.next()) {
+                    (Some(only), None) => {
+                        let handle = only.handle.clone();
+                        self.backend.element(window, &handle, action)
+                    }
+                    _ => Err(gone(id, element)),
+                }
+            }
+            Err(error) if error.code == "stale" => Err(gone(id, element)),
+            result => result,
+        }
+    }
+
+    fn click(
+        &mut self,
+        target: &Target,
+        window: &Window,
+        step: &Step,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        let button = step.button.unwrap_or(Button::Left);
+        let count = step.count.unwrap_or(1).clamp(1, 3);
+        let modifiers = keys::parse_modifiers(&step.modifiers)?;
+        let plain = count == 1 && step.modifiers.is_empty() && !step.real_pointer;
+        let at = match self.spot(target, window, &step.at, find_limit(step))? {
+            Spot::Point(point) => {
+                if plain && button == Button::Left && self.backend.press_at(window, point)? {
+                    return Ok(());
+                }
+                point
+            }
+            Spot::Element(id, element) => {
+                if element.disabled {
+                    return Err(fail(
+                        "disabled",
+                        format!("{id} \"{}\" is disabled.", element.name),
+                    ));
+                }
+                let direct = match button {
+                    Button::Left if element.abilities.contains(&Ability::Press) => {
+                        Some(ElementAction::Press)
+                    }
+                    Button::Right if element.abilities.contains(&Ability::Menu) => {
+                        Some(ElementAction::ShowMenu)
+                    }
+                    _ => None,
+                };
+                if let Some(action) = direct.filter(|_| plain) {
+                    return self.element(window, &id, &element, &action);
+                }
+                let element = self.reveal(window, &id, element)?;
+                center(&id, &element)?
+            }
+        };
+        let event = Pointer::Click {
+            at,
+            button,
+            count,
+            modifiers,
+        };
+        self.pointer(window, &event, step.real_pointer, used)
+    }
+
+    fn focus(
+        &mut self,
+        target: &Target,
+        window: &Window,
+        step: &Step,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        if let Spot::Element(id, element) = self.spot(target, window, &step.at, find_limit(step))?
+            && element.abilities.contains(&Ability::Focus)
+        {
+            return self.element(window, &id, &element, &ElementAction::Focus);
+        }
+        self.click(target, window, step, used)
+    }
+
+    fn set(
+        &mut self,
+        target: &Target,
+        window: &Window,
+        step: &Step,
+        text: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        if let Spot::Element(id, element) = self.spot(target, window, &step.at, find_limit(step))?
+            && element.abilities.contains(&Ability::Set)
+        {
+            let action = ElementAction::Set(text.to_owned());
+            return self.element(window, &id, &element, &action);
+        }
+        self.focus(target, window, step, used)?;
+        self.check_keyboard(window)?;
+        note(used, self.backend.key(window, keys::parse("mod+a")?)?);
+        self.type_text(window, text, used)
+    }
+
+    fn type_text(
+        &mut self,
+        window: &Window,
+        text: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        let chars: Vec<char> = text.chars().collect();
+        for part in chars.chunks(100) {
+            self.stopped()?;
+            self.check_keyboard(window)?;
+            let part: String = part.iter().collect();
+            note(used, self.backend.text(window, &part)?);
+        }
+        Ok(())
+    }
+
+    /// Keys on a shared keyboard go to whatever is in front, which may be a new dialog.
+    fn check_keyboard(&mut self, window: &Window) -> Result<()> {
+        if !self.backend.input_is_shared() {
+            return Ok(());
+        }
+        if self.front()?.is_some_and(|front| front.key == window.key) {
+            return Ok(());
+        }
+        self.backend.raise(window)?;
+        self.settle(Settle::between_steps(SETTLE_LIMIT));
+        match self.front()? {
+            Some(front) if front.key == window.key => Ok(()),
+            Some(front) => {
+                refuse::check(&front.app, &self.own)?;
+                Err(fail(
+                    "covered",
+                    format!("\"{}\" is in front and keeps the keyboard.", front.title),
+                ))
+            }
+            None => Err(fail("covered", "The window did not come to the front.")),
+        }
+    }
+
+    fn front(&mut self) -> Result<Option<Window>> {
+        Ok(self
+            .backend
+            .windows()?
+            .into_iter()
+            .find(|window| window.app.active && window.focused))
+    }
+
+    fn pointer(
+        &mut self,
+        window: &Window,
+        event: &Pointer,
+        real: bool,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        if real || self.backend.input_is_shared() {
+            for attempt in 0..2 {
+                let mut cover = None;
+                for point in event.points() {
+                    let top = self.backend.window_at(point)?;
+                    if top.as_ref().is_none_or(|top| top.app.pid != window.app.pid) {
+                        cover = Some(top);
+                    }
+                }
+                let Some(cover) = cover else { break };
+                if attempt == 0 {
+                    self.backend.raise(window)?;
+                    self.settle(Settle::between_steps(SETTLE_LIMIT));
+                    continue;
+                }
+                if let Some(cover) = &cover {
+                    refuse::check(&cover.app, &self.own)?;
+                }
+                return Err(fail(
+                    "covered",
+                    match cover {
+                        Some(cover) => format!("\"{}\" covers that position.", cover.title),
+                        None => "That position is outside the window.".to_owned(),
+                    },
+                ));
+            }
+        }
+        self.stopped()?;
+        note(used, self.backend.pointer(window, event, real)?);
+        Ok(())
+    }
+}
+
+fn note(used: &mut BTreeSet<&'static str>, via: Via) {
+    match via {
+        Via::Pointer => used.insert("pointer"),
+        Via::Keyboard => used.insert("keyboard"),
+        Via::Background => used.insert("background"),
+        Via::Element => used.insert("element"),
+    };
+}
+
+fn nothing_changed(used: &BTreeSet<&'static str>) -> String {
+    if used.contains("background") {
+        "Nothing changed in the elements. A few apps ignore clicks while they are in the background: check with a screenshot, then repeat the step with real_pointer if it had no effect.".to_owned()
+    } else {
+        "Nothing changed in the elements.".to_owned()
+    }
+}
+
+fn require<'a>(value: Option<&'a str>, name: &str, action: &str) -> Result<&'a str> {
+    value.ok_or_else(|| {
+        fail(
+            "invalid",
+            format!("The \"{action}\" step needs \"{name}\"."),
+        )
+    })
+}
+
+fn has_place(place: &Place) -> bool {
+    place.on.is_some() || place.x.is_some()
+}
+
+fn find_limit(step: &Step) -> Duration {
+    step.timeout_ms
+        .map_or(FIND_LIMIT, Duration::from_millis)
+        .min(LONGEST_WAIT)
+}
+
+fn is_id(text: &str) -> bool {
+    text.strip_prefix('e')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn is_app(window: &Window, name: &str) -> bool {
+    let matches = |value: &str| value.eq_ignore_ascii_case(name);
+    matches(&window.app.name)
+        || matches(&window.app.id)
+        || matches(window.app.id.trim_end_matches(".desktop"))
+        || window.app.id.rsplit('.').next().is_some_and(matches)
+}
+
+/// The window the user would call the current one.
+fn pick<'a>(windows: impl Iterator<Item = &'a Window>) -> Option<&'a Window> {
+    windows.max_by_key(|window| {
+        (
+            window.app.active && window.focused,
+            window.focused,
+            !window.minimized,
+        )
+    })
+}
+
+fn center<H>(id: &str, element: &Element<H>) -> Result<Point> {
+    element
+        .rect
+        .map(|rect| rect.center())
+        .ok_or_else(|| fail("failed", format!("{id} has no position on the screen.")))
+}
+
+fn gone<H>(id: &str, element: &Element<H>) -> crate::model::Fail {
+    fail(
+        "not_found",
+        format!(
+            "{id} {} \"{}\" is gone. Look at the window again.",
+            element.role, element.name
+        ),
+    )
+}
+
+enum Named {
+    None,
+    One(String),
+    Many(String),
+}
+
+/// Finds an element by its exact label, or by role and label: `Save` or `button Save`.
+fn named<H>(all: &Compact<H>, wanted: &str) -> Named {
+    let wanted = wanted.trim().to_lowercase().replace('"', "");
+    let hits: Vec<&Line> = all
+        .lines
+        .iter()
+        .filter(|line| {
+            let element = &all.elements[&line.id];
+            let name = element.name.to_lowercase();
+            !name.is_empty() && (name == wanted || format!("{} {name}", element.role) == wanted)
+        })
+        .collect();
+    let usable: Vec<&Line> = hits
+        .iter()
+        .copied()
+        .filter(|line| line.actionable && !all.elements[&line.id].disabled)
+        .collect();
+    let hits = if usable.is_empty() { hits } else { usable };
+    match hits.as_slice() {
+        [] => Named::None,
+        [one] => Named::One(one.id.clone()),
+        many => Named::Many(
+            many.iter()
+                .take(10)
+                .map(|line| format!("{} {}", line.id, line.text))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

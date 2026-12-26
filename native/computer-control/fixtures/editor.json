@@ -1,0 +1,91 @@
+{
+  "handle": "win",
+  "role": "window",
+  "name": "Notes",
+  "rect": { "x": 0, "y": 0, "width": 800, "height": 600 },
+  "children": [
+    {
+      "handle": "bar",
+      "role": "toolbar",
+      "rect": { "x": 0, "y": 0, "width": 800, "height": 40 },
+      "children": [
+        {
+          "handle": "new",
+          "role": "button",
+          "abilities": ["press"],
+          "rect": { "x": 10, "y": 5, "width": 80, "height": 30 },
+          "children": [
+            {
+              "handle": "new-label",
+              "role": "text",
+              "value": "New note",
+              "rect": { "x": 14, "y": 8, "width": 70, "height": 20 }
+            }
+          ]
+        },
+        {
+          "handle": "share",
+          "role": "button",
+          "name": "Share",
+          "abilities": ["press"],
+          "states": { "disabled": true },
+          "rect": { "x": 100, "y": 5, "width": 80, "height": 30 }
+        }
+      ]
+    },
+    {
+      "handle": "title",
+      "role": "field",
+      "name": "Title",
+      "value": "Groceries",
+      "abilities": ["set", "focus"],
+      "states": { "focused": true },
+      "rect": { "x": 10, "y": 60, "width": 400, "height": 30 }
+    },
+    {
+      "handle": "code",
+      "role": "field",
+      "name": "Lock code",
+      "value": "4821",
+      "secure": true,
+      "abilities": ["set", "focus"],
+      "rect": { "x": 10, "y": 100, "width": 400, "height": 30 },
+      "children": [{ "handle": "code-text", "role": "text", "value": "4821" }]
+    },
+    {
+      "handle": "pin",
+      "role": "checkbox",
+      "name": "Pin to top",
+      "abilities": ["press"],
+      "states": { "checked": false },
+      "rect": { "x": 10, "y": 140, "width": 200, "height": 30 }
+    },
+    {
+      "handle": "body",
+      "role": "group",
+      "rect": { "x": 0, "y": 180, "width": 800, "height": 420 },
+      "children": [
+        {
+          "handle": "count",
+          "role": "text",
+          "value": "3 items",
+          "rect": { "x": 10, "y": 190, "width": 200, "height": 20 }
+        },
+        {
+          "handle": "archive",
+          "role": "button",
+          "name": "Archive note",
+          "abilities": ["press"],
+          "rect": { "x": 10, "y": 900, "width": 200, "height": 30 },
+          "children": [
+            {
+              "handle": "archive-icon",
+              "role": "image",
+              "rect": { "x": 10, "y": 900, "width": 20, "height": 20 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
