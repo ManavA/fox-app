@@ -35,7 +35,7 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
-import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import { AGENT_TERMINAL_ID, type TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -76,6 +76,7 @@ const descriptor = {
     worktreeLaunchWithoutBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
     threadStop: true,
+    threadContinueInTerminal: true,
   },
 };
 const auth = {
@@ -498,6 +499,39 @@ const handlers: Record<string, (input: never) => unknown> = {
       return () => {
         if (terminalMetadataSubscriber === queue) terminalMetadataSubscriber = null;
       };
+    }),
+  [WS_METHODS.terminalContinueThread]: ({ threadId }: { readonly threadId: ThreadId }) => {
+    const terminal = {
+      threadId,
+      terminalId: AGENT_TERMINAL_ID,
+      cwd: "/workspace/render",
+      worktreePath: null,
+      status: "running" as const,
+      pid: 4242,
+      exitCode: null,
+      exitSignal: null,
+      label: "Claude",
+      updatedAt: "2026-03-17T19:12:28.000Z",
+    };
+    return Effect.sync(() => {
+      if (terminalMetadataSubscriber !== null) {
+        Queue.offerUnsafe(terminalMetadataSubscriber, {
+          type: "upsert",
+          terminal: { ...terminal, hasRunningSubprocess: true },
+        });
+      }
+      return { ...terminal, history: "" };
+    });
+  },
+  [WS_METHODS.terminalReturnThread]: ({ threadId }: { readonly threadId: ThreadId }) =>
+    Effect.sync(() => {
+      if (terminalMetadataSubscriber !== null) {
+        Queue.offerUnsafe(terminalMetadataSubscriber, {
+          type: "remove",
+          threadId,
+          terminalId: AGENT_TERMINAL_ID,
+        });
+      }
     }),
   [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
     subscribe<OrchestrationV2ShellStreamItem>(

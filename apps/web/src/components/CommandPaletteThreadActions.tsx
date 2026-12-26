@@ -22,6 +22,7 @@ import {
   RefreshCwIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
+  SquareTerminalIcon,
   TimerIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -55,6 +56,7 @@ const ICONS: Record<string, LucideIcon> = {
   "refresh-cw": RefreshCwIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
+  "square-terminal": SquareTerminalIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
 };

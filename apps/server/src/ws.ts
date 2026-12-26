@@ -193,6 +193,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as ThreadTerminalService from "./orchestration-v2/ThreadTerminalService.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
@@ -1336,6 +1337,8 @@ const TERMINAL_WS_RPC_TAGS = [
   WS_METHODS.terminalResize,
   WS_METHODS.terminalClear,
   WS_METHODS.terminalClose,
+  WS_METHODS.terminalContinueThread,
+  WS_METHODS.terminalReturnThread,
   WS_METHODS.terminalObserve,
   WS_METHODS.subscribeTerminalMetadata,
 ] as const;
@@ -3406,6 +3409,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   Effect.gen(function* () {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const terminalManager = yield* TerminalManager.TerminalManager;
+    const threadTerminal = yield* ThreadTerminalService.ThreadTerminalService;
     const random = yield* SecureRandom.SecureRandom;
     // RPC client ids are only unique within one socket; terminals share viewers across sockets.
     const terminalViewerPrefix = yield* random.uuidV4();
@@ -3437,6 +3441,8 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
         terminalManager.resize(input, terminalViewerId(metadata)),
       [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
       [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
+      [WS_METHODS.terminalContinueThread]: (input) => threadTerminal.continueInTerminal(input),
+      [WS_METHODS.terminalReturnThread]: (input) => threadTerminal.returnToFox(input.threadId),
       [WS_METHODS.terminalObserve]: (input) =>
         terminalOutputStream(
           (listener, registerCleanup) =>

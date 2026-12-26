@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
-import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
+/** The terminal that continues a thread's own agent session. Only the server starts it. */
+export const AGENT_TERMINAL_ID = "agent-session";
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 
 const historyEncoder = new TextEncoder();
@@ -238,7 +240,7 @@ export const TerminalThreadInput = Schema.Struct({
 });
 export type TerminalThreadInput = typeof TerminalThreadInput.Type;
 
-// Terminal ids are client-chosen; the server never allocates them.
+// Terminal ids are client-chosen, except `AGENT_TERMINAL_ID`.
 const TerminalSessionInput = Schema.Struct({
   ...TerminalThreadInput.fields,
   terminalId: TerminalIdSchema,
@@ -345,6 +347,16 @@ export const TerminalCloseInput = Schema.Struct({
   deleteHistory: Schema.optional(Schema.Boolean),
 });
 export type TerminalCloseInput = typeof TerminalCloseInput.Type;
+
+export const TerminalContinueThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  cols: Schema.optional(TerminalColsSchema),
+  rows: Schema.optional(TerminalRowsSchema),
+});
+export type TerminalContinueThreadInput = typeof TerminalContinueThreadInput.Type;
+
+export const TerminalReturnThreadInput = Schema.Struct({ threadId: ThreadId });
+export type TerminalReturnThreadInput = typeof TerminalReturnThreadInput.Type;
 
 export const TerminalSessionStatus = Schema.Literals(["starting", "running", "exited", "error"]);
 export type TerminalSessionStatus = typeof TerminalSessionStatus.Type;
@@ -634,6 +646,55 @@ export class TerminalResizeError extends Schema.TaggedError<TerminalResizeError>
 ) {
   override get message() {
     return `Failed to resize terminal for thread: ${this.threadId}, terminal: ${this.terminalId}, PID: ${this.terminalPid} to ${this.cols}x${this.rows}`;
+  }
+}
+
+export const ThreadTerminalUnavailableReason = Schema.Literals([
+  "unsupported",
+  "turn-running",
+  "background-work",
+  "no-session",
+  "rewound",
+  "already-open",
+  "stored-credentials",
+  "managed-policy",
+  "start-failed",
+  "still-closing",
+]);
+export type ThreadTerminalUnavailableReason = typeof ThreadTerminalUnavailableReason.Type;
+
+/** Why a thread cannot move between Fox and its agent's own terminal session right now. */
+export class ThreadTerminalUnavailableError extends Schema.TaggedError<ThreadTerminalUnavailableError>()(
+  "ThreadTerminalUnavailableError",
+  {
+    threadId: ThreadId,
+    reason: ThreadTerminalUnavailableReason,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "unsupported":
+        return "Only Claude threads on macOS and Linux can continue in a terminal.";
+      case "turn-running":
+        return "Wait for the running turn to finish, or stop it first.";
+      case "background-work":
+        return "Background work is still running in this thread. Wait for it or stop it first.";
+      case "no-session":
+        return "Claude has no saved conversation for this thread yet. Send a message first.";
+      case "rewound":
+        return "This thread was rewound. Send a message here before continuing in a terminal.";
+      case "already-open":
+        return "This conversation is open in the terminal. Return to Fox to continue here.";
+      case "stored-credentials":
+        return "This thread uses stored credentials, which Fox does not give to terminals.";
+      case "managed-policy":
+        return "Your organization limits permission levels, which a terminal session could change.";
+      case "start-failed":
+        return "Claude did not start in the terminal.";
+      case "still-closing":
+        return "The previous Claude process has not exited yet. Try again in a moment.";
+    }
   }
 }
 

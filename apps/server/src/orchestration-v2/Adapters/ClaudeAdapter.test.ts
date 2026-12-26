@@ -1292,6 +1292,58 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("gives a terminal the thread's binary, session and permission level", () =>
+    Effect.gen(function* () {
+      const nativeId = "0d7c3f0e-6f0a-4c59-9d7e-1c1f7b0a5e11";
+      const h = yield* makeClaudeHarness({
+        environment: yield* savedClaudeHome(nativeId),
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath: "/opt/claude" },
+      });
+      const providerThread = {
+        ...h.providerThread,
+        nativeConversationHeadRef: null,
+        nativeThreadRef: { ...h.providerThread.nativeThreadRef!, nativeId },
+      };
+      const run = (
+        thread: typeof providerThread | OrchestrationV2ProviderThread,
+        policy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy> = {},
+      ) =>
+        h.adapter.terminalCommand!({
+          threadId: h.threadId,
+          providerThread: thread,
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            ...CLAUDE_TEST_RUNTIME_POLICY,
+            ...policy,
+          }),
+        });
+
+      const command = yield* run(providerThread, {
+        runtimeMode: "approval-required",
+        approvalPolicy: "on-request",
+        sandboxPolicy: "workspace-write",
+      });
+      assert.equal(command.command, "/opt/claude");
+      assert.deepEqual(command.args.slice(0, 2), ["--resume", nativeId]);
+      assert.notInclude(command.args, "bypassPermissions");
+      assert.isFalse(command.args.some((arg) => arg.includes("dangerously")));
+
+      const missing = yield* run({
+        ...providerThread,
+        nativeThreadRef: {
+          ...providerThread.nativeThreadRef,
+          nativeId: "0d7c3f0e-6f0a-4c59-9d7e-1c1f7b0a5e12",
+        },
+      }).pipe(Effect.flip);
+      assert.equal(missing.reason, "no-session");
+      const rewound = yield* run({
+        ...providerThread,
+        nativeConversationHeadRef: providerThread.nativeThreadRef,
+      }).pipe(Effect.flip);
+      assert.equal(rewound.reason, "rewound");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "opens each turn's Claude process inside the installation gate and emits startup phases",
     () =>

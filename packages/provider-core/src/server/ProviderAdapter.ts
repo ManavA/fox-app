@@ -44,6 +44,7 @@ import {
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import type { ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -1125,6 +1126,15 @@ export interface ProviderAdapterSessionRuntime {
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
 }
 
+export interface ProviderAdapterTerminalCommand {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly label: string;
+  /** Added to the environment the instance's terminals get. */
+  readonly env: Readonly<Record<string, string>>;
+  readonly unsetEnv: ReadonlyArray<string>;
+}
+
 export interface ViewedIdlePolicy {
   readonly timeoutMs: number;
   /** Completes when keeping this session warm would reuse stale state. */
@@ -1175,5 +1185,15 @@ export class ProviderAdapter extends Context.Service<
     readonly openSession: (
       input: ProviderAdapterOpenSessionInput,
     ) => Effect.Effect<ProviderAdapterSessionRuntime, ProviderAdapterError, Scope.Scope>;
+    /**
+     * The provider's own interactive CLI, continuing this thread's saved conversation. Succeeds only
+     * once every process this adapter ran on that conversation has exited.
+     */
+    readonly terminalCommand?: (input: {
+      readonly threadId: ThreadId;
+      readonly providerThread: OrchestrationV2ProviderThread;
+      readonly modelSelection: ModelSelection;
+      readonly runtimePolicy: ProviderAdapterRuntimePolicy;
+    }) => Effect.Effect<ProviderAdapterTerminalCommand, ThreadTerminalUnavailableError>;
   }
 >()("@t3tools/provider-core/server/ProviderAdapter") {}
