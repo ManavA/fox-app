@@ -275,7 +275,7 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")
 const WSL_RUNTIME_READY_MARKER = ".t3code-wsl-runtime-ready";
 const WSL_RUNTIME_SELECTED_MARKER = ".t3code-wsl-runtime-selected";
 const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
-/** Under the runtime parent: a link to the runtime the backend last started, for the t3 command. */
+/** Under the runtime parent: a link to the runtime the backend last started, for the fox-app command. */
 export const WSL_RUNTIME_CURRENT_LINK = "current";
 
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
@@ -314,7 +314,7 @@ export const buildWslRuntimeInstallScript = (
     "}",
     "select_runtime() {",
     `  touch "$runtime_root/${WSL_RUNTIME_SELECTED_MARKER}"`,
-    // A failed link only leaves the t3 command on the runtime before; startup goes on.
+    // A failed link only leaves the fox-app command on the runtime before; startup goes on.
     `  ln -sfn ${shellQuote(safeRuntimeId)} "$runtime_parent/.current.tmp.$$" &&`,
     `    mv -Tf "$runtime_parent/.current.tmp.$$" "$runtime_parent/${WSL_RUNTIME_CURRENT_LINK}" || true`,
     "}",
@@ -462,7 +462,7 @@ const NODE_PTY_BINARY_MISSING_EXIT_CODE = 4;
 
 const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
   exitCode === NODE_PTY_BINARY_MISSING_EXIT_CODE
-    ? "WSL support is missing from this T3 Code build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
+    ? "WSL support is missing from this Fox build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
     : null;
 
 // Capture login-shell PATH because the server launches provider CLIs by name.

@@ -1,3 +1,4 @@
+import { FOX_COMMAND, SESSION_BIN_DIRECTORY } from "@t3tools/shared/foxCommand";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { pathSetupCommand, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
@@ -49,7 +50,7 @@ const standaloneRuntime = Effect.gen(function* () {
   return Option.some({ executable, versionsDir, runtimeDir });
 });
 
-/** Installs this runtime as the `t3` command the way the install scripts do, replacing only our own launcher. */
+/** Installs this runtime as the `fox-app` command the way the install scripts do, replacing only our own launcher. */
 export const installCli = Effect.fn("cli.install.install")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -60,7 +61,8 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {
     return yield* new CliInstallError({
-      reason: "Only the standalone t3 can install itself. Use Settings in the Fox app instead.",
+      reason:
+        "Only the standalone fox-app can install itself. Use Settings in the Fox app instead.",
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;
@@ -74,7 +76,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const binDir = path.resolve(
     environment.T3CODE_INSTALL_BIN_DIR?.trim() || path.join(home, ".local", "bin"),
   );
-  const name = windows ? "t3.cmd" : "t3";
+  const name = windows ? "fox-app.cmd" : "fox-app";
   const link = path.join(binDir, name);
   const failed = (reason: string) => (cause: unknown) => new CliInstallError({ reason, cause });
 
@@ -148,7 +150,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     )
   ) {
     return yield* new CliInstallError({
-      reason: `Another t3 is already at ${link}. Remove it, then run this again.`,
+      reason: `Another fox-app is already at ${link}. Remove it, then run this again.`,
     });
   }
 
@@ -187,9 +189,14 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     windows ? path.resolve(value).toLowerCase() : path.resolve(value);
   const same = (entry: string) => entry !== "" && normalize(entry) === normalize(binDir);
   const rawPath = environment.PATH ?? environment.Path ?? "";
-  const entries = rawPath === "" ? [] : rawPath.split(windows ? ";" : ":");
+  const entries =
+    rawPath === ""
+      ? []
+      : rawPath
+          .split(windows ? ";" : ":")
+          .filter((entry) => !entry.endsWith(SESSION_BIN_DIRECTORY));
   let cwd = yield* Effect.catchDefect(HostProcess.WorkingDirectory, () => Effect.undefined);
-  // A t3 earlier on PATH runs instead, and an added folder goes last. Runner caches (npx's own
+  // A fox-app earlier on PATH runs instead, and an added folder goes last. Runner caches (npx's own
   // .bin) are not installs.
   const firstOther = Effect.gen(function* () {
     for (const entry of entries) {
@@ -202,7 +209,9 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
             ? undefined
             : path.resolve(cwd, entry);
       if (dir !== undefined && (isBinDir || detectCliRunner(`${dir}/`) === null)) {
-        const candidate = yield* resolveCommandPath(path.join(dir, "t3"), { env: environment });
+        const candidate = yield* resolveCommandPath(path.join(dir, FOX_COMMAND), {
+          env: environment,
+        });
         if (candidate !== null) {
           const resolved = yield* fs
             .realPath(candidate)
@@ -222,7 +231,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     }
     return undefined;
   });
-  // null: this launcher runs first; a path: another t3 does; undefined: no t3 on PATH.
+  // null: this launcher runs first; a path: another fox-app does; undefined: none on PATH.
   const found = yield* firstOther;
   return {
     link,
@@ -252,34 +261,34 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
 const reportInstalled = Effect.fn("cli.install.report")(function* (
   installed: Effect.Success<ReturnType<typeof installCli>>,
 ) {
-  yield* Console.log(`Installed t3 ${packageJson.version} at ${installed.link}.`);
+  yield* Console.log(`Installed fox-app ${packageJson.version} at ${installed.link}.`);
   if (installed.shadowedBy !== undefined) {
     const platform = yield* HostProcess.Platform;
     // Command Prompt and PowerShell share no quoted form, so Windows keeps the bare path.
     const launcher =
       platform === "win32" ? installed.link : hostShellWord(platform, installed.link);
     return yield* Console.log(
-      `Another t3 at ${installed.shadowedBy} runs first, so run ${launcher} to use this one.`,
+      `Another fox-app at ${installed.shadowedBy} runs first, so run ${launcher} to use this one.`,
     );
   }
-  if (installed.onPath) return yield* Console.log("Run `t3` to get started.");
+  if (installed.onPath) return yield* Console.log("Run `fox-app` to get started.");
   if (installed.pathCommand === undefined) {
-    return yield* Console.log(`Add ${installed.binDir} to your PATH, then run \`t3\`.`);
+    return yield* Console.log(`Add ${installed.binDir} to your PATH, then run \`fox-app\`.`);
   }
   if ((yield* HostProcess.Platform) === "win32") {
     yield* Console.log(
       `${installed.binDir} is not on your PATH yet. In this PowerShell window, run:`,
     );
     yield* Console.log(`  ${installed.pathCommand}`);
-    return yield* Console.log("Then run `t3`. For new windows, add the folder to your PATH.");
+    return yield* Console.log("Then run `fox-app`. For new windows, add the folder to your PATH.");
   }
   yield* Console.log(`${installed.binDir} is not on your PATH yet. Add it with:`);
   yield* Console.log(`  ${installed.pathCommand}`);
-  yield* Console.log("Then open a new terminal and run `t3`.");
+  yield* Console.log("Then open a new terminal and run `fox-app`.");
 });
 
 export const installCommand = Command.make("install").pipe(
-  Command.withDescription("Install this version as the `t3` command."),
+  Command.withDescription("Install this version as the `fox-app` command."),
   Command.withHandler(() => installCli().pipe(Effect.flatMap(reportInstalled))),
 );
 
@@ -353,7 +362,7 @@ export const inTerminalForeground = Effect.gen(function* () {
 });
 
 /**
- * Before a command run through npx, pnpm dlx, or bunx at a terminal, asks to install the `t3`
+ * Before a command run through npx, pnpm dlx, or bunx at a terminal, asks to install the `fox-app`
  * command. Yes is the default. No, no answer, or a failed install is saved in the T3 home until
  * the next minor release. Returns false when the user quits the prompt, so the command does not run.
  */
@@ -381,20 +390,23 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
   if (Option.isNone(runtime)) return true;
   const { runtimeDir } = runtime.value;
 
-  // Any t3 already installed means no prompt: ours (even when off PATH) or another on PATH.
+  // Any fox-app already installed means no prompt: ours (even when off PATH) or another on PATH.
   // Runners put their own cache's node_modules/.bin on PATH, so skip those.
   const windows = platform === "win32";
-  const names = windows ? ["t3.cmd", "t3.exe"] : ["t3"];
+  const names = windows ? ["fox-app.cmd", "fox-app.exe"] : ["fox-app"];
   const launchers = yield* fs
     .readFileString(path.join(runtimeDir, "launchers"))
     .pipe(Effect.orElseSucceed(() => ""));
   const candidates = [
     ...launchers.split(/\r?\n/).filter((launcher) => path.isAbsolute(launcher)),
-    path.join(path.dirname(runtimeDir), "bin", windows ? "t3.cmd" : "t3"),
+    path.join(path.dirname(runtimeDir), "bin", windows ? "fox-app.cmd" : "fox-app"),
     ...(environment.PATH ?? environment.Path ?? "")
       .split(windows ? ";" : ":")
       .filter(
-        (directory) => path.isAbsolute(directory) && detectCliRunner(`${directory}/`) === null,
+        (directory) =>
+          path.isAbsolute(directory) &&
+          !directory.endsWith(SESSION_BIN_DIRECTORY) &&
+          detectCliRunner(`${directory}/`) === null,
       )
       .flatMap((directory) => names.map((name) => path.join(directory, name))),
   ];
@@ -413,7 +425,7 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
   const answer = yield* input.confirm.pipe(Effect.timeoutOption(PROMPT_TIMEOUT));
   if (Option.isNone(answer)) {
     yield* saveDecline;
-    yield* Console.log(`\nNo answer, so t3 was not installed. ${installHint}\n`);
+    yield* Console.log(`\nNo answer, so fox-app was not installed. ${installHint}\n`);
     return true;
   }
   if (answer.value === undefined) return false;
@@ -425,7 +437,7 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
   yield* installCli().pipe(
     Effect.flatMap(reportInstalled),
     Effect.catch((error) =>
-      Effect.andThen(saveDecline, Console.error(`Could not install t3: ${error.message}`)),
+      Effect.andThen(saveDecline, Console.error(`Could not install fox-app: ${error.message}`)),
     ),
   );
   yield* Console.log("");
@@ -434,7 +446,7 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
 
 export const confirmCliInstall = Prompt.run(
   Prompt.Confirm({
-    message: "Install the t3 command? Then you can run `t3` directly.",
+    message: "Install the fox-app command? Then you can run `fox-app` directly.",
     initial: true,
   }),
 ).pipe(Effect.catchTags({ QuitError: () => Effect.void }));

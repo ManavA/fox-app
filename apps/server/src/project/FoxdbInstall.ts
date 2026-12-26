@@ -15,7 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as Foxdb from "./Foxdb.ts";
-import { pinFoxdbPath } from "./FoxdbPath.ts";
+import { pinPath } from "../process/PinnedPath.ts";
 
 const EXECUTABLES = ["fox", "foxd"] as const;
 
@@ -250,7 +250,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
 
   yield* fs.makeDirectory(stateDir, { recursive: true });
   const selection = yield* Ref.make<FoxdbSelection>(yield* select);
-  pinFoxdbPath(env, active);
+  pinPath(env, active);
 
   const update = Effect.gen(function* () {
     const { version } = yield* Ref.get(selection);

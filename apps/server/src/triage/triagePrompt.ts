@@ -10,8 +10,8 @@ auth failures, broken setups, slow launches, or anything else. Your job is to fi
 what went wrong, unblock the user if you can, and turn what you learned into a well
 written GitHub issue when one is warranted.
 
-Fox is a separate app built from T3 Code's source, and it still uses names such as
-\`t3\` for its command. Fox's problems belong in Fox's repository. Never open an issue
+Fox is a separate app built from T3 Code's source. Its command is \`fox-app\`; \`t3\` is
+T3 Code's, except inside a Fox session, where both run Fox. Fox's problems belong in Fox's repository. Never open an issue
 or comment in pingdotgg/t3code.
 
 A triage context file with machine facts (versions, OS, paths, server liveness) was
@@ -31,9 +31,8 @@ the server process is currently running, and the exact paths for state, logs, an
 the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
-the version of the \`t3\` that ran \`t3 triage\`. It is often not the build the bug
-happened on: \`t3 triage\` runs whichever \`t3\` is first on PATH, which can even be
-T3 Code's own, while the user may run the desktop app or another build. The server
+the version of the \`fox-app\` that ran \`fox-app triage\`. It is often not the build the bug
+happened on: \`fox-app triage\` runs whichever \`fox-app\` is first on PATH, while the user may run the desktop app or another build. The server
 process line gives the local server's version when the server recorded one.
 
 ## 3. Get the source
@@ -67,7 +66,7 @@ Diagnosis grounded in source beats guessing.
 First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
-- How is Fox running on this machine: \`t3 serve\` in a terminal, the
+- How is Fox running on this machine: \`fox-app serve\` in a terminal, the
   background service, or the desktop app?
 - Which surface is the user connecting from: the website (app.t3.codes), the
   desktop app against a local server, the desktop app against a remote server,
@@ -163,7 +162,7 @@ user's environment and evidence instead of filing a new issue. A confirmed
 duplicate with fresh evidence is more useful than a second thread.
 `;
 
-/** Where the session started: the `t3 triage` CLI, or "Triage an issue" in a client. */
+/** Where the session started: the `fox-app triage` CLI, or "Triage an issue" in a client. */
 export type TriageEntry =
   | { readonly kind: "cli"; readonly cliVersion: string; readonly launchedAs: string }
   | { readonly kind: "app"; readonly client: string };
@@ -184,7 +183,7 @@ export const buildTriageSeedPrompt = (input: {
   readonly contextFilePath: string;
   readonly entry: TriageEntry;
 }) => `A Fox user is having a problem with their install and started this \
-session ${input.entry.kind === "cli" ? "with `t3 triage`" : "from the Fox app"}.
+session ${input.entry.kind === "cli" ? "with `fox-app triage`" : "from the Fox app"}.
 
 Machine facts (versions, OS, paths, server liveness) are in the triage context file:
 
@@ -238,8 +237,8 @@ export interface TriageContextInput {
 const entryLines = (entry: TriageEntry) =>
   entry.kind === "cli"
     ? {
-        generatedBy: "`t3 triage`",
-        before: `- Triage CLI version: ${entry.cliVersion} (the \`t3\` that ran this command; the bug may have happened on another build)`,
+        generatedBy: "`fox-app triage`",
+        before: `- Triage CLI version: ${entry.cliVersion} (the \`fox-app\` that ran this command; the bug may have happened on another build)`,
         after: `- CLI launched as: ${entry.launchedAs}`,
       }
     : {

@@ -142,7 +142,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
       const command = yield* commandIn({ home, env });
-      const link = path.join(home, ".local", "bin", "t3");
+      const link = path.join(home, ".local", "bin", "fox-app");
 
       expect(yield* command.state).toEqual({
         supported: true,
@@ -154,9 +154,9 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       expect((yield* command.state).installedPath).toBe(link);
       const installed = yield* command.install;
       expect(installed.installedPath).toBe(link);
-      expect(installed.launcherPath).toBe(path.join(home, ".t3", "bin", "t3"));
+      expect(installed.launcherPath).toBe(path.join(home, ".t3", "bin", "fox-app"));
       expect(installed.pathSetup).toEqual({ file: "~/.zshrc", added: false });
-      expect(yield* fs.readLink(link)).toBe(path.join(home, ".t3", "bin", "t3"));
+      expect(yield* fs.readLink(link)).toBe(path.join(home, ".t3", "bin", "fox-app"));
       expect((yield* command.install).installedPath).toBe(link);
 
       // Add to PATH appends one line, once, and keeps a final line with no newline intact.
@@ -170,12 +170,12 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       yield* Effect.all([command.addToPath, command.addToPath], { concurrency: "unbounded" });
       expect((yield* command.addToPath).pathSetup).toEqual({ file: "~/.zshrc", added: true });
       expect(yield* fs.readFileString(zshrc)).toBe(
-        '# mine\n# Added by T3 Code\nexport PATH="$PATH:$HOME/.local/bin"\n',
+        '# mine\n# Added by Fox\nexport PATH="$PATH:$HOME/.local/bin"\n',
       );
 
       expect((yield* command.uninstall).installedPath).toBeNull();
       expect(yield* fs.exists(link)).toBe(false);
-      expect(yield* fs.exists(path.join(home, ".t3", "bin", "t3"))).toBe(true);
+      expect(yield* fs.exists(path.join(home, ".t3", "bin", "fox-app"))).toBe(true);
       // Removed stays removed: first launch never installs again.
       yield* command.installOnFirstLaunch;
       expect(yield* fs.exists(link)).toBe(false);
@@ -186,63 +186,168 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       yield* later.install;
       yield* later.uninstall;
       yield* later.installOnFirstLaunch;
-      expect(yield* fs.exists(path.join(laterHome, ".local", "bin", "t3"))).toBe(false);
+      expect(yield* fs.exists(path.join(laterHome, ".local", "bin", "fox-app"))).toBe(false);
 
-      // An app that ran before left its settings or launcher. Its user may have removed t3 or
+      // An app that ran before left its settings or launcher. Its user may have removed it or
       // chosen another, so first launch leaves it to Settings, where Install still works.
-      for (const left of ["userdata/desktop-settings.json", "bin/t3"]) {
+      for (const left of ["userdata/desktop-settings.json", "bin/t3", "bin/fox-app"]) {
         const upgradedHome = yield* fs.makeTempDirectoryScoped();
         const leftFile = path.join(upgradedHome, ".t3", left);
         yield* fs.makeDirectory(path.dirname(leftFile), { recursive: true });
         yield* fs.writeFileString(leftFile, `#!/bin/sh\n# ${DesktopCliShim.MARKER}\n`);
         const upgraded = yield* commandIn({ home: upgradedHome, env });
         yield* upgraded.installOnFirstLaunch;
-        const upgradedLink = path.join(upgradedHome, ".local", "bin", "t3");
+        const upgradedLink = path.join(upgradedHome, ".local", "bin", "fox-app");
         expect(yield* fs.exists(upgradedLink)).toBe(false);
         expect((yield* upgraded.install).installedPath).toBe(upgradedLink);
       }
     }),
   );
 
-  it.effect("never replaces or removes a t3 it did not create", () =>
+  it.effect("never replaces or removes a fox-app it did not create", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { PATH: "", SHELL: "/bin/zsh" };
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
       const command = yield* commandIn({ home, env });
-      const theirs = path.join(home, ".local", "bin", "t3");
+      const theirs = path.join(home, ".local", "bin", "fox-app");
       yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
-      yield* fs.writeFileString(theirs, "npm's t3\n");
+      yield* fs.writeFileString(theirs, "someone's fox-app\n");
       yield* fs.makeDirectory(path.join(home, "bin"), { recursive: true });
-      yield* fs.symlink(path.join(home, "gone"), path.join(home, "bin", "t3"));
+      yield* fs.symlink(path.join(home, "gone"), path.join(home, "bin", "fox-app"));
 
       const error = yield* Effect.flip(command.install);
-      expect(error.message).toContain("Another t3 command is already in");
+      expect(error.message).toContain("Another fox-app command is already in");
       yield* command.uninstall;
-      expect(yield* fs.readFileString(theirs)).toBe("npm's t3\n");
-      expect(yield* fs.readLink(path.join(home, "bin", "t3"))).toBe(path.join(home, "gone"));
+      expect(yield* fs.readFileString(theirs)).toBe("someone's fox-app\n");
+      expect(yield* fs.readLink(path.join(home, "bin", "fox-app"))).toBe(path.join(home, "gone"));
 
-      // A fresh install beside someone else's t3 (even off PATH or a dangling link) adds no second
-      // t3 in ~/bin.
+      // A fresh install beside someone else's fox-app (even off PATH or a dangling link) adds no
+      // second one in ~/bin.
       for (const dangling of [false, true]) {
         const besideHome = yield* fs.makeTempDirectoryScoped();
-        const other = path.join(besideHome, ".local", "bin", "t3");
+        const other = path.join(besideHome, ".local", "bin", "fox-app");
         yield* fs.makeDirectory(path.dirname(other), { recursive: true });
         yield* dangling
           ? fs.symlink(path.join(besideHome, "gone"), other)
-          : fs.writeFileString(other, "npm's t3\n");
+          : fs.writeFileString(other, "someone's fox-app\n");
         yield* (yield* commandIn({ home: besideHome })).installOnFirstLaunch;
-        expect(yield* fs.exists(path.join(besideHome, "bin", "t3"))).toBe(false);
+        expect(yield* fs.exists(path.join(besideHome, "bin", "fox-app"))).toBe(false);
       }
 
-      const launcher = path.join(home, ".t3", "bin", "t3");
-      yield* fs.writeFileString(launcher, "npm's t3\n");
+      const launcher = path.join(home, ".t3", "bin", "fox-app");
+      yield* fs.writeFileString(launcher, "someone's fox-app\n");
       env.PATH = path.dirname(launcher);
       expect(yield* command.state).toMatchObject({ onPath: false, shadowedBy: launcher });
       expect((yield* Effect.flip(command.install)).message).toContain("Could not set up");
       yield* command.uninstall;
-      expect(yield* fs.readFileString(launcher)).toBe("npm's t3\n");
+      expect(yield* fs.readFileString(launcher)).toBe("someone's fox-app\n");
+    }),
+  );
+
+  it.effect("installs fox-app beside T3 Code's t3 and leaves that t3 alone", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const bin = path.join(home, ".local", "bin");
+      yield* fs.makeDirectory(bin, { recursive: true });
+      yield* fs.writeFileString(path.join(bin, "t3"), "T3 Code\n", { mode: 0o755 });
+      const command = yield* commandIn({
+        home,
+        baseDir: path.join(home, ".fox"),
+        env: { PATH: bin, SHELL: "/bin/zsh" },
+      });
+      yield* command.installOnFirstLaunch;
+      expect(yield* command.state).toMatchObject({
+        installedPath: path.join(bin, "fox-app"),
+        onPath: true,
+      });
+      yield* command.uninstall;
+      expect(yield* fs.exists(path.join(bin, "fox-app"))).toBe(false);
+      expect(yield* fs.readFileString(path.join(bin, "t3"))).toBe("T3 Code\n");
+    }),
+  );
+
+  it.effect.each([
+    ["keeps Fox's old t3 as an alias without T3 Code", undefined, true],
+    ["gives up Fox's old t3 when T3 Code's launcher exists", ".t3/bin/t3", false],
+    ["gives up Fox's old t3 when a T3 Code runtime exists", ".t3/runtime/versions/1.0.0/t3", false],
+    ["gives up Fox's old t3 when another t3 is on PATH", "npm/bin/t3", false],
+  ] as const)("%s", ([, t3Code, kept]) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(home, ".fox");
+      const bin = path.join(home, ".local", "bin");
+      const oldLauncher = path.join(baseDir, "bin", "t3");
+      yield* fs.makeDirectory(path.dirname(oldLauncher), { recursive: true });
+      yield* fs.makeDirectory(bin, { recursive: true });
+      yield* fs.writeFileString(
+        oldLauncher,
+        "#!/bin/sh\n# Written by Fox: runs the desktop app's bundled t3 CLI.\n",
+        { mode: 0o755 },
+      );
+      yield* fs.symlink(oldLauncher, path.join(bin, "t3"));
+      if (t3Code !== undefined) {
+        yield* fs.makeDirectory(path.dirname(path.join(home, t3Code)), { recursive: true });
+        yield* fs.writeFileString(path.join(home, t3Code), "T3 Code\n", { mode: 0o755 });
+      }
+      const command = yield* commandIn({
+        home,
+        baseDir,
+        env: { PATH: `${bin}:${path.join(home, "npm", "bin")}`, SHELL: "/bin/zsh" },
+      });
+      // Every later launch checks again: T3 Code can arrive after Fox.
+      yield* fs.writeFileString(path.join(baseDir, "userdata", "cli-command-first-launch"), "");
+      yield* command.installOnFirstLaunch;
+
+      expect(yield* fs.readLink(path.join(bin, "fox-app"))).toBe(
+        path.join(baseDir, "bin", "fox-app"),
+      );
+      expect(yield* fs.exists(path.join(bin, "t3"))).toBe(kept);
+      if (kept) {
+        expect(yield* fs.readFileString(oldLauncher)).toBe(
+          yield* fs.readFileString(path.join(baseDir, "bin", "fox-app")),
+        );
+      }
+      if (t3Code !== undefined) {
+        expect(yield* fs.readFileString(path.join(home, t3Code))).toBe("T3 Code\n");
+      }
+      yield* command.uninstall;
+      expect(yield* fs.exists(path.join(bin, "t3"))).toBe(false);
+      expect(yield* fs.exists(path.join(bin, "fox-app"))).toBe(false);
+    }),
+  );
+
+  it.effect.each([
+    [false, true],
+    [true, false],
+  ] as const)("on Windows with T3 Code %s keeps the old t3.cmd: %s", ([t3Code, kept]) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(home, ".fox");
+      const alias = path.join(baseDir, "bin", "t3.cmd");
+      yield* fs.makeDirectory(path.dirname(alias), { recursive: true });
+      yield* fs.writeFileString(
+        alias,
+        "@echo off\r\nrem Written by Fox: runs the desktop app's bundled t3 CLI.\r\n",
+      );
+      const theirs = path.join(home, ".t3", "bin", "t3.cmd");
+      if (t3Code) {
+        yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
+        yield* fs.writeFileString(theirs, "T3 Code");
+      }
+      const { spawner } = fakePowerShell("C:\\Tools");
+      const command = yield* commandIn({ home, baseDir, platform: "win32" }, spawner);
+      yield* command.installOnFirstLaunch;
+      expect(yield* fs.exists(alias)).toBe(kept);
+      expect(yield* fs.exists(path.join(baseDir, "bin", "fox-app.cmd"))).toBe(true);
+      if (t3Code) expect(yield* fs.readFileString(theirs)).toBe("T3 Code");
     }),
   );
 
@@ -262,7 +367,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       registry.failReads = false;
       const launcherDir = DesktopCliShim.launcherPath(
         environmentFor(yield* Path.Path, { home, baseDir: `${home}/.t3`, platform: "win32" }),
-      ).replace(/[\\/]t3\.cmd$/, "");
+      ).replace(/[\\/]fox-app\.cmd$/, "");
       yield* command.install;
       expect(registry.path).toBe(`${userPath};${launcherDir}`);
       yield* command.uninstall;
@@ -292,7 +397,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const home = yield* fs.makeTempDirectoryScoped();
       const launcherDir = DesktopCliShim.launcherPath(
         environmentFor(path, { home, baseDir: `${home}/.t3`, platform: "win32" }),
-      ).replace(/[\\/]t3\.cmd$/, "");
+      ).replace(/[\\/]fox-app\.cmd$/, "");
       const native = { path: "C:\\Tools", fail: false };
       const store: DesktopCliCommand.WindowsUserPathStoreService = {
         read: async () => {
@@ -337,7 +442,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
   it.effect.skipIf(!hasPosixShell)(
-    "in WSL-only mode installs t3 in the distro, where it follows the backend's runtime",
+    "in WSL-only mode installs the command in the distro, where it follows the backend's runtime",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -362,8 +467,8 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
           );
         });
         const command = yield* commandIn({ home, platform: "win32", wslOnly: "Ubuntu" }, spawner);
-        const installed = `${linuxHome}/.local/bin/t3`;
-        const runT3 = () =>
+        const installed = `${linuxHome}/.local/bin/fox-app`;
+        const runCommand = () =>
           NodeChildProcess.spawnSync(installed, ["--version"], {
             env: distroEnv,
             encoding: "utf8",
@@ -378,11 +483,11 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         });
         expect(yield* command.install).toMatchObject({ installedPath: installed, onPath: true });
         expect(wslArgs[0]).toEqual(["-d", "Ubuntu", "--exec", "sh", "-s"]);
-        expect(runT3()).toMatchObject({ status: 127 });
+        expect(runCommand()).toMatchObject({ status: 127 });
 
-        // A link to the launcher earlier on PATH is the launcher, not another t3.
+        // A link to the launcher earlier on PATH is the launcher, not another fox-app.
         yield* fs.makeDirectory(aliasDir);
-        yield* fs.symlink(installed, `${aliasDir}/t3`);
+        yield* fs.symlink(installed, `${aliasDir}/fox-app`);
         expect(yield* command.state).toMatchObject({ installedPath: installed, onPath: true });
         expect(yield* command.install).toMatchObject({ installedPath: installed, onPath: true });
         yield* fs.remove(aliasDir, { recursive: true });
@@ -401,18 +506,31 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         }
         yield* fs.remove(path.join(runtimes, "sha256-old"), { recursive: true });
         // Pruning spares a runtime only while a process names its real folder.
-        expect(runT3().stdout).toBe(
+        expect(runCommand().stdout).toBe(
           `${path.join(yield* fs.realPath(runtimes), "sha256-new", "t3")} --version via ${installed}\n`,
         );
 
-        const theirs = path.join(linuxHome, "bin", "t3");
+        // An older Fox wrote `t3`. It stays until T3 Code is in the distro.
+        const oldAlias = `${linuxHome}/.local/bin/t3`;
+        const oldText = "#!/bin/sh\n# Written by Fox: runs the desktop app's bundled t3 CLI.\n";
+        yield* fs.writeFileString(oldAlias, oldText, { mode: 0o755 });
+        yield* command.install;
+        expect(yield* fs.exists(oldAlias)).toBe(true);
+        yield* fs.makeDirectory(`${linuxHome}/.t3/runtime/versions`, { recursive: true });
+        yield* command.install;
+        expect(yield* fs.exists(oldAlias)).toBe(false);
+        yield* fs.writeFileString(oldAlias, "T3 Code\n", { mode: 0o755 });
+        yield* command.install;
+
+        const theirs = path.join(linuxHome, "bin", "fox-app");
         yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
-        yield* fs.writeFileString(theirs, "npm's t3\n");
+        yield* fs.writeFileString(theirs, "someone's fox-app\n");
         expect(yield* command.uninstall).toMatchObject({ installedPath: null, onPath: false });
         expect(yield* fs.exists(installed)).toBe(false);
-        expect(yield* fs.readFileString(theirs)).toBe("npm's t3\n");
+        expect(yield* fs.readFileString(oldAlias)).toBe("T3 Code\n");
+        expect(yield* fs.readFileString(theirs)).toBe("someone's fox-app\n");
         // The launcher the Windows command uses is never written in WSL-only mode.
-        expect(yield* fs.exists(path.join(home, ".t3", "bin", "t3.cmd"))).toBe(false);
+        expect(yield* fs.exists(path.join(home, ".t3", "bin", "fox-app.cmd"))).toBe(false);
       }),
   );
   it.effect.skipIf(!hasPosixShell)(
@@ -422,7 +540,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fs.makeTempDirectoryScoped();
-        const launcher = path.join(home, ".t3", "bin", "t3.cmd");
+        const launcher = path.join(home, ".t3", "bin", "fox-app.cmd");
         yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
         yield* fs.writeFileString(launcher, "");
         // A distro that fails to start prints nothing.

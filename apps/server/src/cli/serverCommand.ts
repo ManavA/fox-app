@@ -63,7 +63,7 @@ const runServerCommand = Effect.fnUntraced(function* (
   if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
     return yield* new CliError.UserError({
       cause:
-        "Project paths cannot end in whitespace. Rename the folder or start T3 Code from another directory.",
+        "Project paths cannot end in whitespace. Rename the folder or start Fox from another directory.",
     });
   }
   const run = Effect.raceFirst(
@@ -96,7 +96,7 @@ export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliSe
     if (!explicitPath && (!(yield* fs.exists(cwd)) || (yield* fs.stat(cwd)).type !== "Directory")) {
       return yield* new CliError.UserError({
         cause: cwd,
-        userMessage: `Unknown command ${yield* encodeCommand(cwd)}. Use "t3 --help" for commands or an explicit path such as "t3 ./my-project" for a new directory.`,
+        userMessage: `Unknown command ${yield* encodeCommand(cwd)}. Use "fox-app --help" for commands or an explicit path such as "fox-app ./my-project" for a new directory.`,
       });
     }
   }
@@ -104,7 +104,7 @@ export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliSe
 });
 
 export const startCommand = Command.make("start", { ...sharedServerCommandFlags }).pipe(
-  Command.withDescription("Same as `t3`."),
+  Command.withDescription("Same as `fox-app`."),
   Command.unlisted,
   Command.withHandler((flags) => runServerCommand(flags, { rejectRunningServer: true })),
 );
@@ -115,7 +115,7 @@ const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCom
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
   Command.withShortDescription("Run Fox in this terminal, with no browser."),
   Command.withDescription(
-    "Run Fox in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
+    "Run Fox in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `fox-app pair`. To set up access from your other devices, run `fox-app up`.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(

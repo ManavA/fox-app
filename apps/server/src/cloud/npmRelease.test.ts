@@ -92,7 +92,7 @@ it.effect.each([
   }),
 );
 
-it.effect("does not look up T3 Code while Fox has no releases", () =>
+it.effect("does not look up Fox while Fox has no releases", () =>
   Effect.gen(function* () {
     const service = yield* makeService(
       () => Effect.die("unexpected npm lookup"),

@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import packageJson from "../package.json" with { type: "json" };
+import { installSessionCommands } from "./cli/sessionCommands.ts";
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import * as ServerConfig from "./config.ts";
 import { fixPath } from "./os-jank.ts";
@@ -40,6 +41,11 @@ const layerServer = Layer.unwrap(
       { concurrency: 2 },
     );
     // After fixPath, which rewrites PATH, and before any service copies it.
+    yield* installSessionCommands(config.stateDir).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not set up the commands for Fox's terminals.", cause),
+      ),
+    );
     const bundle = yield* FoxdbInstall.bundledDirectory;
     const foxdb =
       bundle === undefined

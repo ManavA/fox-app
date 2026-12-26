@@ -1,3 +1,4 @@
+import { FOX_COMMAND, T3_CODE_COMMAND } from "@t3tools/shared/foxCommand";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,7 +11,8 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 // AppImage mounts change each run; the launcher must mount the image itself.
 const { logInfo, logWarning } = makeComponentLogger("desktop-cli-shim");
 
-export const MARKER = "Written by Fox: runs the desktop app's bundled t3 CLI.";
+// Every launcher the app ever wrote starts so, including the ones it named `t3`.
+export const MARKER = "Written by Fox: runs the desktop app's bundled";
 
 const SERVER_ENTRY = "apps/server/dist/bin.mjs";
 
@@ -19,7 +21,7 @@ const shellWord = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const cmdText = (value: string) => value.replaceAll("%", "%%");
 const cmdWord = (value: string) => `"${cmdText(value)}"`;
 
-const MOVED = "T3 Code has moved or been removed. Open the app once to update this command.";
+const MOVED = "Fox has moved or been removed. Open the app once to update this command.";
 
 export type CliShimTarget =
   | { readonly kind: "appimage"; readonly appImage: string; readonly executableName: string }
@@ -40,7 +42,7 @@ export const renderCliShim = (input: {
     const restore = utf8 ? ["chcp %t3_codepage% >nul"] : [];
     return [
       "@echo off",
-      `rem ${MARKER}`,
+      `rem ${MARKER} ${FOX_COMMAND} CLI.`,
       // Delayed expansion would rewrite `!name!` in paths and arguments.
       "setlocal EnableExtensions DisableDelayedExpansion",
       // Ctrl-C skips codepage restoration, so switch to UTF-8 only for non-ASCII install paths.
@@ -70,7 +72,7 @@ export const renderCliShim = (input: {
   }
   const header = [
     "#!/bin/sh",
-    `# ${MARKER}`,
+    `# ${MARKER} ${FOX_COMMAND} CLI.`,
     `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
     `home=${shellWord(input.t3Home)}`,
     'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
@@ -164,7 +166,15 @@ export const launcherPath = (environment: DesktopEnvironment.DesktopEnvironment[
   environment.path.join(
     environment.baseDir,
     "bin",
-    environment.platform === "win32" ? "t3.cmd" : "t3",
+    environment.platform === "win32" ? `${FOX_COMMAND}.cmd` : FOX_COMMAND,
+  );
+
+/** Where earlier versions of the app wrote the launcher. */
+export const oldLauncherPath = (environment: DesktopEnvironment.DesktopEnvironment["Service"]) =>
+  environment.path.join(
+    environment.baseDir,
+    "bin",
+    environment.platform === "win32" ? `${T3_CODE_COMMAND}.cmd` : T3_CODE_COMMAND,
   );
 
 export const install = Effect.gen(function* () {
@@ -188,25 +198,35 @@ export const install = Effect.gen(function* () {
   const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
 
   return yield* Effect.gen(function* () {
+    const write = Effect.fnUntraced(function* (target: string) {
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      // Unique per call: backend startup and the first-launch command install can race here.
+      const staging = `${target}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
+      yield* fs.writeFileString(staging, content, { mode: 0o755 });
+      yield* fs.rename(staging, target);
+      yield* logInfo("installed fox-app launcher", { shimPath: target });
+    });
+    // Only refreshed where it is: a new install never gets a `t3`.
+    const oldPath = oldLauncherPath(environment);
+    const old = yield* fs.readFileString(oldPath).pipe(Effect.option);
+    if (Option.isSome(old) && old.value.includes(MARKER) && old.value !== content) {
+      yield* write(oldPath);
+    }
     const existing = yield* fs.readFileString(shimPath).pipe(Effect.option);
     if (Option.isSome(existing) && !existing.value.includes(MARKER)) {
-      yield* logWarning("leaving a t3 launcher the app did not write", { shimPath });
+      yield* logWarning("leaving a fox-app launcher the app did not write", { shimPath });
       return Option.none<string>();
     }
     if (Option.getOrUndefined(existing) !== content) {
-      yield* fs.makeDirectory(path.dirname(shimPath), { recursive: true });
-      // Unique per call: backend startup and the first-launch command install can race here.
-      const staging = `${shimPath}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
-      yield* fs.writeFileString(staging, content, { mode: 0o755 });
-      yield* fs.rename(staging, shimPath);
-      yield* logInfo("installed t3 launcher", { shimPath });
+      yield* write(shimPath);
     }
     return Option.some(shimPath);
   }).pipe(
     Effect.catchCause((cause) =>
-      logWarning("could not install t3 launcher", { shimPath, cause: Cause.pretty(cause) }).pipe(
-        Effect.as(Option.none<string>()),
-      ),
+      logWarning("could not install fox-app launcher", {
+        shimPath,
+        cause: Cause.pretty(cause),
+      }).pipe(Effect.as(Option.none<string>())),
     ),
     Effect.withSpan("desktop.cliShim.install"),
   );
