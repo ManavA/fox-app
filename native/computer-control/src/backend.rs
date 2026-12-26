@@ -1,0 +1,116 @@
+use crate::image::Frame;
+use crate::keys::{Chord, Modifiers};
+use crate::model::{Permission, Point, RawNode, Rect, Result, Via, Window};
+use serde::Serialize;
+use std::hash::Hash;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PermissionState {
+    pub id: Permission,
+    pub granted: bool,
+    /// What the user has to do, for a permission that no system page grants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ElementAction {
+    Press,
+    Focus,
+    Set(String),
+    ShowMenu,
+    Reveal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pointer {
+    Click {
+        at: Point,
+        button: Button,
+        count: u32,
+        modifiers: Modifiers,
+    },
+    /// Lines: positive `down` scrolls towards the end.
+    Scroll {
+        at: Point,
+        right: i32,
+        down: i32,
+    },
+    Drag {
+        from: Point,
+        to: Point,
+    },
+}
+
+impl Pointer {
+    pub fn points(&self) -> Vec<Point> {
+        match self {
+            Self::Click { at, .. } | Self::Scroll { at, .. } => vec![*at],
+            Self::Drag { from, to } => vec![*from, *to],
+        }
+    }
+}
+
+/// One operating system. Rules about what an agent may do live in `session`, not here.
+pub trait Backend {
+    type Handle: Eq + Hash + Clone;
+
+    fn permissions(&mut self) -> Vec<PermissionState>;
+    /// Shows the system's own request. Called only when the user asks for it in Settings.
+    fn request(&mut self, permission: Permission) -> Result<()>;
+
+    fn windows(&mut self) -> Result<Vec<Window>>;
+    /// The windows of one app, without asking every other app.
+    fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
+        let mut windows = self.windows()?;
+        windows.retain(|window| window.app.pid == pid);
+        Ok(windows)
+    }
+    fn displays(&mut self) -> Result<Vec<Rect>>;
+    fn window_at(&mut self, point: Point) -> Result<Option<Window>>;
+    fn tree(&mut self, window: &Window) -> Result<RawNode<Self::Handle>>;
+    fn capture_window(&mut self, window: &Window) -> Result<Frame>;
+    fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame>;
+
+    /// Fails with `stale` when the element is gone.
+    fn element(
+        &mut self,
+        window: &Window,
+        handle: &Self::Handle,
+        action: &ElementAction,
+    ) -> Result<()>;
+    /// Presses whatever control is drawn at `point`. `false` when nothing there can be pressed.
+    fn press_at(&mut self, window: &Window, point: Point) -> Result<bool>;
+    fn menu(&mut self, window: &Window, path: &[String]) -> Result<()>;
+
+    /// Whether plain pointer and key input goes through the devices the user shares.
+    fn input_is_shared(&self) -> bool;
+    fn pointer(&mut self, window: &Window, event: &Pointer, real: bool) -> Result<Via>;
+    fn key(&mut self, window: &Window, chord: Chord) -> Result<Via>;
+    fn text(&mut self, window: &Window, text: &str) -> Result<Via>;
+
+    fn open(&mut self, app: &str) -> Result<()>;
+    /// The app the user is in, where an app can come to the front uninvited.
+    fn front_app(&mut self) -> Option<i32> {
+        None
+    }
+    /// Puts `pid` back in front, unless the user did something within `since`.
+    fn give_back(&mut self, _pid: i32, _since: Duration) {}
+    fn raise(&mut self, window: &Window) -> Result<()>;
+
+    /// Starts reporting an app's changes to `wait_event`.
+    fn watch(&mut self, window: &Window);
+    /// Returns early, with `true`, as soon as a watched app changes something.
+    fn wait_event(&mut self, limit: Duration) -> bool;
+    /// Undoes what control changed in the system, such as accessibility switches.
+    fn release(&mut self);
+}

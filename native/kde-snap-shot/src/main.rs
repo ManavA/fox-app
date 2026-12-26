@@ -226,7 +226,7 @@ fn uint(metadata: &HashMap<String, OwnedValue>, key: &str) -> Result<usize> {
     )? as usize)
 }
 
-/// KWin supplies Qt ARGB32/RGB32 or RGBA8888 pixels. Refuse unknown formats.
+/// KWin supplies Qt ARGB32/RGB32, RGBX8888 or RGBA8888 pixels. Refuse unknown formats.
 fn rgba(raw: &[u8], width: usize, height: usize, stride: usize, format: usize) -> Result<Vec<u8>> {
     let row = width
         .checked_mul(4)
@@ -237,14 +237,19 @@ fn rgba(raw: &[u8], width: usize, height: usize, stride: usize, format: usize) -
     if width == 0 || height == 0 || stride < row || bytes > MAX_BYTES || raw.len() != bytes {
         return Err("Invalid or oversized screenshot dimensions".into());
     }
-    if ![4, 5, 6, 17, 18].contains(&format) {
-        return Err("Unsupported KDE screenshot pixel format".into());
+    if ![4, 5, 6, 16, 17, 18].contains(&format) {
+        return Err(format!("Unsupported KDE screenshot pixel format {format}").into());
     }
     let mut output = Vec::with_capacity(row * height);
     for y in 0..height {
         for pixel in raw[y * stride..y * stride + row].chunks_exact(4) {
-            let (r, g, b, a) = if format >= 17 {
-                (pixel[0], pixel[1], pixel[2], pixel[3])
+            let (r, g, b, a) = if format >= 16 {
+                (
+                    pixel[0],
+                    pixel[1],
+                    pixel[2],
+                    if format == 16 { 255 } else { pixel[3] },
+                )
             } else {
                 let argb = u32::from_ne_bytes(pixel.try_into()?);
                 (
@@ -291,9 +296,14 @@ fn encode_png(rgba: &[u8], width: u32, height: u32, limit: usize) -> Result<Vec<
     Err("Screenshot too large".into())
 }
 
-fn capture(connection: &Connection, directory: &Path) -> Result<Option<Window>> {
-    // Lack of scripting only loses identity/text; never guess which app was captured.
-    let before = window(connection, directory, None).ok().flatten();
+struct Picture {
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
+/// `subject` is a window id or a screen name, as `method` takes it.
+fn shoot(connection: &Connection, method: &str, subject: Option<&str>) -> Result<Picture> {
     let proxy = screenshot_proxy(connection)?;
     let (mut reader, writer) = UnixStream::pair()?;
     reader.set_read_timeout(Some(DEADLINE))?;
@@ -303,13 +313,9 @@ fn capture(connection: &Connection, directory: &Path) -> Result<Option<Window>> 
         ("include-cursor", Value::from(false)),
         ("native-resolution", Value::from(true)),
     ]);
-    let metadata: HashMap<String, OwnedValue> = if let Some(window) = &before {
-        proxy.call(
-            "CaptureWindow",
-            &(&window.id, options, Fd::from(writer.as_fd())),
-        )?
-    } else {
-        proxy.call("CaptureActiveWindow", &(options, Fd::from(writer.as_fd())))?
+    let metadata: HashMap<String, OwnedValue> = match subject {
+        Some(subject) => proxy.call(method, &(subject, options, Fd::from(writer.as_fd())))?,
+        None => proxy.call(method, &(options, Fd::from(writer.as_fd())))?,
     };
     drop(writer);
     if <&str>::try_from(metadata.get("type").ok_or("Missing screenshot type")?)? != "raw" {
@@ -328,7 +334,32 @@ fn capture(connection: &Connection, directory: &Path) -> Result<Option<Window>> 
         .ok_or("Screenshot too large")?;
     let mut raw = vec![0; bytes];
     reader.read_exact(&mut raw)?;
-    let pixels = rgba(&raw, width, height, stride, uint(&metadata, "format")?)?;
+    Ok(Picture {
+        width,
+        height,
+        rgba: rgba(&raw, width, height, stride, uint(&metadata, "format")?)?,
+    })
+}
+
+/// For computer control: width and height as little-endian u32, then RGBA pixels, on stdout.
+fn stream(picture: &Picture, out: &mut impl Write) -> Result<()> {
+    out.write_all(&(picture.width as u32).to_le_bytes())?;
+    out.write_all(&(picture.height as u32).to_le_bytes())?;
+    out.write_all(&picture.rgba)?;
+    Ok(out.flush()?)
+}
+
+fn capture(connection: &Connection, directory: &Path) -> Result<Option<Window>> {
+    // Lack of scripting only loses identity/text; never guess which app was captured.
+    let before = window(connection, directory, None).ok().flatten();
+    let Picture {
+        width,
+        height,
+        rgba: pixels,
+    } = match &before {
+        Some(window) => shoot(connection, "CaptureWindow", Some(&window.id))?,
+        None => shoot(connection, "CaptureActiveWindow", None)?,
+    };
     let png = encode_png(&pixels, width as u32, height as u32, MAX_PNG_BYTES)?;
     OpenOptions::new()
         .write(true)
@@ -352,13 +383,21 @@ fn run() -> Result<()> {
             check(&connection)?;
             println!(
                 "{}",
-                serde_json::json!({"ready": true, "feedbackAvailable": feedback::supported(&connection)})
+                serde_json::json!({"ready": true, "feedbackAvailable": feedback::supported(&connection), "capturesById": true})
             );
         }
         Some("capture") if args.len() == 3 => {
             let window = capture(&connection, Path::new(&args[2]))?;
             println!("{}", serde_json::json!({"window": window}));
         }
+        Some("capture-window") if args.len() == 3 => stream(
+            &shoot(&connection, "CaptureWindow", Some(&args[2]))?,
+            &mut std::io::stdout().lock(),
+        )?,
+        Some("capture-screen") if args.len() == 3 => stream(
+            &shoot(&connection, "CaptureScreen", Some(&args[2]))?,
+            &mut std::io::stdout().lock(),
+        )?,
         Some("feedback") if args.len() == 4 => {
             feedback::run(&connection, Path::new(&args[2]), &args[3])?;
         }
@@ -380,7 +419,7 @@ fn run() -> Result<()> {
         }
         _ => {
             return Err(
-                "Expected check, capture <directory>, feedback <directory> <options>, or activate <directory> <pid> <title>"
+                "Expected check, capture <directory>, capture-window <id>, capture-screen <name>, feedback <directory> <options>, or activate <directory> <pid> <title>"
                     .into(),
             );
         }
@@ -401,6 +440,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screens_without_transparency_are_opaque() {
+        assert_eq!(rgba(&[1, 2, 3, 0], 1, 1, 4, 16).unwrap(), [1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn streams_the_size_before_the_pixels() {
+        let picture = Picture {
+            width: 1,
+            height: 2,
+            rgba: vec![9; 8],
+        };
+        let mut out = Vec::new();
+        stream(&picture, &mut out).unwrap();
+        assert_eq!(out[..8], [1, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(out[8..], [9; 8]);
+    }
 
     fn window() -> Window {
         Window {

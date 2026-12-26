@@ -1,0 +1,158 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Electron from "electron";
+import { getLocale, msg } from "gt-i18n";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
+import { m } from "../i18n/messages.ts";
+import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
+import * as MacPermissions from "../permissions/MacPermissions.ts";
+import {
+  isKdeCaptureSession,
+  KDE_CAPTURE_EXECUTABLE,
+  KdeCaptureSetup,
+} from "../snapShot/KdeSnapShot.ts";
+import { isWaylandSession } from "../snapShot/snapShot.ts";
+import indicatorTemplate from "./computerIndicator.html?raw";
+import * as DesktopComputerHost from "./DesktopComputerHost.ts";
+
+const WIDTH = 460;
+const HEIGHT = 88;
+const STOP_URL = "https://stop.invalid/";
+const STOP_SHORTCUT = "Control+Shift+Escape";
+
+/** The Linux helper finds the window by this title, because only KWin can keep it above others. */
+const INDICATOR_WINDOW_TITLE = "Fox computer control";
+
+/** Always on top, never focused, so it does not take the keyboard from the user or the agent. */
+class ComputerIndicator {
+  private window: Electron.BrowserWindow | undefined;
+  private hasShortcut = false;
+  private readonly platform: NodeJS.Platform;
+
+  constructor(platform: NodeJS.Platform) {
+    this.platform = platform;
+  }
+
+  hide() {
+    if (this.hasShortcut) Electron.globalShortcut.unregister(STOP_SHORTCUT);
+    this.hasShortcut = false;
+    this.window?.destroy();
+    this.window = undefined;
+  }
+
+  async show(threadTitle: string, onStop: () => void) {
+    this.hide();
+    // On Wayland, Electron reports success for shortcuts that never fire.
+    this.hasShortcut =
+      !isWaylandSession(this.platform, process.env) &&
+      Electron.globalShortcut.register(STOP_SHORTCUT, onStop);
+    const area = Electron.screen.getPrimaryDisplay().workArea;
+    const window = new Electron.BrowserWindow({
+      x: Math.round(area.x + (area.width - WIDTH) / 2),
+      y: area.y + 8,
+      width: WIDTH,
+      height: HEIGHT,
+      show: false,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      focusable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      title: INDICATOR_WINDOW_TITLE,
+      ...(this.platform === "darwin" ? { type: "panel" } : {}),
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    this.window = window;
+    window.setAlwaysOnTop(true, "screen-saver");
+    if (this.platform === "darwin")
+      window.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
+    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    window.webContents.on("will-navigate", (event) => {
+      event.preventDefault();
+      if (event.url === STOP_URL) onStop();
+    });
+    const html = renderHtml(indicatorTemplate, {
+      locale: escapeHtml(getLocale()),
+      title: INDICATOR_WINDOW_TITLE,
+      heading: escapeHtml(m(msg("An agent is controlling this computer"))),
+      thread: escapeHtml(threadTitle),
+      details: escapeHtml(
+        this.hasShortcut
+          ? m(msg("To stop it, click Stop or press Ctrl+Shift+Esc."))
+          : m(msg("To stop it, click Stop.")),
+      ),
+      stop: escapeHtml(m(msg("Stop"))),
+      stopUrl: STOP_URL,
+    });
+    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    if (window.isDestroyed()) throw new Error("The indicator was closed before it was shown.");
+    window.showInactive();
+  }
+}
+
+class ComputerIndicatorError extends Schema.TaggedError<ComputerIndicatorError>()(
+  "ComputerIndicatorError",
+  { cause: Schema.Defect() },
+) {}
+
+const attempt = (run: () => Promise<unknown>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new ComputerIndicatorError({ cause }) }).pipe(
+    Effect.asVoid,
+  );
+
+export const layer = Layer.effect(
+  DesktopComputerHost.DesktopComputerHost,
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const permissions = yield* MacPermissions.MacPermissions;
+    const { path } = environment;
+    const indicator = new ComputerIndicator(environment.platform);
+
+    const openMacPage = Effect.fn("desktop.computerHost.openMacPage")(function* (
+      permission: "accessibility" | "screen-recording",
+    ) {
+      yield* attempt(() =>
+        Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[permission]),
+      ).pipe(Effect.ignore);
+      yield* permissions.showHelper(permission, Electron.BrowserWindow.getFocusedWindow());
+    });
+
+    const installKdeCapture = attempt(() =>
+      new KdeCaptureSetup({
+        bundle: environment.isPackaged
+          ? path.join(environment.resourcesPath, "kde-capture", KDE_CAPTURE_EXECUTABLE)
+          : path.join(
+              environment.appRoot,
+              "native/kde-snap-shot/target/release",
+              KDE_CAPTURE_EXECUTABLE,
+            ),
+        dataHome: path.dirname(environment.linuxApplicationsDir),
+      }).perform("install-kde-helper"),
+    ).pipe(
+      Effect.catch((error) => Effect.logWarning("Could not install the KDE capture helper", error)),
+    );
+
+    return yield* DesktopComputerHost.makeWith({
+      show: (title, onStop) => attempt(() => indicator.show(title, onStop)),
+      hide: () => indicator.hide(),
+      openPermission: (permission) => {
+        if (environment.platform === "darwin")
+          return permission === "input"
+            ? Effect.void
+            : openMacPage(permission === "screen_recording" ? "screen-recording" : "accessibility");
+        return permission === "screen_recording" && isKdeCaptureSession(process.env)
+          ? installKdeCapture
+          : Effect.void;
+      },
+    });
+  }),
+);

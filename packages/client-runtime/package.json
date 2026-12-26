@@ -163,6 +163,7 @@
     "./state/orchestration-v2-projection": "./src/state/orchestrationV2Projection.ts",
     "./state/presentation": "./src/state/presentation.ts",
     "./state/device": "./src/state/device.ts",
+    "./state/computerControl": "./src/state/computerControl.ts",
     "./state/deviceHubAccess": "./src/state/deviceHubAccess.ts",
     "./state/previewTunnel": "./src/state/previewTunnel.ts",
     "./state/peerLinks": "./src/state/peerLinks.ts",

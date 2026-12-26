@@ -24,6 +24,9 @@ import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
+import * as ComputerControl from "../computerControl/ComputerControl.ts";
+import * as ComputerHelper from "../computerControl/ComputerHelper.ts";
+import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
@@ -233,6 +236,10 @@ const layerVcs = Layer.mergeAll(
   GitVcsDriver.layer,
   VcsDriverRegistry.layer,
   Layer.effect(DeviceService.DeviceService, DeviceService.makeWithHosts(new Map())),
+  ComputerControl.layer.pipe(
+    Layer.provide(ComputerHelper.layer),
+    Layer.provide(DesktopComputerChannel.layer),
+  ),
   Layer.effect(
     TerminalManager.TerminalManager,
     Effect.flatMap(ServerConfig.ServerConfig, (config) =>

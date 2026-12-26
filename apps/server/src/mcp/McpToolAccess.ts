@@ -1,5 +1,8 @@
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2LinkOrigin,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -195,6 +198,31 @@ export const actsAsCaller = <P, A, E, R>(
         Effect.andThen(writingCaller),
         Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null)),
       ),
+    undefined,
+  );
+
+/** Sees and drives the user's own desktop, so only a live Full access thread of this environment may. */
+export const controlsComputer = <P, A, E, R>(
+  handle: (params: P, caller: OrchestrationV2ThreadShell) => Effect.Effect<A, E, R>,
+) =>
+  declare(
+    (params: P) =>
+      Effect.gen(function* () {
+        const scope = yield* requireThreadCaller;
+        const current = yield* writingCaller;
+        yield* assertNotLinked(current, "control this computer");
+        yield* assertFullAccess(
+          current,
+          "Computer control needs this thread to run with Full access. Ask the user to change the thread's access mode.",
+        );
+        if (current.caller === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "thread_not_found",
+            message: `The calling thread ${scope.thread.threadId} was not found.`,
+          });
+        }
+        return yield* handle(params, current.caller);
+      }),
     undefined,
   );
 
@@ -474,6 +502,7 @@ const linksUnavailable = new OrchestratorMcpFailure({
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
+  McpInvocationContext.hiddenWithoutComputerControl,
 ]);
 
 /**

@@ -492,7 +492,7 @@ export class ResourceMonitorBuildOutputMissingError extends Schema.TaggedError<R
   },
 ) {
   override get message(): string {
-    return `Resource monitor build for ${this.rustTarget} did not produce ${this.binaryPath}.`;
+    return `Rust helper build for ${this.rustTarget} did not produce ${this.binaryPath}.`;
   }
 }
 
@@ -1150,6 +1150,10 @@ export const DESKTOP_EXTRA_RESOURCES = [
 export const FOXDB_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/foxdb", to: "foxdb" },
 ] as const;
+const COMPUTER_CONTROL_EXECUTABLE = "t3-computer-control";
+export const COMPUTER_CONTROL_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/computer-control", to: "computer-control" },
+] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/hyprland-capture",
@@ -1170,6 +1174,7 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 ] as const;
 export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
   `resource-monitor/${resourceMonitorExecutableName("linux")}`,
+  `computer-control/${COMPUTER_CONTROL_EXECUTABLE}`,
   "kde-capture/t3-kde-snap-shot",
   "hyprland-capture/t3-hyprland-snap-shot",
   "browser-secret/t3-browser-secret",
@@ -2517,31 +2522,38 @@ export const stageLinuxCaptureHelper = Effect.fn("stageLinuxCaptureHelper")(func
   }
 });
 
-export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* (input: {
+interface StageHelperInput {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
   readonly platform: typeof BuildPlatform.Type;
   readonly arch: typeof BuildArch.Type;
   readonly verbose: boolean;
-}) {
+}
+
+/** Builds `native/<directory>` and stages its executable as `<directory>/<executableName>`. */
+const stageRustHelper = Effect.fn("stageRustHelper")(function* (
+  input: StageHelperInput & { readonly directory: string; readonly executableName: string },
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const manifestPath = path.join(input.repoRoot, "native/resource-monitor/Cargo.toml");
-  const executableName = resourceMonitorExecutableName(input.platform);
+  const { directory, executableName } = input;
+  const crate = path.join(input.repoRoot, "native", directory);
+  const label = directory.replaceAll("-", " ");
   const rustTargets = resolveResourceMonitorRustTargets(input.platform, input.arch);
-  const reuseResourceMonitor = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
+  // Set where the release workflow has already built or restored these helpers.
+  const reuseHelper = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
     Config.withDefault(false),
   );
   const builtBinaries: string[] = [];
 
   for (const rustTarget of rustTargets) {
-    if (!reuseResourceMonitor) {
+    if (!reuseHelper) {
       const spawnCommand = yield* resolveSpawnCommand("cargo", [
         "build",
         "--locked",
         "--release",
         "--manifest-path",
-        manifestPath,
+        path.join(crate, "Cargo.toml"),
         "--target",
         rustTarget,
       ]);
@@ -2550,20 +2562,11 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
           cwd: input.repoRoot,
           shell: spawnCommand.shell,
         }),
-        {
-          label: `cargo build resource monitor (${rustTarget})`,
-          verbose: input.verbose,
-        },
+        { label: `cargo build ${label} (${rustTarget})`, verbose: input.verbose },
       );
     }
 
-    const binaryPath = path.join(
-      input.repoRoot,
-      "native/resource-monitor/target",
-      rustTarget,
-      "release",
-      executableName,
-    );
+    const binaryPath = path.join(crate, "target", rustTarget, "release", executableName);
     if (!(yield* fs.exists(binaryPath))) {
       return yield* new ResourceMonitorBuildOutputMissingError({
         binaryPath,
@@ -2572,13 +2575,13 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
         arch: input.arch,
       });
     }
-    if (reuseResourceMonitor) {
-      yield* Effect.log(`[desktop-artifact] Reusing cached resource monitor (${rustTarget}).`);
+    if (reuseHelper) {
+      yield* Effect.log(`[desktop-artifact] Reusing cached ${label} (${rustTarget}).`);
     }
     builtBinaries.push(binaryPath);
   }
 
-  const destinationDirectory = path.join(input.stageResourcesDir, "resource-monitor");
+  const destinationDirectory = path.join(input.stageResourcesDir, directory);
   const destinationPath = path.join(destinationDirectory, executableName);
   yield* fs.remove(destinationDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
   yield* fs.makeDirectory(destinationDirectory, { recursive: true });
@@ -2588,10 +2591,7 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   } else {
     yield* runCommand(
       ChildProcess.make("lipo", ["-create", ...builtBinaries, "-output", destinationPath]),
-      {
-        label: "lipo resource monitor universal binary",
-        verbose: input.verbose,
-      },
+      { label: `lipo ${label} universal binary`, verbose: input.verbose },
     );
   }
 
@@ -2599,6 +2599,23 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
     yield* fs.chmod(destinationPath, 0o755);
   }
 });
+
+export const stageResourceMonitor = (input: StageHelperInput) =>
+  stageRustHelper({
+    ...input,
+    directory: "resource-monitor",
+    executableName: resourceMonitorExecutableName(input.platform),
+  });
+
+/** Computer control has no Windows version. */
+export const stageComputerControl = (input: StageHelperInput) =>
+  input.platform === "win"
+    ? Effect.void
+    : stageRustHelper({
+        ...input,
+        directory: "computer-control",
+        executableName: COMPUTER_CONTROL_EXECUTABLE,
+      });
 
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
@@ -3097,6 +3114,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             ...FOXDB_EXTRA_RESOURCES,
           ]
         : []),
+      ...(platform === "win" ? [] : COMPUTER_CONTROL_EXTRA_RESOURCES),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
@@ -4245,6 +4263,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   yield* brandFoxDirectory(path.join(stageAppDir, "apps"));
   yield* stageResourceMonitor({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageComputerControl({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

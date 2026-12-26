@@ -709,17 +709,35 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   }
 
   const repoRoot = path.dirname(import.meta.dirname);
-  // Dev backends load the monitor from its Cargo output, which a fresh
+  // Dev backends load these helpers from their Cargo output, which a fresh
   // checkout or worktree does not have yet.
   if (input.mode !== "dev:web") {
-    const crate = path.join(repoRoot, "native/resource-monitor");
-    const binary =
-      (yield* HostProcess.Platform) === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
-    if (
-      !(yield* exists(path.join(crate, "target/release", binary))) &&
-      !(yield* exists(path.join(crate, "target/debug", binary)))
-    ) {
-      yield* Effect.logInfo("[dev-runner] building the resource monitor (first start only).");
+    const platform = yield* HostProcess.Platform;
+    const helpers = [
+      {
+        directory: "resource-monitor",
+        binary: platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor",
+        without: "process telemetry",
+      },
+      ...(platform === "win32"
+        ? []
+        : [
+            {
+              directory: "computer-control",
+              binary: "t3-computer-control",
+              without: "computer control",
+            },
+          ]),
+    ];
+    for (const { directory, binary, without } of helpers) {
+      const crate = path.join(repoRoot, "native", directory);
+      if (
+        (yield* exists(path.join(crate, "target/release", binary))) ||
+        (yield* exists(path.join(crate, "target/debug", binary)))
+      ) {
+        continue;
+      }
+      yield* Effect.logInfo(`[dev-runner] building native/${directory} (first start only).`);
       const exitCode = yield* ChildProcess.make(
         "cargo",
         ["build", "--locked", "--release", "--manifest-path", path.join(crate, "Cargo.toml")],
@@ -738,7 +756,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
       );
       if (exitCode !== 0) {
         yield* Effect.logWarning(
-          "[dev-runner] could not build the resource monitor; starting without process telemetry. Install Rust and run `vp run build:resource-monitor`.",
+          `[dev-runner] could not build native/${directory}; starting without ${without}. Install Rust and run \`vp run build:${directory}\`.`,
         );
       }
     }

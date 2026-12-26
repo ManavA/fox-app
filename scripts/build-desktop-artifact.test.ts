@@ -38,6 +38,7 @@ import {
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
   WindowsPackagedPayloadValidationError,
+  stageComputerControl,
   stageCursorSdkPlatformPackages,
   stageFoxdb,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
@@ -1223,6 +1224,47 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         "skill",
       ]);
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
+  it.effect("stages the computer control helper on macOS and Linux, not on Windows", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoRoot = yield* fs.makeTempDirectoryScoped();
+      for (const [platform, target] of [
+        ["mac", "aarch64-apple-darwin"],
+        ["linux", "aarch64-unknown-linux-gnu"],
+      ] as const) {
+        const built = path.join(repoRoot, "native/computer-control/target", target, "release");
+        yield* fs.makeDirectory(built, { recursive: true });
+        yield* fs.writeFileString(path.join(built, "t3-computer-control"), platform);
+        const stageResourcesDir = path.join(repoRoot, platform);
+        yield* stageComputerControl({
+          repoRoot,
+          stageResourcesDir,
+          platform,
+          arch: "arm64",
+          verbose: false,
+        });
+        const staged = path.join(stageResourcesDir, "computer-control/t3-computer-control");
+        assert.equal(yield* fs.readFileString(staged), platform);
+      }
+      yield* stageComputerControl({
+        repoRoot,
+        stageResourcesDir: path.join(repoRoot, "win"),
+        platform: "win",
+        arch: "x64",
+        verbose: false,
+      });
+      assert.isFalse(yield* fs.exists(path.join(repoRoot, "win")));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true" }),
+        ),
+      ),
+    ),
   );
 
   it.effect("refuses to prune onnxruntime-node bindings that resolve outside the stage", () =>

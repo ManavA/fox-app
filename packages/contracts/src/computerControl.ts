@@ -1,0 +1,190 @@
+import * as Schema from "effect/Schema";
+
+import { ThreadId } from "./baseSchemas.ts";
+
+/** `input` is Linux's remote control portal; macOS grants input with `accessibility`. */
+export const ComputerPermissionId = Schema.Literals(["accessibility", "screen_recording", "input"]);
+export type ComputerPermissionId = typeof ComputerPermissionId.Type;
+
+export const ComputerPermission = Schema.Struct({
+  id: ComputerPermissionId,
+  granted: Schema.Boolean,
+  detail: Schema.optionalKey(Schema.String),
+});
+export type ComputerPermission = typeof ComputerPermission.Type;
+
+export const ComputerControlStatus = Schema.Struct({
+  /**
+   * `no-desktop-app`: a server without the desktop app has no indicator or Stop button to show.
+   * `no-helper`: this build has no helper for this system.
+   */
+  availability: Schema.Literals(["ready", "no-desktop-app", "no-helper"]),
+  platform: Schema.String,
+  /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
+  systemVersion: Schema.optionalKey(Schema.String),
+  permissions: Schema.Array(ComputerPermission),
+  controller: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+});
+export type ComputerControlStatus = typeof ComputerControlStatus.Type;
+
+export const ComputerPermissionInput = Schema.Struct({ permission: ComputerPermissionId });
+export type ComputerPermissionInput = typeof ComputerPermissionInput.Type;
+
+export class ComputerControlError extends Schema.TaggedError<ComputerControlError>()(
+  "ComputerControlError",
+  {
+    code: Schema.String,
+    message: Schema.String,
+    missing: Schema.optionalKey(Schema.Array(ComputerPermissionId)),
+  },
+) {}
+
+/** From the desktop app, over the pipe only it and its server share. */
+export const DesktopComputerEvent = Schema.Union([
+  /** The indicator with its Stop button is on the screen. */
+  Schema.Struct({ type: Schema.Literal("indicatorShown") }),
+  Schema.Struct({ type: Schema.Literal("stop") }),
+]);
+export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
+
+export const DesktopComputerCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("showIndicator"), title: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("hideIndicator") }),
+  Schema.Struct({
+    type: Schema.Literal("openPermission"),
+    permission: ComputerPermissionId,
+  }),
+]);
+export type DesktopComputerCommand = typeof DesktopComputerCommand.Type;
+
+const WindowTarget = {
+  window: Schema.optional(
+    Schema.String.annotate({
+      description: "Window id such as `w3`, or `screen1` for a whole display.",
+    }),
+  ),
+  app: Schema.optional(
+    Schema.String.annotate({
+      description: "App name or id. Without window or app: the last window used.",
+    }),
+  ),
+};
+
+const MaxEdge = Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 2_560 })).annotate({
+  description: "Longest side of the screenshot in pixels. Default 1280.",
+});
+
+export const ComputerAppsInput = Schema.Struct({
+  // An empty struct serializes as `anyOf [object, array]`, which some providers reject.
+  app: Schema.optional(
+    Schema.String.annotate({
+      description: "Only apps whose name contains this. Reads that app's window.",
+    }),
+  ),
+});
+
+export const ComputerLookInput = Schema.Struct({
+  ...WindowTarget,
+  find: Schema.optional(
+    Schema.String.annotate({
+      description: "Return only elements with this text, also those scrolled out of view.",
+    }),
+  ),
+  inside: Schema.optional(
+    Schema.String.annotate({
+      description: "Element id. Return everything in it, with long text.",
+    }),
+  ),
+  screenshot: Schema.optional(Schema.Boolean),
+  region: Schema.optional(
+    Schema.Struct({
+      x: Schema.Finite,
+      y: Schema.Finite,
+      width: Schema.Finite,
+      height: Schema.Finite,
+    }).annotate({
+      description: "Zoom: a part of the last screenshot, in its pixels, at full detail.",
+    }),
+  ),
+  max_edge: Schema.optional(MaxEdge),
+});
+export type ComputerLookInput = typeof ComputerLookInput.Type;
+
+const place = {
+  on: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Element id, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
+    }),
+  ),
+  x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last screenshot." })),
+  y: Schema.optional(Schema.Finite),
+};
+
+/** One flat object: several providers reject or mangle a union of steps. */
+export const ComputerStep = Schema.Struct({
+  do: Schema.Literals([
+    "click",
+    "type",
+    "key",
+    "scroll",
+    "drag",
+    "set",
+    "menu",
+    "open",
+    "focus",
+    "wait",
+  ]),
+  ...place,
+  to: Schema.optional(Schema.Struct(place).annotate({ description: "drag: where to." })),
+  text: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "type: text to add. set: the new value, or the option of a choice. wait: text to wait for.",
+    }),
+  ),
+  keys: Schema.optional(
+    Schema.String.annotate({
+      description: "key: such as `mod+s` (mod is Cmd or Ctrl), `enter`, `f5`.",
+    }),
+  ),
+  path: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description: 'menu: such as ["File", "Save"].',
+    }),
+  ),
+  app: Schema.optional(Schema.String.annotate({ description: "open: app to start or switch to." })),
+  button: Schema.optional(Schema.Literals(["left", "right", "middle"])),
+  count: Schema.optional(
+    Schema.Int.annotate({ description: "Clicks, key presses, or lines to scroll." }),
+  ),
+  modifiers: Schema.optional(Schema.Array(Schema.String)),
+  direction: Schema.optional(Schema.Literals(["up", "down", "left", "right"])),
+  gone: Schema.optional(
+    Schema.Boolean.annotate({ description: "wait: until the text disappears." }),
+  ),
+  timeout_ms: Schema.optional(Schema.Int),
+  foreground: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Bring the app to the front and use the user's own pointer. Only when the app ignored the step without it.",
+    }),
+  ),
+});
+
+export const ComputerActInput = Schema.Struct({
+  ...WindowTarget,
+  steps: Schema.Array(ComputerStep).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  screenshot: Schema.optional(
+    Schema.Boolean.annotate({ description: "Also return a screenshot after the last step." }),
+  ),
+  max_edge: Schema.optional(MaxEdge),
+});
+export type ComputerActInput = typeof ComputerActInput.Type;
+
+export const ComputerScreenshot = Schema.Struct({
+  mimeType: Schema.String,
+  width: Schema.Int,
+  height: Schema.Int,
+  data: Schema.String,
+});

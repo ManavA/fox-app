@@ -402,6 +402,11 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  ComputerControlError,
+  ComputerControlStatus,
+  ComputerPermissionInput,
+} from "./computerControl.ts";
+import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
@@ -672,6 +677,10 @@ export const WS_METHODS = {
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
   previewStopLocalServer: "preview.stopLocalServer",
+
+  computerControlStatus: "computerControl.status",
+  computerControlRequestPermission: "computerControl.requestPermission",
+  computerControlStop: "computerControl.stop",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2482,6 +2491,27 @@ const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
+const WsComputerControlStatusRpc = Rpc.make(WS_METHODS.computerControlStatus, {
+  payload: Schema.Struct({}),
+  success: ComputerControlStatus,
+  error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
+});
+
+const WsComputerControlRequestPermissionRpc = Rpc.make(
+  WS_METHODS.computerControlRequestPermission,
+  {
+    payload: ComputerPermissionInput,
+    success: ComputerControlStatus,
+    error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsComputerControlStopRpc = Rpc.make(WS_METHODS.computerControlStop, {
+  payload: Schema.Struct({}),
+  success: ComputerControlStatus,
+  error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
+});
+
 const WsDeviceConfigureRpc = Rpc.make(WS_METHODS.deviceConfigure, {
   payload: DeviceConfigureInput,
   success: DeviceServiceState,
@@ -3239,6 +3269,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeHtmlPreviewThemeRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
+  WsComputerControlStatusRpc,
+  WsComputerControlRequestPermissionRpc,
+  WsComputerControlStopRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
   WsDeviceTestHostRpc,
