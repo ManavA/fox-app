@@ -531,6 +531,59 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("keeps a stopped parent in Working while its side chat runs or waits on commands", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = {
+      ...v2ThreadShell,
+      latestRunId: RunId.make("root-run"),
+      status: "interrupted" as const,
+    };
+    const running = {
+      ...v2ThreadShell,
+      id: ThreadId.make("side-chat"),
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      latestRunId: RunId.make("side-chat-run"),
+      activeRunId: RunId.make("side-chat-run"),
+      lineage: {
+        ...v2ThreadShell.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "fork" as const,
+        sideChat: true,
+      },
+    };
+    const finished = {
+      ...running,
+      status: "completed" as const,
+      activityRunStatus: null,
+      activeRunId: null,
+    };
+    const waiting = {
+      ...finished,
+      pendingBackgroundTasks: [
+        { kind: "command" as const, taskId: "task", command: "sleep 300", awaited: true as const },
+      ],
+    };
+    const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+    using _parent = { [Symbol.dispose]: registry.mount(parent) };
+    const parentWorks = (...shells: ReadonlyArray<OrchestrationV2ThreadShell>) => {
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: shells });
+      return isThreadWorking(registry.get(parent)!);
+    };
+
+    expect(parentWorks(root, running)).toBe(true);
+    expect(parentWorks(root, waiting)).toBe(true);
+    expect(parentWorks(root, finished)).toBe(false);
+
+    // What needs the user keeps the parent out of Working.
+    expect(parentWorks({ ...root, status: "failed" }, running)).toBe(false);
+    expect(parentWorks({ ...root, pendingGuestMessageCount: 1 }, running)).toBe(false);
+    expect(
+      parentWorks({ ...root, interactionMode: "plan", hasActionableProposedPlan: true }, running),
+    ).toBe(false);
+    registry.dispose();
+  });
+
   it("shows a provider-native subagent working while its runless work is active", () => {
     const child = (activityRunStatus: "running" | null) =>
       presentThreadShell(environmentId, {

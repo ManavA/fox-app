@@ -207,7 +207,10 @@ export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
-  /** A task it delegated to a linked environment is at work while it has no state of its own. */
+  /**
+   * A side chat of it, or a task it delegated to a linked environment, is at work while it has
+   * no state of its own.
+   */
   readonly remoteWorking?: boolean | undefined;
   readonly id: ThreadId;
   readonly projectId: ProjectId;
@@ -304,6 +307,12 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
 }
 
 /** Whether a delegated child's thread is at work now, read the way its own row reads. */
+/** A side chat has no row, so its parent also stands in while it waits on its background work. */
+export function sideChatIsWorking(thread: OrchestrationV2ThreadShell): boolean {
+  const runtime = shellRuntime(thread);
+  return threadRuntimeIsActive(runtime) || runtime?.status === "idle";
+}
+
 export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
   return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
 }
