@@ -1,6 +1,7 @@
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -59,6 +60,8 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
     input: ProviderSelectionTransitionInput,
   ) => Effect.Effect<ProviderSelectionTransitionPlan, ProviderAdapterError>;
   readonly hasNeedsOwnTurn?: boolean;
+  /** The adapter has `terminalCommand`. Its first use can construct the adapter. */
+  readonly hasTerminalCommand?: boolean;
   readonly loadModule: () => Promise<Module>;
   readonly create: (
     module: Module,
@@ -66,8 +69,8 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
 }
 
 /**
- * A viewer can start the import. Only a session or a capability read without
- * a static answer can construct the adapter.
+ * A viewer can start the import. Only a session, a terminal session or a capability read
+ * without a static answer can construct the adapter.
  */
 export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(function* <
   Module,
@@ -159,6 +162,21 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
       );
       return yield* adapter.openSession(input);
     }),
+    ...(options.hasTerminalCommand
+      ? {
+          terminalCommand: Effect.fn("ProviderAdapter.lazyTerminalCommand")(function* (input) {
+            const unavailable = (
+              reason: ThreadTerminalUnavailableError["reason"],
+              cause?: unknown,
+            ) => new ThreadTerminalUnavailableError({ threadId: input.threadId, reason, cause });
+            const { terminalCommand } = yield* Cache.get(cache, "adapter").pipe(
+              Effect.mapError((cause) => unavailable("start-failed", cause)),
+            );
+            if (terminalCommand === undefined) return yield* unavailable("unsupported");
+            return yield* terminalCommand(input);
+          }),
+        }
+      : {}),
   });
 });
 
