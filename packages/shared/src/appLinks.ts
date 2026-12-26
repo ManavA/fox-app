@@ -1,3 +1,26 @@
+/** Schemes the browser engine loads itself; every other scheme names an app the OS opens. */
+const BROWSER_PROTOCOLS = [
+  "about:",
+  "blob:",
+  "chrome:",
+  "data:",
+  "devtools:",
+  "file:",
+  "filesystem:",
+  "http:",
+  "https:",
+  "javascript:",
+  "view-source:",
+];
+
+const browserProtocols: ReadonlySet<string> = new Set(BROWSER_PROTOCOLS);
+
+/** The normalized URL when it is an app link, such as `obsidian:` or `mailto:`, otherwise null. */
+export function appLinkUrl(rawUrl: string): string | null {
+  const url = URL.parse(rawUrl);
+  return url === null || browserProtocols.has(url.protocol) ? null : url.href;
+}
+
 // T3 Code opens `t3code://`, so a link that leaves Fox with a code in it must use `fox-app://`. The
 // desktop page stays at `t3code://app`, which the system never sees: browser storage, Clerk and the
 // CORS list of older servers are keyed by it. `externalPageUrl` turns such a page into a link.
