@@ -20,16 +20,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
 
 const PROTOCOL = 1;
-/** Ids of released Fox and T3 Code builds. A second install could approve what this one asks for. */
-const OWN_APP_IDS = [
-  "com.foxapp.desktop",
-  "fox-desktop",
-  "com.t3tools.t3code",
-  "com.t3tools.t3code.nightly",
-  "com.t3tools.t3code.dev",
-  "t3code",
-  "t3code-nightly",
-];
 
 const HelperLine = Schema.fromJsonString(
   Schema.Struct({
@@ -61,12 +51,12 @@ export class ComputerHelper extends Context.Service<
   {
     /** Undefined when this build has no helper for this system. */
     readonly path: Effect.Effect<string | undefined>;
-    /** Interrupting the call stops what the helper is doing. */
+    /** Interrupting the call stops only that call. */
     readonly call: (
       method: string,
       params?: unknown,
     ) => Effect.Effect<HelperResult, ComputerControlError>;
-    /** Stops the running call and every queued one. */
+    /** Stops every call made so far, also one that still waits for the helper to start. */
     readonly cancel: Effect.Effect<void>;
     /** The user pressed the stop shortcut, where the helper owns it. */
     readonly stopPresses: PubSub.PubSub<void>;
@@ -91,6 +81,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   const stopPresses = yield* PubSub.unbounded<void>();
   let running: Running | undefined;
   let nextId = 0;
+  let cancels = 0;
 
   const start = Effect.gen(function* () {
     const path = yield* command.path;
@@ -173,7 +164,10 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
     return current;
   });
 
-  const cancel = Effect.sync(() => running?.send({ id: 0, method: "cancel" }));
+  const cancel = Effect.sync(() => {
+    cancels++;
+    running?.send({ id: 0, method: "cancel" });
+  });
 
   return ComputerHelper.of({
     path: command.path,
@@ -185,19 +179,27 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
       return current === undefined ? Effect.void : Scope.close(current.scope, Exit.void);
     }),
     call: Effect.fn("ComputerHelper.call")(function* (method, params) {
+      const before = cancels;
       const current = yield* starting.withPermits(1)(
         Effect.suspend(() => (running === undefined ? start : Effect.succeed(running))),
       );
       const answer = yield* Deferred.make<HelperResult, ComputerControlError>();
+      if (cancels !== before) {
+        return yield* new ComputerControlError({
+          code: "stopped",
+          message: "The user stopped computer control. Do not try again until they write to you.",
+        });
+      }
       const id = ++nextId;
       current.pending.set(id, answer);
       current.send({ id, method, params: params ?? {} });
       return yield* Deferred.await(answer).pipe(
         Effect.onInterrupt(() =>
-          Effect.andThen(
-            Effect.sync(() => current.pending.delete(id)),
-            cancel,
-          ),
+          Effect.sync(() => {
+            if (current.pending.delete(id)) {
+              current.send({ id: 0, method: "cancel", params: { id } });
+            }
+          }),
         ),
       );
     }),
@@ -233,10 +235,7 @@ export const make = Effect.gen(function* () {
       return undefined;
     }),
     // The desktop app owns every Fox window and is this server's parent.
-    args: [
-      ...[process.pid, process.ppid].flatMap((pid) => ["--own-pid", String(pid)]),
-      ...OWN_APP_IDS.flatMap((id) => ["--own-id", id]),
-    ],
+    args: [process.pid, process.ppid].flatMap((pid) => ["--own-pid", String(pid)]),
   });
 });
 

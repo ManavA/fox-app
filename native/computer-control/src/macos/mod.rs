@@ -897,7 +897,7 @@ impl Backend for Mac {
         }
     }
 
-    fn press_at(&mut self, window: &Window, point: Point) -> Result<bool> {
+    fn control_at(&mut self, window: &Window, point: Point) -> Result<Option<Ax>> {
         need_accessibility()?;
         let mut current = Ax::app(window.app.pid).at(point);
         for _ in 0..4 {
@@ -911,15 +911,19 @@ impl Backend for Mac {
                 break;
             }
             if element.actions().iter().any(|action| action == "AXPress") {
-                self.element(window, &element, &ElementAction::Press)?;
-                return Ok(true);
+                return Ok(Some(element));
             }
             current = element.element("AXParent");
         }
-        Ok(false)
+        Ok(None)
     }
 
-    fn menu(&mut self, window: &Window, path: &[String]) -> Result<()> {
+    fn menu(
+        &mut self,
+        window: &Window,
+        path: &[String],
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         need_accessibility()?;
         let mut menu = Ax::app(window.app.pid)
             .element("AXMenuBar")
@@ -948,6 +952,7 @@ impl Backend for Mac {
                 if matches!(item.get("AXEnabled"), Some(Attribute::Flag(false))) {
                     return Err(fail("disabled", format!("\"{wanted}\" is disabled.")));
                 }
+                stopped()?;
                 return match item.perform("AXPress") {
                     Ok(()) | Err(AXError::CannotComplete) => Ok(()),
                     Err(error) => Err(ax::failure(error, "choose the menu item")),

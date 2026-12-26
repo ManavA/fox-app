@@ -75,6 +75,16 @@ export function ComputerControlSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
   const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
   const environmentId = connected ? selected.environmentId : null;
+  const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
+  const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const [asking, setAsking] = useState(false);
+  const ask =
+    environmentId && canChange
+      ? () => {
+          setAsking(true);
+          void turnOn({ environmentId, input: {} }).finally(() => setAsking(false));
+        }
+      : null;
 
   return (
     <SettingsPageContainer>
@@ -84,26 +94,38 @@ export function ComputerControlSettingsPanel() {
           serverScoped
           settingKeys={["enableComputerControl"]}
           description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Applies when an agent session next starts.`}
+          status={
+            asking ? (
+              <span role="status">{gt`Answer the question in the desktop app on that computer.`}</span>
+            ) : null
+          }
           control={
             <ScopedSwitch
               settingKeys={["enableComputerControl"]}
               checked={settings.enableComputerControl}
+              disabled={asking || (!settings.enableComputerControl && ask === null)}
               aria-label={gt`Computer control`}
               onCheckedChange={(checked) =>
-                updateSettings({ enableComputerControl: Boolean(checked) })
+                checked ? ask?.() : updateSettings({ enableComputerControl: false })
               }
             />
           }
         />
       </SettingsSection>
       {environmentId && settings.enableComputerControl ? (
-        <ComputerControlState environmentId={environmentId} />
+        <ComputerControlState environmentId={environmentId} onApprove={asking ? null : ask} />
       ) : null}
     </SettingsPageContainer>
   );
 }
 
-function ComputerControlState({ environmentId }: { environmentId: EnvironmentId }) {
+function ComputerControlState({
+  environmentId,
+  onApprove,
+}: {
+  environmentId: EnvironmentId;
+  onApprove: (() => void) | null;
+}) {
   const status = useEnvironmentQuery(
     computerControlEnvironment.status({ environmentId, input: {} }),
   );
@@ -116,6 +138,7 @@ function ComputerControlState({ environmentId }: { environmentId: EnvironmentId 
       status={status.data}
       error={status.error}
       onRetry={status.refresh}
+      onApprove={onApprove}
       onStop={canStop ? () => void stop({ environmentId, input: {} }).then(status.refresh) : null}
       onRequest={
         canChange
@@ -131,12 +154,15 @@ export function ComputerControlStatusSections({
   status,
   error,
   onRetry,
+  onApprove,
   onStop,
   onRequest,
 }: {
   status: ComputerControlStatus | null;
   error: string | null;
   onRetry: () => void;
+  /** Null while the desktop app asks, or when this connection may not change settings. */
+  onApprove: (() => void) | null;
   /** Null when this connection may not stop agents. */
   onStop: (() => void) | null;
   /** Null when this connection may not change settings. */
@@ -176,6 +202,24 @@ export function ComputerControlStatusSections({
   }
   return (
     <>
+      {status.approved ? null : (
+        <SettingsSection title={gt`Not on yet`}>
+          <SettingsRow
+            title={gt`Needs your answer in the desktop app`}
+            description={gt`The setting is on, but nobody has allowed it in the desktop app on this environment's computer. Agents cannot use the computer until then.`}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={onApprove === null}
+                onClick={() => onApprove?.()}
+              >
+                <T>Ask in the desktop app</T>
+              </Button>
+            }
+          />
+        </SettingsSection>
+      )}
       {status.controller ? (
         <SettingsSection title={gt`Now`}>
           <SettingsRow

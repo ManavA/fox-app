@@ -3,6 +3,8 @@ mod backend;
 mod image;
 mod keys;
 mod model;
+#[cfg(unix)]
+mod parent;
 mod protocol;
 mod refuse;
 mod roles;

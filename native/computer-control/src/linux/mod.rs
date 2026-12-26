@@ -8,7 +8,7 @@ use crate::backend::{Backend, ElementAction, PermissionState, Pointer};
 use crate::image::Frame;
 use crate::keys::Chord;
 use crate::model::{
-    Ability, Permission, Point, RawNode, Rect, Result, States, Via, Window, fail, missing,
+    Ability, App, Permission, Point, RawNode, Rect, Result, States, Via, Window, fail, missing,
 };
 use crate::protocol::{self, Cancel};
 use crate::session::Session;
@@ -327,21 +327,21 @@ impl Backend for Linux {
         }
     }
 
-    fn press_at(&mut self, window: &Window, point: Point) -> Result<bool> {
+    fn control_at(&mut self, window: &Window, point: Point) -> Result<Option<Element>> {
         let root = match self.tree(window) {
             Ok(root) => root,
-            Err(error) if error.code == "permission_missing" => return Ok(false),
+            Err(error) if error.code == "permission_missing" => return Ok(None),
             Err(error) => return Err(error),
         };
-        let Some(found) = pressable_at(&root, point) else {
-            return Ok(false);
-        };
-        let handle = found.handle.clone();
-        self.element(window, &handle, &ElementAction::Press)?;
-        Ok(true)
+        Ok(pressable_at(&root, point).map(|found| found.handle.clone()))
     }
 
-    fn menu(&mut self, window: &Window, path: &[String]) -> Result<()> {
+    fn menu(
+        &mut self,
+        window: &Window,
+        path: &[String],
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         let (root, _) = self.roots(window)?;
         let mut menu = root.ok_or_else(|| fail("not_found", "This app has no menu bar."))?;
         for (depth, wanted) in path.iter().enumerate() {
@@ -360,6 +360,7 @@ impl Backend for Linux {
                 }
                 if depth > 0 && !opened {
                     // Some apps fill a menu only when it opens.
+                    stopped()?;
                     self.element(window, &menu, &ElementAction::Press)?;
                     opened = true;
                 } else if depth == 0 || start.elapsed() > MENU_LIMIT {
@@ -380,6 +381,7 @@ impl Backend for Linux {
                 self.wait_event(POLL);
             };
         }
+        stopped()?;
         self.element(window, &menu, &ElementAction::Press)
     }
 
@@ -405,6 +407,16 @@ impl Backend for Linux {
         }
         self.portal()?.text(text)?;
         Ok(Via::Keyboard)
+    }
+
+    fn installed(&mut self, app: &str) -> Option<App> {
+        let id = apps::find(app)?.file_stem()?.to_str()?.to_owned();
+        Some(App {
+            pid: -1,
+            name: apps::name(&id),
+            id,
+            active: false,
+        })
     }
 
     fn open(&mut self, app: &str) -> Result<()> {

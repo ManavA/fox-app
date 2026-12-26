@@ -1,6 +1,6 @@
 use crate::image::Frame;
 use crate::keys::{Chord, Modifiers};
-use crate::model::{Permission, Point, RawNode, Rect, Result, Via, Window};
+use crate::model::{App, Permission, Point, RawNode, Rect, Result, Via, Window};
 use serde::Serialize;
 use std::hash::Hash;
 use std::time::Duration;
@@ -88,9 +88,15 @@ pub trait Backend {
         handle: &Self::Handle,
         action: &ElementAction,
     ) -> Result<()>;
-    /// Presses whatever control is drawn at `point`. `false` when nothing there can be pressed.
-    fn press_at(&mut self, window: &Window, point: Point) -> Result<bool>;
-    fn menu(&mut self, window: &Window, path: &[String]) -> Result<()>;
+    /// The control drawn at `point`, if it can be pressed.
+    fn control_at(&mut self, window: &Window, point: Point) -> Result<Option<Self::Handle>>;
+    /// Calls `stopped` right before each press.
+    fn menu(
+        &mut self,
+        window: &Window,
+        path: &[String],
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<()>;
 
     /// Whether plain pointer and key input goes through the devices the user shares.
     fn input_is_shared(&self) -> bool;
@@ -98,6 +104,10 @@ pub trait Backend {
     fn key(&mut self, window: &Window, chord: Chord) -> Result<Via>;
     fn text(&mut self, window: &Window, text: &str) -> Result<Via>;
 
+    /// The app that `open` would start, where a short name can stand for a longer one.
+    fn installed(&mut self, _app: &str) -> Option<App> {
+        None
+    }
     fn open(&mut self, app: &str) -> Result<()>;
     /// The app the user is in, where an app can come to the front uninvited.
     fn front_app(&mut self) -> Option<i32> {

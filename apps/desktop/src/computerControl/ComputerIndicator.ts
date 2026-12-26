@@ -1,11 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 import { getLocale, msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
@@ -16,6 +19,7 @@ import {
 } from "../snapShot/KdeSnapShot.ts";
 import { isWaylandSession } from "../snapShot/snapShot.ts";
 import indicatorTemplate from "./computerIndicator.html?raw";
+import * as ComputerApproval from "./ComputerApproval.ts";
 import * as DesktopComputerHost from "./DesktopComputerHost.ts";
 
 const WIDTH = 460;
@@ -116,6 +120,29 @@ export const layer = Layer.effect(
     const permissions = yield* MacPermissions.MacPermissions;
     const { path } = environment;
     const indicator = new ComputerIndicator(environment.platform);
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    const windows = yield* ElectronWindow.ElectronWindow;
+
+    const confirm = Effect.gen(function* () {
+      const window = yield* windows.currentMainOrFirst;
+      if (Option.isSome(window)) yield* windows.reveal(window.value);
+      const { response } = yield* dialog.showMessageBox(
+        {
+          type: "question",
+          message: m(msg("Let agents control this computer?")),
+          detail: m(
+            msg(
+              "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
+            ),
+          ),
+          buttons: [m(msg("Turn on computer control")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        Option.getOrUndefined(window),
+      );
+      return response === 0;
+    });
 
     const openMacPage = Effect.fn("desktop.computerHost.openMacPage")(function* (
       permission: "accessibility" | "screen-recording",
@@ -142,6 +169,7 @@ export const layer = Layer.effect(
     );
 
     return yield* DesktopComputerHost.makeWith({
+      approval: yield* ComputerApproval.make(confirm),
       show: (title, onStop) => attempt(() => indicator.show(title, onStop)),
       hide: () => indicator.hide(),
       openPermission: (permission) => {

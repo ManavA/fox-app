@@ -4,7 +4,7 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 ## Turn it on
 
-1. Open **Settings → Computer control** and turn on **Computer control**. It is off by default.
+1. Open **Settings → Computer control** and turn on **Computer control**. It is off by default. The desktop app then asks you in a window of its own; click **Turn on computer control** there. Changing the settings file does not turn it on.
 2. Under **Permissions**, use the button on each row that says **Not allowed yet**. It opens the right system page or request. Only you can answer it.
 3. Set the thread to [Full access](./permission-modes.md) and start a new agent session.
 
@@ -20,18 +20,22 @@ Agents then act without asking for each app or step. Other threads do not get th
 ## macOS
 
 - The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **+**, add the app, then press **Override System Protections**. The settings page shows the name for your version.
-- Codex has a Computer Use plugin of its own. In threads with Full access it stays off while computer control is on, so that one Stop button covers every agent. Your Codex settings do not change.
+- Codex has a Computer Use plugin of its own. In threads with Full access it stays off while computer control is on and has its permissions, so that one Stop button covers every agent. Your Codex settings do not change.
 - Some commands, such as Copy and Paste, reach an app only while it is in front. The agent is told when a step had no visible effect.
 
 ## Limits
 
 - Agents cannot use Fox's own windows, System Settings, password prompts or permission requests. They cannot see text in password fields.
 - Text on the screen reaches the agent marked as data. An agent can still be misled by what it reads, so close what it should not see.
+- Agents can look at a terminal window but cannot type or click in it, because another agent may be asking for approval there. They have their own shell. Terminals inside other apps, such as code editors, are not recognized.
+- File dialogs that the Linux desktop shows on behalf of an app are refused too, because the same program asks for permissions.
+- An agent with Full access runs programs as you. These rules guide what goes through Fox's tools; they do not stop a program that an agent writes itself.
 - Fox opened in a normal browser is not recognized as Fox.
 - Apps that do not describe their controls to the system can be used only through pictures and the pointer.
 
 ## Linux
 
+- Without a system keyring, Fox asks again after each start whether agents may control the computer.
 - **Read apps** turns on the desktop's accessibility service. Restart apps that were already open.
 - **Take pictures of windows** installs the same capture helper as [SnapShots](./snap-shot.md).
 - **Use the pointer and keyboard** makes KDE ask for remote control. KDE remembers the answer, and you can withdraw it in System Settings.

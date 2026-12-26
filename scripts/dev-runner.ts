@@ -718,6 +718,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
         directory: "resource-monitor",
         binary: platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor",
         without: "process telemetry",
+        features: [],
       },
       ...(platform === "win32"
         ? []
@@ -726,10 +727,12 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
               directory: "computer-control",
               binary: "t3-computer-control",
               without: "computer control",
+              // The helper only accepts the packaged app as its parent otherwise.
+              features: ["--features", "any-parent"],
             },
           ]),
     ];
-    for (const { directory, binary, without } of helpers) {
+    for (const { directory, binary, without, features } of helpers) {
       const crate = path.join(repoRoot, "native", directory);
       if (
         (yield* exists(path.join(crate, "target/release", binary))) ||
@@ -740,7 +743,14 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
       yield* Effect.logInfo(`[dev-runner] building native/${directory} (first start only).`);
       const exitCode = yield* ChildProcess.make(
         "cargo",
-        ["build", "--locked", "--release", "--manifest-path", path.join(crate, "Cargo.toml")],
+        [
+          "build",
+          "--locked",
+          "--release",
+          ...features,
+          "--manifest-path",
+          path.join(crate, "Cargo.toml"),
+        ],
         {
           cwd: repoRoot,
           stdin: "ignore",

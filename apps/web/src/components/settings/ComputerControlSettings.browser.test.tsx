@@ -6,6 +6,7 @@ import { ComputerControlStatusSections } from "./ComputerControlSettings";
 
 const ready: ComputerControlStatus = {
   availability: "ready",
+  approved: true,
   platform: "darwin",
   permissions: [
     { id: "accessibility", granted: true },
@@ -23,6 +24,7 @@ const sections = (
     status={status}
     error={null}
     onRetry={() => {}}
+    onApprove={access.allowed ? () => done.push("approve") : null}
     onStop={access.allowed ? () => done.push("stop") : null}
     onRequest={
       access.allowed
@@ -93,4 +95,14 @@ it("does not let a read-only connection open system pages", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Open Screen Recording settings" }))
     .toBeDisabled();
+});
+
+it("says that the setting alone is not enough and asks in the desktop app", async () => {
+  const done: Array<string> = [];
+  await using screen = await render(sections({ ...ready, approved: false }, done));
+  await expect.element(screen.getByText("Needs your answer in the desktop app")).toBeVisible();
+  await screen.getByRole("button", { name: "Ask in the desktop app" }).click();
+  expect(done).toEqual(["approve"]);
+  await using approved = await render(sections(ready, []));
+  expect(approved.container.textContent).not.toContain("Needs your answer");
 });

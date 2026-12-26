@@ -9,6 +9,14 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+
+export interface ComputerApproval {
+  readonly read: Effect.Effect<boolean>;
+  /** Asks the person in this app's own window. */
+  readonly ask: Effect.Effect<boolean>;
+  readonly forget: Effect.Effect<void>;
+}
+
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopComputerCommand));
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopComputerEvent));
 
@@ -25,11 +33,31 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   readonly show: (title: string, onStop: () => void) => Effect.Effect<void, E>;
   readonly hide: () => void;
   readonly openPermission: (permission: ComputerPermissionId) => Effect.Effect<unknown>;
+  readonly approval: ComputerApproval;
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
   const lineEncoder = new TextEncoder();
   const hide = Effect.sync(ports.hide);
   yield* Effect.addFinalizer(() => hide);
+  const scope = yield* Effect.scope;
+  let asking = false;
+  const answer = (approved: boolean, asked: boolean) =>
+    PubSub.publish<DesktopComputerEvent>(outbox, { type: "approval", approved, asked });
+  // In the background, because Stop and the indicator use the same pipe.
+  const ask = Effect.suspend(() => {
+    if (asking) return Effect.void;
+    asking = true;
+    return ports.approval.ask.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          asking = false;
+        }),
+      ),
+      Effect.flatMap((approved) => answer(approved, true)),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  });
 
   return DesktopComputerHost.of({
     events: Stream.fromPubSub(outbox).pipe(
@@ -40,6 +68,12 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
       if (command.value.type === "hideIndicator") return yield* hide;
+      if (command.value.type === "forgetApproval") return yield* ports.approval.forget;
+      if (command.value.type === "checkApproval") {
+        if (command.value.ask) return yield* ask;
+        yield* answer(yield* ports.approval.read, false);
+        return;
+      }
       if (command.value.type === "openPermission") {
         yield* ports.openPermission(command.value.permission);
         return;

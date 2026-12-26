@@ -21,6 +21,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as TestClock from "effect/testing/TestClock";
 
+// Compared as values, because the formatter lays the file out its own way.
+import toolsForTheMacKit from "../../../../native/computer-control/mac/agents/tools.json" with { type: "json" };
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as ComputerHelper from "../computerControl/ComputerHelper.ts";
@@ -57,6 +59,11 @@ interface World {
   readonly commands: Array<DesktopComputerCommand>;
   runtimeMode: RuntimeMode;
   wroteAt: number;
+  wokenAt: number;
+  /** What the desktop app remembers, and what the person clicks when asked. */
+  approved: boolean;
+  click: boolean;
+  granted: boolean;
   indicator: boolean;
   blocked: Deferred.Deferred<void> | undefined;
   events: PubSub.PubSub<DesktopComputerEvent> | undefined;
@@ -69,6 +76,10 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
     commands: [],
     runtimeMode: "full-access",
     wroteAt: 1,
+    wokenAt: 1,
+    approved: true,
+    click: false,
+    granted: true,
     indicator: true,
     blocked: undefined,
     events: undefined,
@@ -83,7 +94,8 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
         getThreadShell: (id) =>
           Effect.sync(() => ({
             ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: world.runtimeMode }),
-            latestUserMessageAt: DateTime.makeUnsafe(world.wroteAt),
+            latestUserMessageAt: DateTime.makeUnsafe(world.wokenAt),
+            latestUserAuthoredMessageAt: DateTime.makeUnsafe(world.wroteAt),
           })),
       }),
     ),
@@ -100,6 +112,8 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
           world.helperCalls.push("cancel");
         }),
         call: Effect.fn("test.call")(function* (method) {
+          if (method === "status")
+            return { permissions: [{ id: "accessibility", granted: world.granted }] };
           world.helperCalls.push(method);
           if (method !== "release" && world.blocked !== undefined) {
             yield* Deferred.await(world.blocked);
@@ -127,6 +141,16 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
         available: options.desktop,
         events,
         send: Effect.fn("test.send")(function* (command) {
+          if (command.type === "forgetApproval") world.approved = false;
+          if (command.type === "checkApproval") {
+            if (command.ask) world.approved = world.click;
+            yield* PubSub.publish(events, {
+              type: "approval" as const,
+              approved: world.approved,
+              asked: command.ask,
+            });
+          }
+          if (command.type === "checkApproval" || command.type === "forgetApproval") return;
           world.commands.push(command);
           if (command.type === "showIndicator" && world.indicator)
             yield* PubSub.publish(events, { type: "indicatorShown" as const });
@@ -255,6 +279,8 @@ it.effect("Stop ends control for every thread until its user writes again", () =
     for (const thread of [first, second]) {
       expect(texts(yield* call("computer_act", click, thread)).join()).toContain("user stopped");
     }
+    world.wokenAt = 2_000;
+    expect(texts(yield* call("computer_act", click)).join()).toContain("user stopped");
     world.wroteAt = 2_000;
     expect((yield* call("computer_act", click)).isError).toBe(false);
   }).pipe(Effect.provide(layer), Effect.scoped);
@@ -293,15 +319,61 @@ it.effect("turning the setting off takes control away", () => {
 });
 
 it.effect.each([
-  { enabled: true, desktop: true, available: true },
-  { enabled: false, desktop: true, available: false },
-  { enabled: true, desktop: false, available: false },
-])("is available only with the switch on and the desktop app: %o", ({ available, ...options }) =>
+  { enabled: true, desktop: true, granted: true, available: true },
+  { enabled: false, desktop: true, granted: true, available: false },
+  { enabled: true, desktop: false, granted: true, available: false },
+  { enabled: true, desktop: true, granted: false, available: false },
+])("is available only when on, with the desktop app and its permissions: %o", (row) =>
   Effect.gen(function* () {
     const control = yield* ComputerControl.ComputerControl;
-    expect(yield* control.available).toBe(available);
-  }).pipe(Effect.provide(setup({}, options).layer), Effect.scoped),
+    expect(yield* control.available).toBe(row.available);
+  }).pipe(Effect.provide(setup({ granted: row.granted }, row).layer), Effect.scoped),
 );
+
+it.effect("a value in the settings file does nothing until the person says yes", () => {
+  const { world, layer } = setup({ approved: false }, { enabled: false, desktop: true });
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const isOn = Effect.map(settings.getSettings, (value) => value.enableComputerControl);
+    yield* settings.updateSettings({ enableComputerControl: true });
+    expect(texts(yield* call("computer_act", click)).join()).toContain("is off");
+    expect(yield* control.status).toMatchObject({ approved: false });
+    yield* settings.updateSettings({ enableComputerControl: false });
+    yield* TestClock.adjust("1 second");
+
+    expect(yield* control.turnOn).toMatchObject({ approved: false });
+    expect(yield* isOn).toBe(false);
+    world.click = true;
+    expect(yield* control.turnOn).toMatchObject({ approved: true });
+    expect(yield* isOn).toBe(true);
+    expect((yield* call("computer_act", click)).isError).toBe(false);
+
+    yield* settings.updateSettings({ enableComputerControl: false });
+    yield* TestClock.adjust("1 second");
+    yield* settings.updateSettings({ enableComputerControl: true });
+    expect(texts(yield* call("computer_act", click)).join()).toContain("is off");
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("reads the status while a batch runs", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    yield* control.status;
+    world.blocked = yield* Deferred.make<void>();
+    const running = yield* Effect.forkChild(call("computer_act", click));
+    yield* TestClock.adjust("1 second");
+    world.granted = false;
+    expect(yield* control.status).toMatchObject({
+      permissions: [{ granted: true }],
+      controller: { threadId: first },
+    });
+    yield* Deferred.succeed(world.blocked, undefined);
+    yield* Fiber.join(running);
+    expect(yield* control.status).toMatchObject({ permissions: [{ granted: false }] });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
 
 const decodeClaudeServer = Schema.decodeUnknownEffect(
   Schema.Struct({ headers: Schema.Record(Schema.String, Schema.String) }),
@@ -377,11 +449,7 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
     expect(codexServer.disabled_tools).not.toEqual(expect.arrayContaining(tools));
     // The Mac test kit offers real agents these definitions.
     const definitions = JSON.parse(yield* request(claudeServer.headers, "tools/list", {}));
-    yield* Effect.promise(() =>
-      expect(`${JSON.stringify(definitions.result, null, 2)}\n`).toMatchFileSnapshot(
-        "../../../../native/computer-control/mac/agents/tools.json",
-      ),
-    );
+    expect(toolsForTheMacKit).toEqual(definitions.result);
 
     yield* settings.updateSettings({ enableComputerControl: false });
     expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");

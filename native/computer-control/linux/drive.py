@@ -2,9 +2,9 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
-import shutil
 import tempfile
 import time
 
@@ -134,6 +134,14 @@ check("uses a menu", typed.get("ok", {}).get("done") == 1)
 
 typed = fox.call("act", app="kwrite", steps=[{"do": "focus", "on": "Untitled"}, {"do": "type", "text": "Hello from Fox"}])
 check("types into an editor without the keyboard", "Hello from Fox" in typed.get("ok", {}).get("changes", ""))
+
+if shutil.which("konsole"):
+    terminal = subprocess.Popen(["konsole", "-e", "sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(4)
+    check("reads a terminal", bool(fox.call("look", app="konsole").get("ok")))
+    typed = fox.call("act", app="konsole", steps=[{"do": "type", "text": "y"}])
+    check("does not type in a terminal", typed["ok"].get("failed", {}).get("code") == "refused")
+    terminal.terminate()
 
 own = Helper("--own-pid", str(app.pid))
 check("refuses Fox's own window", "refused" in json.dumps(own.call("act", app="FoxTest", steps=[{"do": "click", "on": "Save"}])))

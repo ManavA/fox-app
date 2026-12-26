@@ -680,6 +680,7 @@ export const WS_METHODS = {
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
+  computerControlTurnOn: "computerControl.turnOn",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2487,6 +2488,12 @@ const WsComputerControlStopRpc = Rpc.make(WS_METHODS.computerControlStop, {
   error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
 });
 
+const WsComputerControlTurnOnRpc = Rpc.make(WS_METHODS.computerControlTurnOn, {
+  payload: Schema.Struct({}),
+  success: ComputerControlStatus,
+  error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
+});
+
 const WsDeviceConfigureRpc = Rpc.make(WS_METHODS.deviceConfigure, {
   payload: DeviceConfigureInput,
   success: DeviceServiceState,
@@ -3246,6 +3253,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,
+  WsComputerControlTurnOnRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
   WsDeviceTestHostRpc,

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as PubSub from "effect/PubSub";
@@ -9,14 +10,12 @@ import * as ComputerHelper from "./ComputerHelper.ts";
 /** Speaks the helper's protocol: `hang` answers only once it is cancelled, `die` crashes. */
 const SCRIPT = `
 const say = (value) => console.log(JSON.stringify(value));
-let hanging;
 say({ event: "ready", protocol: 1, platform: "linux" });
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === "echo") say({ id, ok: params });
   if (method === "fail") say({ id, error: { code: "permission_missing", message: "No.", missing: ["accessibility"] } });
-  if (method === "hang") hanging = id;
-  if (method === "cancel") globalThis.cancelled = hanging;
+  if (method === "cancel") globalThis.cancelled = params?.id ?? "all";
   if (method === "cancelled") say({ id, ok: { cancelled: globalThis.cancelled } });
   if (method === "shortcut") {
     say({ event: "stop" });
@@ -47,7 +46,7 @@ it.live("matches answers to calls and survives a crash", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("stops the helper's work when the agent's call is interrupted", () =>
+it.live("cancels only the interrupted call", () =>
   Effect.gen(function* () {
     const helper = yield* make;
     yield* helper.call("echo");
@@ -55,6 +54,25 @@ it.live("stops the helper's work when the agent's call is interrupted", () =>
     yield* helper.call("echo");
     yield* Fiber.interrupt(hanging);
     expect(yield* helper.call("cancelled")).toEqual({ cancelled: 2 });
+    yield* helper.cancel;
+    expect(yield* helper.call("cancelled")).toEqual({ cancelled: "all" });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("rejects a call that was waiting for the helper to start when the user stopped", () =>
+  Effect.gen(function* () {
+    const starting = yield* Deferred.make<void>();
+    const helper = yield* ComputerHelper.makeWith({
+      path: Effect.as(Deferred.succeed(starting, undefined), process.execPath),
+      args: ["-e", SCRIPT],
+    });
+    const waiting = yield* Effect.forkChild(Effect.flip(helper.call("echo")), {
+      startImmediately: true,
+    });
+    yield* Deferred.await(starting);
+    yield* helper.cancel;
+    expect(yield* Fiber.join(waiting)).toMatchObject({ code: "stopped" });
+    expect(yield* helper.call("echo", { n: 1 })).toEqual({ n: 1 });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
