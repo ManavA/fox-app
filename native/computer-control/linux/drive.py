@@ -67,8 +67,11 @@ check("app reading turns on", fox.call("status")["ok"]["permissions"][0]["grante
 app = subprocess.Popen([sys.executable, os.path.join(here, "test_app.py"), log])
 editor = subprocess.Popen(["kwrite"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(5)
-apps = fox.call("apps")["ok"]["apps"]
-check("lists both apps", len(apps) == 2)
+listed = fox.call("apps")["ok"]
+check("lists both apps", len(listed["apps"]) == 2)
+check("reads the front window with the list", len(listed.get("front", {}).get("screen_text", "")) > 50)
+named = fox.call("apps", app="FoxTest")["ok"]
+check("reads the named app's window", "Save" in named["front"]["screen_text"])
 
 look = fox.call("look", app="FoxTest")
 text = look.get("ok", {}).get("screen_text", "")

@@ -95,6 +95,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTa
     write()
     // Shown without taking focus from the person at the Mac.
     window.orderFrontRegardless()
+    // macOS puts a new app in front when nothing else is.
+    if NSApp.isActive { NSApp.deactivate() }
   }
 
   func write() {

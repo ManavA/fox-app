@@ -1034,15 +1034,83 @@ impl<B: Backend> Session<B> {
     ) -> Result<()> {
         if let Spot::Element(id, element) =
             self.spot(target, window, &step.at, step.action, find_limit(step))?
-            && element.abilities.contains(&Ability::Set)
         {
-            let action = ElementAction::Set(text.to_owned());
-            return self.element(window, &id, &element, &action);
+            if element.abilities.contains(&Ability::Set) {
+                let action = ElementAction::Set(text.to_owned());
+                return self.element(window, &id, &element, &action);
+            }
+            if element.role == "choice" && element.abilities.contains(&Ability::Press) {
+                return self.choose(window, &id, &element, text, used);
+            }
+            if NO_TEXT.contains(&element.role.as_str()) {
+                return Err(fail(
+                    "unsupported",
+                    format!(
+                        "{id} is a {} and takes no value. Click it instead.",
+                        element.role
+                    ),
+                ));
+            }
         }
         self.focus(target, window, step, used)?;
         self.check_keyboard(window)?;
         note(used, self.backend.key(window, keys::parse("mod+a")?)?);
         self.type_text(window, text, used)
+    }
+
+    /// Opens a choice, picks an option and waits until the control shows it.
+    fn choose(
+        &mut self,
+        window: &Window,
+        id: &str,
+        element: &Element<B::Handle>,
+        option: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<()> {
+        self.element(window, id, element, &ElementAction::Press)?;
+        let wanted = option.trim().to_lowercase();
+        let start = Instant::now();
+        let mut picked = false;
+        loop {
+            self.settle(Settle::between_steps(SETTLE_LIMIT));
+            self.stopped()?;
+            let root = self.backend.tree(window)?;
+            let all = tree::all(&root, &mut self.elements);
+            self.learn(window, &all);
+            let options = || {
+                all.lines
+                    .iter()
+                    .map(|line| (&line.id, &all.elements[&line.id]))
+                    .filter(|(_, item)| item.role == "menuitem" && !item.name.is_empty())
+            };
+            if picked {
+                let shown = all.lines.iter().any(|line| {
+                    line.id == id && line.text.to_lowercase().contains(&format!("\"{wanted}\""))
+                });
+                if shown || start.elapsed() > CHOICE_LIMIT {
+                    return Ok(());
+                }
+                continue;
+            }
+            let hit = options().find(|(_, item)| item.name.to_lowercase() == wanted);
+            if let Some((hit, item)) = hit.map(|(id, item)| (id.clone(), item.clone())) {
+                self.element(window, &hit, &item, &ElementAction::Press)?;
+                picked = true;
+            } else if start.elapsed() > CHOICE_LIMIT {
+                let names: Vec<String> = options()
+                    .take(30)
+                    .map(|(_, item)| item.name.clone())
+                    .collect();
+                note(used, self.backend.key(window, keys::parse("escape")?)?);
+                return Err(fail(
+                    "not_found",
+                    format!(
+                        "{id} has no option \"{option}\". There are: {}.",
+                        names.join(", ")
+                    ),
+                ));
+            }
+        }
     }
 
     fn type_text(
@@ -1212,6 +1280,13 @@ fn gone<H>(id: &str, element: &Element<H>) -> crate::model::Fail {
 
 /// What a scroll step means by a name, best first.
 const SCROLLS: [&[&str]; 2] = [&["scroll"], &["table", "outline", "list", "page"]];
+
+/// How long a choice may take to open, and then to show what was picked.
+const CHOICE_LIMIT: Duration = Duration::from_millis(1_000);
+/// A set step on these would type into whatever has the keyboard.
+const NO_TEXT: &[&str] = &[
+    "button", "checkbox", "switch", "radio", "link", "tab", "menuitem",
+];
 
 enum Named {
     None,

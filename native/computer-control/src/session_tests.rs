@@ -569,3 +569,61 @@ fn an_empty_field_counts_as_left_out() {
     assert!(input.window.is_none() && input.find.is_none() && input.inside.is_none());
     assert_eq!(input.app.as_deref(), Some("Notes"));
 }
+
+#[test]
+fn setting_a_choice_picks_the_option() {
+    let choice = |value: &str, open: bool| -> RawNode<String> {
+        let item = |name: &str| json!({ "handle": name, "role": "menuitem", "name": name, "abilities": ["press"] });
+        let options = if open {
+            json!([item("Small"), item("Large")])
+        } else {
+            json!([])
+        };
+        serde_json::from_value(json!({
+            "handle": "size", "role": "choice", "name": "Size", "value": value,
+            "abilities": ["press"], "children": options
+        }))
+        .unwrap()
+    };
+    let shows = |node: RawNode<String>| -> Reaction {
+        Box::new(move |world| {
+            let children = &mut world.trees.get_mut("main").unwrap().children;
+            *children.last_mut().unwrap() = node.clone();
+        })
+    };
+    let prepare = || {
+        setup(|world| {
+            let tree = world.trees.get_mut("main").unwrap();
+            tree.children.push(choice("Small", false));
+            world
+                .reactions
+                .push(("Press size".into(), shows(choice("Small", true))));
+            world
+                .reactions
+                .push(("Press Large".into(), shows(choice("Large", false))));
+        })
+    };
+    let set = |text: &str| json!({ "app": "Notes", "steps": [{ "do": "set", "on": "Size", "text": text }] });
+
+    let (mut session, world) = prepare();
+    let answer = act(&mut session, set("large"));
+    assert!(answer.get("failed").is_none(), "{answer}");
+    assert_eq!(world.borrow().log, ["Press size", "Press Large"]);
+
+    let (mut session, world) = prepare();
+    let answer = act(&mut session, set("Huge"));
+    let message = answer["failed"]["message"].as_str().unwrap();
+    assert!(message.contains("Small, Large"), "{message}");
+    assert_eq!(world.borrow().log.last().unwrap(), "key Escape");
+}
+
+#[test]
+fn setting_a_button_is_refused_instead_of_typing_elsewhere() {
+    let (mut session, world) = setup(|_| {});
+    let answer = act(
+        &mut session,
+        json!({ "app": "Notes", "steps": [{ "do": "set", "on": "New note", "text": "x" }] }),
+    );
+    assert_eq!(answer["failed"]["code"], "unsupported");
+    assert!(world.borrow().log.is_empty());
+}

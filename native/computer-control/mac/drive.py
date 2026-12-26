@@ -170,6 +170,13 @@ def checks(helper, results):
             until(lambda s: s["size"] == "Large"),
         )[1],
     )
+    check(
+        "set_choice",
+        lambda: (
+            act(helper, {"do": "set", "on": "Size", "text": "Medium"}),
+            until(lambda s: s["size"] == "Medium"),
+        )[1],
+    )
     check("scroll", lambda: (act(helper, {"do": "scroll", "on": "Rows", "count": 20}), until(lambda s: s["scroll"] > 0))[1])
     check(
         "page_button",
@@ -292,6 +299,9 @@ def main():
             return
         window = subprocess.Popen(["./Fox Test Window.app/Contents/MacOS/window"])
         time.sleep(2)
+        if "testwindow" in frontmost():
+            results["error"] = "macOS put the test window in front at the start. Click another app and run again."
+            return
         checks(helper, results["checks"])
         save()
         compare(helper, results["comparison"], save)
