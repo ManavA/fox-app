@@ -5196,8 +5196,8 @@ const layerWsRpc = (
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.computerControlStatus]: () => computerControl.status,
-          [WS_METHODS.computerControlRequestPermission]: ({ permission }) =>
-            computerControl.requestPermission(permission),
+          [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
+            computerControl.requestPermission(permission, help),
           [WS_METHODS.computerControlTurnOn]: () => computerControl.turnOn,
           [WS_METHODS.computerControlStop]: () =>
             Effect.andThen(computerControl.stop, computerControl.status),

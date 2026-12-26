@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
@@ -2128,4 +2129,12 @@ it("follows a link to a heading in a separate reply in the same pop-out", async 
   doc.querySelector("a")!.click();
   expect(popoutScroll).toHaveBeenCalledOnce();
   expect(mainScroll).not.toHaveBeenCalled();
+});
+
+it("leads from an agent's answer to the computer control setup", async () => {
+  const text = `Screen recording is off. [Set up computer control](${COMPUTER_SETUP_LINK})`;
+  await using screen = await render(<ChatMarkdown cwd={undefined} text={text} />);
+  await expect
+    .element(screen.getByRole("link", { name: "Set up computer control" }))
+    .toHaveAttribute("href", "/settings/computer-control");
 });

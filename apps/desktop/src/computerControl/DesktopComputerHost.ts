@@ -1,5 +1,5 @@
 import {
-  type ComputerPermissionId,
+  type ComputerPermissionInput,
   DesktopComputerCommand,
   DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
@@ -32,7 +32,7 @@ export class DesktopComputerHost extends Context.Service<
 export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>(ports: {
   readonly show: (title: string, onStop: () => void) => Effect.Effect<void, E>;
   readonly hide: () => void;
-  readonly openPermission: (permission: ComputerPermissionId) => Effect.Effect<unknown>;
+  readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval;
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
@@ -74,8 +74,9 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
         yield* answer(yield* ports.approval.read, false);
         return;
       }
-      if (command.value.type === "openPermission") {
-        yield* ports.openPermission(command.value.permission);
+      if (command.value.type === "helpWithPermission") {
+        // In the background, because Stop uses the same pipe.
+        yield* ports.helpWithPermission(command.value).pipe(Effect.forkIn(scope));
         return;
       }
       const { title } = command.value;

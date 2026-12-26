@@ -1,7 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import { ProviderSessionId, ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { TextGenerationError } from "@t3tools/contracts/git";
-import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderThread,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -391,5 +394,56 @@ it.effect("reads capabilities from the loaded adapter once it has loaded", () =>
     assert.deepStrictEqual(yield* withStatic.getCapabilities(), CAPABILITIES);
     yield* withStatic.openSession(OPEN_INPUT);
     assert.deepStrictEqual(yield* withStatic.getCapabilities(), loadedCapabilities);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("starts the provider's terminal session before any other use of the adapter", () =>
+  Effect.gen(function* () {
+    let broken = true;
+    const make = (declared: { readonly hasTerminalCommand?: boolean }) =>
+      makeLazyProviderAdapter({
+        ...declared,
+        instanceId: INSTANCE_ID,
+        driver: DRIVER,
+        planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+        loadModule: () => Promise.resolve(),
+        create: () =>
+          broken
+            ? Effect.fail("construction failed" as const)
+            : Effect.succeed(
+                ProviderAdapter.of({
+                  instanceId: INSTANCE_ID,
+                  driver: DRIVER,
+                  getCapabilities: () => Effect.succeed(CAPABILITIES),
+                  planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+                  openSession: () => Effect.die("unused"),
+                  terminalCommand: ({ threadId }) =>
+                    Effect.succeed({
+                      command: "cli",
+                      args: ["--resume", threadId],
+                      label: "CLI",
+                      env: {},
+                      unsetEnv: [],
+                    }),
+                }),
+              ),
+      });
+    const input = {
+      threadId: OPEN_INPUT.threadId,
+      modelSelection: OPEN_INPUT.modelSelection,
+      runtimePolicy: OPEN_INPUT.runtimePolicy,
+      providerThread: {} as OrchestrationV2ProviderThread,
+    };
+    const adapter = yield* make({ hasTerminalCommand: true });
+    assert.strictEqual(
+      (yield* adapter.terminalCommand!(input).pipe(Effect.flip)).reason,
+      "start-failed",
+    );
+    broken = false;
+    assert.deepStrictEqual((yield* adapter.terminalCommand!(input)).args, [
+      "--resume",
+      OPEN_INPUT.threadId,
+    ]);
+    assert.isUndefined((yield* make({})).terminalCommand);
   }).pipe(Effect.scoped),
 );

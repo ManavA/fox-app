@@ -6,11 +6,12 @@ import * as Electron from "electron";
 import { getLocale, msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
-import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
+import { MAC_PERMISSION_SETTINGS_URLS, type MacPermission } from "../permissions/MacPermission.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
 import {
   isKdeCaptureSession,
@@ -21,6 +22,7 @@ import { isWaylandSession } from "../snapShot/snapShot.ts";
 import indicatorTemplate from "./computerIndicator.html?raw";
 import * as ComputerApproval from "./ComputerApproval.ts";
 import * as DesktopComputerHost from "./DesktopComputerHost.ts";
+import { helpWithMacPermission } from "./MacPermissionHelp.ts";
 
 const WIDTH = 460;
 const HEIGHT = 88;
@@ -145,7 +147,7 @@ export const layer = Layer.effect(
     });
 
     const openMacPage = Effect.fn("desktop.computerHost.openMacPage")(function* (
-      permission: "accessibility" | "screen-recording",
+      permission: MacPermission,
     ) {
       yield* attempt(() =>
         Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[permission]),
@@ -168,16 +170,33 @@ export const layer = Layer.effect(
       Effect.catch((error) => Effect.logWarning("Could not install the KDE capture helper", error)),
     );
 
+    const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+    const restart = lifecycle
+      .relaunch("computer control permission")
+      .pipe(
+        Effect.provide(yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>()),
+      );
+    const helpOnMac = helpWithMacPermission({
+      askForAccessibility: Effect.sync(() => {
+        Electron.systemPreferences.isTrustedAccessibilityClient(true);
+      }),
+      foxHasFocus: () => Electron.BrowserWindow.getFocusedWindow() !== null,
+      openSettings: openMacPage,
+      showInFinder: Effect.sync(() => {
+        Electron.shell.showItemInFolder(path.resolve(Electron.app.getPath("exe"), "../../.."));
+      }),
+      restart,
+    });
+
     return yield* DesktopComputerHost.makeWith({
       approval: yield* ComputerApproval.make(confirm),
       show: (title, onStop) => attempt(() => indicator.show(title, onStop)),
       hide: () => indicator.hide(),
-      openPermission: (permission) => {
-        if (environment.platform === "darwin")
-          return permission === "input"
-            ? Effect.void
-            : openMacPage(permission === "screen_recording" ? "screen-recording" : "accessibility");
-        return permission === "screen_recording" && isKdeCaptureSession(process.env)
+      helpWithPermission: (input) => {
+        if (environment.platform === "darwin") return helpOnMac(input);
+        return input.help === "ask" &&
+          input.permission === "screen_recording" &&
+          isKdeCaptureSession(process.env)
           ? installKdeCapture
           : Effect.void;
       },
