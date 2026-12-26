@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(target_os = "linux")]
 use std::sync::mpsc::Receiver;
 
 pub const VERSION: u32 = 1;
@@ -65,7 +66,7 @@ fn emit(value: &Value) {
 pub fn read(cancel: &Cancel, mut forward: impl FnMut(Request)) {
     let mut last = 0;
     for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { return };
+        let Ok(line) = line else { break };
         match serde_json::from_str::<Request>(&line) {
             Ok(request) if request.method == "cancel" => {
                 cancel.upto.store(last, Ordering::SeqCst);
@@ -78,6 +79,8 @@ pub fn read(cancel: &Cancel, mut forward: impl FnMut(Request)) {
             Err(error) => emit(&json!({ "event": "invalid", "message": error.to_string() })),
         }
     }
+    cancel.upto.store(u64::MAX, Ordering::SeqCst);
+    cancel.flag.store(true, Ordering::SeqCst);
 }
 
 pub fn ready() {
@@ -117,6 +120,7 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
     });
 }
 
+#[cfg(target_os = "linux")]
 pub fn serve<B: Backend>(session: &mut Session<B>, cancel: &Cancel, requests: &Receiver<Request>) {
     while let Ok(request) = requests.recv() {
         answer(session, cancel, request);

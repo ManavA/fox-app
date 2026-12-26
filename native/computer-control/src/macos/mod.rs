@@ -1,1 +1,1167 @@
-pub fn run() {}
+mod ax;
+mod capture;
+mod keyboard;
+
+use crate::backend::{Backend, Button, ElementAction, PermissionState, Pointer};
+use crate::image::Frame;
+use crate::keys::{Chord, Key, Modifiers};
+use crate::model::{
+    Ability, App, Permission, Point, RawNode, Rect, Result, States, Via, Window, fail, missing,
+};
+use crate::protocol::{self, Cancel, Request};
+use crate::roles;
+use crate::session::Session;
+use ax::{Attribute, Ax};
+use capture::Subject;
+use objc2::MainThreadMarker;
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace,
+};
+use objc2_application_services::{AXError, AXIsProcessTrusted, AXObserver, AXUIElement};
+use objc2_core_foundation::{
+    CFArray, CFDictionary, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFRunLoopSource,
+    CFRunLoopSourceContext, CFString, CFType, CGPoint, CGRect, kCFRunLoopDefaultMode,
+};
+use objc2_core_graphics::{
+    CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType,
+    CGGetActiveDisplayList, CGMouseButton, CGPreflightScreenCaptureAccess,
+    CGRectMakeWithDictionaryRepresentation, CGRequestScreenCaptureAccess, CGScrollEventUnit,
+    CGWindowListCopyWindowInfo, CGWindowListOption,
+};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::process::Command;
+use std::ptr::NonNull;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+const MAX_NODES: usize = 4_000;
+const TREE_LIMIT: Duration = Duration::from_secs(3);
+/// Longer tables are read one screen at a time.
+const LONG_TABLE: usize = 200;
+/// How long a Chromium app may take to build its tree after being asked.
+const BUILD_LIMIT: Duration = Duration::from_millis(1_500);
+const CHROMIUM: &[&str] = &[
+    "com.google.Chrome",
+    "com.google.Chrome.canary",
+    "org.chromium.Chromium",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "company.thebrowser.Browser",
+    "company.thebrowser.dia",
+];
+const NOTIFICATIONS: &[&str] = &[
+    "AXFocusedUIElementChanged",
+    "AXFocusedWindowChanged",
+    "AXMainWindowChanged",
+    "AXWindowCreated",
+    "AXWindowMoved",
+    "AXWindowResized",
+    "AXSheetCreated",
+    "AXCreated",
+    "AXUIElementDestroyed",
+    "AXValueChanged",
+    "AXTitleChanged",
+    "AXLayoutChanged",
+    "AXSelectedChildrenChanged",
+    "AXSelectedRowsChanged",
+    "AXSelectedTextChanged",
+    "AXRowCountChanged",
+    "AXRowExpanded",
+    "AXRowCollapsed",
+    "AXMenuOpened",
+    "AXMenuClosed",
+    "AXLoadComplete",
+    "AXLiveRegionChanged",
+    "AXApplicationActivated",
+];
+const ATTRIBUTES: &[&str] = &[
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXValue",
+    "AXPlaceholderValue",
+    "AXEnabled",
+    "AXFocused",
+    "AXSelected",
+    "AXExpanded",
+    "AXPosition",
+    "AXSize",
+    "AXTitleUIElement",
+    "AXHelp",
+];
+
+thread_local! {
+    static CHANGES: Cell<u64> = const { Cell::new(0) };
+}
+
+unsafe extern "C-unwind" fn on_change(
+    _: NonNull<AXObserver>,
+    _: NonNull<AXUIElement>,
+    _: NonNull<CFString>,
+    _: *mut c_void,
+) {
+    CHANGES.with(|changes| changes.set(changes.get() + 1));
+}
+
+struct Observer {
+    pid: i32,
+    observer: CFRetained<AXObserver>,
+}
+
+struct WindowRef {
+    ax: Ax,
+    number: Option<u32>,
+    pid: i32,
+}
+
+struct Mac {
+    windows: HashMap<String, WindowRef>,
+    observer: Option<Observer>,
+    /// Apps asked to build an accessibility tree, and the switch that did it.
+    prepared: HashMap<i32, Option<&'static str>>,
+    attributes: CFRetained<CFArray>,
+}
+
+fn trusted() -> bool {
+    // SAFETY: takes no arguments and shows nothing.
+    unsafe { AXIsProcessTrusted() }
+}
+
+fn need_accessibility() -> Result<()> {
+    if trusted() {
+        return Ok(());
+    }
+    Err(missing(
+        Permission::Accessibility,
+        "macOS has not allowed Fox to control this computer. Ask the user to open Fox's Settings, Computer control, and allow Accessibility.",
+    ))
+}
+
+fn need_screen() -> Result<()> {
+    if CGPreflightScreenCaptureAccess() {
+        return Ok(());
+    }
+    Err(missing(
+        Permission::ScreenRecording,
+        "macOS has not allowed Fox to take screenshots. Ask the user to open Fox's Settings, Computer control, and allow Screen Recording.",
+    ))
+}
+
+struct Listed {
+    number: u32,
+    pid: i32,
+    owner: String,
+    title: String,
+    layer: i64,
+    rect: Rect,
+}
+
+/// Windows on the screen, front to back. Titles are empty without Screen Recording.
+fn on_screen() -> Vec<Listed> {
+    let options =
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
+        return Vec::new();
+    };
+    // SAFETY: the list holds dictionaries keyed by strings.
+    let list = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    list.iter()
+        .filter_map(|entry| {
+            let get = |key: &str| entry.get(&CFString::from_str(key));
+            let number = |key: &str| get(key)?.downcast_ref::<CFNumber>()?.as_i64();
+            let text = |key: &str| {
+                get(key)
+                    .and_then(|value| {
+                        value
+                            .downcast_ref::<CFString>()
+                            .map(|text| text.to_string())
+                    })
+                    .unwrap_or_default()
+            };
+            let bounds = get("kCGWindowBounds")?;
+            let mut area = CGRect::default();
+            // SAFETY: `area` outlives the call.
+            unsafe {
+                CGRectMakeWithDictionaryRepresentation(
+                    bounds.downcast_ref::<CFDictionary>(),
+                    &mut area,
+                )
+            };
+            Some(Listed {
+                number: number("kCGWindowNumber")? as u32,
+                pid: number("kCGWindowOwnerPID")? as i32,
+                owner: text("kCGWindowOwnerName"),
+                title: text("kCGWindowName"),
+                layer: number("kCGWindowLayer").unwrap_or(0),
+                rect: ax::rect(area.origin, area.size),
+            })
+        })
+        .collect()
+}
+
+fn describe_app(running: &NSRunningApplication) -> App {
+    let bundle = running.bundleIdentifier().map(|id| id.to_string());
+    let name = running.localizedName().map(|name| name.to_string());
+    let path = running
+        .executableURL()
+        .and_then(|url| url.lastPathComponent())
+        .map(|name| name.to_string());
+    let name = name.or_else(|| path.clone()).unwrap_or_default();
+    App {
+        pid: running.processIdentifier(),
+        id: bundle.or(path).unwrap_or_else(|| name.clone()),
+        name,
+        active: running.isActive(),
+    }
+}
+
+fn app_of(pid: i32) -> Option<App> {
+    NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .map(|running| describe_app(&running))
+}
+
+fn cg(point: Point) -> CGPoint {
+    CGPoint::new(point.x, point.y)
+}
+
+fn flags(modifiers: Modifiers) -> CGEventFlags {
+    let mut flags = CGEventFlags(0);
+    for (on, flag) in [
+        (modifiers.command, CGEventFlags::MaskCommand),
+        (modifiers.control, CGEventFlags::MaskControl),
+        (modifiers.alt, CGEventFlags::MaskAlternate),
+        (modifiers.shift, CGEventFlags::MaskShift),
+    ] {
+        if on {
+            flags |= flag;
+        }
+    }
+    flags
+}
+
+fn no_event() -> crate::model::Fail {
+    fail("failed", "macOS could not create an input event.")
+}
+
+fn pause() {
+    std::thread::sleep(Duration::from_millis(8));
+}
+
+fn same_label(left: &str, right: &str) -> bool {
+    let plain = |text: &str| {
+        text.trim()
+            .trim_end_matches("...")
+            .trim_end_matches('…')
+            .trim_end()
+            .to_lowercase()
+    };
+    plain(left) == plain(right)
+}
+
+impl Mac {
+    fn new() -> Self {
+        Self {
+            windows: HashMap::new(),
+            observer: None,
+            prepared: HashMap::new(),
+            attributes: ax::names(ATTRIBUTES),
+        }
+    }
+
+    fn windows_of(&mut self, app: &App, listed: &[Listed]) -> Vec<Window> {
+        let element = Ax::app(app.pid);
+        let focused = element
+            .element("AXFocusedWindow")
+            .or_else(|| element.element("AXMainWindow"));
+        let mut out = Vec::new();
+        for window in element.elements("AXWindows") {
+            let Some(rect) = window.rect() else { continue };
+            let title = window.text("AXTitle").unwrap_or_default();
+            let number = window.window_number().or_else(|| {
+                let same = |entry: &&Listed| entry.pid == app.pid && entry.rect == rect;
+                let found = listed
+                    .iter()
+                    .filter(same)
+                    .find(|entry| entry.title == title);
+                found
+                    .or_else(|| listed.iter().find(same))
+                    .map(|entry| entry.number)
+            });
+            let known = self
+                .windows
+                .iter()
+                .find(|(_, known)| known.ax == window)
+                .map(|(key, _)| key.clone());
+            let key = known.unwrap_or_else(|| match number {
+                Some(number) => number.to_string(),
+                None => format!("{}-{}", app.pid, self.windows.len()),
+            });
+            out.push(Window {
+                key: key.clone(),
+                app: app.clone(),
+                title,
+                rect,
+                focused: focused.as_ref() == Some(&window),
+                minimized: window.flag("AXMinimized"),
+            });
+            self.windows.insert(
+                key,
+                WindowRef {
+                    ax: window,
+                    number,
+                    pid: app.pid,
+                },
+            );
+        }
+        out
+    }
+
+    fn window_ref(&self, window: &Window) -> Result<&WindowRef> {
+        self.windows.get(&window.key).ok_or_else(|| {
+            fail(
+                "not_found",
+                "That window is closed. List the windows again.",
+            )
+        })
+    }
+
+    /// Chromium builds its tree only once an assistive app shows up.
+    fn prepare(&mut self, app: &App, window: &Ax) {
+        if self.prepared.contains_key(&app.pid) {
+            return;
+        }
+        let element = Ax::app(app.pid);
+        let switch = if element.set_flag("AXManualAccessibility", true).is_ok() {
+            Some("AXManualAccessibility")
+        } else if CHROMIUM.contains(&app.id.as_str())
+            && element.set_flag("AXEnhancedUserInterface", true).is_ok()
+        {
+            Some("AXEnhancedUserInterface")
+        } else {
+            None
+        };
+        self.prepared.insert(app.pid, switch);
+        if switch.is_none() {
+            return;
+        }
+        let start = Instant::now();
+        while start.elapsed() < BUILD_LIMIT && !has_built_page(window, 0) {
+            self.wait_event(Duration::from_millis(50));
+        }
+    }
+
+    fn node(&self, element: &Ax, budget: &mut usize, start: Instant) -> Option<RawNode<Ax>> {
+        if *budget == 0 || start.elapsed() > TREE_LIMIT {
+            return None;
+        }
+        *budget -= 1;
+        let mut values = element.many(&self.attributes).ok()?.into_iter();
+        let mut next = || values.next().flatten();
+        let text = |value: Option<Attribute>| match value {
+            Some(Attribute::Text(text)) => text,
+            _ => String::new(),
+        };
+        let flag = |value: &Option<Attribute>| matches!(value, Some(Attribute::Flag(true)));
+        let ax_role = text(next());
+        let subrole = text(next());
+        let title = text(next());
+        let description = text(next());
+        let value = next();
+        let placeholder = text(next());
+        let enabled = next();
+        let focused = next();
+        let selected = next();
+        let expanded = next();
+        let position = next();
+        let size = next();
+        let titled_by = next();
+        let help = text(next());
+
+        let role = roles::macos(&ax_role, &subrole);
+        let secure = subrole == "AXSecureTextField" || ax_role == "AXSecureTextField";
+        let toggles = matches!(role, "checkbox" | "switch" | "radio");
+        let checked = match &value {
+            Some(Attribute::Number(number)) if toggles => Some(*number != 0.0),
+            Some(Attribute::Flag(on)) if toggles => Some(*on),
+            _ => None,
+        };
+        let value = match value {
+            _ if secure || toggles => None,
+            Some(Attribute::Text(text)) => Some(text),
+            Some(Attribute::Number(number)) => Some(number.to_string()),
+            _ => None,
+        };
+        let mut name = [title, description]
+            .into_iter()
+            .find(|text| !text.trim().is_empty())
+            .unwrap_or_default();
+        if name.is_empty()
+            && let Some(Attribute::Element(label)) = &titled_by
+        {
+            name = label
+                .text("AXValue")
+                .or_else(|| label.text("AXTitle"))
+                .unwrap_or_default();
+        }
+        if name.is_empty() {
+            name = if placeholder.is_empty() {
+                help
+            } else {
+                placeholder
+            };
+        }
+        let rect = match (position, size) {
+            (Some(Attribute::Point(point)), Some(Attribute::Size(size))) => {
+                Some(ax::rect(point, size))
+            }
+            _ => None,
+        };
+        let mut abilities = Vec::new();
+        if !matches!(role, "text" | "window" | "scroll" | "page") {
+            for action in element.actions() {
+                match action.as_str() {
+                    "AXPress" | "AXPick" | "AXOpen" => abilities.push(Ability::Press),
+                    "AXShowMenu" => abilities.push(Ability::Menu),
+                    _ => {}
+                }
+            }
+        }
+        if matches!(role, "field" | "choice" | "slider") {
+            if element.settable("AXValue") {
+                abilities.push(Ability::Set);
+            }
+            if element.settable("AXFocused") {
+                abilities.push(Ability::Focus);
+            }
+        }
+        let children = if secure {
+            Vec::new()
+        } else {
+            children(element, role)
+                .iter()
+                .map_while(|child| self.node(child, budget, start))
+                .collect()
+        };
+        Some(RawNode {
+            handle: element.clone(),
+            role: role.to_owned(),
+            name,
+            value,
+            secure,
+            states: States {
+                disabled: matches!(enabled, Some(Attribute::Flag(false))),
+                focused: flag(&focused),
+                selected: flag(&selected),
+                checked,
+                expanded: match expanded {
+                    Some(Attribute::Flag(open)) => Some(open),
+                    _ => None,
+                },
+            },
+            abilities,
+            rect,
+            children,
+        })
+    }
+
+    fn post_keys(
+        &self,
+        pid: i32,
+        code: u16,
+        flags: CGEventFlags,
+        text: Option<&str>,
+    ) -> Result<()> {
+        let units: Vec<u16> = text.unwrap_or_default().encode_utf16().collect();
+        for down in [true, false] {
+            let event = CGEvent::new_keyboard_event(None, code, down).ok_or_else(no_event)?;
+            CGEvent::set_flags(Some(&event), flags);
+            if !units.is_empty() {
+                // SAFETY: the buffer holds `len` units and is copied by the call.
+                unsafe {
+                    CGEvent::keyboard_set_unicode_string(
+                        Some(&event),
+                        units.len() as _,
+                        units.as_ptr(),
+                    );
+                }
+            }
+            CGEvent::post_to_pid(pid, Some(&event));
+        }
+        Ok(())
+    }
+
+    fn unwatch(&mut self) {
+        if let (Some(old), Some(run_loop)) = (self.observer.take(), CFRunLoop::current()) {
+            // SAFETY: the source belongs to this observer and this thread's run loop.
+            unsafe {
+                run_loop
+                    .remove_source(Some(&old.observer.run_loop_source()), kCFRunLoopDefaultMode);
+            }
+        }
+    }
+}
+
+fn children(element: &Ax, role: &str) -> Vec<Ax> {
+    if matches!(role, "table" | "outline" | "list") {
+        let rows = element.elements("AXRows");
+        if rows.len() > LONG_TABLE {
+            let mut visible: Vec<Ax> = element.element("AXHeader").into_iter().collect();
+            visible.extend(element.elements("AXVisibleRows"));
+            return visible;
+        }
+    }
+    element.elements("AXChildren")
+}
+
+fn has_built_page(element: &Ax, depth: usize) -> bool {
+    let children = element.elements("AXChildren");
+    if element.text("AXRole").as_deref() == Some("AXWebArea") {
+        return !children.is_empty();
+    }
+    depth < 12
+        && children
+            .iter()
+            .any(|child| has_built_page(child, depth + 1))
+}
+
+fn in_page(element: &Ax) -> bool {
+    let mut current = Some(element.clone());
+    for _ in 0..40 {
+        let Some(element) = current else { return false };
+        if element.text("AXRole").as_deref() == Some("AXWebArea") {
+            return true;
+        }
+        current = element.element("AXParent");
+    }
+    false
+}
+
+impl Backend for Mac {
+    type Handle = Ax;
+
+    fn permissions(&mut self) -> Vec<PermissionState> {
+        vec![
+            PermissionState {
+                id: Permission::Accessibility,
+                granted: trusted(),
+                detail: None,
+            },
+            PermissionState {
+                id: Permission::ScreenRecording,
+                granted: CGPreflightScreenCaptureAccess(),
+                detail: None,
+            },
+        ]
+    }
+
+    fn request(&mut self, permission: Permission) -> Result<()> {
+        match permission {
+            // The desktop app opens the Accessibility page itself.
+            Permission::Accessibility => {}
+            Permission::ScreenRecording => {
+                CGRequestScreenCaptureAccess();
+            }
+            Permission::Input => return Err(fail("invalid", "macOS has no such permission.")),
+        }
+        Ok(())
+    }
+
+    fn windows(&mut self) -> Result<Vec<Window>> {
+        let listed = on_screen();
+        if !trusted() {
+            let mut seen = Vec::new();
+            return Ok(listed
+                .iter()
+                .filter(|entry| entry.layer == 0)
+                .map(|entry| {
+                    let app = app_of(entry.pid).unwrap_or_else(|| App {
+                        pid: entry.pid,
+                        id: entry.owner.clone(),
+                        name: entry.owner.clone(),
+                        active: false,
+                    });
+                    let first = !seen.contains(&entry.pid);
+                    seen.push(entry.pid);
+                    Window {
+                        key: entry.number.to_string(),
+                        app,
+                        title: entry.title.clone(),
+                        rect: entry.rect,
+                        focused: first,
+                        minimized: false,
+                    }
+                })
+                .collect());
+        }
+        let mut pids: Vec<i32> = Vec::new();
+        for entry in &listed {
+            if !pids.contains(&entry.pid) {
+                pids.push(entry.pid);
+            }
+        }
+        let mut apps: Vec<App> = NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|running| {
+                running.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular
+                    || pids.contains(&running.processIdentifier())
+            })
+            .map(|running| describe_app(&running))
+            .collect();
+        // Front to back, then apps with nothing on this Space.
+        apps.sort_by_key(|app| {
+            pids.iter()
+                .position(|pid| *pid == app.pid)
+                .unwrap_or(usize::MAX)
+        });
+        Ok(apps
+            .iter()
+            .flat_map(|app| self.windows_of(app, &listed))
+            .collect())
+    }
+
+    fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
+        if !trusted() {
+            let mut windows = self.windows()?;
+            windows.retain(|window| window.app.pid == pid);
+            return Ok(windows);
+        }
+        let Some(app) = app_of(pid) else {
+            return Ok(Vec::new());
+        };
+        Ok(self.windows_of(&app, &on_screen()))
+    }
+
+    fn displays(&mut self) -> Result<Vec<Rect>> {
+        Ok(display_ids()
+            .into_iter()
+            .map(|id| {
+                let bounds = CGDisplayBounds(id);
+                ax::rect(bounds.origin, bounds.size)
+            })
+            .collect())
+    }
+
+    fn window_at(&mut self, point: Point) -> Result<Option<Window>> {
+        need_accessibility()?;
+        let Some(element) = Ax::system().at(point) else {
+            return Ok(None);
+        };
+        let Some(app) = element.pid().and_then(app_of) else {
+            return Ok(None);
+        };
+        let window = element.element("AXWindow").unwrap_or(element);
+        let known = self
+            .windows_of(&app, &on_screen())
+            .into_iter()
+            .find(|candidate| {
+                self.windows
+                    .get(&candidate.key)
+                    .is_some_and(|known| known.ax == window)
+            });
+        // Menus and system panels are not in the app's window list, but still cover others.
+        Ok(Some(known.unwrap_or_else(|| Window {
+            key: String::new(),
+            title: app.name.clone(),
+            app,
+            rect: window.rect().unwrap_or(Rect {
+                x: point.x,
+                y: point.y,
+                width: 1.0,
+                height: 1.0,
+            }),
+            focused: false,
+            minimized: false,
+        })))
+    }
+
+    fn tree(&mut self, window: &Window) -> Result<RawNode<Ax>> {
+        need_accessibility()?;
+        let element = self.window_ref(window)?.ax.clone();
+        self.prepare(&window.app, &element);
+        self.node(&element, &mut { MAX_NODES }, Instant::now())
+            .ok_or_else(|| {
+                fail(
+                    "failed",
+                    format!("\"{}\" did not describe its window.", window.app.name),
+                )
+            })
+    }
+
+    fn capture_window(&mut self, window: &Window) -> Result<Frame> {
+        need_screen()?;
+        let number = match self.windows.get(&window.key) {
+            Some(known) => known.number,
+            None => window.key.parse().ok(),
+        };
+        let number = number
+            .ok_or_else(|| fail("not_found", "macOS does not list this window for capture."))?;
+        capture::capture(&Subject::Window(number))
+    }
+
+    fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame> {
+        need_screen()?;
+        let id = *display_ids()
+            .get(display)
+            .ok_or_else(|| fail("not_found", "That display is not connected."))?;
+        capture::capture(&Subject::Display {
+            id,
+            hide_pids: own_pids,
+        })
+    }
+
+    fn element(&mut self, _: &Window, handle: &Ax, action: &ElementAction) -> Result<()> {
+        need_accessibility()?;
+        match action {
+            ElementAction::Press => {
+                let actions = handle.actions();
+                let name = ["AXPress", "AXPick", "AXOpen"]
+                    .into_iter()
+                    .find(|name| actions.iter().any(|action| action == name))
+                    .unwrap_or("AXPress");
+                match handle.perform(name) {
+                    // A button that opens a modal dialog answers only when the dialog closes.
+                    Ok(()) | Err(AXError::CannotComplete) => Ok(()),
+                    Err(error) => Err(ax::failure(error, "press")),
+                }
+            }
+            ElementAction::ShowMenu => match handle.perform("AXShowMenu") {
+                Ok(()) | Err(AXError::CannotComplete) => Ok(()),
+                Err(error) => Err(ax::failure(error, "show menu")),
+            },
+            ElementAction::Focus => handle
+                .set_flag("AXFocused", true)
+                .map_err(|error| ax::failure(error, "focus")),
+            ElementAction::Reveal => handle
+                .perform("AXScrollToVisible")
+                .map_err(|error| ax::failure(error, "scroll into view")),
+            ElementAction::Set(text) => {
+                let number = matches!(handle.get("AXValue"), Some(Attribute::Number(_)));
+                let result = if number {
+                    let number: f64 = text
+                        .trim()
+                        .parse()
+                        .map_err(|_| fail("invalid", "This element takes a number."))?;
+                    handle.set("AXValue", CFNumber::new_f64(number).as_ref())
+                } else {
+                    handle.set("AXValue", CFString::from_str(text).as_ref())
+                };
+                result.map_err(|error| ax::failure(error, "set value"))
+            }
+        }
+    }
+
+    fn press_at(&mut self, window: &Window, point: Point) -> Result<bool> {
+        need_accessibility()?;
+        let mut current = Ax::app(window.app.pid).at(point);
+        for _ in 0..4 {
+            let Some(element) = current else { break };
+            let role = element.text("AXRole").unwrap_or_default();
+            // A click in a field places the cursor, which a press does not.
+            if matches!(
+                role.as_str(),
+                "AXWindow" | "AXTextField" | "AXTextArea" | "AXWebArea"
+            ) {
+                break;
+            }
+            if element.actions().iter().any(|action| action == "AXPress") {
+                self.element(window, &element, &ElementAction::Press)?;
+                return Ok(true);
+            }
+            current = element.element("AXParent");
+        }
+        Ok(false)
+    }
+
+    fn menu(&mut self, window: &Window, path: &[String]) -> Result<()> {
+        need_accessibility()?;
+        let mut menu = Ax::app(window.app.pid)
+            .element("AXMenuBar")
+            .ok_or_else(|| fail("not_found", "This app has no menu bar."))?;
+        for (depth, wanted) in path.iter().enumerate() {
+            let items = menu.elements("AXChildren");
+            let titles: Vec<String> = items
+                .iter()
+                .map(|item| item.text("AXTitle").unwrap_or_default())
+                .collect();
+            let Some(at) = titles.iter().position(|title| same_label(title, wanted)) else {
+                let titles: Vec<String> = titles
+                    .into_iter()
+                    .filter(|title| !title.is_empty())
+                    .collect();
+                return Err(fail(
+                    "not_found",
+                    format!(
+                        "No menu item \"{wanted}\". There are: {}.",
+                        titles.join(", ")
+                    ),
+                ));
+            };
+            let item = &items[at];
+            if depth + 1 == path.len() {
+                if matches!(item.get("AXEnabled"), Some(Attribute::Flag(false))) {
+                    return Err(fail("disabled", format!("\"{wanted}\" is disabled.")));
+                }
+                return match item.perform("AXPress") {
+                    Ok(()) | Err(AXError::CannotComplete) => Ok(()),
+                    Err(error) => Err(ax::failure(error, "choose the menu item")),
+                };
+            }
+            menu = item
+                .elements("AXChildren")
+                .into_iter()
+                .next()
+                .ok_or_else(|| fail("not_found", format!("\"{wanted}\" has no submenu.")))?;
+        }
+        Ok(())
+    }
+
+    fn input_is_shared(&self) -> bool {
+        false
+    }
+
+    fn pointer(&mut self, window: &Window, event: &Pointer, real: bool) -> Result<Via> {
+        need_accessibility()?;
+        let number = self.window_ref(window).ok().and_then(|known| known.number);
+        let pid = window.app.pid;
+        let post = |event: &CGEvent| {
+            if real {
+                CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
+            } else {
+                if let Some(number) = number {
+                    for field in [
+                        CGEventField::MouseEventWindowUnderMousePointer,
+                        CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+                    ] {
+                        CGEvent::set_integer_value_field(Some(event), field, i64::from(number));
+                    }
+                }
+                CGEvent::post_to_pid(pid, Some(event));
+            }
+            pause();
+        };
+        let mouse = |kind, at, button| {
+            CGEvent::new_mouse_event(None, kind, cg(at), button).ok_or_else(no_event)
+        };
+        let before = real
+            .then(|| CGEvent::new(None))
+            .flatten()
+            .map(|event| CGEvent::location(Some(&event)));
+        match event {
+            Pointer::Click {
+                at,
+                button,
+                count,
+                modifiers,
+            } => {
+                let (button, down, up) = match button {
+                    Button::Left => (
+                        CGMouseButton::Left,
+                        CGEventType::LeftMouseDown,
+                        CGEventType::LeftMouseUp,
+                    ),
+                    Button::Right => (
+                        CGMouseButton::Right,
+                        CGEventType::RightMouseDown,
+                        CGEventType::RightMouseUp,
+                    ),
+                    Button::Middle => (
+                        CGMouseButton::Center,
+                        CGEventType::OtherMouseDown,
+                        CGEventType::OtherMouseUp,
+                    ),
+                };
+                post(&*mouse(CGEventType::MouseMoved, *at, button)?);
+                for click in 1..=*count {
+                    for kind in [down, up] {
+                        let event = mouse(kind, *at, button)?;
+                        CGEvent::set_flags(Some(&event), flags(*modifiers));
+                        CGEvent::set_integer_value_field(
+                            Some(&event),
+                            CGEventField::MouseEventClickState,
+                            i64::from(click),
+                        );
+                        post(&event);
+                    }
+                }
+            }
+            Pointer::Drag { from, to } => {
+                let left = CGMouseButton::Left;
+                post(&*mouse(CGEventType::MouseMoved, *from, left)?);
+                post(&*mouse(CGEventType::LeftMouseDown, *from, left)?);
+                // The button is released even if a step between fails.
+                let release = mouse(CGEventType::LeftMouseUp, *to, left)?;
+                for step in 1..=12 {
+                    let part = f64::from(step) / 12.0;
+                    let at = Point {
+                        x: from.x + (to.x - from.x) * part,
+                        y: from.y + (to.y - from.y) * part,
+                    };
+                    if let Ok(event) = mouse(CGEventType::LeftMouseDragged, at, left) {
+                        post(&event);
+                    }
+                }
+                post(&release);
+            }
+            Pointer::Scroll { at, right, down } => {
+                let event = CGEvent::new_scroll_wheel_event2(
+                    None,
+                    CGScrollEventUnit::Line,
+                    2,
+                    -down,
+                    -right,
+                    0,
+                )
+                .ok_or_else(no_event)?;
+                CGEvent::set_location(Some(&event), cg(*at));
+                if real {
+                    post(&*mouse(CGEventType::MouseMoved, *at, CGMouseButton::Left)?);
+                }
+                post(&event);
+            }
+        }
+        if let Some(before) = before
+            && let Some(back) =
+                CGEvent::new_mouse_event(None, CGEventType::MouseMoved, before, CGMouseButton::Left)
+        {
+            CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&back));
+        }
+        Ok(if real { Via::Pointer } else { Via::Background })
+    }
+
+    fn key(&mut self, window: &Window, chord: Chord) -> Result<Via> {
+        need_accessibility()?;
+        let mut modifiers = chord.modifiers;
+        match keyboard::find(chord.key) {
+            Some(press) => {
+                modifiers.shift |= press.shift;
+                self.post_keys(window.app.pid, press.code, flags(modifiers), None)?;
+            }
+            None => {
+                let Key::Char(char) = chord.key else {
+                    return Err(fail("unsupported", "This keyboard has no such key."));
+                };
+                let mut buffer = [0; 4];
+                let text = char.encode_utf8(&mut buffer);
+                self.post_keys(window.app.pid, 0, flags(modifiers), Some(text))?;
+            }
+        }
+        Ok(Via::Background)
+    }
+
+    fn text(&mut self, window: &Window, text: &str) -> Result<Via> {
+        need_accessibility()?;
+        let focused = Ax::app(window.app.pid).element("AXFocusedUIElement");
+        // Works in the background without any key event. Pages need the events.
+        if let Some(focused) = focused
+            && !text.contains(['\n', '\t'])
+            && focused.settable("AXSelectedText")
+            && !in_page(&focused)
+            && focused
+                .set("AXSelectedText", CFString::from_str(text).as_ref())
+                .is_ok()
+        {
+            return Ok(Via::Element);
+        }
+        let mut run = String::new();
+        let flush = |run: &mut String| -> Result<()> {
+            if !run.is_empty() {
+                self.post_keys(window.app.pid, 0, CGEventFlags(0), Some(run))?;
+                run.clear();
+                pause();
+            }
+            Ok(())
+        };
+        for char in text.chars() {
+            let key = match char {
+                '\n' => Some(Key::Enter),
+                '\t' => Some(Key::Tab),
+                _ => None,
+            };
+            if let Some(press) = key.and_then(keyboard::find) {
+                flush(&mut run)?;
+                self.post_keys(window.app.pid, press.code, CGEventFlags(0), None)?;
+                pause();
+                continue;
+            }
+            run.push(char);
+            // One event carries at most 20 UTF-16 units.
+            if run.encode_utf16().count() >= 18 {
+                flush(&mut run)?;
+            }
+        }
+        flush(&mut run)?;
+        Ok(Via::Background)
+    }
+
+    fn open(&mut self, app: &str) -> Result<()> {
+        let by_id = app.contains('.') && !app.contains(['/', ' ']);
+        let run = |flag: &str| {
+            Command::new("/usr/bin/open")
+                .args(["-g", flag, app])
+                .output()
+                .is_ok_and(|output| output.status.success())
+        };
+        // -g opens it without taking the user's focus.
+        if (by_id && run("-b")) || run("-a") {
+            return Ok(());
+        }
+        Err(fail("not_found", format!("No app is called \"{app}\".")))
+    }
+
+    fn raise(&mut self, window: &Window) -> Result<()> {
+        need_accessibility()?;
+        let known = self.window_ref(window)?;
+        if window.minimized {
+            let _ = known.ax.set_flag("AXMinimized", false);
+        }
+        let _ = known.ax.set_flag("AXMain", true);
+        let _ = known.ax.perform("AXRaise");
+        Ax::app(known.pid)
+            .set_flag("AXFrontmost", true)
+            .map_err(|error| ax::failure(error, "bring the app to the front"))
+    }
+
+    fn watch(&mut self, window: &Window) {
+        let pid = window.app.pid;
+        if !trusted() || self.observer.as_ref().is_some_and(|known| known.pid == pid) {
+            return;
+        }
+        self.unwatch();
+        let mut observer: *mut AXObserver = std::ptr::null_mut();
+        // SAFETY: on success `observer` holds a reference we own.
+        let observer = unsafe {
+            if AXObserver::create(pid, Some(on_change), NonNull::from(&mut observer))
+                != AXError::Success
+            {
+                return;
+            }
+            let Some(observer) = NonNull::new(observer) else {
+                return;
+            };
+            CFRetained::from_raw(observer)
+        };
+        let app = Ax::app(pid);
+        for name in NOTIFICATIONS {
+            // SAFETY: the callback ignores its context pointer.
+            unsafe {
+                observer.add_notification(&app.0, &CFString::from_str(name), std::ptr::null_mut());
+            }
+        }
+        if let Some(run_loop) = CFRunLoop::current() {
+            // SAFETY: source and run loop both belong to this thread.
+            unsafe {
+                run_loop.add_source(Some(&observer.run_loop_source()), kCFRunLoopDefaultMode);
+            }
+        }
+        self.observer = Some(Observer { pid, observer });
+    }
+
+    fn wait_event(&mut self, limit: Duration) -> bool {
+        let before = CHANGES.with(Cell::get);
+        let start = Instant::now();
+        loop {
+            let left = limit.saturating_sub(start.elapsed());
+            // SAFETY: the mode is a system constant.
+            let result =
+                CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, left.as_secs_f64(), true);
+            if CHANGES.with(Cell::get) != before {
+                return true;
+            }
+            if left.is_zero() {
+                return false;
+            }
+            // Without any source the run loop returns at once instead of waiting.
+            if result == CFRunLoopRunResult::Finished {
+                std::thread::sleep(left);
+            }
+        }
+    }
+
+    fn release(&mut self) {
+        self.unwatch();
+        for (pid, switch) in self.prepared.drain() {
+            if let Some(switch) = switch {
+                let _ = Ax::app(pid).set_flag(switch, false);
+            }
+        }
+        self.windows.clear();
+    }
+}
+
+fn display_ids() -> Vec<u32> {
+    let mut ids = [0; 16];
+    let mut count = 0;
+    // SAFETY: the buffer holds 16 ids and the count is written on success.
+    unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
+    ids[..count as usize].to_vec()
+}
+
+unsafe extern "C-unwind" fn wake(_: *mut c_void) {}
+
+pub fn run() {
+    let main = MainThreadMarker::new().expect("runs on the main thread");
+    // ScreenCaptureKit and the keyboard layout need a connection to the window server.
+    let app = NSApplication::sharedApplication(main);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+
+    let cancel = Arc::new(Cancel::default());
+    let (send, receive) = mpsc::channel::<Request>();
+    let mut context = CFRunLoopSourceContext {
+        version: 0,
+        info: std::ptr::null_mut(),
+        retain: None,
+        release: None,
+        copyDescription: None,
+        equal: None,
+        hash: None,
+        schedule: None,
+        cancel: None,
+        perform: Some(wake),
+    };
+    // SAFETY: the context is copied; the source is used from this run loop and signalled from one thread.
+    let source = unsafe { CFRunLoopSource::new(None, 0, &mut context) }.expect("run loop source");
+    let run_loop = CFRunLoop::current().expect("run loop");
+    run_loop.add_source(Some(&source), unsafe { kCFRunLoopDefaultMode });
+
+    struct Waker(CFRetained<CFRunLoopSource>, CFRetained<CFRunLoop>);
+    // SAFETY: CFRunLoopSourceSignal and CFRunLoopWakeUp may be called from any thread.
+    unsafe impl Send for Waker {}
+    impl Waker {
+        fn wake(&self) {
+            self.0.signal();
+            self.1.wake_up();
+        }
+    }
+    let waker = Waker(source, run_loop);
+    let reader = cancel.clone();
+    std::thread::spawn(move || {
+        let waker = waker;
+        protocol::read(&reader, |request| {
+            let _ = send.send(request);
+            waker.wake();
+        });
+        drop(send);
+        waker.wake();
+    });
+
+    let mut session = Session::new(Mac::new(), protocol::own_from_args(), cancel.flag.clone());
+    protocol::ready();
+    loop {
+        match receive.try_recv() {
+            Ok(request) => protocol::answer(&mut session, &cancel, request),
+            Err(mpsc::TryRecvError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Empty) => {
+                // Also keeps NSWorkspace's list of running apps current.
+                // SAFETY: the mode is a system constant.
+                CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 3_600.0, true);
+            }
+        }
+    }
+    session.release();
+}

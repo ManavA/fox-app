@@ -49,15 +49,12 @@ pub enum Pointer {
         from: Point,
         to: Point,
     },
-    Move {
-        at: Point,
-    },
 }
 
 impl Pointer {
     pub fn points(&self) -> Vec<Point> {
         match self {
-            Self::Click { at, .. } | Self::Scroll { at, .. } | Self::Move { at } => vec![*at],
+            Self::Click { at, .. } | Self::Scroll { at, .. } => vec![*at],
             Self::Drag { from, to } => vec![*from, *to],
         }
     }
@@ -72,6 +69,12 @@ pub trait Backend {
     fn request(&mut self, permission: Permission) -> Result<()>;
 
     fn windows(&mut self) -> Result<Vec<Window>>;
+    /// The windows of one app, without asking every other app.
+    fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
+        let mut windows = self.windows()?;
+        windows.retain(|window| window.app.pid == pid);
+        Ok(windows)
+    }
     fn displays(&mut self) -> Result<Vec<Rect>>;
     fn window_at(&mut self, point: Point) -> Result<Option<Window>>;
     fn tree(&mut self, window: &Window) -> Result<RawNode<Self::Handle>>;

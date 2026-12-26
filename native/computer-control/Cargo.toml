@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[features]
+c-entry = []
+
 [dependencies]
 base64 = "0.22"
 png = "0.18"

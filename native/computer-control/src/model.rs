@@ -144,5 +144,6 @@ pub enum Via {
     Element,
     Background,
     Pointer,
+    #[cfg_attr(target_os = "macos", expect(dead_code))]
     Keyboard,
 }

@@ -98,7 +98,7 @@ pub struct Step {
     pub gone: bool,
     pub timeout_ms: Option<u64>,
     #[serde(default)]
-    pub real_pointer: bool,
+    pub foreground: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -400,6 +400,12 @@ impl<B: Backend> Session<B> {
     }
 
     fn window(&mut self, key: &str) -> Result<Window> {
+        if let Some(pid) = self.last_pid
+            && let Ok(windows) = self.backend.app_windows(pid)
+            && let Some(window) = windows.into_iter().find(|window| window.key == key)
+        {
+            return Ok(window);
+        }
         self.backend
             .windows()?
             .into_iter()
@@ -532,10 +538,10 @@ impl<B: Backend> Session<B> {
     }
 
     fn focused_window(&mut self, pid: Option<i32>) -> Option<String> {
-        let windows = self.backend.windows().ok()?;
+        let windows = self.backend.app_windows(pid?).ok()?;
         windows
             .into_iter()
-            .find(|window| Some(window.app.pid) == pid && window.focused)
+            .find(|window| window.focused)
             .map(|window| window.key)
     }
 
@@ -544,17 +550,14 @@ impl<B: Backend> Session<B> {
         let Some(Target::Window(key)) = &self.current else {
             return;
         };
-        let Ok(windows) = self.backend.windows() else {
+        let Some(Ok(windows)) = self.last_pid.map(|pid| self.backend.app_windows(pid)) else {
             return;
         };
-        let mut same_app = windows
-            .iter()
-            .filter(|window| Some(window.app.pid) == self.last_pid);
-        let focused = same_app.clone().find(|window| window.focused);
+        let focused = windows.iter().find(|window| window.focused);
         let next = if windows.iter().any(|window| window.key == *key) {
             focused.filter(|window| Some(&window.key) != focused_before.as_ref())
         } else {
-            focused.or_else(|| same_app.next())
+            focused.or_else(|| windows.first())
         };
         if let Some(window) = next {
             self.current = Some(Target::Window(window.key.clone()));
@@ -603,6 +606,10 @@ impl<B: Backend> Session<B> {
         refuse::check(&window.app, &self.own)?;
         self.last_pid = Some(window.app.pid);
         self.backend.watch(&window);
+        if step.foreground {
+            self.backend.raise(&window)?;
+            self.settle(Settle::between_steps(SETTLE_LIMIT));
+        }
         match step.action {
             Do::Click => self.click(&target, &window, step, used),
             Do::Set => {
@@ -642,7 +649,7 @@ impl<B: Backend> Session<B> {
                     Direction::Right => (lines, 0),
                 };
                 let event = Pointer::Scroll { at, right, down };
-                self.pointer(&window, &event, step.real_pointer, used)
+                self.pointer(&window, &event, step.foreground, used)
             }
             Do::Drag => {
                 let from = self.spot_point(&target, &window, step)?;
@@ -654,12 +661,7 @@ impl<B: Backend> Session<B> {
                     Spot::Point(point) => point,
                     Spot::Element(id, element) => center(&id, &element)?,
                 };
-                self.pointer(
-                    &window,
-                    &Pointer::Drag { from, to },
-                    step.real_pointer,
-                    used,
-                )
+                self.pointer(&window, &Pointer::Drag { from, to }, step.foreground, used)
             }
             Do::Menu => {
                 let path = step.path.as_deref().unwrap_or_default();
@@ -892,7 +894,7 @@ impl<B: Backend> Session<B> {
         let button = step.button.unwrap_or(Button::Left);
         let count = step.count.unwrap_or(1).clamp(1, 3);
         let modifiers = keys::parse_modifiers(&step.modifiers)?;
-        let plain = count == 1 && step.modifiers.is_empty() && !step.real_pointer;
+        let plain = count == 1 && step.modifiers.is_empty() && !step.foreground;
         let at = match self.spot(target, window, &step.at, find_limit(step))? {
             Spot::Point(point) => {
                 if plain && button == Button::Left && self.backend.press_at(window, point)? {
@@ -929,7 +931,7 @@ impl<B: Backend> Session<B> {
             count,
             modifiers,
         };
-        self.pointer(window, &event, step.real_pointer, used)
+        self.pointer(window, &event, step.foreground, used)
     }
 
     fn focus(
@@ -1065,7 +1067,7 @@ fn note(used: &mut BTreeSet<&'static str>, via: Via) {
 
 fn nothing_changed(used: &BTreeSet<&'static str>) -> String {
     if used.contains("background") {
-        "Nothing changed in the elements. A few apps ignore clicks while they are in the background: check with a screenshot, then repeat the step with real_pointer if it had no effect.".to_owned()
+        "Nothing changed in the elements. A few apps ignore clicks while they are in the background: check with a screenshot, then repeat the step with foreground if it had no effect.".to_owned()
     } else {
         "Nothing changed in the elements.".to_owned()
     }

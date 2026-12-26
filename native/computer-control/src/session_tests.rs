@@ -384,7 +384,7 @@ fn says_when_the_real_pointer_was_used() {
     let (mut session, _) = setup(|_| {});
     let out = act(
         &mut session,
-        json!({"steps": [{"do": "click", "on": "New note", "real_pointer": true}]}),
+        json!({"steps": [{"do": "click", "on": "New note", "foreground": true}]}),
     );
     assert_eq!(out["used_real_pointer"], true);
 }
