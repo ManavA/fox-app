@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadId } from "./baseSchemas.ts";
 
 /** `input` is Linux's remote control portal; macOS grants input with `accessibility`. */
 export const ComputerPermissionId = Schema.Literals(["accessibility", "screen_recording", "input"]);
@@ -20,6 +20,8 @@ export const ComputerControlStatus = Schema.Struct({
    */
   availability: Schema.Literals(["ready", "no-desktop-app", "no-helper"]),
   platform: Schema.String,
+  /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
+  systemVersion: Schema.optionalKey(Schema.String),
   permissions: Schema.Array(ComputerPermission),
   controller: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
 });
@@ -57,12 +59,12 @@ export type DesktopComputerCommand = typeof DesktopComputerCommand.Type;
 
 const WindowTarget = {
   window: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description: "Window id such as `w3`, or `screen1` for a whole display.",
     }),
   ),
   app: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description: "App name or id. Without window or app: the last window used.",
     }),
   ),
@@ -75,19 +77,21 @@ const MaxEdge = Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 2_560 
 export const ComputerAppsInput = Schema.Struct({
   // An empty struct serializes as `anyOf [object, array]`, which some providers reject.
   app: Schema.optional(
-    Schema.String.annotate({ description: "Only apps whose name contains this." }),
+    Schema.String.annotate({
+      description: "Only apps whose name contains this. Reads that app's window.",
+    }),
   ),
 });
 
 export const ComputerLookInput = Schema.Struct({
   ...WindowTarget,
   find: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description: "Return only elements with this text, also those scrolled out of view.",
     }),
   ),
   inside: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description: "Element id. Return everything in it, with long text.",
     }),
   ),
@@ -108,7 +112,7 @@ export type ComputerLookInput = typeof ComputerLookInput.Type;
 
 const place = {
   on: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description:
         "Element id, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
     }),
@@ -135,22 +139,21 @@ export const ComputerStep = Schema.Struct({
   to: Schema.optional(Schema.Struct(place).annotate({ description: "drag: where to." })),
   text: Schema.optional(
     Schema.String.annotate({
-      description: "type: text to add. set: the new value. wait: text to wait for.",
+      description:
+        "type: text to add. set: the new value, or the option of a choice. wait: text to wait for.",
     }),
   ),
   keys: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    Schema.String.annotate({
       description: "key: such as `mod+s` (mod is Cmd or Ctrl), `enter`, `f5`.",
     }),
   ),
   path: Schema.optional(
-    Schema.Array(TrimmedNonEmptyString).annotate({
+    Schema.Array(Schema.String).annotate({
       description: 'menu: such as ["File", "Save"].',
     }),
   ),
-  app: Schema.optional(
-    TrimmedNonEmptyString.annotate({ description: "open: app to start or switch to." }),
-  ),
+  app: Schema.optional(Schema.String.annotate({ description: "open: app to start or switch to." })),
   button: Schema.optional(Schema.Literals(["left", "right", "middle"])),
   count: Schema.optional(
     Schema.Int.annotate({ description: "Clicks, key presses, or lines to scroll." }),

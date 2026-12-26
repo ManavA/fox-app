@@ -1937,7 +1937,7 @@ function codexMcpServerNames(config: {
   };
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerNames?: CodexMcpServerNames;
@@ -1991,6 +1991,11 @@ function codexThreadRuntimeParams(input: {
     config: {
       ...CODEX_THREAD_CONFIG,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
+      // T3's tools refuse a thread without Full access, which then keeps Codex's own.
+      ...(mcpSession?.controlsComputer === true &&
+      input.runtimePolicy?.runtimeMode === "full-access"
+        ? CODEX_COMPUTER_USE_OFF
+        : {}),
       ...(!input.backgroundCompaction
         ? {}
         : input.lateBackgroundCompaction && input.mcpServerNames?.defaultCompactLimit === true
@@ -2061,6 +2066,15 @@ const codexMcpServerEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.Proce
   Object.fromEntries(
     Object.entries(environment).filter(([name]) => CODEX_MCP_SERVER_VARIABLES.test(name)),
   );
+
+/**
+ * Codex's bundled plugins that control the computer themselves. Fox's Stop button and its rule of
+ * one thread at a time cannot reach them. Codex ignores the entry of a plugin it does not have.
+ */
+const CODEX_COMPUTER_USE_OFF = {
+  "plugins.computer-use@openai-bundled.enabled": false,
+  "plugins.unified-computer-use@openai-bundled.enabled": false,
+} as const;
 
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(

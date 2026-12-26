@@ -32,7 +32,8 @@ const computerTool = <T extends Tool.Any>(tool: T): T =>
 export const ComputerAppsTool = computerTool(
   Tool.make("computer_apps", {
     ...shared,
-    description: "List the apps and windows open on the user's computer, with window ids.",
+    description:
+      "List the apps and windows open on the user's computer, and read the front window, or the window of `app`. Start here: when it shows what you need, go straight to computer_act.",
     parameters: ComputerAppsInput,
   })
     .annotate(Tool.Title, "List apps and windows")

@@ -33,13 +33,18 @@ export interface ComputerCaller {
 
 const refuse = (code: string, message: string) => new ComputerControlError({ code, message });
 
-const decodePermissions = Schema.decodeUnknownEffect(
-  Schema.Struct({ permissions: Schema.Array(ComputerPermission) }),
+const decodeStatus = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    permissions: Schema.Array(ComputerPermission),
+    systemVersion: Schema.optionalKey(Schema.String),
+  }),
 );
 
 export class ComputerControl extends Context.Service<
   ComputerControl,
   {
+    /** Whether the switch is on and this server can act on it. Permissions may still be missing. */
+    readonly available: Effect.Effect<boolean>;
     readonly status: Effect.Effect<ComputerControlStatus, ComputerControlError>;
     /** Opens the system's own page or request. Only a person's click in Settings calls this. */
     readonly requestPermission: (
@@ -161,21 +166,20 @@ export const make = Effect.gen(function* () {
       : (yield* helper.path) === undefined
         ? ("no-helper" as const)
         : ("ready" as const);
-    const permissions =
+    const system =
       availability === "ready"
         ? yield* helper.call("status").pipe(
-            Effect.flatMap(decodePermissions),
-            Effect.map((value) => value.permissions),
+            Effect.flatMap(decodeStatus),
             Effect.catchTags({
               SchemaError: () =>
                 Effect.fail(refuse("helper_failed", "The computer control helper sent bad data.")),
             }),
           )
-        : [];
+        : { permissions: [] };
     return {
       availability,
       platform,
-      permissions,
+      ...system,
       controller:
         holder === undefined
           ? null
@@ -185,6 +189,9 @@ export const make = Effect.gen(function* () {
 
   return ComputerControl.of({
     status,
+    available: Effect.gen(function* () {
+      return desktop.available && (yield* enabled) && (yield* helper.path) !== undefined;
+    }),
     stop,
     requestPermission: Effect.fn("ComputerControl.requestPermission")(function* (permission) {
       yield* helper.call("request_permission", { permission });

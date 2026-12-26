@@ -2049,6 +2049,41 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("turns Codex's own computer use off only where T3's works", () =>
+    Effect.gen(function* () {
+      const pluginsOff = Effect.fnUntraced(function* (
+        scenario: string,
+        controlsComputer: boolean,
+        runtimeMode: "full-access" | "approval-required",
+      ) {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("local"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer token",
+          browserToolsAvailable: true,
+          controlsComputer,
+        });
+        const { controller } = yield* openCodexHarness({
+          scenario,
+          runtimePolicy: { runtimeMode },
+        });
+        const params = controller.requests().find(({ method }) => method === "thread/start")
+          ?.params as { readonly config?: Record<string, unknown> };
+        return Object.entries(params.config ?? {}).filter(([key]) => key.startsWith("plugins."));
+      });
+      assert.deepEqual(yield* pluginsOff("computer-both", true, "full-access"), [
+        ["plugins.computer-use@openai-bundled.enabled", false],
+        ["plugins.unified-computer-use@openai-bundled.enabled", false],
+      ]);
+      assert.deepEqual(yield* pluginsOff("computer-off", false, "full-access"), []);
+      assert.deepEqual(yield* pluginsOff("computer-asks", true, "approval-required"), []);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>
     Effect.gen(function* () {
       const { controller } = yield* openCodexHarness({ scenario: "mcp-tool-list-changed" });

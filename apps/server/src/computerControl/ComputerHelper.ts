@@ -22,6 +22,8 @@ import * as ServerConfig from "../config.ts";
 const PROTOCOL = 1;
 /** Ids of released Fox and T3 Code builds. A second install could approve what this one asks for. */
 const OWN_APP_IDS = [
+  "com.foxapp.desktop",
+  "fox-desktop",
   "com.t3tools.t3code",
   "com.t3tools.t3code.nightly",
   "com.t3tools.t3code.dev",
