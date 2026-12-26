@@ -4315,6 +4315,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           for (const thread of folder.threads) {
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }
+                          if (
+                            !folder.collapsed &&
+                            folder.threads.length + folder.hiddenThreads.length === 0
+                          ) {
+                            items.push(
+                              <li
+                                key={`project-folder-empty:${folder.group.projectKey}`}
+                                className="list-none"
+                              >
+                                <button
+                                  type="button"
+                                  data-sidebar-row={`${folderRow}:empty`}
+                                  data-sidebar-parent={folderRow}
+                                  onClick={() => startThreadInProjectFolder(folder.group)}
+                                  className={REVEAL_ROW_CLASS_NAME}
+                                >
+                                  <PlusIcon aria-hidden className="size-4 shrink-0" />
+                                  {gt`Start a thread`}
+                                </button>
+                              </li>,
+                            );
+                          }
                           if (showMore || folder.canShowLess) {
                             items.push(
                               <li
