@@ -38,6 +38,7 @@ import {
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
 import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { FOX_RELEASES_PUBLISHED } from "@t3tools/shared/foxReleases";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
@@ -2820,7 +2821,16 @@ export function AboutSettingsPanel() {
             }
           />
         ) : null}
-        {isElectron || HOSTED_APP_CHANNEL ? (
+        {!FOX_RELEASES_PUBLISHED ? (
+          <>
+            <SettingsRow
+              id={setting("app-version").id}
+              title={<AboutVersionTitle />}
+              description={gt`Fox does not update itself yet. To get a newer version, install a newer Fox build.`}
+            />
+            {isElectron ? <CliCommandSettingsRow /> : null}
+          </>
+        ) : isElectron || HOSTED_APP_CHANNEL ? (
           <AboutVersionSection />
         ) : (
           <>
@@ -2855,8 +2865,8 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
+              ? gt`The policy of T3 Tools, the makers of T3 Code. Fox sends them usage data only if you turn it on.`
+              : gt`The policy of T3 Tools, the makers of T3 Code. ${{ telemetryOff }}`
           }
           control={
             <Button
