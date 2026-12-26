@@ -164,20 +164,23 @@ const ReadyStatus = Schema.Literals([
   "not_needed",
   "unknown",
 ]);
+/** Null when fox could not read that part. */
+const Count = Schema.NullOr(NonNegativeInt);
 export const FoxReadyResult = Schema.Struct({
   version: Version,
   state: Schema.Literals(["ready", "blocked", "unproven"]),
   branch: NullableString,
   head: NullableString,
   tree: NullableString,
-  dirty: Schema.Boolean,
+  /** Null when Git gave no tree id. */
+  dirty: Schema.NullOr(Schema.Boolean),
   base: NullableString,
   baseRef: NullableString,
   callers: Schema.Struct({
     status: ReadyStatus,
-    changed: NonNegativeInt,
-    untouched: NonNegativeInt,
-    guessed: NonNegativeInt,
+    changed: Count,
+    untouched: Count,
+    guessed: Count,
     rows: Schema.Array(
       Schema.Struct({
         path: Schema.String,
@@ -190,26 +193,26 @@ export const FoxReadyResult = Schema.Struct({
   }),
   radar: Schema.Struct({
     status: ReadyStatus,
-    checkouts: NonNegativeInt,
-    conflicts: NonNegativeInt,
-    risks: NonNegativeInt,
+    checkouts: Count,
+    conflicts: Count,
+    risks: Count,
     rows: Schema.Array(FoxRadarRow),
   }),
   tests: Schema.Struct({
     status: ReadyStatus,
-    selected: NonNegativeInt,
-    certain: NonNegativeInt,
+    selected: Count,
+    certain: Count,
     complete: Schema.Boolean,
     at: NullableString,
   }),
   notes: Schema.Struct({
     status: ReadyStatus,
-    stale: NonNegativeInt,
+    stale: Count,
     rows: Schema.Array(
       Schema.Struct({ path: Schema.String, file, line: PositiveInt, text: Schema.String }),
     ),
   }),
-  next: Schema.Array(Schema.Struct({ why: Schema.String, command: Schema.String })),
+  next: Schema.Array(Schema.Struct({ why: Schema.String, command: NullableString })),
   coverage: Coverage,
 });
 export type FoxReadyResult = typeof FoxReadyResult.Type;
