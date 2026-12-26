@@ -1,3 +1,4 @@
+import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -401,13 +402,17 @@ export function CommandPalette(props: {
         searchTerms: ["tools", "mcp", "sign in", "oauth"],
         run: () => openSettings(navigation, "SettingsTools"),
       },
-      {
-        key: "wrapped",
-        kind: "action",
-        title: gt`Open Wrapped 2026`,
-        searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
-        run: () => navigation.navigate("Wrapped"),
-      },
+      ...(WRAPPED_OFFERED
+        ? ([
+            {
+              key: "wrapped",
+              kind: "action",
+              title: gt`Open Wrapped 2026`,
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => navigation.navigate("Wrapped"),
+            },
+          ] as const)
+        : []),
       {
         key: "usage",
         kind: "action",

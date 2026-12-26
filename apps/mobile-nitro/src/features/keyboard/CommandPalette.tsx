@@ -1,3 +1,4 @@
+import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
@@ -474,13 +475,17 @@ function OpenCommandPaletteContent() {
         searchTerms: ["widget"],
         run: () => openAppLink({ kind: "settings", screen: { name: "HomeWidgets" } }),
       },
-      {
-        key: "wrapped",
-        kind: "action",
-        title: m(msg("Open Wrapped 2026")),
-        searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
-        run: () => openTabDetail("UsageTab", "Wrapped"),
-      },
+      ...(WRAPPED_OFFERED
+        ? ([
+            {
+              key: "wrapped",
+              kind: "action",
+              title: m(msg("Open Wrapped 2026")),
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => openTabDetail("UsageTab", "Wrapped"),
+            },
+          ] as const)
+        : []),
       {
         key: "usage",
         kind: "action",

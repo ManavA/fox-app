@@ -1,3 +1,4 @@
+import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import {
   composerSearchQuery,
   settleComposerSearch,
@@ -323,7 +324,7 @@ function slashItems(input: {
     }
   };
   // Like /model, /wrapped and /secret work anywhere in a message.
-  local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
+  if (WRAPPED_OFFERED) local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {

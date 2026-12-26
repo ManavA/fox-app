@@ -1,3 +1,4 @@
+import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   composerSearchQuery,
@@ -529,7 +530,7 @@ export function useComposerCommandMenu({
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
-          offersWrapped: onOpenWrapped !== undefined,
+          offersWrapped: WRAPPED_OFFERED && onOpenWrapped !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
