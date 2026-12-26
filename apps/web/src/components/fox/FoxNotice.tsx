@@ -9,7 +9,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { installCommand } from "./installCommand";
+import { FoxdbInstallHelp } from "./FoxdbInstallation";
 
 const isFoxError = Schema.is(FoxError);
 
@@ -18,14 +18,6 @@ export function FoxNotice({ children }: { readonly children: ReactNode }) {
     <div role="status" className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
       {children}
     </div>
-  );
-}
-
-function InstallCommand() {
-  return (
-    <pre className="w-full whitespace-pre-wrap rounded-md border bg-muted/40 p-2 text-xs wrap-anywhere">
-      <code>{installCommand}</code>
-    </pre>
   );
 }
 
@@ -99,15 +91,15 @@ export function FoxProblem(props: FoxProblemProps) {
     case "missing":
       return (
         <FoxNotice>
-          <p>{gt`Fox is not installed on this project's host. Run this command there, then refresh.`}</p>
-          <InstallCommand />
+          <p>{gt`foxdb is not installed on this project's host.`}</p>
+          <FoxdbInstallHelp environmentId={props.environmentId} />
         </FoxNotice>
       );
     case "too-old":
       return (
         <FoxNotice>
-          <p>{gt`Fox on this project's host is too old for this view. Run this command there to update it, then refresh.`}</p>
-          <InstallCommand />
+          <p>{gt`foxdb on this project's host is too old for this view.`}</p>
+          <FoxdbInstallHelp environmentId={props.environmentId} />
         </FoxNotice>
       );
     case "unindexed":

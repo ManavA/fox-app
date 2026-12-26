@@ -580,6 +580,7 @@ export const WS_METHODS = {
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
+  foxdbUpdate: "foxdb.update",
   foxdbIndexProject: "foxdb.indexProject",
   foxdbDiagnostics: "foxdb.diagnostics",
   projectsCreateNew: "projects.createNew",
@@ -1930,6 +1931,18 @@ export const FoxdbVersion = Schema.Struct({
 });
 export type FoxdbVersion = typeof FoxdbVersion.Type;
 
+/** Which foxdb a server with a bundled copy runs. */
+export const FoxdbSelection = Schema.Struct({
+  /** `none`: the bundled copy could not be set up. */
+  source: Schema.Literals(["bundled", "installed", "none"]),
+  /** `separate`: the bundled copy would change the shared store, which an older foxdb still uses. */
+  store: Schema.Literals(["shared", "separate"]),
+  version: Schema.NullOr(Schema.String),
+  /** Version of the older installed foxdb that the bundled copy can replace. */
+  outdated: Schema.NullOr(Schema.String),
+});
+export type FoxdbSelection = typeof FoxdbSelection.Type;
+
 const FoxdbIndexState = Schema.Literals(["indexed", "unindexed", "unavailable"]);
 const FoxdbIndexHint = Schema.Literals(["busy", "migration-needed"]);
 const FoxdbMcpState = Schema.Literals([
@@ -1972,8 +1985,20 @@ const WsFoxdbStatusRpc = Rpc.make(WS_METHODS.foxdbStatus, {
     fox: Schema.Boolean,
     foxd: Schema.Boolean,
     version: Schema.optionalKey(FoxdbVersion),
+    /** Absent on a server without a bundled foxdb. */
+    selection: Schema.optionalKey(FoxdbSelection),
   }),
   error: EnvironmentAuthorizationError,
+});
+
+export class FoxdbUpdateError extends Schema.TaggedError<FoxdbUpdateError>()("FoxdbUpdateError", {
+  message: Schema.String,
+}) {}
+
+const WsFoxdbUpdateRpc = Rpc.make(WS_METHODS.foxdbUpdate, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ backup: Schema.String }),
+  error: Schema.Union([FoxdbUpdateError, EnvironmentAuthorizationError]),
 });
 
 export class FoxdbIndexProjectError extends Schema.TaggedError<FoxdbIndexProjectError>()(
@@ -3123,6 +3148,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsFoxdbStatusRpc,
+  WsFoxdbUpdateRpc,
   WsFoxdbDiagnosticsRpc,
   WsFoxdbIndexProjectRpc,
   WsProjectsCreateFromThreadRpc,

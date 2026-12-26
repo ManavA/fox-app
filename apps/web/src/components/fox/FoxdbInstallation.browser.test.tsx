@@ -1,0 +1,26 @@
+import { expect, it } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+import { FoxdbInstallText, FoxdbUpdateCard } from "./FoxdbInstallation";
+
+it("says that the store is separate and updates the older foxdb with one button", async () => {
+  await using screen = await render(
+    <FoxdbUpdateCard
+      selection={{ source: "bundled", store: "separate", version: "0.4.0", outdated: "0.3.0" }}
+      canUpdate
+      onUpdate={async () => ({ backup: "/home/me/.foxdb/backup/now" })}
+    />,
+  );
+
+  await expect.element(screen.getByText(/separate store\. Your other tools/)).toBeVisible();
+  await screen.getByRole("button", { name: "Update foxdb for your other tools" }).click();
+  await expect.element(screen.getByText(/\/home\/me\/\.foxdb\/backup\/now/)).toBeVisible();
+});
+
+it("shows the install command only for a server without a bundled foxdb", async () => {
+  await using bundled = await render(<FoxdbInstallText bundled />);
+  await expect.element(bundled.getByText(/Restart Fox/)).toBeVisible();
+  await expect.element(bundled.getByText(/curl/)).not.toBeInTheDocument();
+  await using remote = await render(<FoxdbInstallText bundled={false} />);
+  await expect.element(remote.getByText(/curl/)).toBeVisible();
+});

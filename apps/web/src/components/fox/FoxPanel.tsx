@@ -7,6 +7,7 @@ import { foxScrollPosition, useFoxPanelSelection, useFoxPanelStore } from "../..
 import { lazyPanel } from "../../lib/lazyPanel";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { FoxCodeView } from "./FoxCodeView";
+import { FoxdbUpdateNotice } from "./FoxdbInstallation";
 import { FoxMemoryView, type FoxMemoryPlace } from "./FoxMemoryView";
 import { FoxReadyView } from "./FoxReadyView";
 import type { FoxWorkspace } from "./foxWorkspace";
@@ -43,6 +44,7 @@ export default function FoxPanel({ workspace }: { readonly workspace: FoxWorkspa
           ))}
         </ToggleGroup>
       </div>
+      <FoxdbUpdateNotice environmentId={threadRef.environmentId} className="px-3 pt-3" />
       <FoxScroller key={view} workspace={workspace} view={view} />
     </div>
   );

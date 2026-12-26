@@ -105,6 +105,7 @@ import {
 import {
   FoxdbDiagnosticsError,
   FoxdbIndexProjectError,
+  FoxdbUpdateError,
   type RpcScopeAuthorization,
   WS_METHODS,
   WsRpcGroup,
@@ -326,6 +327,7 @@ import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as Foxdb from "./project/Foxdb.ts";
+import * as FoxdbInstall from "./project/FoxdbInstall.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
@@ -3494,6 +3496,7 @@ const layerWsRpc = (
         const projectStore = yield* ProjectStore.ProjectStoreV2;
         const projectService = yield* ProjectService.ProjectService;
         const foxdb = yield* Foxdb.Foxdb;
+        const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
@@ -4711,7 +4714,20 @@ const layerWsRpc = (
                 (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
             ),
-          [WS_METHODS.foxdbStatus]: () => foxdb.status,
+          [WS_METHODS.foxdbStatus]: () =>
+            foxdbInstall === undefined
+              ? foxdb.status
+              : Effect.zipWith(foxdb.status, foxdbInstall.current, (status, selection) => ({
+                  ...status,
+                  selection,
+                })),
+          [WS_METHODS.foxdbUpdate]: () =>
+            foxdbInstall === undefined
+              ? Effect.fail(new FoxdbUpdateError({ message: "This server has no bundled foxdb." }))
+              : foxdbInstall.update.pipe(
+                  Effect.tapError((error) => Effect.logWarning("foxdb update failed", error)),
+                  Effect.mapError(({ message }) => new FoxdbUpdateError({ message })),
+                ),
           [WS_METHODS.foxdbDiagnostics]: Effect.fn("Rpc.foxdbDiagnostics")(function* ({
             projectId,
             threadId,
