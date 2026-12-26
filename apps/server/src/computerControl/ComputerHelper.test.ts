@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as PubSub from "effect/PubSub";
 
 import * as ComputerHelper from "./ComputerHelper.ts";
 
@@ -17,6 +18,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (method === "hang") hanging = id;
   if (method === "cancel") globalThis.cancelled = hanging;
   if (method === "cancelled") say({ id, ok: { cancelled: globalThis.cancelled } });
+  if (method === "shortcut") {
+    say({ event: "stop" });
+    say({ id, ok: {} });
+  }
   if (method === "die") process.exit(1);
 });`;
 
@@ -50,5 +55,14 @@ it.live("stops the helper's work when the agent's call is interrupted", () =>
     yield* helper.call("echo");
     yield* Fiber.interrupt(hanging);
     expect(yield* helper.call("cancelled")).toEqual({ cancelled: 2 });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("reports the stop shortcut", () =>
+  Effect.gen(function* () {
+    const helper = yield* make;
+    const presses = yield* PubSub.subscribe(helper.stopPresses);
+    yield* helper.call("shortcut");
+    yield* PubSub.take(presses);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

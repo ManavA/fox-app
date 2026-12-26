@@ -88,6 +88,7 @@ export const make = Effect.gen(function* () {
 
   yield* Stream.fromPubSub(desktop.events).pipe(
     Stream.filter((event) => event.type === "stop"),
+    Stream.merge(Stream.fromPubSub(helper.stopPresses)),
     Stream.runForEach(() => stop),
     Effect.forkScoped({ startImmediately: true }),
   );

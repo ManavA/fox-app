@@ -87,8 +87,8 @@ act = fox.call(
 check("fills in the form in one call", act.get("ok", {}).get("done") == 4)
 check("did it without pointer or keyboard", not {"used_real_pointer", "used_real_keyboard"} & set(act.get("ok", {})))
 check("the app saw it", os.path.exists(log) and open(log).read() == "Saved Ada True\n")
-typed = fox.call("act", app="FoxTest", steps=[{"do": "focus", "on": "Name"}, {"do": "type", "text": " L"}])
-check("types without the keyboard", "Ada L" in typed.get("ok", {}).get("changes", ""))
+typed = fox.call("act", app="FoxTest", steps=[{"do": "focus", "on": "Name"}, {"do": "type", "text": " L"}, {"do": "type", "text": "."}])
+check("types without the keyboard", "Ada L." in typed.get("ok", {}).get("changes", ""))
 blocked = fox.call("act", app="FoxTest", steps=[{"do": "key", "keys": "enter"}])
 check("keys need the user's permission", "input" in json.dumps(blocked))
 

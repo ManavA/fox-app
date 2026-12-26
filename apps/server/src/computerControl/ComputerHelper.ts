@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -65,6 +66,8 @@ export class ComputerHelper extends Context.Service<
     ) => Effect.Effect<HelperResult, ComputerControlError>;
     /** Stops the running call and every queued one. */
     readonly cancel: Effect.Effect<void>;
+    /** The user pressed the stop shortcut, where the helper owns it. */
+    readonly stopPresses: PubSub.PubSub<void>;
     readonly stop: Effect.Effect<void>;
   }
 >()("t3/computerControl/ComputerHelper") {}
@@ -83,6 +86,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const owner = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
+  const stopPresses = yield* PubSub.unbounded<void>();
   let running: Running | undefined;
   let nextId = 0;
 
@@ -143,6 +147,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
                   helperFailed("The computer control helper is from another version of Fox."),
                 );
           }
+          if (event === "stop") yield* PubSub.publish(stopPresses, undefined);
           const waiting = id === undefined ? undefined : pending.get(id);
           if (id === undefined || waiting === undefined) return;
           pending.delete(id);
@@ -171,6 +176,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   return ComputerHelper.of({
     path: command.path,
     cancel,
+    stopPresses,
     stop: Effect.suspend(() => {
       const current = running;
       running = undefined;

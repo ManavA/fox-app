@@ -669,8 +669,14 @@ impl Atspi {
             return false;
         }
         let length = text.chars().count() as i32;
-        self.now(element, EDITABLE, "InsertText", &(caret, text, length))
-            .unwrap_or(false)
+        let inserted = self
+            .now(element, EDITABLE, "InsertText", &(caret, text, length))
+            .unwrap_or(false);
+        if inserted {
+            // GTK leaves the cursor in front of the new text.
+            let _ = self.now::<_, bool>(element, TEXT, "SetCaretOffset", &(caret + length,));
+        }
+        inserted
     }
 
     pub fn watch(&mut self, app: Option<String>) {
