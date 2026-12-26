@@ -1,7 +1,7 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 
 const FALLBACK_TRIAGE_COMMAND = "t3 triage";
-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+const ISSUE_URL = "https://github.com/ManavA/fox-app/issues/new";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
@@ -122,6 +122,16 @@ export function buildErrorReport(error: unknown, environment: BootErrorEnvironme
     `User agent: ${environment.userAgent}`,
     `Time: ${environment.time}`,
   ].join("\n");
+}
+
+export function buildIssueUrl(environment: BootErrorEnvironment) {
+  const issue = new URL(ISSUE_URL);
+  issue.searchParams.set("template", "bug_report.yml");
+  issue.searchParams.set("title", "Fox failed to start");
+  issue.searchParams.set("area", "apps/web");
+  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
+  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+  return issue;
 }
 
 function clientPlatform(bridge: DesktopBridge | undefined) {
@@ -352,12 +362,7 @@ export function showBootError(error: unknown) {
     ),
   );
 
-  const issue = new URL(ISSUE_URL);
-  issue.searchParams.set("template", "bug_report.yml");
-  issue.searchParams.set("title", "T3 Code failed to start");
-  issue.searchParams.set("area", "apps/web");
-  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
-  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+  const issue = buildIssueUrl(environment);
   const link = (href: string, textContent: string) =>
     element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
 

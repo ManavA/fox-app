@@ -92,11 +92,20 @@ it.effect("reuses a finished clone without fetching", () =>
     yield* fs.makeDirectory(`${config.baseDir}/source/${RELEASE_COMMIT}/.git`, {
       recursive: true,
     });
-    const { triage, commands } = yield* makeTriage();
+    const repositories: Array<string | undefined> = [];
+    const { triage, commands } = yield* makeTriage((command, input) => {
+      if (command === "ls-remote") repositories.push(input.args[1]);
+      return Effect.succeed(
+        command === "ls-remote"
+          ? `${RELEASE_COMMIT}\trefs/tags/v${packageJson.version}\n`
+          : `${RELEASE_COMMIT}\n`,
+      );
+    });
 
     yield* triage.prepare({ client: {} });
 
     assert.deepEqual(commands, ["ls-remote", "rev-parse"]);
+    assert.deepEqual(repositories, ["https://github.com/ManavA/fox-app"]);
     assert.include(yield* readContext, "The server cloned the source for its own version");
   }).pipe(Effect.provide(TestLayer)),
 );

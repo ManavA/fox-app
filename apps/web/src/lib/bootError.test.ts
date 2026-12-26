@@ -1,7 +1,12 @@
 import type { DesktopBridge, DesktopCliCommandState } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
-import { type BootErrorEnvironment, buildErrorReport, resolveTriageCommand } from "./bootError";
+import {
+  type BootErrorEnvironment,
+  buildErrorReport,
+  buildIssueUrl,
+  resolveTriageCommand,
+} from "./bootError";
 
 const desktopWith = (getState: () => Promise<DesktopCliCommandState>) =>
   ({ cliCommand: { getState } }) as unknown as DesktopBridge;
@@ -60,4 +65,10 @@ describe("buildErrorReport", () => {
     expect(report).toContain("Caused by: Error: /ws closed, main-a.js");
     expect(report).toContain("Version: 0.1.3-nightly.20261026.3707");
   });
+});
+
+it("reports a failed start to Fox's repository", () => {
+  const issue = buildIssueUrl(environment);
+  expect(issue.origin + issue.pathname).toBe("https://github.com/ManavA/fox-app/issues/new");
+  expect(issue.searchParams.get("title")).toBe("Fox failed to start");
 });
