@@ -363,6 +363,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "browser",
     "browser",
   ),
+  computer_apps: tool(["List", "Listing", "Listed", "apps and windows"], "device", "device"),
+  computer_look: tool(["Look at", "Looking at", "Looked at", "the computer"], "device", "device"),
+  computer_act: tool(["Control", "Controlling", "Controlled", "the computer"], "device", "device"),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],
