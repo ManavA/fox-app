@@ -8,8 +8,7 @@ import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { FoxReadyResult } from "@t3tools/contracts/fox";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { part, plural, T, useGT, Var } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { useFoxPanelStore } from "../../foxPanelStore";
 import { filesystemEnvironment } from "../../state/filesystem";
@@ -18,11 +17,11 @@ import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { RelativeTime } from "../RelativeTime";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { RefreshIcon } from "../ui/refresh-icon";
+import { FoxLimits } from "./FoxLimits";
 import { FoxLocation } from "./FoxLocation";
 import { FoxNotice, FoxQueryProblem } from "./FoxNotice";
 import { FoxRadarSection } from "./FoxRadarSection";
+import { FoxRefreshButton } from "./FoxRefreshButton";
 import { FoxAskAgent, FoxSection } from "./FoxSection";
 import { foxTarget, type FoxWorkspace } from "./foxWorkspace";
 import { useFoxQuery } from "./useFoxQuery";
@@ -42,18 +41,7 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
     query.refresh();
     if (overlaps) radar.refresh();
   };
-  const refreshButton = (
-    <Button
-      type="button"
-      size="icon-xs"
-      variant="ghost"
-      aria-label={gt`Refresh`}
-      disabled={query.isPending}
-      onClick={refresh}
-    >
-      <RefreshIcon refreshing={query.isPending} />
-    </Button>
-  );
+  const refreshButton = <FoxRefreshButton isPending={query.isPending} onRefresh={refresh} />;
 
   if (query.failure !== null || query.error !== null || ready === null) {
     return (
@@ -99,7 +87,10 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
           <NotesSection ready={ready} workspace={workspace} />
         </>
       )}
-      <Limits notes={ready.coverage.notes} />
+      <FoxLimits
+        label={gt`Limits of this check (${{ count: ready.coverage.notes.length }})`}
+        notes={ready.coverage.notes}
+      />
     </div>
   );
 }
@@ -397,28 +388,5 @@ function NotesSection({
         </p>
       ) : null}
     </FoxSection>
-  );
-}
-
-function Limits({ notes }: { readonly notes: ReadonlyArray<string> }) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  if (notes.length === 0) return null;
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ChevronRightIcon className={open ? "size-3.5 rotate-90" : "size-3.5 rtl:rotate-180"} />
-        {gt`Limits of this check (${{ count: notes.length }})`}
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <ul className="flex list-disc flex-col gap-1 ps-5 pt-2 text-xs text-muted-foreground">
-          {[...new Set(notes)].map((note) => (
-            <li key={note} dir="auto" className="wrap-anywhere">
-              {note}
-            </li>
-          ))}
-        </ul>
-      </CollapsiblePanel>
-    </Collapsible>
   );
 }

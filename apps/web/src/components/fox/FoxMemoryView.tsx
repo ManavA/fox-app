@@ -7,10 +7,10 @@ import { useState } from "react";
 import { foxRead } from "../../state/fox";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
-import { RefreshIcon } from "../ui/refresh-icon";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { FoxQueryProblem } from "./FoxNotice";
+import { FoxRefreshButton } from "./FoxRefreshButton";
 import { useFoxQuery } from "./useFoxQuery";
 
 export interface FoxMemoryPlace {
@@ -166,18 +166,14 @@ function FoxFeed({
             </SelectPopup>
           </Select>
         )}
-        <Button
-          size="icon-sm"
-          variant="outline"
-          aria-label={gt`Refresh`}
-          disabled={result.isPending}
-          onClick={() => {
+        <FoxRefreshButton
+          size="sm"
+          isPending={result.isPending}
+          onRefresh={() => {
             if (cursors.length > 0) setCursors([]);
             else result.refresh();
           }}
-        >
-          <RefreshIcon refreshing={result.isPending} />
-        </Button>
+        />
       </div>
       {result.error ? (
         <FoxQueryProblem

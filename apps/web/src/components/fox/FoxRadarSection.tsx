@@ -1,20 +1,15 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { foxRadarPrompt, foxRadarSides } from "@t3tools/client-runtime/state/fox";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { FoxRadarResult, FoxRadarRow, FoxReadyResult } from "@t3tools/contracts/fox";
-import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 
-import { useOwnerWindow } from "../../lib/ownerWindow";
-import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
-import { readThreadShell } from "../../state/entities";
 import { textDirection } from "../../textDirection";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
 import { FoxLocation } from "./FoxLocation";
 import { FoxAskAgent, FoxSection } from "./FoxSection";
 import type { FoxWorkspace } from "./foxWorkspace";
 import { useFoxCheckoutThreads } from "./useFoxCheckoutThreads";
+import { useOpenFoxThread } from "./useOpenFoxThread";
 
 interface FoxRadarSectionProps {
   readonly ready: FoxReadyResult;
@@ -101,21 +96,11 @@ function RadarRow({
   readonly threads: ReadonlyArray<{ readonly id: ThreadId; readonly title: string }>;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
-  const view = useOwnerWindow();
+  const openThread = useOpenFoxThread(workspace);
   const { mine, other, mineIsLeft } = foxRadarSides(row, ready);
   const { definition } = row;
   const { threadRef } = workspace;
   const [thread] = threads;
-  const openThread = (threadId: ThreadId) => {
-    const ref = scopeThreadRef(threadRef.environmentId, threadId);
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(
-        resolveThreadOpenRoute(ref, readThreadShell(ref), view !== window),
-      ),
-    });
-  };
   const what = () => {
     switch (row.kind) {
       case "stale_call":
