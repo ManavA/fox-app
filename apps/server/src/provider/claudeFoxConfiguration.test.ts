@@ -22,16 +22,21 @@ it.effect("distinguishes native Claude Fox registrations from plugin opt-outs", 
       path.join(cwd, ".claude", "settings.local.json"),
       '{"enabledPlugins":{"fox-dev@fox-dev":false}}',
     );
-    expect(yield* readClaudeFoxConfiguration({ configDir, cwd })).toEqual({
+    expect(yield* readClaudeFoxConfiguration({ configDir, cwd, listed: false })).toEqual({
       foxdb: true,
       foxdbDisabled: true,
       foxDev: true,
       foxDevDisabled: true,
     });
+    expect(
+      (yield* readClaudeFoxConfiguration({ configDir, cwd, listed: true })).foxdbDisabled,
+    ).toBe(false);
     yield* fs.writeFileString(
       path.join(cwd, ".mcp.json"),
       '{"mcpServers":{"foxdb":{"command":"fox","args":["mcp"]}}}',
     );
-    expect((yield* readClaudeFoxConfiguration({ configDir, cwd })).foxdbDisabled).toBe(false);
+    expect(
+      (yield* readClaudeFoxConfiguration({ configDir, cwd, listed: false })).foxdbDisabled,
+    ).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

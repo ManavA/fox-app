@@ -4740,6 +4740,7 @@ const layerWsRpc = (
               thread,
               cwd: worktreePath ?? workspaceRoot,
               hasFox: diagnostics.version.path !== null,
+              agentServers: (yield* agentMcpServers.list).servers,
             }).pipe(Effect.mapError(() => unavailable));
             return { ...diagnostics, ...providerDiagnostics };
           }),

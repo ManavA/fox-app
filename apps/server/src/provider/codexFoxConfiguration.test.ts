@@ -16,10 +16,6 @@ it.effect("reads Fox MCP and plugin switches from Codex's selected profile", () 
       `
 profile = "work"
 
-[mcp_servers.foxdb]
-command = "fox"
-args = ["mcp"]
-
 [plugins."fox-dev@fox-dev"]
 enabled = false
 
@@ -30,7 +26,7 @@ enabled = false
 enabled = true
 `,
     );
-    expect(yield* readCodexFoxConfiguration({ homeDirectory })).toEqual({
+    expect(yield* readCodexFoxConfiguration({ homeDirectory, listed: true })).toEqual({
       foxdb: true,
       foxdbDisabled: true,
       foxDev: true,
@@ -40,7 +36,9 @@ enabled = true
       path.join(homeDirectory, "personal.config.toml"),
       '[plugins."fox-dev@fox-dev"]\nenabled = true',
     );
-    expect(yield* readCodexFoxConfiguration({ homeDirectory, profile: "personal" })).toEqual({
+    expect(
+      yield* readCodexFoxConfiguration({ homeDirectory, profile: "personal", listed: true }),
+    ).toEqual({
       foxdb: true,
       foxdbDisabled: false,
       foxDev: true,

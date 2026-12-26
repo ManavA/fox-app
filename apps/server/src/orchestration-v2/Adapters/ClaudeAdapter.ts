@@ -16577,6 +16577,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ? yield* readClaudeFoxConfiguration({
                 configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
                 cwd: turnInput.runtimePolicy.cwd,
+                listed: false,
               }).pipe(
                 Effect.provideService(Path.Path, path),
                 Effect.provideService(FileSystem.FileSystem, fileSystem),

@@ -24,7 +24,12 @@ function includesName(value: unknown, name: string): boolean {
 }
 
 export const readClaudeFoxConfiguration = Effect.fn("readClaudeFoxConfiguration")(
-  function* (input: { readonly configDir: string | undefined; readonly cwd: string | null }) {
+  function* (input: {
+    readonly configDir: string | undefined;
+    readonly cwd: string | null;
+    /** Whether the agent server list found foxdb in `.claude.json`. */
+    readonly listed: boolean;
+  }) {
     const path = yield* Path.Path;
     const configDir = input.configDir ?? path.join(yield* HostProcess.HomeDirectory, ".claude");
     const accountPath = yield* claudeAccountConfigPath(input.configDir);
@@ -60,10 +65,8 @@ export const readClaudeFoxConfiguration = Effect.fn("readClaudeFoxConfiguration"
       }, undefined);
     const foxdbPlugin = pluginSetting("foxdb@foxdb");
     const foxDevPlugin = pluginSetting("fox-dev@fox-dev");
-    const directFoxdb =
-      hasEntry(account.mcpServers, "foxdb") ||
-      hasEntry(entryAt(localAccount, "mcpServers"), "foxdb") ||
-      hasEntry(projectMcp?.mcpServers, "foxdb");
+    // The agent server list leaves out .mcp.json.
+    const directFoxdb = input.listed || hasEntry(projectMcp?.mcpServers, "foxdb");
     const projectFoxdbDisabled =
       includesName(entryAt(localAccount, "disabledMcpjsonServers"), "foxdb") ||
       settingsLayers.some((layer) => includesName(layer?.disabledMcpjsonServers, "foxdb"));

@@ -9,10 +9,12 @@ function entryAt(value: unknown, name: string): unknown {
     : undefined;
 }
 
-/** Reads the Codex home config and its selected profile without loading provider-side layers. */
+/** Reads plugins and the selected profile, which the agent server list leaves out, without loading provider-side layers. */
 export const readCodexFoxConfiguration = Effect.fn("readCodexFoxConfiguration")(function* (input: {
   readonly homeDirectory: string;
   readonly profile?: string | undefined;
+  /** Whether the agent server list has foxdb on or off in `config.toml`; undefined without it. */
+  readonly listed: boolean | undefined;
 }) {
   const path = yield* Path.Path;
   const read = (filename: string) =>
@@ -43,7 +45,11 @@ export const readCodexFoxConfiguration = Effect.fn("readCodexFoxConfiguration")(
       disabled: (entryAt(override, "enabled") ?? entryAt(root, "enabled")) === false,
     };
   };
-  const direct = readEntry("mcp_servers", "foxdb");
+  const profileServer = entryAt(entryAt(profileConfig, "mcp_servers"), "foxdb");
+  const direct = {
+    configured: input.listed !== undefined || profileServer !== undefined,
+    disabled: (entryAt(profileServer, "enabled") ?? input.listed) === false,
+  };
   const foxdbPlugin = readEntry("plugins", "foxdb@foxdb");
   const foxDev = readEntry("plugins", "fox-dev@fox-dev");
   return {

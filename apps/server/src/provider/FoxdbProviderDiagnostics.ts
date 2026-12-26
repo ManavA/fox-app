@@ -1,3 +1,4 @@
+import type { AgentMcpServer } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -8,10 +9,12 @@ import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { resolveClaudeHomePath } from "./Drivers/ClaudeHome.ts";
 import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
+import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
 import { readClaudeFoxConfiguration } from "./claudeFoxConfiguration.ts";
 import { readCodexFoxConfiguration } from "./codexFoxConfiguration.ts";
 
@@ -24,12 +27,14 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
   thread,
   cwd,
   hasFox,
+  agentServers,
 }: {
   settings: ServerSettings;
   projectId: ProjectId;
   thread: OrchestrationV2ThreadShell | null;
   cwd: string;
   hasFox: boolean;
+  agentServers: ReadonlyArray<AgentMcpServer>;
 }) {
   const hostEnvironment = yield* HostProcess.Environment;
   const activeInstance =
@@ -60,14 +65,32 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
   const profile =
     flags.flags.profile ??
     (shortProfileIndex >= 0 ? flags.positionals[shortProfileIndex + 1] : undefined);
+  const home = yield* HostProcess.HomeDirectory;
+  const path = yield* Path.Path;
+  // The list shows home as ~.
+  const shown = (file: string) =>
+    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const foxSources = (file: string) =>
+    agentServers
+      .filter(({ name }) => name === "foxdb")
+      .flatMap(({ sources }) => sources)
+      .filter(
+        (source) =>
+          source.file === shown(file) &&
+          (source.project === undefined || source.project === shown(cwd)),
+      );
+  const claudeSources = foxSources(yield* claudeAccountConfigPath(claudeHome));
+  const codexSources = foxSources(path.join(codexHome.sharedHomePath, "config.toml"));
   const { claudeNative, codexNative } = yield* Effect.all(
     {
       claudeNative: readClaudeFoxConfiguration({
         configDir: claudeHome,
         cwd,
+        listed: claudeSources.length > 0,
       }),
       codexNative: readCodexFoxConfiguration({
         homeDirectory: codexHome.sharedHomePath,
+        listed: codexSources[0] && codexSources[0].disabled !== true,
         ...(profile === undefined ? {} : { profile }),
       }),
     },

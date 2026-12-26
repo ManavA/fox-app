@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
+import type { AgentMcpServer } from "@t3tools/contracts/agentTools";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -23,7 +25,7 @@ it.effect("reports FoxDB twice only for an agent that loads its own copy beside 
       path.join(claudeHome, "settings.json"),
       '{"enabledPlugins":{"foxdb@foxdb":true}}',
     );
-    const diagnose = (enabled: boolean) =>
+    const diagnose = (enabled: boolean, agentServers: ReadonlyArray<AgentMcpServer> = []) =>
       diagnoseFoxProviders({
         settings: decodeSettings({
           mcpServers: {
@@ -34,6 +36,7 @@ it.effect("reports FoxDB twice only for an agent that loads its own copy beside 
         thread: null,
         cwd: home,
         hasFox: true,
+        agentServers,
       }).pipe(
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provideService(HostProcess.Environment, {
@@ -44,5 +47,14 @@ it.effect("reports FoxDB twice only for an agent that loads its own copy beside 
 
     expect(yield* diagnose(true)).toMatchObject({ claudeMcp: "duplicate", codexMcp: "configured" });
     expect(yield* diagnose(false)).toMatchObject({ claudeMcp: "configured", codexMcp: "disabled" });
+    const codexServer = {
+      name: "foxdb",
+      valuesToEnter: [],
+      dropped: [],
+      sources: [
+        { agent: "Codex", driver: ProviderDriverKind.make("codex"), file: "~/.codex/config.toml" },
+      ],
+    };
+    expect(yield* diagnose(true, [codexServer])).toMatchObject({ codexMcp: "duplicate" });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
