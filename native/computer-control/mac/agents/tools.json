@@ -19,6 +19,9 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": true
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true
       }
     },
     {
@@ -80,6 +83,9 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": true
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true
       }
     },
     {
@@ -218,6 +224,9 @@
         "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true
       }
     }
   ]

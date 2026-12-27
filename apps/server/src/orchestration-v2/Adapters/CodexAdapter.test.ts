@@ -2034,7 +2034,13 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         url: "http://127.0.0.1:43123/mcp",
         tool_timeout_sec: 3_900,
         http_headers: { Authorization: "Bearer secret-codex-token" },
-        disabled_tools: ["t3_thread_wait", "delegate_task"],
+        disabled_tools: [
+          "t3_thread_wait",
+          "delegate_task",
+          "computer_apps",
+          "computer_look",
+          "computer_act",
+        ],
       });
       assert.deepEqual(config["mcp_servers.t3-code-direct"], {
         url: "http://127.0.0.1:43123/mcp",
@@ -2043,7 +2049,13 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           Authorization: "Bearer secret-codex-token",
           "t3-direct-tools": "1",
         },
-        enabled_tools: ["t3_thread_wait", "delegate_task"],
+        enabled_tools: [
+          "t3_thread_wait",
+          "delegate_task",
+          "computer_apps",
+          "computer_look",
+          "computer_act",
+        ],
         omit_tools_from: ["code_mode", "deferred"],
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
@@ -2082,6 +2094,75 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       assert.deepEqual(yield* pluginsOff("computer-off", false, "full-access"), []);
       assert.deepEqual(yield* pluginsOff("computer-asks", true, "approval-required"), []);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "switches Codex's own computer use in an open chat, and keeps its commands running",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const mcpSession = {
+          environmentId: EnvironmentId.make("local"),
+          threadId: ThreadId.make("thread-computer-switched"),
+          providerSessionId: "provider-session-computer-switched",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer token",
+          browserToolsAvailable: true,
+        };
+        yield* sessions.set({ ...mcpSession, controlsComputer: false });
+        let background = false;
+        const { controller, thread } = yield* openCodexHarness({
+          scenario: "computer-switched",
+          runtimePolicy: { runtimeMode: "full-access" },
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                if (background) {
+                  yield* controller.emitCommand({
+                    threadId,
+                    turnId,
+                    id: "bg-cmd",
+                    command: "npm run dev",
+                    processId: "4242",
+                    status: "inProgress",
+                  });
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+            onRequest: (method, params, ctrl, fallback) =>
+              method === "thread/backgroundTerminals/list"
+                ? Effect.succeed({
+                    data: background ? [{ processId: "4242" }] : [],
+                    nextCursor: null,
+                  })
+                : fallback(),
+          },
+        });
+        const reloads = () =>
+          controller
+            .requests()
+            .filter(({ method }) => method === "thread/resume")
+            .map(
+              ({ params }) =>
+                (params as { readonly config: Record<string, unknown> }).config[
+                  "plugins.computer-use@openai-bundled.enabled"
+                ],
+            );
+        yield* thread.turn("Computer control is off.");
+        assert.deepEqual(reloads(), []);
+        yield* sessions.set({ ...mcpSession, controlsComputer: true });
+        yield* thread.turn("It was turned on.");
+        yield* thread.turn("It is still on.");
+        assert.deepEqual(reloads(), [false]);
+        yield* sessions.set({ ...mcpSession, controlsComputer: false });
+        background = true;
+        yield* thread.turn("It was turned off.");
+        assert.deepEqual(reloads(), [false, undefined]);
+        yield* sessions.set({ ...mcpSession, controlsComputer: true });
+        yield* thread.turn("A server runs in the background.");
+        assert.deepEqual(reloads(), [false, undefined]);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>

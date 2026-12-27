@@ -332,6 +332,20 @@ const withLinkLabel = (
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
 
+/** Each time computer control is turned on or off, which changes the tools an agent is offered. */
+const computerControlSwitched = (settings: ServerSettings.ServerSettingsService["Service"]) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const changes = yield* settings.subscribeChanges;
+      const current = yield* settings.getSettings.pipe(Effect.option);
+      return Stream.concat(Stream.fromIterable(Option.toArray(current)), changes);
+    }),
+  ).pipe(
+    Stream.map((value) => value.enableComputerControl),
+    Stream.changes,
+    Stream.drop(1),
+  );
+
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
@@ -503,6 +517,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
+  // Clients from before MCP 2026-07-28, such as Codex, hear about a changed list only over this GET.
+  const toolListChanges = Stream.merge(
+    computerControlSwitched(serverSettings).pipe(
+      Stream.map(
+        () =>
+          'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+      ),
+    ),
+    Stream.tick("25 seconds").pipe(Stream.map(() => ": keep-alive\n\n")),
+  ).pipe(Stream.encodeText);
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
   return Effect.fnUntraced(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -511,6 +535,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
+    if (
+      request.method === "GET" &&
+      admitted.thread !== undefined &&
+      request.headers.accept?.includes("text/event-stream")
+    ) {
+      return HttpServerResponse.stream(toolListChanges, {
+        contentType: "text/event-stream",
+        headers: { "cache-control": "no-store" },
+      });
+    }
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
@@ -1068,6 +1102,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
       name: tool.name,
       description: Tool.getDescription(tool),
       inputSchema: advertisedJsonSchema(tool),
+      _meta: Context.getOrUndefined(tool.annotations, Tool.Meta),
       annotations: {
         ...Context.getOption(tool.annotations, Tool.Title).pipe(
           Option.map((title) => ({ title })),
@@ -1136,6 +1171,12 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 });
 
 const registerComputerTools = Effect.fn("McpHttpServer.registerComputerTools")(function* () {
+  const server = yield* McpServer.McpServer;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  yield* computerControlSwitched(settings).pipe(
+    Stream.runForEach(() => server.notifications["notifications/tools/list_changed"]({})),
+    Effect.forkScoped({ startImmediately: true }),
+  );
   const control = yield* ComputerControl.ComputerControl;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const built = yield* decodeAsAdvertised(ComputerToolkit);
@@ -2041,11 +2082,17 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const mcpSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
+      const { thread, computerControl } = Option.getOrUndefined(scope) ?? {};
+      const providerSessionId = thread?.providerSessionId;
+      // One tool that every list asks about, so each fetch of a list is noted once.
+      if (target === "orchestrator_capabilities" && thread && Option.isSome(mcpSessions)) {
+        yield* mcpSessions.value.recordComputerTools(thread.threadId, computerControl === true);
+      }
       if (
         providerSessionId !== undefined &&
         headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1" &&

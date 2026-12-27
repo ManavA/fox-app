@@ -1496,6 +1496,61 @@ it.effect.each([false, true])(
     }),
 );
 
+it.effect.each([
+  { agent: "that fetched the new list goes on", listed: true, reopens: false },
+  {
+    agent: "still on the old list is restarted with its conversation",
+    listed: false,
+    reopens: true,
+  },
+  { agent: "still on the old list fetches it when it can", listed: false, refreshes: true },
+  { agent: "that never fetched a list goes on", listed: undefined, reopens: false },
+  { agent: "that cannot be resumed goes on", listed: false, resumable: false, reopens: false },
+])("after computer control is turned on, an open chat's agent $agent", (row) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const refreshed: Array<ThreadId> = [];
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-provider-session-manager-computer-tools");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const runtime = yield* open;
+      yield* mcpSessions.recordComputerTools(threadId, row.listed);
+      const next = yield* open;
+      assert.strictEqual(next !== runtime, row.reopens === true);
+      assert.deepEqual(refreshed, row.refreshes === true ? [threadId] : []);
+      // One restart is enough, also for an agent that does not list tools until it needs one.
+      assert.strictEqual(yield* open, next);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          capabilities: ExclusiveCapabilities,
+          serverSettingsLayer: ServerSettings.layerTest({ enableComputerControl: true }),
+          ...(row.resumable === undefined ? {} : { canResumeAfterRestart: row.resumable }),
+          ...(row.refreshes === true && {
+            runtime: {
+              refreshMcpTools: (threadId) => Effect.sync(() => void refreshed.push(threadId)),
+            },
+          }),
+        }),
+      ),
+    );
+  }),
+);
+
 const NO_MAC = "00:00:00:00:00:00";
 it.effect.each<{
   readonly outcome: string;

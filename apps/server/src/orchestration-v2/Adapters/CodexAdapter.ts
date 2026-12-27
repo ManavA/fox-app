@@ -1955,6 +1955,8 @@ export function codexThreadRuntimeParams(input: {
   readonly mcpServerNames?: CodexMcpServerNames;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy;
+  /** For a reload that keeps the thread's saved folder and so passes no policy. */
+  readonly runtimeMode?: RuntimeMode;
   readonly reasoningEffort?: string | undefined;
   readonly backgroundCompaction: boolean;
   readonly lateBackgroundCompaction: boolean;
@@ -2004,8 +2006,10 @@ export function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       // T3's tools refuse a thread without Full access, which then keeps Codex's own.
-      ...(mcpSession?.controlsComputer === true &&
-      input.runtimePolicy?.runtimeMode === "full-access"
+      ...(turnsCodexComputerUseOff(
+        mcpSession,
+        input.runtimeMode ?? input.runtimePolicy?.runtimeMode,
+      )
         ? CODEX_COMPUTER_USE_OFF
         : {}),
       ...(!input.backgroundCompaction
@@ -2087,6 +2091,11 @@ const CODEX_COMPUTER_USE_OFF = {
   "plugins.computer-use@openai-bundled.enabled": false,
   "plugins.unified-computer-use@openai-bundled.enabled": false,
 } as const;
+
+const turnsCodexComputerUseOff = (
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+  runtimeMode: RuntimeMode | undefined,
+) => mcpSession?.controlsComputer === true && runtimeMode === "full-access";
 
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(
@@ -3051,7 +3060,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean; hasT3Mcp: boolean }
+          {
+            servers: ReadonlySet<string>;
+            backgroundCompaction: boolean;
+            computerUseOff: boolean;
+            hasT3Mcp: boolean;
+          }
         >();
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
@@ -3059,6 +3073,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           id: string,
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
+          computerUseOff: boolean,
           hasT3Mcp: boolean,
         ) => {
           const previous = loadedConfig.get(id);
@@ -3066,6 +3081,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             servers: new Set([...(previous?.servers ?? []), ...names.all]),
             // An in-place resume cannot change async compaction.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
+            computerUseOff: previous?.computerUseOff ?? computerUseOff,
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
           });
         };
@@ -9429,6 +9445,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId,
                   mcpServerNames,
                   Object.hasOwn(params.config, "features.async_compaction"),
+                  Object.hasOwn(params.config, Object.keys(CODEX_COMPUTER_USE_OFF)[0]!),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
                 );
               }),
@@ -9492,6 +9509,29 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ).pipe(Effect.raceFirst(Deferred.await(continuation.stop)));
         };
 
+        const hasPendingBackgroundWorkForThread = Effect.fnUntraced(function* (
+          providerThread: OrchestrationV2ProviderThread,
+        ) {
+          const contexts = [
+            ...(yield* Ref.get(activeTurns)).values(),
+            ...(yield* Ref.get(settledTurns)).values(),
+          ];
+          for (const context of contexts) {
+            // A parent turn that ended is in neither list while its subagent still runs.
+            if (
+              context.providerThread.id !== providerThread.id &&
+              !isSubagentOfProviderThread(context, providerThread.id)
+            )
+              continue;
+            if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
+            if (
+              context.subagent !== null &&
+              (yield* Ref.get(activeTurns)).has(context.nativeTurnId)
+            )
+              return true;
+          }
+          return false;
+        });
         const prepareNativeTurn = Effect.fn("CodexAdapter.prepareNativeTurn")(
           function* (
             threadId: string,
@@ -9525,9 +9565,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               pinned !== undefined &&
               mcpServerNames !== undefined &&
               (pinned.backgroundCompaction !== asyncCompaction ||
+                // A reload would end its background commands, so this waits for them.
+                (pinned.computerUseOff !==
+                  turnsCodexComputerUseOff(mcpSession, turnInput.runtimePolicy.runtimeMode) &&
+                  !(yield* hasPendingBackgroundWorkForThread(turnInput.providerThread))) ||
                 [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
             ) {
-              // Only a fresh load drops the removed server's override or changes async compaction.
+              // Only a fresh load drops the removed server's override, changes async compaction or
+              // switches Codex's own computer use.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
@@ -9544,6 +9589,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     mcpServerNames,
                   ),
                   mcpServerNames,
+                  runtimeMode: turnInput.runtimePolicy.runtimeMode,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
@@ -10182,27 +10228,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return false;
           }),
           // Untraced: the run's event stream calls this once per provider event.
-          hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
-            const contexts = [
-              ...(yield* Ref.get(activeTurns)).values(),
-              ...(yield* Ref.get(settledTurns)).values(),
-            ];
-            for (const context of contexts) {
-              // A parent turn that ended is in neither list while its subagent still runs.
-              if (
-                context.providerThread.id !== providerThread.id &&
-                !isSubagentOfProviderThread(context, providerThread.id)
-              )
-                continue;
-              if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
-              if (
-                context.subagent !== null &&
-                (yield* Ref.get(activeTurns)).has(context.nativeTurnId)
-              )
-                return true;
-            }
-            return false;
-          }),
+          hasPendingBackgroundWorkForThread,
           ensureThread: (threadInput) =>
             rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
@@ -10249,6 +10275,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                           response.thread.id,
                           mcpServerNames,
                           backgroundCompaction,
+                          turnsCodexComputerUseOff(
+                            mcpSession,
+                            threadInput.runtimePolicy?.runtimeMode,
+                          ),
                           mcpSession !== undefined,
                         );
                       }),
@@ -10678,6 +10708,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           isThreadArchived: (providerThread) =>
             archivedThreads.has(providerThread.nativeThreadRef?.nativeId ?? ""),
           releaseOnNetworkChange: Effect.succeed(true),
+          // Newer Codex fetches the list itself before the next request.
+          refreshMcpTools: () =>
+            supportsMcpToolRefresh
+              ? Effect.void
+              : client.request("config/mcpServer/reload", undefined).pipe(
+                  Effect.timeout("10 seconds"),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Codex did not reload its MCP servers.", cause),
+                  ),
+                  Effect.asVoid,
+                ),
           programReplaced: Effect.suspend(() => programReplaced),
           // Dropping this connection's subscription lets the shared app-server
           // shut the native thread (and its MCP servers) down once it is idle.
@@ -11803,6 +11844,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 response.thread.id,
                 mcpServerNames,
                 forkBackgroundCompaction,
+                turnsCodexComputerUseOff(mcpSession, threadInput.runtimePolicy?.runtimeMode),
                 mcpSession !== undefined,
               );
               let forkedThread = response.thread;

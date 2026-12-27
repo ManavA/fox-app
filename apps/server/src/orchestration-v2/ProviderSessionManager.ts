@@ -1083,6 +1083,37 @@ export const layerWithOptions = (
             return { mcpCredentialId: credential.config.providerSessionId, issued: true };
           }),
         );
+      /**
+       * Most agents fetch the tool list again as soon as the switch is flipped. One that did not is
+       * told to here. Returns whether only a restart can give it the new list.
+       */
+      const missedComputerControlSwitch = Effect.fnUntraced(function* (
+        { runtime, supportsMultipleProviderThreads }: LiveSessionEntry,
+        threadId: ThreadId,
+      ) {
+        const session = yield* mcpSessions.read(threadId);
+        if (session === undefined || Option.isNone(serverSettings)) return false;
+        const controlsComputer = Option.isSome(computerControl)
+          ? yield* computerControl.value.available
+          : false;
+        if ((session.controlsComputer ?? false) !== controlsComputer) {
+          yield* mcpSessions.set({ ...session, controlsComputer });
+        }
+        const listed = yield* mcpSessions.listsComputerTools(threadId);
+        const on = yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.enableComputerControl),
+          Effect.orElseSucceed(() => listed),
+        );
+        if (listed === undefined || listed === on) return false;
+        if (runtime.refreshMcpTools !== undefined) {
+          yield* runtime.refreshMcpTools(threadId);
+          return false;
+        }
+        const canResume =
+          runtime.canResumeAfterRestart ??
+          runtime.providerSession.capabilities.turns.supportsNativeResume === true;
+        return canResume && !supportsMultipleProviderThreads;
+      });
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
           ? mcpSessionRegistry.revokeThread(threadId).pipe(
@@ -4061,9 +4092,14 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
+              const toolsChanged =
+                existing !== undefined &&
+                existing.attachedThreadIds.has(input.threadId) &&
+                (yield* missedComputerControlSwitch(existing, input.threadId));
               if (
                 existing &&
                 (workspaceChanged ||
+                  toolsChanged ||
                   (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
               ) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
@@ -4072,10 +4108,16 @@ export const layerWithOptions = (
                   reason: "manual_shutdown",
                   detail: workspaceChanged
                     ? "The thread's working directory changed."
-                    : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
+                    : toolsChanged
+                      ? "Computer control was turned on or off."
+                      : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
+                // An agent that never fetches the list again is restarted once, not on every turn.
+                if (toolsChanged && existing === undefined) {
+                  yield* mcpSessions.recordComputerTools(input.threadId, undefined);
+                }
                 if (workspaceChanged && existing !== undefined) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: target.instanceId,

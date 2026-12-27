@@ -941,6 +941,11 @@ export interface ProviderAdapterSessionRuntime {
    * resume the conversation, and T3 sees the background work and dev servers it started.
    */
   readonly releaseOnNetworkChange?: Effect.Effect<boolean>;
+  /**
+   * Makes a live agent fetch T3's tool list again, for one that did not when T3 announced a change.
+   * An exclusive session without it is restarted with its conversation instead.
+   */
+  readonly refreshMcpTools?: (threadId: ThreadId) => Effect.Effect<void>;
   /** Whether something outside T3 deleted or replaced the program this process runs. */
   readonly programReplaced?: Effect.Effect<boolean>;
   /**

@@ -108,6 +108,12 @@ export class McpProviderSessions extends Context.Service<
     readonly set: (config: McpProviderSessionConfig) => Effect.Effect<void>;
     readonly read: (threadId: ThreadId) => Effect.Effect<McpProviderSessionConfig | undefined>;
     readonly clear: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Whether the tool list an agent last fetched had the computer tools. Undefined forgets it. */
+    readonly recordComputerTools: (
+      threadId: ThreadId,
+      listed: boolean | undefined,
+    ) => Effect.Effect<void>;
+    readonly listsComputerTools: (threadId: ThreadId) => Effect.Effect<boolean | undefined>;
     readonly recordHtmlRender: (
       threadId: ThreadId,
       input: {
@@ -338,6 +344,7 @@ const make = Effect.gen(function* () {
   });
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
+  const computerTools = new Map<ThreadId, boolean>();
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {
     const next = new Map(kept);
     next.delete(threadId);
@@ -455,12 +462,23 @@ const make = Effect.gen(function* () {
       return Ref.get(store).pipe(Effect.map((current) => current.sessions.get(threadId)));
     }),
     clear: Effect.fn("McpProviderSessions.clear")(function (threadId) {
+      computerTools.delete(threadId);
       return Ref.update(store, (current) => ({
         sessions: withoutThread(current.sessions, threadId),
         htmlRenders: withoutThread(current.htmlRenders, threadId),
         toolResultState: clearThreadToolResults(current.toolResultState, threadId),
         approvalRequests: withoutThread(current.approvalRequests, threadId),
       }));
+    }),
+    recordComputerTools: Effect.fn("McpProviderSessions.recordComputerTools")(
+      function (threadId, listed) {
+        if (listed === undefined) computerTools.delete(threadId);
+        else computerTools.set(threadId, listed);
+        return Effect.void;
+      },
+    ),
+    listsComputerTools: Effect.fn("McpProviderSessions.listsComputerTools")(function (threadId) {
+      return Effect.succeed(computerTools.get(threadId));
     }),
     recordHtmlRender: Effect.fn("McpProviderSessions.recordHtmlRender")(
       function (threadId, input, reference) {

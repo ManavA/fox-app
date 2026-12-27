@@ -1,5 +1,6 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
-import type { McpToolExposureMode } from "./mcpSession.ts";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
+import { COMPUTER_TOOLS, type McpToolExposureMode } from "./mcpSession.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
@@ -15,12 +16,29 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  /** Claude Code defers a tool that appears in an open chat, so its copy says how to load these. */
+  readonly toolSearch?: boolean;
 }
+
+/**
+ * True whether computer control is on or off, because these instructions stay as they are when it
+ * is switched in an open chat. Without it, an agent asked to use an app writes its own clicker.
+ */
+const computerRouting = (toolSearch: boolean) =>
+  `- To see or use apps on this computer: ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${
+    toolSearch
+      ? ` (not loaded: ToolSearch \`select:${COMPUTER_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`)`
+      : ""
+  }, never \`screencapture\`, \`osascript\` or a clicker you write. No such tool, nor computer tools of your own: computer control is off. Stop and put this link in your answer: [Turn on computer control](${COMPUTER_SETUP_LINK}).`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
+  {
+    themeRouting = false,
+    widgetRouting = false,
+    toolSearch = false,
+  }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
@@ -52,8 +70,9 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
       : `\`t3_theme_set\` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it`
   }, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
 - T3 tools may load late. Try the name once before calling it absent.`,
-  `### Visuals and preview
+  `### Visuals, preview and this computer
 
+${computerRouting(toolSearch)}
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];

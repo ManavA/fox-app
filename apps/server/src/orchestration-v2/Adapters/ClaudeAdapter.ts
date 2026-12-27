@@ -3252,6 +3252,7 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : t3CodeOrchestrationInstructions({
                 widgetRouting: input.homeWidgetsAvailable === true,
+                toolSearch: true,
               }) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
@@ -19012,6 +19013,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           getModelContextWindow: (selection) => claudeContextWindow(selection) ?? undefined,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
+          // The query stays open, so the conversation and its background work go on.
+          refreshMcpTools: Effect.fn("ClaudeAdapter.refreshMcpTools")(function* () {
+            const live = yield* Ref.get(queryContext);
+            if (live === null || hasClaudeQueryEnded(live)) return;
+            yield* live.query.reconnectMcpServer(CLAUDE_T3_MCP_SERVER).pipe(
+              Effect.timeout("10 seconds"),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Claude did not fetch its tool list again.", cause),
+              ),
+            );
+          }),
           // Finished background work owes Claude a wake. From waking up to its first answer, only the
           // turn it asked for shows that Claude works.
           releaseOnNetworkChange: Effect.gen(function* () {

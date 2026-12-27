@@ -27,6 +27,8 @@ const shared = {
 const computerTool = <T extends Tool.Any>(tool: T): T =>
   tool
     .annotate(Tool.OpenWorld, true)
+    // Claude Code defers MCP tools behind ToolSearch; an agent that has to search writes a clicker.
+    .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutComputerControl) as T;
 
 export const ComputerAppsTool = computerTool(

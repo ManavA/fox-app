@@ -16,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 import * as HttpBody from "effect/http/HttpBody";
@@ -471,6 +472,14 @@ const decodeCodexServer = Schema.decodeUnknownEffect(
   }),
 );
 
+const decodeCodexDirectServer = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    http_headers: Schema.Record(Schema.String, Schema.String),
+    enabled_tools: Schema.Array(Schema.String),
+    omit_tools_from: Schema.Array(Schema.String),
+  }),
+);
+
 it.effect("reaches a Claude and a Codex thread through what their adapters send", () => {
   const { layer } = setup();
   return Effect.gen(function* () {
@@ -487,15 +496,17 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
       mcpSession: (yield* issue(first, "claudeAgent")).config,
       readOnlySandbox: false,
     }).mcpServers?.["t3-code"];
-    const codex = CodexAdapter.codexThreadRuntimeParams({
+    const codexConfig = CodexAdapter.codexThreadRuntimeParams({
       threadId: second,
       mcpSession: (yield* issue(second, "codex")).config,
       backgroundCompaction: false,
       lateBackgroundCompaction: false,
       mcpToolRefresh: false,
-    }).config["mcp_servers.t3-code"];
+    }).config;
+    const codex = codexConfig["mcp_servers.t3-code"];
     const claudeServer = yield* decodeClaudeServer(claude);
     const codexServer = yield* decodeCodexServer(codex);
+    const codexDirect = yield* decodeCodexDirectServer(codexConfig["mcp_servers.t3-code-direct"]);
 
     const post = (headers: Record<string, string>, body: object) =>
       http.post("/mcp", {
@@ -532,13 +543,30 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
       const listed = yield* request(headers, "tools/list", {});
       for (const tool of tools) expect(listed).toContain(`"name":"${tool}"`);
     }
-    expect(codexServer.disabled_tools).not.toEqual(expect.arrayContaining(tools));
+    // Codex would hide them in its code tool, so they come from the server it calls directly.
+    expect(codexDirect.enabled_tools).toEqual(expect.arrayContaining(tools));
+    expect(codexDirect.omit_tools_from).toContain("deferred");
+    expect(yield* request(codexDirect.http_headers, "tools/list", {})).toContain("computer_act");
     // The Mac test kit offers real agents these definitions.
     const definitions = JSON.parse(yield* request(claudeServer.headers, "tools/list", {}));
     expect(toolsForTheMacKit).toEqual(definitions.result);
 
+    // An open chat hears of the switch over the stream that its agent keeps.
+    const stream = yield* http.get("/mcp", {
+      headers: { accept: "text/event-stream", ...codexServer.http_headers },
+    });
+    const announced = yield* stream.stream.pipe(
+      Stream.decodeText,
+      Stream.filter((text) => text.includes("notifications/tools/list_changed")),
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* settings.updateSettings({ enableAgentBrowserAccess: false });
     yield* settings.updateSettings({ enableComputerControl: false });
     expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");
+    yield* settings.updateSettings({ enableComputerControl: true });
+    expect(yield* Fiber.join(announced)).toHaveLength(2);
   }).pipe(
     Effect.provide(
       HttpRouter.serve(McpHttpServer.layerMcpTransport(McpHttpServer.layerComputerToolkit), {
