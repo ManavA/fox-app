@@ -1,4 +1,14 @@
-# Fox
+<p align="center">
+  <img src="./docs/images/fox-logo.png" width="128" height="128" alt="Fox logo: a fox face">
+</p>
+
+<h1 align="center">Fox</h1>
+
+<p align="center">A desktop and web app for coding agents, with a code graph that shows what a change breaks.</p>
+
+![Fox on a Mac: a Claude chat about fox-db on the left, the source file it cites on the right](./docs/images/fox-chat-mac.webp)
+
+The pictures show the coming version, which is on the [`fox/frontier`](https://github.com/ManavA/fox-app/tree/fox/frontier) branch.
 
 Fox is a desktop and web app for coding agents. It runs agents on your project host and brings the FoxDB code graph, shared memory, and handoffs into the workspace.
 
@@ -8,6 +18,16 @@ Fox is a desktop and web app for coding agents. It runs agents on your project h
 - **FoxDB MCP setup.** Configure a server named `foxdb` under **Settings → MCP**, or use an existing provider-native FoxDB configuration. The app does not register FoxDB automatically.
 
 **Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
+
+## Screenshots
+
+**Ready** checks a change by an agent: missed callers, other work, tests and notes.
+
+![Fox on a Mac: a Codex chat with its change, and the Ready check beside it](./docs/images/fox-ready-mac.webp)
+
+The setup guide asks for each Mac permission, one step at a time.
+
+![Fox on a Mac: the first step of the guide that lets agents control the Mac](./docs/images/fox-setup-mac.webp)
 
 ## Install
 
