@@ -1218,6 +1218,20 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
     }),
   );
 
+  it.effect("shares one running scan between callers that ask for the same period", () =>
+    Effect.gen(function* () {
+      const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+      const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+      yield* Effect.gen(function* () {
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+        const scan = scanner.scanPeriod({ days: null });
+        const [first, second] = yield* Effect.all([scan, scan], { concurrency: 2 });
+        expect(second).toBe(first);
+        expect(yield* scan).not.toBe(first);
+      }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+    }),
+  );
+
   describe("recentThreads", () => {
     it.effect("imports Codex conversations stored only as zstd-compressed rollouts", () =>
       Effect.gen(function* () {

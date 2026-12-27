@@ -27,11 +27,13 @@ import * as DateTime from "effect/DateTime";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Pull from "effect/Pull";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -2508,8 +2510,14 @@ export const make = Effect.gen(function* () {
         readonly period: AgentSessionPeriod | undefined;
       })
     | null = null;
+  // A period can hold years of history, so only one such read runs at a time.
+  const periodReadLock = yield* Semaphore.make(1);
   const collectAndCache = Effect.fnUntraced(function* (period: AgentSessionPeriod | undefined) {
-    const collected = { ...(yield* collectCandidates(period)), period };
+    const collect = collectCandidates(period);
+    const collected = {
+      ...(yield* period === undefined ? collect : periodReadLock.withPermit(collect)),
+      period,
+    };
     cachedCandidates = collected;
     return collected;
   });
@@ -2612,6 +2620,22 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // Callers of the same period share its running scan; it stops when the last of them leaves.
+  const periodScans = yield* RcMap.make({
+    lookup: (key: string) => {
+      const [days, includeArchived] = key.split(":");
+      return scanWithin({
+        days: days === "all" ? null : Number(days),
+        includeArchived: includeArchived === "archived",
+      }).pipe(Effect.forkScoped);
+    },
+  });
+  const scanPeriod = ({ days, includeArchived }: AgentSessionPeriod) =>
+    RcMap.get(
+      periodScans,
+      `${days ?? "all"}:${includeArchived === true ? "archived" : "active"}`,
+    ).pipe(Effect.flatMap(Fiber.join), Effect.scoped);
+
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
@@ -2640,7 +2664,7 @@ export const make = Effect.gen(function* () {
       cached === null ||
       (period === undefined && cached.metadataTruncated) ||
       cached.period?.days !== period?.days ||
-      cached.period?.includeArchived !== period?.includeArchived
+      (cached.period?.includeArchived === true) !== (period?.includeArchived === true)
     ) {
       candidates = (yield* collectAndCache(period)).candidates;
     } else {
@@ -2995,7 +3019,7 @@ export const make = Effect.gen(function* () {
     options,
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, options));
 
-  return AgentSessionScanner.of({ scan: scanWithin(), scanPeriod: scanWithin, recentThreads });
+  return AgentSessionScanner.of({ scan: scanWithin(), scanPeriod, recentThreads });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

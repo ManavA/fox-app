@@ -134,6 +134,36 @@ it("requires operate permission for tool updates even alongside a read-only chec
 });
 
 describe("RPC scope middleware", () => {
+  it.effect("lets a read-only session scan recent agent sessions but not a whole period", () => {
+    const scanGroup = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, "agentSessions.scan"> =>
+          tag !== WS_METHODS.agentSessionsScan,
+      ),
+    );
+    return Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(scanGroup).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            scanGroup.toLayerHandler(WS_METHODS.agentSessionsScan, () =>
+              Effect.succeed({ candidates: [], scannedAt: "2026-01-01T00:00:00.000Z" }),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      expect(yield* client[WS_METHODS.agentSessionsScan]({})).toMatchObject({ candidates: [] });
+      for (const days of [30, null]) {
+        expect(
+          yield* client[WS_METHODS.agentSessionsScan]({ days }).pipe(Effect.flip),
+        ).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredScope: AuthOrchestrationOperateScope,
+        });
+      }
+    }).pipe(Effect.scoped);
+  });
+
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

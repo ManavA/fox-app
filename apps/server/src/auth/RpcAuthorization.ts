@@ -1,3 +1,4 @@
+import { AgentSessionScanInput } from "@t3tools/contracts/agentSessions";
 import { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import {
   authScopeRequiredResponse,
@@ -331,6 +332,7 @@ const requiredScopesForSettingsUpdate = (payload: unknown) => {
 };
 
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
+const decodeAgentSessionScanInput = Schema.decodeUnknownSync(AgentSessionScanInput);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
 const decodeSecretStorePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
@@ -384,6 +386,13 @@ const requiredScopesForRpcCall = (
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,
     ];
+  }
+  // A period scan can read years of history, and only an import needs it.
+  if (
+    method === WS_METHODS.agentSessionsScan &&
+    decodeAgentSessionScanInput(payload).days !== undefined
+  ) {
+    return [AuthOrchestrationOperateScope];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
   // These send the credential they are given to a URL the caller names, as a saved setting would.
