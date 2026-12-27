@@ -96,7 +96,7 @@ export function encryptPayload(
 }
 
 /** Apple refuses a token without a contact. A person's own address must not go to a push service. */
-const VAPID_SUBJECT = "mailto:fox@example.com";
+const VAPID_SUBJECT = "https://github.com/ManavA/fox-app";
 const TOKEN_LIFETIME_SECONDS = 12 * 60 * 60;
 
 /** RFC 8292: proves to the push service that the sender holds the key the phone subscribed with. */

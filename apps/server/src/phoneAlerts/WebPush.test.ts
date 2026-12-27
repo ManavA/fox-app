@@ -40,7 +40,7 @@ describe("WebPush", () => {
     assert.deepEqual(JSON.parse(base64Url(claims!).toString()), {
       aud: "https://web.push.apple.com",
       exp: 1_000 + 12 * 60 * 60,
-      sub: "mailto:fox@example.com",
+      sub: "https://github.com/ManavA/fox-app",
     });
     const point = base64Url(vapid.publicKey);
     assert.isTrue(
