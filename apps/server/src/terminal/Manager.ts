@@ -41,6 +41,7 @@ import {
   type TerminalResizeInput,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
+  type TerminalFinishedCommand,
   type TerminalSummary,
   type TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
@@ -80,6 +81,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
+import { makeCommandTimer, timeCommands, type CommandTimer } from "./CommandTimer.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -406,6 +408,9 @@ interface TerminalSessionState {
   stopOnSettle: boolean;
   startupError: string | null;
   command: TerminalCommand | null;
+  /** Null while the shell is not asked to report its commands. */
+  commandTimer: CommandTimer | null;
+  finishedCommand: TerminalFinishedCommand | null;
 }
 
 interface TerminalGrid {
@@ -630,6 +635,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     hasRunningSubprocess: hasForegroundWork(session),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
+    ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
   };
 }
 
@@ -3414,6 +3420,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         if (nextEvent.type === "output") {
+          if (session.commandTimer !== null) {
+            const now = clock.currentTimeMillisUnsafe();
+            const finished = timeCommands(session.commandTimer, nextEvent.data, now);
+            if (finished !== null) {
+              session.finishedCommand = {
+                ...finished,
+                text: finished.text ?? session.childCommandLabel,
+                finishedAt: now,
+              };
+              const { threadId, terminalId } = session;
+              enqueueMetadataChange({ type: "changed", threadId, terminalId });
+            }
+          }
           const omitted: string[] = [];
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
@@ -3771,6 +3790,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               }
             }
             const integrated = command === null && (yield* prepareShellIntegration);
+            session.commandTimer = integrated ? makeCommandTimer() : null;
+            session.finishedCommand = null;
             const spawnResult = yield* trySpawn(
               integrated
                 ? shellCandidates.map((candidate) =>
@@ -4226,6 +4247,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
         command,
+        commandTimer: null,
+        finishedCommand: null,
       };
 
       const createdSession = session;

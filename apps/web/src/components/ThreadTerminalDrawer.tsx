@@ -1471,6 +1471,7 @@ function TerminalSessionViewport({
       threadRef,
       terminalId,
       element: mount,
+      isVisible: () => visibleRef.current,
       focus,
     });
     return () => {

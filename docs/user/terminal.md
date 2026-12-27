@@ -49,6 +49,8 @@ On web and desktop, a small bar sits beside each command you ran: short and gree
 
 Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and they come back with the scrollback after a reconnect. `/bin/bash` on macOS is too old for them. T3 Code loads a small script when it starts the shell and never edits your shell files. If your shell already sends its own marks (OSC 133), T3 Code uses those.
 
+When a command that ran for 10 seconds or more ends in a terminal you are not looking at, T3 Code tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
+
 To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
 
 ## fish shell

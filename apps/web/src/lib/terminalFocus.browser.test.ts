@@ -10,6 +10,7 @@ import {
   focusTerminal,
   focusTerminalOnNavigation,
   focusTerminalViewport,
+  isTerminalOnScreen,
   registerTerminalFocusTarget,
   restoreFocusOnThreadEnter,
 } from "./terminalFocus";
@@ -206,4 +207,27 @@ describe("thread focus restoration", () => {
       expect(document.activeElement).not.toBe(drawer.input);
     },
   );
+});
+
+describe("isTerminalOnScreen", () => {
+  it("is true only while the viewport of that terminal shows", () => {
+    const ref = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("on-screen"));
+    using viewport = mountClippedViewport();
+    const unregister = registerTerminalFocusTarget({
+      threadRef: ref,
+      terminalId: "a",
+      element: viewport.input,
+      isVisible: () => viewport.state.visible,
+      focus: viewport.focus,
+    });
+    using _unregister = { [Symbol.dispose]: unregister };
+    window.focus();
+
+    expect(isTerminalOnScreen(ref, "a")).toBe(false);
+    viewport.state.visible = true;
+    expect(isTerminalOnScreen(ref, "a")).toBe(true);
+    expect(isTerminalOnScreen(ref, "b")).toBe(false);
+    viewport.input.style.display = "none";
+    expect(isTerminalOnScreen(ref, "a")).toBe(false);
+  });
 });
