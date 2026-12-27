@@ -96,19 +96,7 @@ const nameOf = (agent: FoxAgent, providers: ReadonlyArray<ServerProvider>): FoxA
   };
 };
 
-/** Asks again when a switch changes, since the answer follows from the saved settings. */
 export function FoxAgentStatus({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const settings = useEnvironmentSettings(environmentId);
-  const { foxdbForAgents, claudeFoxDevEnabled, foxSkillsByAgent } = settings;
-  return (
-    <FoxAgentAnswers
-      key={JSON.stringify([foxdbForAgents, claudeFoxDevEnabled, foxSkillsByAgent])}
-      environmentId={environmentId}
-    />
-  );
-}
-
-function FoxAgentAnswers({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const atom = foxAgents({ environmentId, input: {} });
   const result = useAtomValue(atom);
@@ -137,9 +125,10 @@ function FoxAgentAnswers({ environmentId }: { readonly environmentId: Environmen
           agents={agents.map((agent) => nameOf(agent, providers))}
           canChange={canChange}
           onChooseSkills={({ instanceId }, use) => {
-            updateSettings({
-              foxSkillsByAgent: { ...settings.foxSkillsByAgent, [instanceId]: use },
-            });
+            updateSettings(
+              { foxSkillsByAgent: { ...settings.foxSkillsByAgent, [instanceId]: use } },
+              { onSaved: check },
+            );
           }}
         />
       )}
@@ -158,6 +147,7 @@ export function FoxAgentSettings({
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useEnvironmentSettings(environmentId);
+  const check = useAtomRefresh(foxAgents({ environmentId, input: {} }));
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope) && !readOnly;
   return (
@@ -169,7 +159,9 @@ export function FoxAgentSettings({
           <Switch
             checked={settings.foxdbForAgents}
             disabled={!canWrite}
-            onCheckedChange={(checked) => updateSettings({ foxdbForAgents: checked })}
+            onCheckedChange={(checked) =>
+              updateSettings({ foxdbForAgents: checked }, { onSaved: check })
+            }
             aria-label={gt`fox-db for every agent`}
           />
         }
@@ -181,7 +173,9 @@ export function FoxAgentSettings({
           <Switch
             checked={settings.claudeFoxDevEnabled}
             disabled={!canWrite}
-            onCheckedChange={(checked) => updateSettings({ claudeFoxDevEnabled: checked })}
+            onCheckedChange={(checked) =>
+              updateSettings({ claudeFoxDevEnabled: checked }, { onSaved: check })
+            }
             aria-label={gt`Fox skills for every agent`}
           />
         }

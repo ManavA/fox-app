@@ -170,6 +170,7 @@ export type Connect = (push: (message: Message) => void) => Connection | Promise
 export interface StdioServer {
   name: string;
   transport: McpStdioTransport;
+  fromFox?: boolean | undefined;
 }
 
 export class StdioRoutes extends Map<string, StdioRoute | SharedStdioRoute> {

@@ -105,7 +105,11 @@ it.live("gives every agent fox-db, and Fox skills to those that can take them", 
       const fox = yield* setup();
       for (const instance of ["claudeAgent", "codex", "opencode", "dsh"]) {
         const { server, skills } = yield* fox.session(instance);
-        expect(server).toMatchObject({ name: "foxdb", transport: { args: ["mcp"] } });
+        expect(server).toMatchObject({
+          name: "foxdb",
+          fromFox: true,
+          transport: { args: ["mcp"] },
+        });
         const plugin = yield* fs.readFileString(`${skills?.plugin}/skills/build/SKILL.md`);
         expect(plugin).toContain("\nname: build\n");
         const plain = yield* fs.readFileString(`${skills?.plain}/fox-dev-build/SKILL.md`);
@@ -133,10 +137,13 @@ it.live("indexes a project once, and never a folder that holds the home folder",
       yield* fox.agents.forSession({ instanceId: id("dsh"), projectId, cwd: last });
       const indexes = yield* fox.log.pipe(
         Effect.map((lines) => lines.filter((line) => line.startsWith("index"))),
-        Effect.repeat({ until: (lines) => lines.includes(`index ${last} --quiet`) }),
+        Effect.repeat({ until: (lines) => lines.includes(`index ${last} --quiet --no-global`) }),
         Effect.timeout("5 seconds"),
       );
-      expect(indexes).toEqual([`index ${fox.project} --quiet`, `index ${last} --quiet`]);
+      expect(indexes).toEqual([
+        `index ${fox.project} --quiet --no-global`,
+        `index ${last} --quiet --no-global`,
+      ]);
     }),
   ),
 );

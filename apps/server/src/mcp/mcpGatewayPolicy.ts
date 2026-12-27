@@ -5,6 +5,7 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { StdioServer } from "./StdioMcp.ts";
 import type { McpGatewayUpstream } from "./McpGateway.ts";
 import { REFERENCE } from "./mcpEnvironmentReferences.ts";
+import { foxdbFromSettings } from "./foxdbFromSettings.ts";
 import { resolveAgentTools } from "./resolveAgentTools.ts";
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -115,6 +116,9 @@ export const gatewayStillAllows = (
   upstream: McpGatewayUpstream | StdioServer,
 ): boolean => {
   if (thread === null) return false;
+  if ("fromFox" in upstream && upstream.fromFox) {
+    return foxdbFromSettings(settings, thread.projectId) === "fox";
+  }
   const tools = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
   const server = tools.servers.find((candidate) => candidate.name === upstream.name);
   if (!server) return false;

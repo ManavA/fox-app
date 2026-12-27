@@ -14,9 +14,7 @@ import {
 } from "@t3tools/contracts/settings";
 import type { FoxSkillFolders } from "@t3tools/provider-core/server/mcpSession";
 import { isDshConfig } from "@t3tools/shared/dsh";
-import { isFoxMcpServer } from "@t3tools/shared/foxMcpServer";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,6 +28,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
+import { foxdbFromSettings } from "../mcp/foxdbFromSettings.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Foxdb from "../project/Foxdb.ts";
 import { type NativeFox, readNativeFox, takesFoxSkills } from "../provider/nativeFox.ts";
@@ -191,17 +190,14 @@ const make = Effect.gen(function* () {
       Effect.provide(files),
       Effect.provide(hostLayer),
     );
-    const effective = resolveProjectSettings(settings, projectId).settings;
-    const listed = Object.entries(effective.mcpServers).find(
-      ([name, server]) => name === "foxdb" || isFoxMcpServer(server),
-    )?.[1];
+    const configured = foxdbFromSettings(settings, projectId);
     const switchedOff = native.foxdbDisabled || settings.disabledAgentMcpServers.includes("foxdb");
     const found =
       native.foxdb && !switchedOff
         ? { command: undefined, state: "own" as const }
-        : listed?.enabled
-          ? { command: undefined, state: "settings" as const }
-          : listed || switchedOff || !settings.foxdbForAgents
+        : configured === "settings"
+          ? { command: undefined, state: configured }
+          : configured === "off" || switchedOff
             ? { command: undefined, state: "off" as const }
             : yield* check(again);
 
@@ -244,7 +240,8 @@ const make = Effect.gen(function* () {
     // Outside a repository nothing says which files belong to the project.
     if (!(yield* fs.exists(path.join(root, ".git")).pipe(Effect.orElseSucceed(() => false))))
       return;
-    const args = ["index", root, "--quiet"];
+    // Without the notes that Claude keeps for itself: other agents, and their companies, could read them.
+    const args = ["index", root, "--quiet", "--no-global"];
     const result = yield* indexing.withPermits(1)(
       runner
         .run({
@@ -279,6 +276,7 @@ const make = Effect.gen(function* () {
           agent.foxdb === "fox" && command !== undefined
             ? {
                 name: "foxdb",
+                fromFox: true,
                 transport: { type: "stdio" as const, command, args: ["mcp"], env: [] },
               }
             : undefined,

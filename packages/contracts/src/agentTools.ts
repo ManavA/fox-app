@@ -164,6 +164,8 @@ export interface ResolvedMcpServer {
   readonly transport: McpServerTransport;
   /** A command server that starts with every session, not on first use. */
   readonly eager?: boolean;
+  /** Fox added it by itself, so it is not in the person's list. Only server code sets this. */
+  readonly fromFox?: boolean;
 }
 
 /** Variables as a provider needs them; a redacted value that never materialized is dropped. */

@@ -137,7 +137,10 @@ are on for new users, and Fox never writes to an agent's own configuration. Chan
   again a minute later. **Check** asks at once.
 - **Callers after a signature change.** FoxDB's instructions ask the agent to run `fox check`. Fox does not
   run it by itself.
-- **Indexing.** Fox indexes a Git project at low priority when its first session starts.
+- **Indexing.** Fox indexes a Git project at low priority when its first session starts. It leaves out the
+  memory notes that Claude Code keeps in its own folder.
+- **Matching code** comes with one-line questions such as "who calls parsePrice?" or "where do we send
+  the invoice?".
 
 ## Skills
 
