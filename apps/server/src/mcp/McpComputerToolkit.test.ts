@@ -474,6 +474,7 @@ it.effect(
       const scope = { superAgent: true };
       expect((yield* call("computer_act", click, first, scope)).isError).toBe(false);
       expect(world.withoutLimits).toEqual([true]);
+      expect((yield* control.status).approved).toBe(true);
       expect(texts(yield* call("computer_apps", {}, first, scope)).join()).toContain(
         "Use your own judgement",
       );
@@ -485,6 +486,7 @@ it.effect(
 
       yield* world.superAgent.set(false);
       yield* TestClock.adjust("1 second");
+      expect((yield* control.status).approved).toBe(false);
       expect(world.helperCalls).toEqual(["act", "apps", "cancel", "release", "stop"]);
       expect(texts(yield* call("computer_act", click, first)).join()).toContain("Full access");
       world.runtimeMode = "full-access";

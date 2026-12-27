@@ -183,6 +183,8 @@ function ComputerControlState({
   const stop = useAtomCommand(computerControlEnvironment.stop);
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
   const superAgentOn = useSuperAgentOn(environmentId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- the server's answer changes with the mode, and the server does not push it
+  useEffect(() => refresh(), [refresh, superAgentOn]);
   const canStop = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const isLocal = useAtomValue(localEnvironmentIdAtom) === environmentId;
@@ -193,7 +195,7 @@ function ComputerControlState({
   }, [refresh]);
   return (
     <ComputerControlStatusSections
-      status={superAgentOn && status.data ? { ...status.data, approved: true } : status.data}
+      status={status.data}
       error={status.error}
       guided={guided}
       onGuide={onGuide}

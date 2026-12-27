@@ -336,7 +336,7 @@ export const make = Effect.gen(function* () {
         : ("ready" as const);
     return {
       availability,
-      approved: yield* isApproved,
+      approved: (yield* superAgent.active) || (yield* isApproved),
       platform,
       ...(availability === "ready" ? yield* readSystem : { permissions: [] }),
       controller:
