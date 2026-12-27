@@ -83,7 +83,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
-  const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
+  const nativeHistoryImporter = yield* AgentSessionImporter.NativeHistoryImporter;
   const random = yield* SecureRandom.SecureRandom;
   const sql = yield* SqlClient.SqlClient;
 
@@ -208,7 +208,7 @@ const make = Effect.gen(function* () {
       ),
     );
     const copyHistory = (threadId: ThreadId) =>
-      agentSessionImporter.importNativeHistory({ threadId, workspaceRoot }).pipe(
+      nativeHistoryImporter.importNativeHistory({ threadId, workspaceRoot }).pipe(
         Effect.mapError(
           (cause) =>
             new AcpRegistryOperationError({

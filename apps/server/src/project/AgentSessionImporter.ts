@@ -977,4 +977,13 @@ export class AgentSessionImporter extends Context.Service<
   AgentSessionImporterShape
 >()("t3/project/AgentSessionImporter") {}
 
-export const layer = Layer.effect(AgentSessionImporter, make);
+/** The one part of the importer that provider sessions use. */
+export class NativeHistoryImporter extends Context.Service<
+  NativeHistoryImporter,
+  Pick<AgentSessionImporterShape, "importNativeHistory">
+>()("t3/project/AgentSessionImporter/NativeHistoryImporter") {}
+
+export const layer = Layer.effect(
+  NativeHistoryImporter,
+  Effect.map(AgentSessionImporter, ({ importNativeHistory }) => ({ importNativeHistory })),
+).pipe(Layer.provideMerge(Layer.effect(AgentSessionImporter, make)));

@@ -256,14 +256,10 @@ it.effect(
             }),
           ),
         ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
-        Layer.succeed(
-          AgentSessionImporter.AgentSessionImporter,
-          AgentSessionImporter.AgentSessionImporter.of({
-            importRecentAgentThreads: () => Effect.die("unused"),
-            importNativeHistory: ({ threadId, workspaceRoot }) =>
-              Effect.sync(() => repaired.push({ threadId, workspaceRoot })).pipe(Effect.as(1)),
-          }),
-        ),
+        Layer.succeed(AgentSessionImporter.NativeHistoryImporter, {
+          importNativeHistory: ({ threadId, workspaceRoot }) =>
+            Effect.sync(() => repaired.push({ threadId, workspaceRoot })).pipe(Effect.as(1)),
+        }),
       ).pipe(Layer.provideMerge(baseLayer));
 
       const testLayer = AcpRegistrySessions.layer.pipe(Layer.provideMerge(depsLayer));
