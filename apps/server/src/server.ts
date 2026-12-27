@@ -301,6 +301,8 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
+import * as SuperAgentReactor from "./superAgent/SuperAgentReactor.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -635,6 +637,7 @@ const layerDevice = DeviceService.layer.pipe(
 
 const layerComputerControl = ComputerControl.layer.pipe(
   Layer.provide(ComputerHelper.layer),
+  Layer.provideMerge(SuperAgentMode.layer),
   Layer.provide(DesktopComputerChannel.layer),
   Layer.provide(layerServerSettings),
 );
@@ -875,6 +878,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  SuperAgentReactor.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const control = yield* ComputerControl.ComputerControl;

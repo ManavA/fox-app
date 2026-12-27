@@ -3,6 +3,11 @@ import {
   SuperAgentError,
   type SuperAgentStatus,
 } from "@t3tools/contracts/computerControl";
+import {
+  linkOriginIsFenced,
+  type OrchestrationV2LinkOrigin,
+} from "@t3tools/contracts/orchestrationV2";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -50,7 +55,28 @@ export const SuperAgentMode = Context.Reference<SuperAgentModeShape>(
   },
 );
 
-export const isActive = Effect.flatMap(SuperAgentMode, (mode) => mode.active);
+interface Linked {
+  readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined;
+}
+
+/** Work from a link below full access keeps the access the person approved for that link. */
+export const covers = ({ linkOrigin }: Linked) =>
+  linkOrigin === undefined || !linkOriginIsFenced(linkOrigin);
+
+/** `thread` with the mode it runs in now, whatever mode it is saved with. */
+export const effective = Effect.fnUntraced(function* <
+  T extends Linked & { readonly runtimeMode: RuntimeMode },
+>(mode: SuperAgentModeShape, thread: T) {
+  return thread.runtimeMode !== "full-access" && covers(thread) && (yield* mode.active)
+    ? { ...thread, runtimeMode: "full-access" as const }
+    : thread;
+});
+
+/** The settings while the mode is on: it brings computer control without the switch for it. */
+export const withComputerControl = <T extends { readonly enableComputerControl: boolean }>(
+  settings: T,
+  active: boolean,
+): T => (active ? { ...settings, enableComputerControl: true } : settings);
 
 export const make = Effect.gen(function* () {
   const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;

@@ -178,6 +178,8 @@ export interface McpInvocationScope {
   readonly computerControl?: boolean;
   /** The agent's own computer control is loaded in this thread, so Fox's must not act too. */
   readonly ownComputerControl?: boolean | "unknown";
+  /** The person turned on Super agent mode, and it covers the calling thread. */
+  readonly superAgent?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**

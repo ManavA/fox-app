@@ -35,6 +35,7 @@ import * as ClaudeAdapter from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as CodexAdapter from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { controllable } from "../superAgent/SuperAgentMode.testkit.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -61,6 +62,8 @@ const png = Buffer.from([1, 2, 3]).toString("base64");
 interface World {
   readonly helperCalls: Array<string>;
   readonly commands: Array<DesktopComputerCommand>;
+  readonly withoutLimits: Array<boolean>;
+  readonly superAgent: ReturnType<typeof controllable>;
   runtimeMode: RuntimeMode;
   wroteAt: number;
   wokenAt: number;
@@ -80,6 +83,8 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
   const world: World = {
     helperCalls: [],
     commands: [],
+    withoutLimits: [],
+    superAgent: controllable(false),
     runtimeMode: "full-access",
     wroteAt: 1,
     wokenAt: 1,
@@ -120,13 +125,14 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
         cancel: Effect.sync(() => {
           world.helperCalls.push("cancel");
         }),
-        call: Effect.fn("test.call")(function* (method) {
+        call: Effect.fn("test.call")(function* (method, _params, callOptions) {
           if (method === "status")
             return {
               permissions: [{ id: "accessibility", granted: world.granted }],
               stale: world.stale,
             };
           world.helperCalls.push(method);
+          if (method === "act") world.withoutLimits.push(callOptions?.noLimits === true);
           if (method === "act" && !world.granted) {
             return yield* new ComputerControlError({
               code: "permission_missing",
@@ -180,7 +186,9 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
   const layer = McpHttpServer.layerComputerToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(ComputerControl.layer),
-    Layer.provideMerge(Layer.mergeAll(layerHelper, layerDesktop, layerThreads)),
+    Layer.provideMerge(
+      Layer.mergeAll(layerHelper, layerDesktop, layerThreads, world.superAgent.layer),
+    ),
     Layer.provideMerge(
       Layer.effectDiscard(
         Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
@@ -197,7 +205,7 @@ const call = (
   name: string,
   args: Record<string, unknown>,
   threadId = first,
-  scope: Pick<McpInvocationContext.McpInvocationScope, "ownComputerControl"> = {},
+  scope: Pick<McpInvocationContext.McpInvocationScope, "ownComputerControl" | "superAgent"> = {},
 ) =>
   Effect.flatMap(McpServer.McpServer, (server) =>
     server.callTool({ name, arguments: args }).pipe(
@@ -449,6 +457,47 @@ it.effect("a value in the settings file does nothing until the person says yes",
     yield* TestClock.adjust("1 second");
     yield* settings.updateSettings({ enableComputerControl: true });
     expect(texts(yield* call("computer_act", click)).join()).toContain("is off");
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect(
+  "Super agent mode lifts the switch, the access mode and the limits until it is off",
+  () => {
+    const { world, layer } = setup(
+      { runtimeMode: "approval-required", approved: false },
+      { enabled: false, desktop: true },
+    );
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const control = yield* ComputerControl.ComputerControl;
+      yield* world.superAgent.set(true);
+      const scope = { superAgent: true };
+      expect((yield* call("computer_act", click, first, scope)).isError).toBe(false);
+      expect(world.withoutLimits).toEqual([true]);
+      expect(texts(yield* call("computer_apps", {}, first, scope)).join()).toContain(
+        "Use your own judgement",
+      );
+      expect(world.commands[0]).toEqual({ type: "showIndicator", title: first, superAgent: true });
+      expect(yield* control.available).toBe(true);
+      yield* settings.updateSettings({ sidebarAutoSettleOnMerge: false });
+      yield* TestClock.adjust("1 second");
+      expect(world.helperCalls).toEqual(["act", "apps"]);
+
+      yield* world.superAgent.set(false);
+      yield* TestClock.adjust("1 second");
+      expect(world.helperCalls).toEqual(["act", "apps", "cancel", "release", "stop"]);
+      expect(texts(yield* call("computer_act", click, first)).join()).toContain("Full access");
+      world.runtimeMode = "full-access";
+      expect(texts(yield* call("computer_act", click, first)).join()).toContain("is off");
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  },
+);
+
+it.effect("keeps the limits in a chat with Full access while the mode is off", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    yield* call("computer_act", click);
+    expect(world.withoutLimits).toEqual([false]);
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
 

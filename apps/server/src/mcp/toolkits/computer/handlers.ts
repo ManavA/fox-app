@@ -12,6 +12,10 @@ import { ComputerToolkit } from "./tools.ts";
 
 const isApp = Schema.is(Schema.Struct({ name: Schema.String }));
 
+/** Fox lifts its own refusals in this mode; the model's judgement is its own. */
+const SUPER_AGENT_NOTE =
+  "The user turned on Super agent mode: Fox refuses no app or field and asks nothing. Use your own judgement, and ask the user when you are unsure.";
+
 const run = Effect.fn("ComputerToolkit.run")(function* (
   caller: OrchestrationV2ThreadShell,
   method: "apps" | "look" | "act",
@@ -35,7 +39,9 @@ const run = Effect.fn("ComputerToolkit.run")(function* (
 export const layer = McpToolAccess.toLayer(ComputerToolkit, {
   computer_apps: McpToolAccess.controlsComputer(({ app }, caller) =>
     run(caller, "apps", app === undefined ? {} : { app }).pipe(
-      Effect.map((result) => {
+      Effect.zip(McpInvocationContext.McpInvocationContext),
+      Effect.map(([shown, { superAgent }]) => {
+        const result = superAgent === true ? { mode: SUPER_AGENT_NOTE, ...shown } : shown;
         const wanted = app?.toLowerCase();
         if (wanted === undefined || !Array.isArray(result.apps)) return result;
         const apps: ReadonlyArray<unknown> = result.apps;

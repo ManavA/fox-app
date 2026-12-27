@@ -45,6 +45,7 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -333,15 +334,31 @@ const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
 
 /** Each time computer control is switched, for everyone or for one kind of agent. */
-const computerControlSwitched = (settings: ServerSettings.ServerSettingsService["Service"]) =>
+const computerControlSwitched = (
+  settings: ServerSettings.ServerSettingsService["Service"],
+  superAgent: SuperAgentMode.SuperAgentModeShape,
+) =>
   Stream.unwrap(
     Effect.gen(function* () {
       const changes = yield* settings.subscribeChanges;
-      const current = yield* settings.getSettings.pipe(Effect.option);
-      return Stream.concat(Stream.fromIterable(Option.toArray(current)), changes);
+      const current = Option.getOrUndefined(yield* settings.getSettings.pipe(Effect.option));
+      const active = yield* superAgent.active;
+      // Not zipLatest: it subscribes to the settings only later, and so misses a first change.
+      return Stream.merge(
+        Stream.map(changes, (saved) => ({ saved })),
+        Stream.map(superAgent.values, (on) => ({ active: on })),
+      ).pipe(
+        Stream.scan(
+          () => ({ saved: current, active }),
+          (latest, change) => ({ ...latest, ...change }),
+        ),
+        Stream.map(
+          ({ saved, active: on }) => saved && SuperAgentMode.withComputerControl(saved, on),
+        ),
+      );
     }),
   ).pipe(
-    Stream.map((value) => `${value.enableComputerControl} ${value.ownComputerControl.join()}`),
+    Stream.map((value) => `${value?.enableComputerControl} ${value?.ownComputerControl.join()}`),
     Stream.changes,
     Stream.drop(1),
   );
@@ -357,7 +374,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     { error: "linked_environments_off", message: linksDisabled },
     { status: 403, headers: { "cache-control": "no-store" } },
   );
-  const settingsFlags = serverSettings.getSettings.pipe(
+  const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const superAgentCovers = Effect.fnUntraced(function* (threadId: ThreadId) {
+    if (Option.isNone(projections) || !(yield* superAgent.active)) return false;
+    return yield* projections.value.getThread(threadId).pipe(
+      Effect.map(SuperAgentMode.covers),
+      Effect.orElseSucceed(() => false),
+    );
+  });
+  const settingsFlags = Effect.all([serverSettings.getSettings, superAgent.active]).pipe(
+    Effect.map(([saved, active]) => SuperAgentMode.withComputerControl(saved, active)),
     Effect.map((settings) => ({
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
@@ -519,6 +545,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       computerControl:
         limited.thread !== undefined && computerControl(limited.thread) && !ownComputerControl,
       ownComputerControl,
+      superAgent:
+        limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId)),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -527,7 +555,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   // Clients from before MCP 2026-07-28, such as Codex, hear about a changed list only over this GET.
   const toolListChanges = (threadId: ThreadId) =>
     Stream.merge(
-      computerControlSwitched(serverSettings).pipe(
+      computerControlSwitched(serverSettings, superAgent).pipe(
         Stream.merge(
           providerSessions.ownComputerControlChanges.pipe(
             Stream.filter((changed) => changed === threadId),
@@ -1188,7 +1216,7 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 const registerComputerTools = Effect.fn("McpHttpServer.registerComputerTools")(function* () {
   const server = yield* McpServer.McpServer;
   const settings = yield* ServerSettings.ServerSettingsService;
-  yield* computerControlSwitched(settings).pipe(
+  yield* computerControlSwitched(settings, yield* SuperAgentMode.SuperAgentMode).pipe(
     Stream.runForEach(() => server.notifications["notifications/tools/list_changed"]({})),
     Effect.forkScoped({ startImmediately: true }),
   );

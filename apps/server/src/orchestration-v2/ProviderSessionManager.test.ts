@@ -3361,6 +3361,66 @@ it.effect.each([
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect("starts a session again when Super agent mode raised or lowered its access", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const threadId = ThreadId.make("thread-super-agent");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      const asks = {
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy: { ...runtimePolicy, runtimeMode: "approval-required" as const },
+      };
+      const all = {
+        ...asks,
+        runtimePolicy: { ...runtimePolicy, runtimeMode: "full-access" as const },
+      };
+      const before = yield* manager.open(asks);
+      const lifted = yield* manager.open(all);
+      assert.notStrictEqual(lifted, before);
+      assert.strictEqual(yield* manager.open(all), lifted);
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now: yield* DateTime.now,
+      });
+      const busy = yield* manager.holdForTurnStart(
+        { providerSessionId, providerThreadId: providerThread.id, runOrdinal: 1 },
+        manager.open(asks).pipe(Effect.flip),
+      );
+      assert.instanceOf(busy, ProviderSessionManager.ProviderSessionOpenError);
+      assert.include(String(busy.cause), "busy in the previous access mode");
+      assert.notStrictEqual(yield* manager.open(asks), lifted);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          capabilities: {
+            ...ExclusiveCapabilities,
+            sessions: {
+              ...ExclusiveCapabilities.sessions,
+              supportsRuntimeModeSwitchInSession: false,
+            },
+          },
+        }),
+      ),
+    );
+  }),
+);
+
 it.effect.each(["missing", "file"] as const)(
   "rejects a %s workspace before opening a provider session",
   (workspaceState) =>

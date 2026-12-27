@@ -278,6 +278,10 @@ export function applyServerConfigProjection(
     case "settingsUpdated":
       return Option.map(current, (projection) => {
         const { telemetry, relayTracingAllowed } = event.payload;
+        const superAgent = reuseUnchanged(
+          projection.config.superAgent,
+          event.payload.superAgent ?? projection.config.superAgent,
+        );
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
         // A host sends its telemetry status with the push when the status changed.
         const observability = reuseUnchanged(projection.config.observability, {
@@ -288,9 +292,15 @@ export function applyServerConfigProjection(
         return {
           config:
             settings === projection.config.settings &&
-            observability === projection.config.observability
+            observability === projection.config.observability &&
+            superAgent === projection.config.superAgent
               ? projection.config
-              : { ...projection.config, settings, observability },
+              : {
+                  ...projection.config,
+                  settings,
+                  observability,
+                  ...(superAgent === undefined ? {} : { superAgent }),
+                },
           latestEvent: event,
           source: "live",
         };
