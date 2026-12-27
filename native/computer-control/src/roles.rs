@@ -6,7 +6,9 @@ pub fn macos(role: &str, subrole: &str) -> &'static str {
         "AXSecureTextField" | "AXSearchField" => return "field",
         "AXSwitch" => return "switch",
         "AXTabButton" => return "tab",
-        "AXDialog" | "AXSystemDialog" => return "dialog",
+        "AXDialog" | "AXSystemDialog" | "AXApplicationDialog" | "AXApplicationAlertDialog" => {
+            return "dialog";
+        }
         _ => {}
     }
     match role {
@@ -96,6 +98,7 @@ mod tests {
         assert_eq!(macos("AXTextField", "AXSecureTextField"), "field");
         assert_eq!(macos("AXCheckBox", "AXSwitch"), "switch");
         assert_eq!(macos("AXCheckBox", ""), linux(7));
+        assert_eq!(macos("AXGroup", "AXApplicationDialog"), linux(16));
         assert_eq!(macos("AXButton", ""), linux(43));
         assert_eq!(macos("AXSplitGroup", ""), linux(20));
     }
