@@ -1,22 +1,39 @@
 <?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="864" viewBox="0 0 640 432">
-  <defs>
-    <linearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#B7B7B7" stop-opacity="0"/>
-      <stop offset=".55" stop-color="#A5A5A5" stop-opacity=".24"/>
-      <stop offset="1" stop-color="#D1D1D1" stop-opacity=".4"/>
-    </linearGradient>
-    <linearGradient id="silk" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#C8C8C8"/>
-      <stop offset=".5" stop-color="#DBDBDB"/>
-      <stop offset="1" stop-color="#B5B5B5"/>
-    </linearGradient>
-  </defs>
-  <rect width="640" height="432" fill="#E9E9EB"/>
-  <path d="M-60 293C95 220 214 304 362 256S559 191 707 257" stroke="url(#veil)" stroke-width="146" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M-60 306C113 252 223 298 367 272S553 242 707 280" stroke="url(#silk)" stroke-width="86" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M-60 266C113 212 223 258 367 232S553 202 707 240" stroke="#F5F5F5" stroke-width="0.8" fill="none" opacity="0.42" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="320" y="104" fill="#303034" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Fox into Applications.</text>
-  <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#505057" stroke-width="2.2" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="320" y="367" fill="#626269" font-family="Helvetica" font-size="12" font-weight="400" text-anchor="middle">Once copied, open it from Applications.</text>
+  <rect width="640" height="432" fill="#FFF7EE"/>
+  <path d="M-22 308L68 324L-27 354Z" fill="#FF8420" fill-opacity="0.17"/>
+  <path d="M68 324L78 365L-27 354Z" fill="#FF8420" fill-opacity="0.19"/>
+  <path d="M68 324L131 306L78 365Z" fill="#F46F17" fill-opacity="0.22"/>
+  <path d="M131 306L131 378L78 365Z" fill="#D85C12" fill-opacity="0.20"/>
+  <path d="M131 306L247 307L131 378Z" fill="#F46F17" fill-opacity="0.18"/>
+  <path d="M247 307L249 355L131 378Z" fill="#FF8420" fill-opacity="0.23"/>
+  <path d="M247 307L321 322L249 355Z" fill="#F46F17" fill-opacity="0.20"/>
+  <path d="M321 322L312 372L249 355Z" fill="#F46F17" fill-opacity="0.25"/>
+  <path d="M321 322L386 320L312 372Z" fill="#FF8420" fill-opacity="0.17"/>
+  <path d="M386 320L423 370L312 372Z" fill="#F46F17" fill-opacity="0.22"/>
+  <path d="M386 320L481 305L423 370Z" fill="#E8701A" fill-opacity="0.21"/>
+  <path d="M481 305L471 370L423 370Z" fill="#FFC05A" fill-opacity="0.22"/>
+  <path d="M481 305L558 317L471 370Z" fill="#FF8420" fill-opacity="0.20"/>
+  <path d="M558 317L590 364L471 370Z" fill="#D85C12" fill-opacity="0.26"/>
+  <path d="M558 317L664 306L590 364Z" fill="#FFA53A" fill-opacity="0.25"/>
+  <path d="M664 306L641 359L590 364Z" fill="#F46F17" fill-opacity="0.23"/>
+  <path d="M-27 354L78 365L-20 452Z" fill="#E8701A" fill-opacity="0.36"/>
+  <path d="M78 365L65 452L-20 452Z" fill="#E8701A" fill-opacity="0.39"/>
+  <path d="M78 365L131 378L65 452Z" fill="#FFA53A" fill-opacity="0.37"/>
+  <path d="M131 378L150 452L65 452Z" fill="#FFC05A" fill-opacity="0.31"/>
+  <path d="M131 378L249 355L150 452Z" fill="#E8701A" fill-opacity="0.32"/>
+  <path d="M249 355L235 452L150 452Z" fill="#FFC05A" fill-opacity="0.32"/>
+  <path d="M249 355L312 372L235 452Z" fill="#D85C12" fill-opacity="0.35"/>
+  <path d="M312 372L320 452L235 452Z" fill="#F46F17" fill-opacity="0.31"/>
+  <path d="M312 372L423 370L320 452Z" fill="#E8701A" fill-opacity="0.37"/>
+  <path d="M423 370L405 452L320 452Z" fill="#E8701A" fill-opacity="0.34"/>
+  <path d="M423 370L471 370L405 452Z" fill="#F46F17" fill-opacity="0.37"/>
+  <path d="M471 370L490 452L405 452Z" fill="#FFA53A" fill-opacity="0.40"/>
+  <path d="M471 370L590 364L490 452Z" fill="#E8701A" fill-opacity="0.40"/>
+  <path d="M590 364L575 452L490 452Z" fill="#D85C12" fill-opacity="0.36"/>
+  <path d="M590 364L641 359L575 452Z" fill="#D85C12" fill-opacity="0.31"/>
+  <path d="M641 359L660 452L575 452Z" fill="#D85C12" fill-opacity="0.38"/>
+  <text x="320" y="92" fill="#4A1730" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Fox into Applications.</text>
+  <text x="320" y="118" fill="#7D4A5C" font-family="Helvetica" font-size="12" text-anchor="middle">Once copied, open it from Applications.</text>
+  <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#E8701A" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
