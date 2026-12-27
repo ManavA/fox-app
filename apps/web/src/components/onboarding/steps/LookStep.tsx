@@ -73,7 +73,7 @@ export function LookStep() {
           label: modes[mode],
           preview: (
             <ThemeWireframe
-              className="h-20"
+              className="h-14"
               panes={
                 mode === "system"
                   ? [
@@ -88,7 +88,7 @@ export function LookStep() {
       />
       <ChoiceTiles
         legend={gt`Theme`}
-        className="grid-cols-3"
+        className="grid-cols-3 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
         value={isMix ? null : (owner.light ?? DEFAULT_CARD.id)}
         onChange={(id) => {
           if (!setTheme(id === DEFAULT_CARD.id ? appearanceMode : id)) reportFailure();
@@ -98,7 +98,7 @@ export function LookStep() {
           label,
           preview: (
             <ThemeWireframe
-              className="h-14"
+              className="h-10"
               panes={[{ colors: themeColors(id === DEFAULT_CARD.id ? null : id, resolvedTheme) }]}
             />
           ),

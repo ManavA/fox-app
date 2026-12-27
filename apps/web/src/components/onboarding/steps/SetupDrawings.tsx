@@ -89,7 +89,7 @@ export function ChatSteps({ detail }: { readonly detail: ChatDetail }) {
   return (
     <span
       aria-hidden
-      className="flex h-20 flex-col justify-center gap-1.5 overflow-hidden rounded-lg border border-border/60 bg-background px-3"
+      className="flex h-18 flex-col justify-center gap-1.5 overflow-hidden rounded-lg border border-border/60 bg-background px-3"
     >
       {detail === "brief" ? (
         <Line className="w-5/12 opacity-60" />

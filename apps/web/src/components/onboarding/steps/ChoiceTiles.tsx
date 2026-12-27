@@ -24,7 +24,7 @@ export function ChoiceTiles<Value extends string>({
 }) {
   const name = useId();
   return (
-    <fieldset className="min-w-0 not-first:mt-6">
+    <fieldset className="min-w-0 not-first:mt-5">
       <legend className="mb-2 text-sm font-medium text-foreground">{legend}</legend>
       <div className={cn("grid gap-2", className)}>
         {options.map((option) => (
