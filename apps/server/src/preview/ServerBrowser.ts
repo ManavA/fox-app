@@ -31,6 +31,8 @@ import {
 } from "@t3tools/contracts/preview";
 import {
   PREVIEW_AUTOMATION_SERVER_OPERATIONS,
+  type PreviewAutomationActResult,
+  type PreviewAutomationActSteps,
   SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAutomationActionEvent,
   type PreviewAutomationClickInput,
@@ -55,6 +57,7 @@ import {
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
 } from "@t3tools/contracts/previewAutomation";
+import type { PageReading } from "@t3tools/contracts/workflow";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -102,6 +105,7 @@ import {
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import { rawAsset } from "../rawAsset.ts";
+import { type PageRequest, readPage as readWebPage } from "./readPage.ts";
 
 type ServerBrowserContextsLike = Pick<
   ServerBrowserContexts,
@@ -347,6 +351,9 @@ export class ServerBrowser extends Context.Service<
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
+
+    /** Reads a page once in a hidden page of its own, without anyone's sign-ins. */
+    readonly readPage: (request: PageRequest) => Effect.Effect<PageReading>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
@@ -624,6 +631,24 @@ const titleChange = (reported: string) =>
 const CLIPBOARD_WORLD = "t3-preview-clipboard";
 // Chromium shares its clipboard across contexts; capture real copy/cut keys in a page-inaccessible world instead.
 const CLIPBOARD_SCRIPT = rawAsset("preview/previewClipboard.raw.js");
+
+const STEP_TIMEOUT_MS = 10_000;
+
+/** Points a step at its elements on the page as earlier steps left it. */
+const findTargets = async (
+  page: Page,
+  memory: ServerBrowserPage.PageMemory,
+  input: object,
+  timeoutMs: number,
+) => {
+  const found: Record<string, unknown> = { ...input };
+  for (const field of ["locator", "selector", "source", "target"]) {
+    const locator = found[field];
+    if (typeof locator === "string")
+      found[field] = await ServerBrowserPage.findAgain(page, memory, locator, timeoutMs);
+  }
+  return found;
+};
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -1443,18 +1468,9 @@ const make = Effect.gen(function* () {
       });
       await cdp.send("Page.enable");
     }
-    // Playwright's `request.frame()` throws for a request issued before its frame exists, and a
-    // throw from a page listener is uncaught, so such a request is not a main-frame navigation.
-    const isMainFrameNavigation = (request: {
-      isNavigationRequest(): boolean;
-      frame(): unknown;
-    }) => {
-      try {
-        return request.isNavigationRequest() && request.frame() === page.mainFrame();
-      } catch {
-        return false;
-      }
-    };
+    const isMainFrameNavigation = (
+      request: Parameters<typeof ServerBrowserPage.isMainFrameNavigation>[1],
+    ) => ServerBrowserPage.isMainFrameNavigation(page, request);
     // Chromium aborts an app link's request and keeps the page, so it is no navigation.
     const isMainNavigation = (request: {
       isNavigationRequest(): boolean;
@@ -2483,7 +2499,7 @@ const make = Effect.gen(function* () {
   const navigate = async (
     tab: ServerTab,
     url: string,
-    readiness: "load" | "domContentLoaded" | "none",
+    readiness: "readable" | "load" | "domContentLoaded" | "none",
     timeout: number,
     startedAt = performance.now(),
   ) => {
@@ -2498,22 +2514,28 @@ const make = Effect.gen(function* () {
         message: "A browser dialog is pending. Read preview_status and use preview_dialog first.",
         reason: "dialogPending",
       });
+    const requests = ServerBrowserPage.watchRequests(tab.page);
     const navigation = settleOnAuth(tab, () =>
       tab.page.goto(url, { timeout: remaining(), waitUntil: "commit" }),
     );
     if (readiness === "none") {
+      requests.stop();
       tab.control.track(navigation);
       return;
     }
     // Once the target commits, a stalled subresource only delays readiness; report the loading tab.
     const ready = () =>
-      tab.page
-        .waitForLoadState(readiness === "domContentLoaded" ? "domcontentloaded" : "load", {
-          timeout: remaining(),
-        })
-        .catch((cause: unknown) => {
-          if (!(cause instanceof Error && cause.name === "TimeoutError")) throw cause;
-        });
+      (readiness === "readable"
+        ? ServerBrowserPage.waitUntilReadable(tab.page, requests, remaining())
+        : tab.page.waitForLoadState(
+            readiness === "domContentLoaded" ? "domcontentloaded" : "load",
+            {
+              timeout: remaining(),
+            },
+          )
+      ).catch((cause: unknown) => {
+        if (!(cause instanceof Error && cause.name === "TimeoutError")) throw cause;
+      });
     const loaded = navigation
       .then(() => {
         if (tab.dialog?.type !== "auth") return settleOnAuth(tab, ready);
@@ -2534,7 +2556,7 @@ const make = Effect.gen(function* () {
         }
         throw ServerBrowserPage.toOperationError(cause, timeout);
       });
-    await ServerBrowserPage.orDialog(tab.page, loaded, Function.constVoid);
+    await ServerBrowserPage.orDialog(tab.page, loaded, Function.constVoid).finally(requests.stop);
     assertNavigationSucceeded(tab);
   };
 
@@ -3091,18 +3113,19 @@ const make = Effect.gen(function* () {
                 reason: "dialogPending",
               });
             if (existing) {
-              if (url) await navigate(tab, url, "load", navigationTimeout);
+              if (url) await navigate(tab, url, "readable", navigationTimeout);
             } else {
               // A failed open returns no tabId; a leftover hidden tab would block later reuse.
               await Promise.resolve(tab.initialNavigation)
                 .then(async () => {
                   if (url && !tab.dialog) {
+                    const requests = ServerBrowserPage.watchRequests(tab.page);
                     const loaded = settleOnAuth(tab, () =>
-                      tab.page.waitForLoadState("load", { timeout: navigationTimeout }),
+                      ServerBrowserPage.waitUntilReadable(tab.page, requests, navigationTimeout),
                     );
-                    await ServerBrowserPage.orDialog(tab.page, loaded, Function.constVoid).catch(
-                      Function.constVoid,
-                    );
+                    await ServerBrowserPage.orDialog(tab.page, loaded, Function.constVoid)
+                      .catch(Function.constVoid)
+                      .finally(requests.stop);
                   }
                   assertNavigationSucceeded(tab);
                 })
@@ -3259,6 +3282,93 @@ const make = Effect.gen(function* () {
     );
   };
 
+  /** Runs an agent's steps in one turn, and says what they changed on the page. */
+  const runSteps = async (
+    tab: ServerTab,
+    request: PreviewAutomationRequest,
+    deadlineMs: number,
+  ): Promise<PreviewAutomationActResult> => {
+    const { steps } = request.input as PreviewAutomationActSteps;
+    const { page, cdp } = tab;
+    const { generation } = tab.control;
+    const memory = await ServerBrowserPage.rememberPage(page, cdp);
+    // Keeps time to read the page, also when the last step runs out of its own.
+    const stepsEnd = deadlineMs - Math.min(5_000, (deadlineMs - performance.now()) / 3);
+    const remaining = () => Math.max(1, stepsEnd - performance.now());
+    const requests = ServerBrowserPage.watchRequests(page);
+    let newDocument = false;
+    let loaded = false;
+    const onLoad = () => {
+      newDocument = true;
+      loaded = true;
+    };
+    page.on("domcontentloaded", onLoad);
+    const orDialog = (work: Promise<unknown>) =>
+      ServerBrowserPage.orDialog(page, work, Function.constVoid);
+    let done = 0;
+    let settled = true;
+    let failed: PreviewAutomationActResult["failed"];
+    const interrupted = () =>
+      generation === tab.control.generation
+        ? tab.dialog
+          ? "A browser dialog is open. Answer it with preview_dialog, then send the steps that are left."
+          : undefined
+        : "The user took control of this tab. Ask before you go on.";
+    try {
+      for (const [index, { action, input }] of steps.entries()) {
+        try {
+          const stopped = interrupted();
+          if (stopped !== undefined) throw new BrowserControlInterrupted({ message: stopped });
+          if (stepsEnd <= performance.now())
+            throw new DOMException("The time for these steps ran out.", "TimeoutError");
+          const found = await findTargets(page, memory, input, remaining());
+          await executeTabOperation(
+            tab,
+            { ...request, operation: action, input: found },
+            Math.min(stepsEnd, performance.now() + STEP_TIMEOUT_MS),
+          );
+          done++;
+          if (requests.navigating() || loaded)
+            await orDialog(ServerBrowserPage.waitUntilReadable(page, requests, remaining()));
+          loaded = false;
+        } catch (cause) {
+          failed = {
+            step: index + 1,
+            action,
+            message:
+              cause instanceof DOMException
+                ? cause.message
+                : ServerBrowserPage.toOperationError(cause, STEP_TIMEOUT_MS).message,
+          };
+          break;
+        }
+      }
+      if (interrupted() === undefined)
+        settled =
+          (await orDialog(ServerBrowserPage.settleAfterAction(page, requests, remaining()))) !==
+          false;
+    } finally {
+      requests.stop();
+      page.off("domcontentloaded", onLoad);
+    }
+    const changes =
+      interrupted() === undefined
+        ? await ServerBrowserPage.changesSince(page, cdp, memory, newDocument).catch(() => null)
+        : null;
+    const { url, title, dialog, fileChooser } = await statusWithTitle(tab, request.agentSessionId);
+    return {
+      done,
+      of: steps.length,
+      ...(failed ? { failed } : {}),
+      url,
+      title,
+      ...(dialog ? { dialog } : {}),
+      ...(fileChooser ? { fileChooser } : {}),
+      ...changes,
+      ...(settled ? {} : { stillLoading: true }),
+    };
+  };
+
   const executeTabOperation = async (
     tab: ServerTab,
     request: PreviewAutomationRequest,
@@ -3275,7 +3385,7 @@ const make = Effect.gen(function* () {
           navigate(
             tab,
             resolveNavigationUrl(navigateInput),
-            navigateInput.readiness ?? "load",
+            navigateInput.readiness ?? "readable",
             navigateInput.timeoutMs ?? request.timeoutMs,
             // When the request came in.
             deadlineMs - request.timeoutMs,
@@ -3380,6 +3490,8 @@ const make = Effect.gen(function* () {
         const loadError = loadErrorOf(tab);
         return loadError ? { ...snapshot, url: loadError.url, loadError } : snapshot;
       }
+      case "act":
+        return runSteps(tab, request, deadlineMs);
       case "click":
         await recordAction(tab, "click", () =>
           ServerBrowserPage.click(tab.page, input as PreviewAutomationClickInput, pointerFor(tab)),
@@ -4377,8 +4489,37 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
+  // One at a time: many watches can be due at once after the computer slept.
+  const reading = yield* Semaphore.make(1);
+  const readPage = (request: PageRequest) =>
+    Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => contexts.scratchPage(),
+        catch: (cause) => ({ _tag: "NoPage" as const, cause }),
+      }),
+      (page) => Effect.promise(() => readWebPage(page, request)),
+      (page) => Effect.promise(() => page.close().catch(Function.constVoid)),
+    ).pipe(
+      // A script that never ends would hold the page, and every reading after it.
+      Effect.timeout(request.timeoutMs + 15_000),
+      Effect.catch((error) =>
+        Effect.succeed<PageReading>({
+          state: "unreachable",
+          detail:
+            error._tag === "TimeoutError"
+              ? "The page did not finish loading."
+              : String(error.cause),
+          url: request.url,
+          title: "",
+          text: "",
+        }),
+      ),
+      reading.withPermits(1),
+    );
+
   return ServerBrowser.of({
     attachViewer,
+    readPage,
     clearProfile,
     profileReporter,
     openDownload,

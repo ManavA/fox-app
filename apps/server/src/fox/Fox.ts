@@ -1,6 +1,5 @@
 import {
-  type FoxAddToAgentsResult,
-  FoxError,
+  type FoxError,
   type FoxMapInput,
   FoxMapResult,
   type FoxRadarInput,
@@ -11,15 +10,11 @@ import {
   type FoxWhyInput,
   FoxWhyResult,
 } from "@t3tools/contracts/fox";
-import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
-import { isFoxMcpServer } from "@t3tools/shared/foxMcpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as Foxdb from "../project/Foxdb.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
-import * as ServerSettingsService from "../serverSettings.ts";
 
 export class Fox extends Context.Service<
   Fox,
@@ -28,20 +23,11 @@ export class Fox extends Context.Service<
     readonly radar: (input: FoxRadarInput) => Effect.Effect<FoxRadarResult, FoxError>;
     readonly map: (input: FoxMapInput) => Effect.Effect<FoxMapResult, FoxError>;
     readonly why: (input: FoxWhyInput) => Effect.Effect<FoxWhyResult, FoxError>;
-    /** Give every agent foxdb through T3's own MCP servers. */
-    readonly addToAgents: Effect.Effect<FoxAddToAgentsResult, FoxError | ServerSettingsError>;
   }
 >()("t3/fox/Fox") {}
 
-const MCP_SERVER_NAME = "foxdb";
-
-const foxServer = (settings: ServerSettings) =>
-  Object.entries(settings.mcpServers).find(([, server]) => isFoxMcpServer(server));
-
 const make = Effect.gen(function* () {
   const { resolve, share, checkout, localize } = yield* FoxWorkspace.FoxWorkspace;
-  const serverSettings = yield* ServerSettingsService.ServerSettingsService;
-  const findExecutable = yield* Foxdb.makeExecutableFinder;
 
   const link = <T extends { readonly path: string }>(at: FoxWorkspace.FoxCheckout, row: T) =>
     localize(at, { path: row.path }).pipe(
@@ -111,31 +97,7 @@ const make = Effect.gen(function* () {
     return { ...result, target: yield* link(yield* checkout(cwd), result.target) };
   });
 
-  const addToAgents = Effect.fn("Fox.addToAgents")(function* () {
-    const existing = foxServer(yield* serverSettings.getSettings);
-    if (existing) return { added: false, name: existing[0], enabled: existing[1].enabled };
-    const executable = yield* findExecutable("fox");
-    if (executable === undefined) return yield* new FoxError({ reason: "missing" });
-    let added = false;
-    const settings = yield* serverSettings.updateSettings(
-      {
-        mcpServers: {
-          [MCP_SERVER_NAME]: {
-            enabled: true,
-            transport: { type: "stdio", command: executable, args: ["mcp"], env: [] },
-          },
-        },
-      },
-      // Another server may hold the name, and another client may have added fox meanwhile.
-      (current) =>
-        (added = !foxServer(current) && !Object.hasOwn(current.mcpServers, MCP_SERVER_NAME)),
-    );
-    const server = foxServer(settings);
-    if (!server) return yield* new FoxError({ reason: "failed" });
-    return { added, name: server[0], enabled: server[1].enabled };
-  });
-
-  return Fox.of({ ready, radar, map, why, addToAgents: addToAgents() });
+  return Fox.of({ ready, radar, map, why });
 });
 
 export const layer = Layer.effect(Fox, make);

@@ -728,11 +728,12 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       };
       const options = ClaudeAdapter.makeClaudeQueryOptions({
         ...input,
-        foxDevPluginPath: "/bundled/fox-dev",
+        foxPlugins: ["/bundled/fox-dev", "/saved/all"],
       });
       assert.deepEqual(options.plugins, [
         { type: "local", path: "./user-plugin" },
         { type: "local", path: "/bundled/fox-dev" },
+        { type: "local", path: "/saved/all" },
       ]);
       assert.deepEqual(ClaudeAdapter.makeClaudeQueryOptions(input).plugins, [
         { type: "local", path: "./user-plugin" },
@@ -967,6 +968,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       [...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,
     );
+  });
+
+  it("reads fox-db without asking only when Fox supplies it", () => {
+    const mcpSession = makeMcpSession(ThreadId.make("thread-claude-foxdb"));
+    const allowed = (foxdb: boolean) =>
+      ClaudeAdapter.claudeMcpQueryOverrides({
+        mcpSession: { ...mcpSession, foxdb },
+        readOnlySandbox: false,
+      }).allowedTools ?? [];
+    assert.include(allowed(true), "mcp__foxdb__fox_find");
+    assert.notInclude(allowed(true), "mcp__foxdb__fox_memory");
+    assert.notInclude(allowed(false), "mcp__foxdb__fox_find");
   });
 
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {

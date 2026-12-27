@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { extractAppStackFrames, scrubFeedback, scrubModelId } from "./telemetryScrub.ts";
+import {
+  extractAppStackFrames,
+  scrubFeedback,
+  scrubModelId,
+  scrubPersonalText,
+} from "./telemetryScrub.ts";
 
 describe("scrubFeedback", () => {
   it.each([
@@ -186,5 +191,18 @@ describe("feedback text", () => {
     expect(scrubFeedback("see https://example.test/docs", [])).toBe(
       "see https://example.test/docs",
     );
+  });
+});
+
+describe("scrubPersonalText", () => {
+  it("removes keys, passwords and contacts, and keeps what a command needs", () => {
+    expect(
+      scrubPersonalText(
+        'export API_KEY="abc123def" DB_PASSWORD=correct-horse; mail ann@acme.test, call +1 (555) 010-9999',
+      ),
+    ).toBe('export API_KEY="[redacted]" DB_PASSWORD=[redacted] mail [redacted], call [redacted]');
+    const command =
+      "git clone git@github.com:acme/app && TOKEN=$DEPLOY_TOKEN npm run release -- src/main.ts@2.0.1";
+    expect(scrubPersonalText(command)).toBe(command);
   });
 });

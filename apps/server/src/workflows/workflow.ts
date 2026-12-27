@@ -43,6 +43,7 @@ import {
   WorkflowForge,
 } from "./WorkflowForge.ts";
 import { subjectSet } from "./runReferences.ts";
+import * as WorkflowPages from "./WorkflowPages.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import { withoutRoutineSpans } from "@t3tools/shared/observability";
 
@@ -1118,6 +1119,10 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
       const keyValues = yield* KeyValues;
       const link = yield* EngineLink;
       // The body runs on the engine's fiber, which reads BigInts; its forge calls must not.
+      const pages = Option.getOrElse(
+        yield* Effect.serviceOption(WorkflowPages.WorkflowPages),
+        () => WorkflowPages.unavailable,
+      );
       const forge = plainForge(
         Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable),
       );
@@ -1198,7 +1203,7 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
             workflow: definition.name,
             store,
             names: new Set(),
-            forStep: (name) => forStep(store, keyValues, link, forge, runId, name),
+            forStep: (name) => forStep(store, keyValues, link, forge, pages, runId, name),
             inFlight: link.inFlight,
             watchTurn: Effect.fn("RunContext.watchTurn")(function* (wait: string) {
               if (link.current !== undefined) yield* link.current.watchTurn(runId, wait);

@@ -1,5 +1,5 @@
 import { getAppModalReturnThreadTarget } from "../sidebar/mainAppLocation";
-import { FoxdbAgents } from "./FoxdbAgents";
+import { FoxdbAgents } from "./FoxAgents";
 import { FoxdbCheckoutDiagnostics } from "./FoxdbDiagnostics";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";

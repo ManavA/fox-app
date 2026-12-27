@@ -2,7 +2,7 @@
 //! gives back a token, so later sessions start without a question until the user withdraws it.
 use super::Bus;
 use super::kwin::write_private;
-use crate::backend::{Button, Pointer};
+use crate::backend::{Button, Pointer, moves};
 use crate::keys::{Chord, Key, Modifiers};
 use crate::model::{Permission, Point, Rect, Result, fail, missing};
 use std::collections::HashMap;
@@ -328,7 +328,7 @@ impl Portal {
         result
     }
 
-    pub fn pointer(&mut self, event: &Pointer) -> Result<()> {
+    pub fn pointer(&mut self, event: &Pointer, stopped: &dyn Fn() -> Result<()>) -> Result<()> {
         self.opened()?;
         match event {
             Pointer::Click {
@@ -361,18 +361,14 @@ impl Portal {
                 }
                 Ok(())
             }
-            Pointer::Drag { from, to } => {
-                const STEPS: i32 = 12;
-                self.move_to(*from)?;
+            Pointer::Drag { path } => {
+                self.move_to(path[0])?;
                 std::thread::sleep(BETWEEN);
                 self.button(Button::Left, true)?;
-                let moved = (1..=STEPS).try_for_each(|step| {
+                let moved = moves(path).into_iter().try_for_each(|at| {
                     std::thread::sleep(BETWEEN);
-                    let part = f64::from(step) / f64::from(STEPS);
-                    self.move_to(Point {
-                        x: from.x + (to.x - from.x) * part,
-                        y: from.y + (to.y - from.y) * part,
-                    })
+                    stopped()?;
+                    self.move_to(at)
                 });
                 std::thread::sleep(BETWEEN);
                 self.button(Button::Left, false).and(moved)

@@ -11,5 +11,3 @@ One self-contained HTML file that lets anyone drive a state model by clicking bu
    - guided scenarios, one per tab: a short description and the ordered buttons to press. Cover the happy path, a tricky edge case, and an attempt at something that should be illegal.
 4. **Hand it over.** The useful moments are "wait, that should not be possible": bugs in the idea.
 5. **Capture.** Lift the validated module into the real code, put the verdict in the spec, and keep the HTML shell on a throwaway branch.
-
-Avoid: a framework or bundler, persistence, logic tangled into click handlers, scenarios that only show the happy path.

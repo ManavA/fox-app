@@ -45,6 +45,7 @@ import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as FoxAgents from "../fox/FoxAgents.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -55,6 +56,7 @@ import { shouldPrepareBackgroundCompaction } from "./BackgroundCompaction.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
@@ -846,6 +848,27 @@ export const layer: Layer.Layer<
       Effect.orElseSucceed(() => true),
     );
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const foxAgents = yield* Effect.serviceOption(FoxAgents.FoxAgents);
+    const mcpSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
+    /** What fox-db's own hooks would add, for an agent that has it from Fox and so has no hooks. */
+    const foxContext = Effect.fn("RunExecutionService.foxContext")(function* (
+      input: Pick<
+        ProviderAdapter.ProviderAdapterTurnInput,
+        "threadId" | "appThread" | "message" | "modelSelection" | "runtimePolicy" | "runOrdinal"
+      >,
+    ) {
+      if (Option.isNone(foxAgents) || Option.isNone(mcpSessions)) return [];
+      if (!(yield* mcpSessions.value.read(input.threadId))?.foxdb) return [];
+      const text = yield* foxAgents.value.context({
+        threadId: input.threadId,
+        instanceId: input.modelSelection.instanceId,
+        projectId: input.appThread.projectId,
+        cwd: input.runtimePolicy.cwd ?? null,
+        prompt: input.message.text,
+        first: input.runOrdinal === 1,
+      });
+      return text === undefined ? [] : [{ key: "fox_db", text }];
+    });
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
@@ -2769,10 +2792,20 @@ export const layer: Layer.Layer<
           (providerEventFiber) =>
             Effect.gen(function* () {
               yield* touchMcpCredential;
-              const appContext = yield* McpAppModelContext.forProvider(
-                mcpAppModelContext,
-                input.run.threadId,
+              const [notes, found] = yield* Effect.all(
+                [
+                  McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId),
+                  input.resume === true
+                    ? Effect.succeed([])
+                    : foxContext({
+                        ...input,
+                        threadId: input.run.threadId,
+                        runOrdinal: input.run.ordinal,
+                      }),
+                ],
+                { concurrency: "unbounded" },
               );
+              const appContext = [...notes, ...found];
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.
               const shouldStart =

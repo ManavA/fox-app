@@ -46,6 +46,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
 ) {}
 
 type TextGenerationOp =
+  | "generateSkillDraft"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -213,6 +214,15 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    // The chat's own agent writes or nobody does: another provider must not read the chat.
+    generateSkillDraft: Effect.fn("TextGeneration.generateSkillDraft")(function (input) {
+      return installationGate.execute(
+        input.modelSelection.instanceId,
+        resolveInstance(registry, "generateSkillDraft", input.modelSelection.instanceId).pipe(
+          Effect.flatMap((service) => service.generateSkillDraft(input)),
+        ),
+      );
+    }),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

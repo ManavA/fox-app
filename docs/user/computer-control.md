@@ -21,6 +21,8 @@ Agents then act without asking for each app or step. Other threads do not get th
 - After you stop it, no agent gets control back until you send a new message.
 - One thread controls the computer at a time. It gives control up when its turn ends, or after a minute without use.
 - Where an app allows it, agents read and press its controls directly, so your pointer and keyboard stay yours. Some steps need the real pointer. The agent is told when that happens.
+- On macOS, Fox gives way when you move the pointer. A step that needs the real pointer waits until you have let it rest for a second, and the window with **Stop** says that Fox is paused. A click or drag that has already begun is finished first. If you go on for 20 seconds, the step fails and the agent is told that you are using the pointer. Fox puts the pointer back after such a step only if you have not moved it since. On Linux, Fox cannot tell when you move it.
+- Agents can draw: a drag can follow a path of points with the button held down. **Stop** ends it in the middle and releases the button.
 
 ## Agents with their own computer control
 

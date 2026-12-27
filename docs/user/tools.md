@@ -113,6 +113,71 @@ T3 Code signed in to through the MCP gateway. OpenCode 1.x gets
 them only when T3 Code starts the OpenCode server, not on one set by URL. Muse Code and Pi aren't
 supported yet.
 
+## Fox in your agents
+
+The desktop app gives every agent FoxDB, and gives Fox skills to the agents that can take them. Both
+are on for new users, and Fox never writes to an agent's own configuration. Change them in
+**Settings → Providers → Fox in your agents**. A change applies to new sessions.
+
+| Agent                         | FoxDB tools | Project note and matching code with your message | Fox skills                 |
+| ----------------------------- | ----------- | ------------------------------------------------ | -------------------------- |
+| Claude Code                   | Yes         | Yes                                              | Yes, as `/fox-dev:build`   |
+| Codex                         | Yes         | Yes                                              | Yes, as `$fox-dev:build`   |
+| DeepSeek Harness (dsh)        | Yes         | Yes                                              | Yes, as `/fox-dev-build`   |
+| OpenCode 1                    | Yes         | Matching code only                               | Yes, named `fox-dev-build` |
+| OpenCode 2                    | Yes         | Matching code only                               | No                         |
+| Other ACP agents              | Yes         | Matching code only                               | No                         |
+| Cursor, Copilot, Muse, others | Yes         | No                                               | No                         |
+
+- **Your own setup wins.** If an agent's configuration, or an MCP server you added in Fox, already runs
+  FoxDB, Fox adds none. The same goes for an agent with its own fox-dev.
+- **Other skill packs.** With superpowers, mattpocock-skills or agent-skills in an agent, Fox leaves
+  its skills out there. **Use Fox skills too** adds them anyway.
+- **When FoxDB does not answer,** agents start without it. The agent's line says so, and Fox tries
+  again a minute later. **Check** asks at once. The line also says when the drive with FoxDB's folder is
+  away.
+- **Your own OpenCode server.** With a server address in OpenCode's settings, Fox adds neither, because
+  other programs use that server too.
+- **Callers after a signature change.** FoxDB's instructions ask the agent to run `fox check`. Fox does not
+  run it by itself.
+- **Indexing.** Fox indexes a Git project at low priority when its first session starts. It leaves out the
+  memory notes that Claude Code keeps in its own folder. A project that takes longer than 10 minutes is
+  not tried again until Fox restarts.
+- **Matching code** comes with one-line questions such as "who calls parsePrice?" or "where do we send
+  the invoice?".
+
+## Save a chat as a skill
+
+A skill tells agents how to do a kind of work again: when to use it, the steps that worked, how to check
+the result, and what to avoid.
+
+1. When the work in a chat is done, open the chat's menu and choose **Save as skill…**. It is also in the
+   command palette, and you can give it a shortcut (`thread.saveAsSkill`).
+2. The chat's own agent reads the chat and writes a draft, on the same account and model as the chat.
+   No other provider sees it.
+3. Read and change the draft. Fox removes keys, email addresses and phone numbers it recognizes, but it
+   cannot recognize every name or password.
+4. Choose this project or all projects, and press **Save skill**. Until then nothing is saved.
+
+New chats find the skill by its description. A chat that is already open can miss it until its agent
+restarts.
+
+| Agent                  | How to call it yourself                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| Claude Code            | `/saved:name`, or `/saved-project:name` for one project    |
+| Codex                  | `$saved:name`, or `$saved-project:name` for one project    |
+| DeepSeek Harness (dsh) | `/name`                                                    |
+| OpenCode 1             | Ask for it by name                                         |
+| OpenCode 2, others     | Not available, because Fox cannot give these agents skills |
+
+- **A name that is already saved** shows what would change. Fox replaces the skill only when you press
+  **Replace it**. It leaves an agent's own skills alone and asks for another name.
+- **Edit or remove** skills in **Settings → Providers → Fox in your agents → Saved skills**. A removed
+  skill goes to the trash of the computer that runs Fox.
+- **The files** are in `saved-skills` in Fox's data folder, not in your project or an agent's
+  configuration, so agents outside Fox do not see them. To share one with your team, copy its folder to
+  `.agents/skills` or `.claude/skills` in the project.
+
 ## Skills
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's

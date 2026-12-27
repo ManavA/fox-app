@@ -51,6 +51,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "act",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -219,7 +220,8 @@ export const PreviewAutomationNavigateInput = Schema.Struct({
   }),
   target: Schema.optional(BrowserNavigationTarget),
   readiness: Schema.optional(Schema.Literals(["load", "domContentLoaded", "none"])).annotate({
-    description: "Default 'load'. 'none': return at once.",
+    description:
+      "Default: once the page can be read. 'load': also wait for every image and script. 'none': return at once.",
   }),
   timeoutMs: OptionalTimeoutMs,
 }).check(
@@ -447,19 +449,18 @@ export const PreviewAutomationActInputs = {
 } as const;
 export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
 
-/** One flat shape for every page action. The server decodes it with the action's strict input. */
-export const PreviewAutomationActInput = Schema.Struct({
-  action: Schema.Literals([
-    "click",
-    "type",
-    "hover",
-    "select",
-    "drag",
-    "upload",
-    "press",
-    "scroll",
-  ]),
-  ...PreviewAutomationTabTargetFields,
+const PreviewAutomationActionName = Schema.Literals([
+  "click",
+  "type",
+  "hover",
+  "select",
+  "drag",
+  "upload",
+  "press",
+  "scroll",
+]);
+
+const ActFields = {
   locator: Schema.optional(Locator),
   selector: Schema.optional(LegacySelector),
   x: Schema.optional(Schema.Finite),
@@ -476,9 +477,57 @@ export const PreviewAutomationActInput = Schema.Struct({
   modifiers: PreviewAutomationPressInput.fields.modifiers,
   deltaX: Schema.optional(Schema.Finite),
   deltaY: Schema.optional(Schema.Finite),
+};
+
+const PREVIEW_AUTOMATION_MAX_STEPS = 20;
+
+/** One flat shape for every page action. The server decodes it with the action's strict input. */
+export const PreviewAutomationActInput = Schema.Struct({
+  action: Schema.optional(PreviewAutomationActionName),
+  ...PreviewAutomationTabTargetFields,
+  ...ActFields,
+  steps: Schema.optional(
+    Schema.Array(Schema.Struct({ action: PreviewAutomationActionName, ...ActFields })).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(PREVIEW_AUTOMATION_MAX_STEPS),
+    ),
+  ).annotate({ description: "Actions to do in order, instead of `action`." }),
   timeoutMs: Schema.optional(Schema.Int),
 });
 export type PreviewAutomationActInput = typeof PreviewAutomationActInput.Type;
+
+/** What the server browser runs for a `preview_act` with steps, each decoded by its own input. */
+export interface PreviewAutomationActSteps {
+  readonly steps: ReadonlyArray<{
+    readonly action: PreviewAutomationAction;
+    readonly input: object;
+  }>;
+}
+
+export const PreviewAutomationActResult = Schema.Struct({
+  done: Schema.Int.annotate({ description: "Steps that ran." }),
+  of: Schema.Int,
+  failed: Schema.optional(
+    Schema.Struct({
+      step: Schema.Int,
+      action: PreviewAutomationActionName,
+      message: Schema.String,
+    }),
+  ).annotate({ description: "The step that stopped the rest, counted from 1." }),
+  url: Schema.NullOr(Schema.String),
+  title: Schema.NullOr(Schema.String),
+  dialog: PreviewAutomationStatus.fields.dialog,
+  fileChooser: PreviewAutomationStatus.fields.fileChooser,
+  changed: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: "Lines of the page tree that are new or different, with their refs.",
+  }),
+  gone: Schema.optional(Schema.Array(Schema.String)),
+  moreChanges: Schema.optional(Schema.Int).annotate({
+    description: "Changed lines left out. Take a snapshot to read them.",
+  }),
+  stillLoading: Schema.optional(Schema.Boolean),
+});
+export type PreviewAutomationActResult = typeof PreviewAutomationActResult.Type;
 
 export const PreviewAutomationEvaluateInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,

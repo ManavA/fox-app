@@ -2129,9 +2129,12 @@ describe("MessagesTimeline attachments", () => {
       if (event === "pause") vi.spyOn(two!, "paused", "get").mockReturnValue(true);
       two!.dispatchEvent(new Event(event));
     });
-    await act(() => {
-      void props.listRef.current!.scrollToIndex({ index: 20, animated: false });
-    });
+    // A released row can wait as a spare until a later jump needs it.
+    for (const index of [20, 32]) {
+      await act(() => {
+        void props.listRef.current!.scrollToIndex({ index, animated: false });
+      });
+    }
     await vi.waitFor(() => expect(one!.isConnected).toBe(false));
   });
 

@@ -1,4 +1,7 @@
+import type { PhoneAlertAddress, PhoneAlertPhone } from "@t3tools/contracts/phoneAlerts";
+import type { SavedSkill, SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -7,6 +10,7 @@ import "~/index.css";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
@@ -189,4 +193,88 @@ it("does not start the computer setup again while the next page loads", async ()
   await expect.element(page.getByRole("dialog")).toBeVisible();
   observer.disconnect();
   expect(again).toEqual([]);
+});
+
+it("sets up a phone: names what is missing, then shows the phone and its test turning green", async () => {
+  let address: PhoneAlertAddress = { state: "no-certificates", command: "tailscale serve" };
+  let phones: ReadonlyArray<PhoneAlertPhone> = [];
+  const phone = { id: "phone", label: "Safari, iOS", current: false, addedAt: "2026-01-01" };
+  using _environment = installFakeEnvironment([]);
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  using _address = answerRpc("phoneAlerts.address", () => Effect.sync(() => address));
+  using _status = answerRpc("phoneAlerts.status", () =>
+    Effect.sync(() => ({
+      publicKey: "key",
+      phones,
+      options: { chats: "all", onlyWhenNeeded: false, showContents: false, quietHours: null },
+    })),
+  );
+  using _test = answerRpc("phoneAlerts.test", () =>
+    Effect.sync(() => {
+      phones = [{ ...phone, confirmedAt: "2026-01-02" }];
+      return { result: "sent" };
+    }),
+  );
+  await using app = await openApp("/settings/general");
+  await app.getByRole("button", { name: "Set up", exact: true }).click();
+  const setup = page.getByRole("dialog");
+  await expect.element(setup.getByText(/turn on MagicDNS and HTTPS Certificates/)).toBeVisible();
+  await expect
+    .element(setup.getByRole("button", { name: "Show the code" }))
+    .not.toBeInTheDocument();
+
+  address = { state: "ready", url: "https://fox.example.ts.net/" };
+  await expect
+    .element(setup.getByRole("button", { name: "Show the code" }), { timeout: 10_000 })
+    .toBeVisible();
+  phones = [{ ...phone, confirmedAt: null }];
+  await expect.element(setup.getByText("Not tested yet"), { timeout: 10_000 }).toBeVisible();
+  await setup.getByRole("button", { name: "Send a test" }).click();
+  await expect
+    .element(setup.getByText("Works. The test message arrived."), { timeout: 10_000 })
+    .toBeVisible();
+});
+
+it("saves a chat as a skill only after the draft was read, and shows what it replaces", async () => {
+  const old = { name: "release-notes", description: "Use when releasing.", instructions: "Old." };
+  let saved: ReadonlyArray<SavedSkill> = [{ projectId: null, ...old }];
+  let drafts = 0;
+  using _draft = answerRpc("savedSkills.draft", () =>
+    Effect.sync(() => {
+      drafts++;
+      return { ...old, instructions: "New steps." };
+    }),
+  );
+  using _list = answerRpc("savedSkills.list", () => Effect.sync(() => saved));
+  using _save = answerRpc("savedSkills.save", (input) =>
+    Effect.sync(() => {
+      const { projectId, skill, replaces } = input as SavedSkillSaveInput;
+      if (replaces === null) return { _tag: "Exists", current: saved[0] };
+      saved = [{ projectId, ...skill }];
+      return { _tag: "Saved" };
+    }),
+  );
+  const { app } = await openSearchApp();
+  await using _app = app;
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await page.getByRole("dialog").getByRole("combobox").fill("save as skill");
+  await page.getByRole("option", { name: /Save as skill/ }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Save as skill" });
+  const instructions = dialog.getByRole("textbox", { name: "Instructions" });
+  await expect.element(instructions).toHaveValue("New steps.");
+  await userEvent.fill(instructions, "New steps, corrected.");
+  await dialog.getByRole("radio", { name: "In all projects" }).click();
+  await dialog.getByRole("button", { name: "Save skill" }).click();
+
+  const change = dialog.getByRole("group", { name: "Changes to the saved skill" });
+  await expect.element(change.getByText("- Old.")).toBeVisible();
+  await expect.element(change.getByText("+ New steps, corrected.")).toBeVisible();
+  expect(saved[0]?.instructions).toBe("Old.");
+  await dialog.getByRole("button", { name: "Replace it" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(saved).toEqual([{ projectId: null, ...old, instructions: "New steps, corrected." }]);
+  expect(drafts).toBe(1);
 });

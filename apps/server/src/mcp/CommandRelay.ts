@@ -93,9 +93,9 @@ const make = Effect.gen(function* () {
       if (!tools || !routes) return session;
       const servers = yield* Effect.forEach(
         tools.servers,
-        Effect.fnUntraced(function* ({ name, transport, eager }) {
+        Effect.fnUntraced(function* ({ name, transport, eager, fromFox }) {
           if (transport.type !== "stdio" || eager) return { name, transport };
-          const server = { name, transport };
+          const server = { name, transport, fromFox };
           const env = {
             ...host.environment,
             ...mcpServerVariableRecord(transport.env),

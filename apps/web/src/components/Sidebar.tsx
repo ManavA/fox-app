@@ -184,6 +184,7 @@ import {
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openSaveAsSkillDialog } from "./skills/saveAsSkillDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -201,6 +202,7 @@ import {
   buildGroupMenuItems,
   buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
+  canSaveAsSkill,
   joinMenuGroups,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -3443,6 +3445,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
+                canSaveAsSkill: canSaveAsSkill(thread),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
@@ -3567,6 +3570,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             if (toast) toastManager.add(toast);
             return;
           }
+          case "save-as-skill":
+            openSaveAsSkillDialog(threadRef);
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;

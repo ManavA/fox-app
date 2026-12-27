@@ -34,6 +34,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { WatchPageButton } from "./WatchPageButton";
+import { useTurnOnWorkflows } from "./useTurnOnWorkflows";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import { WorkflowInbox } from "./WorkflowInbox";
 import {
@@ -81,6 +83,10 @@ export function WorkflowsPage() {
     (asked === null
       ? workflowIds.length === 0 && connectedIds.length > 0
       : connectedIds.includes(asked) && !workflowIds.includes(asked));
+  const offId = !turnedOff
+    ? null
+    : (asked ?? connectedIds.find((id) => id === primaryEnvironmentId) ?? connectedIds[0] ?? null);
+  const { lockedBy: offLockedBy, turningOn, turnOn } = useTurnOnWorkflows(offId);
   // An environment the address names is kept while it is away: its run and file mean nothing on
   // another server.
   const environmentId =
@@ -356,6 +362,9 @@ export function WorkflowsPage() {
               </ToggleGroup>
             )}
             {environmentId === null || editing ? null : (
+              <WatchPageButton environmentId={environmentId} />
+            )}
+            {environmentId === null || editing ? null : (
               <Button
                 size="sm"
                 variant="outline"
@@ -422,13 +431,28 @@ export function WorkflowsPage() {
             <WorkflowsEmpty
               title={gt`Workflows are off`}
               description={
-                <T>
-                  Turn them on for this server in{" "}
-                  <Link to="/settings/labs" className="underline underline-offset-2">
-                    Settings → Labs
-                  </Link>
-                  .
-                </T>
+                offLockedBy === undefined ? (
+                  <T>
+                    Fox can watch a page or price, or run a job in steps, and ask you only when it
+                    needs you. You can turn this off in{" "}
+                    <Link to="/settings/labs" className="underline underline-offset-2">
+                      Settings → Labs
+                    </Link>
+                    .
+                  </T>
+                ) : (
+                  gt`${{ organization: offLockedBy }} keeps Workflows off on this computer.`
+                )
+              }
+              actions={
+                offId === null || offLockedBy !== undefined ? undefined : (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
+                      <T>Turn on Workflows</T>
+                    </Button>
+                    <WatchPageButton environmentId={offId} />
+                  </div>
+                )
               }
             />
           ) : environmentId === null ? (

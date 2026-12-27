@@ -8,5 +8,3 @@ Several radically different variants of one screen, switchable in place, so the 
 4. **Add a floating switcher bar** at the bottom: variant names, prev/next, current one highlighted. Mark it clearly as a prototype.
 5. **Hand it over** with the one command that starts it.
 6. **Capture and clean up.** Record which variant won and why in the spec, port the winner properly with tests through `fox-dev:build`, and remove the switcher and losing variants from main (keep them on a throwaway branch if useful).
-
-Avoid: polishing a variant before the choice is made, inventing new top-level structure, mixing prototype code into production components.

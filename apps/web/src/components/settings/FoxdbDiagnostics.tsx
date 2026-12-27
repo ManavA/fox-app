@@ -23,7 +23,7 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
     unavailable,
   };
   const mcpHint = {
-    automatic: null,
+    automatic: gt`Fox adds it to each session.`,
     unconfigured: gt`Configure FoxDB in MCP settings.`,
     configured: null,
     disabled: gt`Enable foxdb in MCP settings.`,

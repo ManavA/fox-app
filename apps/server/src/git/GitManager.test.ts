@@ -320,6 +320,7 @@ function createTextGeneration(
         title: "Update workflow",
       }),
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
+    generateSkillDraft: () => Effect.succeed({ name: "", description: "", instructions: "" }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,
@@ -370,6 +371,7 @@ function createTextGeneration(
             }),
         ),
       ),
+    generateSkillDraft: (input) => implementation.generateSkillDraft(input),
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),

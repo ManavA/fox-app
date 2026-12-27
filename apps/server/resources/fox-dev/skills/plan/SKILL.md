@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Before exploring code, break an agreed spec into test-first tasks, including migrations and removals.
+description: Breaks an agreed spec into test-first tasks. Use for multi-step work, migrations and removals.
 ---
 
 # Plan
@@ -9,9 +9,7 @@ Turn an agreed spec into a task graph of thin vertical slices, each with its own
 
 ## 1. Read, then slice
 
-Use the agreed spec and current conversation first. If a missing decision could change the plan, try `fox_memory op=recall q=<spec topic>` and check it against the spec.
-
-Read the spec and the code it touches: entry points, modules on the path, existing tests and their command. A prefactor that makes the change easy becomes the first task.
+Read the spec and the code it touches: entry points, modules on the path, existing tests and their command. Run each check command the plan will name once, and correct any that fails to start. A prefactor that makes the change easy becomes the first task.
 
 - Each task is a narrow path through every layer it needs, verifiable on its own. Risky parts go first.
 - **Wide refactors**: expand (add the new form), migrate callers in batches, then contract (delete the old form) blocked by every batch.
@@ -43,9 +41,14 @@ Done when the user approves and every acceptance criterion maps to a task. Work 
 - Default: call the Skill tool with `fox-dev:build`.
 - **2 or more independent tasks** on disjoint files: read [swarm](../swarm/SKILL.md) and follow it. It is not model-invoked, so the Skill tool cannot load it.
 
-## Indexed planning and handoff
+## With fox-db
 
-- For a shared interface with uncertain consumers, use `fox_graph target=<symbol> rel=impact` once to identify affected files. Check dynamic calls and missing edges in source. Skip Fox for a local change with known callers.
-- If the CLI is available, `fox handoff create --goal ... --next ...` can pass the approved plan to the next session. Point the packet at the plan file, which `swarm` uses to write each worktree brief.
+- `fox map` (0.4.0) shows the modules and the calls between them when the repository is unknown.
+- `fox radar` (0.4.0) shows, before you split the work, what parallel checkouts are already changing.
+- `fox_graph target=<symbol> rel=impact` lists the files a shared interface reaches. Check dynamic calls in source.
+- `fox_memory op=recall q=<spec topic>` finds a missing decision that could change the plan.
+- `fox handoff create --goal ... --next ...` passes the approved plan file to the next session.
+
+Without it, use `git worktree list`, the open branches' diffs and repository search.
 
 Derived from: superpowers writing-plans; mattpocock-skills to-tickets, wayfinder; agent-skills planning-and-task-breakdown, deprecation-and-migration (MIT, see NOTICE.md).

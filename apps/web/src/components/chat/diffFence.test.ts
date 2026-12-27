@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { diffFenceFile, diffFenceLines } from "./diffFence";
+import { diffFenceFile, diffFenceLines, stepDiffLines } from "./diffFence";
 
 const marked = (code: string) =>
   diffFenceLines(code)?.map(({ kind, text, marks }) => [
@@ -33,4 +33,18 @@ describe("diffFenceLines", () => {
 it("names the changed file", () => {
   expect(diffFenceFile("--- a/x.ts\n+++ b/src/x.ts\n@@ -1 +1 @@\n-a\n+b")).toBe("src/x.ts");
   expect(diffFenceFile("-a\n+b")).toBeNull();
+});
+
+it("numbers a patch's lines and marks where it skips", () => {
+  const patch =
+    "--- a/x.ts\n+++ b/x.ts\n@@ -4,2 +4,3 @@\n keep\n-old\n+new\n+more\n@@ -20 +21 @@\n-a\n+b\n";
+  expect(stepDiffLines(patch)?.map(({ number, text }) => [number, text])).toEqual([
+    [4, " keep"],
+    [5, "-old"],
+    [5, "+new"],
+    [6, "+more"],
+    [null, "⋯"],
+    [20, "-a"],
+    [21, "+b"],
+  ]);
 });

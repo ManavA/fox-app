@@ -83,6 +83,11 @@ export const foxdbStatus = createEnvironmentRpcQueryAtomFamily(connectionAtomRun
   tag: WS_METHODS.foxdbStatus,
   staleTimeMs: 0,
 });
+export const foxAgents = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fox:agents",
+  tag: WS_METHODS.foxAgents,
+  staleTimeMs: 0,
+});
 export const foxdbDiagnostics = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:foxdb:diagnostics",
   tag: WS_METHODS.foxdbDiagnostics,

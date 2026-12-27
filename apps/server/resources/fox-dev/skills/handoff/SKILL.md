@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Compact the current session into a handoff document another agent can pick up.
+description: Compacts the current session into a handoff document another agent can pick up.
 argument-hint: "What will the next session focus on?"
 disable-model-invocation: true
 ---
@@ -15,6 +15,8 @@ For a file handoff, save it outside the repo: `$TMPDIR` (else `/tmp`; `%TEMP%` o
 
 ## Contents
 
+Start with the date and time, and this warning: every claim was true then; check branches, PRs and issues before acting on them.
+
 1. **Goal**: what the work is for, one paragraph.
 2. **State**: what is done, with commits, branches and worktree paths; what is in progress and exactly where it stopped.
 3. **Next steps**: ordered, each concrete enough to start without asking.
@@ -22,7 +24,7 @@ For a file handoff, save it outside the repo: `$TMPDIR` (else `/tmp`; `%TEMP%` o
 5. **Rulings and failed approaches**: what was decided and why; what was tried and ruled out, so it is not retried.
 6. **Pointers**: specs, plans, ADRs, issues, PRs, logs, by path or URL. Point at them; do not copy their content.
 7. **Suggested skills**: which skills the next agent should call (for example `fox-dev:build` to continue the plan, `fox-dev:review` before shipping).
-8. **How to verify**: the commands that show the current state is green.
+8. **How to verify**: the test result that already exists and the commit it covers, and the commands that would show it again.
 
 Redact secrets, tokens and personal data. If the user passed an argument, tailor the document to that next focus.
 

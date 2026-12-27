@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { TimelineWorkEntry } from "./timelineRowContext";
-import { outputExcerpt, stepLabel, stepTarget } from "./TimelineStepRow.logic";
+import { outputExcerpt, stepInput, stepLabel, stepTarget } from "./TimelineStepRow.logic";
 
 const command = (fields: Partial<TimelineWorkEntry>) =>
   ({
@@ -30,6 +30,35 @@ describe("outputExcerpt", () => {
     expect(excerpt.hidden).toBe(hidden);
     expect(excerpt.tail === "" ? 0 : excerpt.tail.split("\n").length).toBe(tail);
     expect(`${excerpt.head}\n${excerpt.tail}`.trimEnd().endsWith(`line ${lines}`)).toBe(true);
+  });
+});
+
+it("leaves no blank line beside the cut in long output", () => {
+  const text = "RUN\n\na\nb\nc\nd\n\nFiles 4\nTests 32";
+  expect(outputExcerpt(text, { head: 2, tail: 3 })).toEqual({
+    head: "RUN",
+    hidden: 6,
+    tail: "Files 4\nTests 32",
+  });
+});
+
+describe("stepInput", () => {
+  const tool = (toolName: string, input: unknown) =>
+    command({
+      itemType: "dynamic_tool",
+      label: toolName,
+      structuredPayload: { type: "dynamic_tool", toolName, input },
+    } as Partial<TimelineWorkEntry>);
+
+  it("names what another server's tool was called with", () => {
+    expect(
+      stepInput(tool("mcp__tracker__get_issue", { id: 214, include: ["a"], note: "x\ny" })),
+    ).toBe('id: 214, include: ["a"], note: x y');
+    expect(stepInput(tool("mcp__tracker__list", {}))).toBeNull();
+  });
+
+  it("leaves Fox's own tools to their labels", () => {
+    expect(stepInput(tool("mcp__t3-code__t3_thread_read", { threadId: "a" }))).toBeNull();
   });
 });
 

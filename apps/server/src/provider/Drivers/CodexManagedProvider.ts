@@ -383,6 +383,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const textGeneration: ProviderInstance["textGeneration"] = {
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
+    generateSkillDraft: (value) =>
+      protect("generateSkillDraft", nativeGeneration.generateSkillDraft(value)),
     generatePrContent: (value) =>
       protect("generatePrContent", nativeGeneration.generatePrContent(value)),
     generateBranchName: (value) =>

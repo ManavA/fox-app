@@ -2,7 +2,7 @@
 
 Two kinds, per skill:
 
-- **Must-fire**: a realistic prompt where the skill should trigger, including the "even when" case (the obvious fix, the short diff, the pasted trace).
+- **Must-fire**: a realistic prompt where the skill should trigger.
 - **Must-not-fire**: a nearby prompt that belongs to another skill or to no skill (a review request should not fire `build`; "what does this function do?" should not fire `debug`).
 
 ## Layout (the `claude plugin eval` format)
@@ -30,7 +30,7 @@ Other grader types: `regex` (a pattern the reply must contain) and `llm` (a PASS
 
 ## Running
 
-Run in a scratch HOME with only the plugins under test installed. Pin `--model`, record the CLI version, run each case several times, and compare pass rates rather than single runs. Compare against the stack being replaced on the same prompts.
+Run in a scratch HOME with only the plugins under test installed. Pin `--model` and the effort level, run the cases on each model and effort in use, record the CLI version, and run each case at least three times per arm. Include a case the old text already gets right, and grade the reply: a skill that fires without improving it only costs tokens. A result holds for that model and CLI version; when a later one no longer shows it, try cutting the text.
 
 ## Collisions
 

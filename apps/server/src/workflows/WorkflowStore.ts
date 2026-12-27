@@ -1221,8 +1221,10 @@ export const make = Effect.gen(function* () {
       if (opened.length === 0) return;
       yield* PubSub.publish(changes, wait.runId);
       if (wait.requestJson === null) return;
+      const request = jsonValue(wait.requestJson) as { readonly kind?: unknown } | null;
       yield* tell(wait.runId, `${wait.runId}:${wait.name}:${at}`, at, {
         type: "workflow.needs_input",
+        ...(typeof request?.kind === "string" ? { kind: request.kind } : {}),
         step: wait.name,
         question: questionTitle({ name: wait.name, request_json: wait.requestJson }),
       });

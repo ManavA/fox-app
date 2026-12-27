@@ -8,7 +8,7 @@ import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestra
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import { withDshInstanceKey } from "@t3tools/provider-acp-registry/server/dshAcp";
+import { prepareDshLaunch, withDshInstanceKey } from "@t3tools/provider-acp-registry/server/dshAcp";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import {
   listAcpRegistrySessions,
@@ -298,6 +298,64 @@ describe("DeepSeek Harness (dsh)", () => {
       yield* turn.interrupt();
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
       assert.equal((yield* thread.turn("hello")).terminal.status, "completed");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("gives dsh Fox skills for one launch, beside the ones it finds itself", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const launchDir = yield* fs.makeTempDirectoryScoped();
+      const patch = Effect.fnUntraced(function* (...skillFolders: ReadonlyArray<string>) {
+        const { spawn } = yield* prepareDshLaunch(
+          settings,
+          { command: "dsh", args: settings.commandArgs },
+          { runtimeMode: "auto", temporaryHistory: false, workspace: [], launchDir, skillFolders },
+        );
+        return yield* fs.readFileString(spawn.args[spawn.args.indexOf("--patch") + 1]!);
+      });
+      const withSkills = yield* patch("/fox/skills");
+      assert.include(withSkills, '"includeDefaultRoots":false,"customSkillDirs":["/fox/skills"]');
+      assert.notInclude(yield* patch(), "dsh-skill-filesystem");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("asks before fox-db starts another agent, but not before it reads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const launchDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* prepareDshLaunch(
+        settings,
+        { command: "dsh", args: settings.commandArgs },
+        { runtimeMode: "auto", temporaryHistory: false, workspace: [], launchDir },
+      );
+      const directory = path.join(launchDir, (yield* fs.readDirectory(launchDir))[0]!);
+      const file = path.join(directory, "fox-permissions.mjs");
+      const plugin = yield* Effect.promise(() => import(NodeURL.pathToFileURL(file).href));
+      const listeners = new Map<string, (...args: ReadonlyArray<unknown>) => unknown>();
+      const session = { id: "s", header: {}, append: () => {} };
+      plugin.apply(
+        {
+          on: (name: string, listener: () => unknown) => {
+            listeners.set(name, listener);
+            return () => {};
+          },
+          sandboxPolicy: { overrideOf: () => undefined },
+          approval: { overrideOf: () => undefined },
+          tools: { guard: () => {} },
+        },
+        { mode: "auto", ready: path.join(directory, "ready"), workspace: [] },
+      );
+      listeners.get("agent/created")!({ agent: { session } });
+      const decide = (op: string) =>
+        Effect.promise(async () =>
+          listeners.get("tools/pre-execute")!(
+            { name: "mcp__foxdb__fox_memory", arguments: { op }, agent: { session } },
+            async () => ({ kind: "allow" }),
+          ),
+        );
+      assert.deepInclude(yield* decide("recall"), { kind: "allow" });
+      assert.deepInclude(yield* decide("dispatch"), { kind: "ask" });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

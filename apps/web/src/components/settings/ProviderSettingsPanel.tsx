@@ -1,5 +1,7 @@
 import { backgroundActivityOverrideSettings } from "@t3tools/client-runtime/provider-advanced";
 import { isProviderUpdateActive } from "@t3tools/client-runtime/provider-update";
+import { FoxAgentSettings } from "./FoxAgents";
+import { SavedSkills } from "./SavedSkills";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
@@ -933,18 +935,10 @@ export function EnvironmentProviderSettings({
           }
         />
         <CompactIdleThreadsRow />
-        <SettingsRow
-          {...searchableSetting("claude-fox-dev")}
-          description={gt`Load the bundled Fox Dev skills when Claude starts a session. Turning this on makes Fox start MCP servers with the session, not on demand.`}
-          control={
-            <Switch
-              checked={settings.claudeFoxDevEnabled}
-              disabled={readOnly || !canWriteSettings}
-              onCheckedChange={(checked) => updateSettings({ claudeFoxDevEnabled: checked })}
-              aria-label={gt`Fox Dev skills for Claude`}
-            />
-          }
-        />
+      </SettingsSection>
+      <SettingsSection id="fox-agents" title={gt`Fox in your agents`}>
+        <FoxAgentSettings environmentId={environmentId} readOnly={readOnly} />
+        <SavedSkills environmentId={environmentId} readOnly={readOnly} />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

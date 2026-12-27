@@ -5,6 +5,7 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
+  canSaveAsSkill,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -84,6 +85,17 @@ describe("buildThreadActionMenuItems", () => {
     expect(find(true)).toMatchObject({ label: "Continue in terminal" });
     expect(find(true)?.disabled).toBe(disabled);
     expect(find(true)?.detail).toBe(detail);
+  });
+
+  it("offers Save as skill once an answer is there and nothing runs", () => {
+    const ids = (canSave: boolean) =>
+      buildThreadActionMenuItems({ ...baseState, canSaveAsSkill: canSave }).map(({ id }) => id);
+    expect(ids(true)).toContain("save-as-skill");
+    expect(ids(false)).not.toContain("save-as-skill");
+    const latestRun = { completedAt: "2026-08-07T15:00:00Z" } as never;
+    expect(canSaveAsSkill({ latestRun, runtime: null })).toBe(true);
+    expect(canSaveAsSkill({ latestRun, runtime: { status: "running" } as never })).toBe(false);
+    expect(canSaveAsSkill({ latestRun: null, runtime: null })).toBe(false);
   });
 
   it("disables archive, moving and turning into a project while the thread is running", () => {

@@ -42,7 +42,8 @@ import { settleAndAdvance } from "../../settleAndAdvance";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
+import { canMarkLatestRunUnread, canSaveAsSkill } from "../threadActionMenu.logic";
+import { openSaveAsSkillDialog } from "../skills/saveAsSkillDialogState";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type SetStateAction, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -851,6 +852,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         const toast = titleRegenerationToast([result], messages);
         if (toast) toastManager.add(toast);
       });
+    },
+    "thread.saveAsSkill": ({ event }) => {
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (event.repeat || !activeThreadShell || !activeThreadRef) return;
+      if (!canSaveAsSkill(activeThreadShell)) return;
+      openSaveAsSkillDialog(activeThreadRef);
     },
   } satisfies ChatShortcutCommands;
   return {

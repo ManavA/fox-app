@@ -11,6 +11,7 @@ import {
   dshPermissionDisposition,
   dshPromptFailure,
   normalizeDshSessionUpdate,
+  normalizeDshToolCall,
   prepareDshLaunch,
   withDshInstanceKey,
 } from "./dshAcp.ts";
@@ -175,7 +176,7 @@ function makeAcpRegistryRuntime(
     ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
   > =>
     Effect.gen(function* () {
-      const { processEnvironment, ...runtimeInput } = input;
+      const { processEnvironment, skillFolders, ...runtimeInput } = input;
       const spawnError = (cause: unknown) =>
         new EffectAcpErrors.AcpSpawnError({
           command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
@@ -189,6 +190,7 @@ function makeAcpRegistryRuntime(
         temporaryHistory: false,
         workspace: [input.cwd, ...(input.extraRoots ?? [])],
         launchDir: catalog.launchDir,
+        ...(skillFolders === undefined ? {} : { skillFolders }),
       }).pipe(Effect.provide(files), Effect.mapError(spawnError));
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
@@ -308,6 +310,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(isDsh
       ? {
           normalizeSessionUpdate: normalizeDshSessionUpdate,
+          normalizeToolCall: normalizeDshToolCall,
           permissionDisposition: dshPermissionDisposition,
           // dsh ignores a cancel that arrives before the prompt it is meant for.
           cancelAfterPromptStarts: { isStart: () => true, bound: "1 second" },

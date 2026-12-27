@@ -61,3 +61,23 @@ it("names the drive that turned foxdb off, and looks for it again", async () => 
   // Nobody has to press the button.
   await expect.poll(() => onCheck.mock.calls.length, { timeout: 8_000 }).toBeGreaterThan(1);
 });
+
+it("offers the fox command for a terminal only where it is asked to", async () => {
+  const selection = {
+    source: "bundled",
+    store: "separate",
+    version: "0.4.0",
+    outdated: null,
+  } as const;
+  const onUpdate = async () => ({ backup: "/home/me/.foxdb/backup/now" });
+  await using quiet = await render(
+    <FoxdbUpdateCard selection={selection} canUpdate onUpdate={onUpdate} />,
+  );
+  await expect.element(quiet.getByRole("button")).not.toBeInTheDocument();
+  await using screen = await render(
+    <FoxdbUpdateCard selection={selection} canUpdate offerTerminal onUpdate={onUpdate} />,
+  );
+  await expect.element(screen.getByText(/needs no install/)).toBeVisible();
+  await screen.getByRole("button", { name: "Install the fox command" }).click();
+  await expect.element(screen.getByText(/^Installed\./)).toBeVisible();
+});

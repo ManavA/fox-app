@@ -63,6 +63,7 @@
   "bee84022401eda79": "Der Hintergrunddienst läuft bereits, daher kann Fox keinen eigenen Server starten. Der Dienst läuft weiter, und du kannst dich unter Einstellungen → Umgebungen mit ihm verbinden.",
   "ef38662af2745542": "Ausschalten und öffnen",
   "94d4edac4845ac31": ["Fox steuert ", ["app"]],
+  "92364f37f5b4bbbd": "Pausiert, während du den Mauszeiger benutzt",
   "cce9ab904d0b4fb0": "Fox steuert diesen Computer",
   "5b9ca544d5e6ffae": "Super-Agent-Modus ist an",
   "2fd93586f9793c41": "Zum Beenden klicke auf „Stoppen“ oder drücke Ctrl+Shift+Esc.",

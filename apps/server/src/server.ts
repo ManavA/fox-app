@@ -10,6 +10,10 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
+import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
+import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
+import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -152,6 +156,7 @@ import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as Foxdb from "./project/Foxdb.ts";
 import * as Fox from "./fox/Fox.ts";
+import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -280,6 +285,9 @@ import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
+import * as WorkflowOffers from "./workflows/WorkflowOffers.ts";
+import * as WorkflowPages from "./workflows/WorkflowPages.ts";
+import * as WorkflowPagesBrowser from "./workflows/workflowPagesBrowser.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
@@ -642,6 +650,13 @@ const layerComputerControl = ComputerControl.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
+const layerFoxAgents = FoxAgents.layer.pipe(
+  // Its own copy, without the icons: a new session must not wait for downloads.
+  Layer.provide(Layer.fresh(AgentMcpServers.layer)),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(layerServerSettings),
+);
+
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
@@ -736,6 +751,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
       Layer.provide(RuntimeLayer.layerProjectService),
     ),
   ),
+  Layer.provideMerge(WorkflowPages.layer),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
@@ -951,7 +967,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerComputerControl),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerComputerControl, layerFoxAgents),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
@@ -1039,7 +1055,20 @@ const layerFoxProjectQueries = Layer.mergeAll(
   Layer.provideMerge(layerRuntimeCoreDependencies),
 );
 
-const layerRuntimeDependencies = layerFoxProjectQueries.pipe(
+const layerPhoneAlerts = Layer.effectDiscard(
+  Effect.gen(function* () {
+    yield* (yield* PhoneAlerts.PhoneAlerts).start();
+  }),
+).pipe(
+  Layer.provideMerge(PhoneAlerts.layer),
+  Layer.provide(PhoneAddress.layer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
+const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+
+const layerRuntimeDependencies = Layer.merge(layerPhoneAlerts, layerSavedSkills).pipe(
+  Layer.provideMerge(layerFoxProjectQueries),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -1110,6 +1139,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
+    PhoneAlertsHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1144,6 +1174,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
+  WorkflowPagesBrowser.layer,
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
 ).pipe(
@@ -1152,6 +1183,13 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provide(
+    WorkflowOffers.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+      ),
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import { parse } from "smol-toml";
 import { readFoxConfigurationFile } from "./foxConfigurationFile.ts";
+import { skillPackName } from "./skillPacks.ts";
 
 function entryAt(value: unknown, name: string): unknown {
   return value !== null && typeof value === "object" && Object.hasOwn(value, name)
@@ -52,10 +53,18 @@ export const readCodexFoxConfiguration = Effect.fn("readCodexFoxConfiguration")(
   };
   const foxdbPlugin = readEntry("plugins", "foxdb@foxdb");
   const foxDev = readEntry("plugins", "fox-dev@fox-dev");
+  const pluginNames = [config?.plugins, entryAt(profileConfig, "plugins")].flatMap((table) =>
+    table !== null && typeof table === "object" ? Object.keys(table) : [],
+  );
+  const skillPack = pluginNames
+    .filter((name) => !readEntry("plugins", name).disabled)
+    .map(skillPackName)
+    .find((name) => name !== undefined);
   return {
     foxdb: direct.configured || foxdbPlugin.configured,
     foxdbDisabled: direct.configured ? direct.disabled : foxdbPlugin.disabled,
     foxDev: foxDev.configured,
     foxDevDisabled: foxDev.disabled,
+    skillPack,
   };
 });

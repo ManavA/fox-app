@@ -152,6 +152,19 @@
                   },
                   "description": "drag: where to."
                 },
+                "through": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "description": "drag: pixels [x, y] to pass on the way, to draw.",
+                  "maxItems": 256
+                },
                 "text": {
                   "type": "string",
                   "description": "type: text to add. set: the new value, or the option of a choice. wait: text to wait for."

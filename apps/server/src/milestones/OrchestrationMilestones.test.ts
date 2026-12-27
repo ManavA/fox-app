@@ -153,12 +153,17 @@ it.effect("tells each thread transition once, with its lineage", () =>
       threadId,
       occurredAt: now,
     });
-    const ended = (id: string, run: OrchestrationV2Run, status: OrchestrationV2Run["status"]) =>
+    const ended = (
+      id: string,
+      run: OrchestrationV2Run,
+      status: OrchestrationV2Run["status"],
+      startedAt: DateTime.Utc | null = now,
+    ) =>
       ({
         ...base(id, run.threadId),
         type: "run.updated",
         runId: run.id,
-        payload: { ...run, status, startedAt: now, completedAt: now },
+        payload: { ...run, status, startedAt, completedAt: now },
       }) satisfies OrchestrationV2DomainEvent;
     const request = (id: string, status: "pending" | "resolved") =>
       ({
@@ -245,7 +250,9 @@ it.effect("tells each thread transition once, with its lineage", () =>
       ended("event:parent-done", parentRun, "completed"),
       // A later update of a settled run is not a second settlement.
       ended("event:parent-done-again", parentRun, "completed"),
-      ended("event:child-failed", childRun, "failed"),
+      // Taken out of the queue, then the agent does not even open: only the second is news.
+      ended("event:child-cancelled", childRun, "cancelled", null),
+      ended("event:child-failed", childRun, "failed", null),
       request("event:asked", "pending"),
       request("event:answered", "resolved"),
       shared("event:guest-asked", [guestMessage("guest:one", "pending")]),

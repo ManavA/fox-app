@@ -1,4 +1,5 @@
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
+import { makeCodexFoxSkills } from "./codexFoxSkills.ts";
 import {
   recordCodexSteers,
   type CodexSteerState,
@@ -2007,6 +2008,10 @@ export function codexThreadRuntimeParams(input: {
     config: {
       ...CODEX_THREAD_CONFIG,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
+      // Without descriptions the model cannot tell when a skill fits.
+      ...(McpProviderSession.skillPlugins(mcpSession).length === 0
+        ? {}
+        : { "features.omit_skill_descriptions": false }),
       // T3's tools refuse a thread without Full access, which then keeps Codex's own.
       ...(turnsCodexComputerUseOff(
         mcpSession,
@@ -2934,6 +2939,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             Effect.orElseSucceed(() => false),
           ),
         );
+        const offerFoxSkills = makeCodexFoxSkills((extraRoots) =>
+          ensureInitialized.pipe(
+            Effect.andThen(client.request("skills/extraRoots/set", { extraRoots })),
+          ),
+        );
         /** The session as Codex gets it. Only what builds a thread's config needs this one. */
         const readThreadMcpSession = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
@@ -2942,6 +2952,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           if (threadId === null) return undefined;
           const session = yield* mcpSessions.read(threadId);
+          if (session !== undefined) {
+            yield* offerFoxSkills(
+              McpProviderSession.skillPlugins(session).map((plugin) => `${plugin}/skills`),
+            );
+          }
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>

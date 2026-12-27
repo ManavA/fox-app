@@ -1,5 +1,5 @@
 import {
-  FoxAddToAgentsResult,
+  FoxAgent,
   FoxError,
   FoxMapInput,
   FoxMapResult,
@@ -410,6 +410,25 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  PhoneAlertAddress,
+  PhoneAlertError,
+  PhoneAlertOptions,
+  PhoneAlertPhoneInput,
+  PhoneAlertSendResult,
+  PhoneAlertStatus,
+  PhoneAlertTurnOnInput,
+  PhoneAlertTurnOnResult,
+} from "./phoneAlerts.ts";
+import {
+  SavedSkill,
+  SavedSkillDraft,
+  SavedSkillDraftInput,
+  SavedSkillError,
+  SavedSkillRemoveInput,
+  SavedSkillSaveInput,
+  SavedSkillSaveResult,
+} from "./savedSkills.ts";
+import {
   ComputerControlError,
   ComputerControlStatus,
   ComputerControlTestResult,
@@ -596,7 +615,7 @@ export const WS_METHODS = {
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
-  foxAddToAgents: "fox.addToAgents",
+  foxAgents: "fox.agents",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
   projectsCheckCallers: "projects.checkCallers",
@@ -701,6 +720,16 @@ export const WS_METHODS = {
   previewReportStatus: "preview.reportStatus",
   previewStopLocalServer: "preview.stopLocalServer",
 
+  phoneAlertsStatus: "phoneAlerts.status",
+  phoneAlertsAddress: "phoneAlerts.address",
+  phoneAlertsTurnOn: "phoneAlerts.turnOn",
+  phoneAlertsRemove: "phoneAlerts.remove",
+  phoneAlertsSetOptions: "phoneAlerts.setOptions",
+  phoneAlertsTest: "phoneAlerts.test",
+  savedSkillsList: "savedSkills.list",
+  savedSkillsDraft: "savedSkills.draft",
+  savedSkillsSave: "savedSkills.save",
+  savedSkillsRemove: "savedSkills.remove",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -2620,6 +2649,66 @@ const WsComputerControlTestRpc = Rpc.make(WS_METHODS.computerControlTest, {
   error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
 });
 
+const WsPhoneAlertsStatusRpc = Rpc.make(WS_METHODS.phoneAlertsStatus, {
+  payload: Schema.Struct({}),
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsAddressRpc = Rpc.make(WS_METHODS.phoneAlertsAddress, {
+  payload: Schema.Struct({}),
+  success: PhoneAlertAddress,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPhoneAlertsTurnOnRpc = Rpc.make(WS_METHODS.phoneAlertsTurnOn, {
+  payload: PhoneAlertTurnOnInput,
+  success: PhoneAlertTurnOnResult,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsRemoveRpc = Rpc.make(WS_METHODS.phoneAlertsRemove, {
+  payload: PhoneAlertPhoneInput,
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsSetOptionsRpc = Rpc.make(WS_METHODS.phoneAlertsSetOptions, {
+  payload: PhoneAlertOptions,
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsTestRpc = Rpc.make(WS_METHODS.phoneAlertsTest, {
+  payload: PhoneAlertPhoneInput,
+  success: PhoneAlertSendResult,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedSkillsListRpc = Rpc.make(WS_METHODS.savedSkillsList, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(SavedSkill),
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+/** Has the chat's own agent write a skill from the chat. Saves nothing. */
+const WsSavedSkillsDraftRpc = Rpc.make(WS_METHODS.savedSkillsDraft, {
+  payload: SavedSkillDraftInput,
+  success: SavedSkillDraft,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedSkillsSaveRpc = Rpc.make(WS_METHODS.savedSkillsSave, {
+  payload: SavedSkillSaveInput,
+  success: SavedSkillSaveResult,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
+  payload: SavedSkillRemoveInput,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
 /** Asks the person in the desktop app; refused for every client but that app itself. */
 const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
   payload: Schema.Struct({}),
@@ -3124,10 +3213,10 @@ const WsFoxWhyRpc = Rpc.make(WS_METHODS.foxWhy, {
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
 });
 
-const WsFoxAddToAgentsRpc = Rpc.make(WS_METHODS.foxAddToAgents, {
+const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
   payload: Schema.Struct({}),
-  success: FoxAddToAgentsResult,
-  error: Schema.Union([FoxError, ServerSettingsError, EnvironmentAuthorizationError]),
+  success: Schema.Array(FoxAgent),
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 export const WsRpcGroup = RpcGroup.make(
@@ -3136,7 +3225,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
-  WsFoxAddToAgentsRpc,
+  WsFoxAgentsRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
@@ -3398,6 +3487,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeHtmlPreviewThemeRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
+  WsPhoneAlertsStatusRpc,
+  WsPhoneAlertsAddressRpc,
+  WsPhoneAlertsTurnOnRpc,
+  WsPhoneAlertsRemoveRpc,
+  WsPhoneAlertsSetOptionsRpc,
+  WsPhoneAlertsTestRpc,
+  WsSavedSkillsListRpc,
+  WsSavedSkillsDraftRpc,
+  WsSavedSkillsSaveRpc,
+  WsSavedSkillsRemoveRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,

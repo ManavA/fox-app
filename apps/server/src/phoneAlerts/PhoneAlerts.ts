@@ -1,0 +1,555 @@
+import type { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MilestoneEvent } from "@t3tools/contracts/milestones";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  type PhoneAlertAddress,
+  PhoneAlertError,
+  PhoneAlertOptions,
+  type PhoneAlertSendResult,
+  type PhoneAlertStatus,
+  PhoneAlertTexts,
+  type PhoneAlertTurnOnInput,
+  PhonePushSubscription,
+  type PhoneQuietHours,
+} from "@t3tools/contracts/phoneAlerts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { forkParked } from "../serverActivation.ts";
+import { WATCH_FOUND, WATCH_PAGE } from "../workflows/watchPage.ts";
+import * as PhoneAddress from "./PhoneAddress.ts";
+import * as WebPush from "./WebPush.ts";
+
+const SECRET_NAME = "phone-alerts";
+/** An approval Fox gives itself, or a queued message that starts the next turn, is not news. */
+const SETTLE_DELAY = "5 seconds";
+const TITLE_LENGTH = 120;
+const CONTENTS_LENGTH = 240;
+
+const StoredPhone = Schema.Struct({
+  id: Schema.String,
+  sessionId: Schema.String,
+  subscription: PhonePushSubscription,
+  texts: PhoneAlertTexts,
+  addedAt: Schema.String,
+  confirmedAt: Schema.NullOr(Schema.String),
+});
+type StoredPhone = typeof StoredPhone.Type;
+
+const Stored = Schema.Struct({
+  vapid: Schema.Struct({ publicKey: Schema.String, privateKey: Schema.String }),
+  phones: Schema.Array(StoredPhone),
+  options: PhoneAlertOptions,
+});
+type Stored = typeof Stored.Type;
+const StoredJson = Schema.fromJsonString(Stored);
+const decodeStored = Schema.decodeEffect(StoredJson);
+const encodeStored = Schema.encodeEffect(StoredJson);
+
+/** What the service worker gets. `receipt` asks it to report that the message arrived. */
+const PushPayload = Schema.Struct({
+  title: Schema.String,
+  body: Schema.String,
+  url: Schema.String,
+  tag: Schema.String,
+  receipt: Schema.optionalKey(Schema.String),
+});
+type PushPayload = typeof PushPayload.Type;
+const encodePayload = Schema.encodeSync(Schema.fromJsonString(PushPayload));
+
+interface Alert {
+  readonly text: Exclude<keyof PhoneAlertTexts, "test">;
+  readonly title: string;
+  readonly url: string;
+  readonly tag: string;
+  readonly contents: string | undefined;
+}
+
+const questionKey = (event: { readonly workflowRunId: string; readonly step: string }) =>
+  `${event.workflowRunId}:${event.step}`;
+
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** Hours that end before they start run past midnight. */
+export function isQuietAt(hours: PhoneQuietHours | null, now: DateTime.Utc): boolean {
+  if (hours === null) return false;
+  const local = Option.getOrUndefined(DateTime.setZoneNamed(now, hours.timeZone));
+  if (local === undefined) return false;
+  const { hour, minute } = DateTime.toParts(local);
+  const at = hour * 60 + minute;
+  const start = minutesOf(hours.start);
+  const end = minutesOf(hours.end);
+  return start <= end ? at >= start && at < end : at >= start || at < end;
+}
+
+function excerpt(text: string | undefined, length: number): string {
+  const line = (text ?? "").replace(/\s+/gu, " ").trim();
+  const characters = [...line];
+  return characters.length > length ? `${characters.slice(0, length - 1).join("")}…` : line;
+}
+
+export class PhoneAlerts extends Context.Service<
+  PhoneAlerts,
+  {
+    readonly status: (sessionId: AuthSessionId) => Effect.Effect<PhoneAlertStatus, PhoneAlertError>;
+    readonly address: Effect.Effect<PhoneAlertAddress>;
+    readonly turnOn: (
+      sessionId: AuthSessionId,
+      input: PhoneAlertTurnOnInput,
+    ) => Effect.Effect<{ readonly id: string | null }, PhoneAlertError>;
+    readonly remove: (id: string) => Effect.Effect<void, PhoneAlertError>;
+    readonly setOptions: (options: PhoneAlertOptions) => Effect.Effect<void, PhoneAlertError>;
+    readonly test: (id: string) => Effect.Effect<PhoneAlertSendResult, PhoneAlertError>;
+    /** A phone reports the test message it got. False for a receipt nobody waits for. */
+    readonly received: (receipt: string) => Effect.Effect<boolean, PhoneAlertError>;
+    /** The browser replaced a subscription; knowing the old endpoint proves whose it is. */
+    readonly renew: (
+      oldEndpoint: string,
+      subscription: PhonePushSubscription,
+    ) => Effect.Effect<boolean, PhoneAlertError>;
+    readonly handle: (event: MilestoneEvent) => Effect.Effect<void>;
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("t3/phoneAlerts/PhoneAlerts") {}
+
+const make = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const sessions = yield* SessionStore.SessionStore;
+  const policy = yield* BackgroundPolicy.BackgroundPolicy;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const hub = yield* MilestoneHub.MilestoneHub;
+  const http = yield* HttpClient.HttpClient;
+  const random = yield* SecureRandom.SecureRandom;
+  const phoneAddress = yield* PhoneAddress.PhoneAddress;
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  const lock = yield* Semaphore.make(1);
+  const receipts = new Map<string, string>();
+  /** Questions answered, and runs whose person just answered, within the settle time. */
+  const answered = new Set<string>();
+  const uuid = random.uuidV4().pipe(Effect.orDie);
+  const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  const storage = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(Effect.mapError((cause) => new PhoneAlertError({ reason: "storage", cause })));
+  const write = (stored: Stored) =>
+    storage(
+      encodeStored(stored).pipe(
+        Effect.flatMap((json) => secrets.set(SECRET_NAME, new TextEncoder().encode(json))),
+      ),
+    );
+  const load = storage(
+    secrets
+      .get(SECRET_NAME)
+      .pipe(
+        Effect.flatMap((secret) =>
+          Option.isNone(secret)
+            ? Effect.undefined
+            : decodeStored(new TextDecoder().decode(secret.value)),
+        ),
+      ),
+  );
+  let cached: Stored | undefined;
+  // Call it with the lock held: the first read makes the keys.
+  const read = Effect.gen(function* () {
+    if (cached !== undefined) return cached;
+    const existing = yield* load;
+    if (existing !== undefined) return (cached = existing);
+    const fresh: Stored = {
+      vapid: WebPush.generateVapidKeys(),
+      phones: [],
+      options: { chats: "all", onlyWhenNeeded: false, showContents: false, quietHours: null },
+    };
+    yield* write(fresh);
+    return (cached = fresh);
+  });
+  const current = lock.withPermits(1)(read);
+  const update = <A>(change: (stored: Stored) => readonly [A, Stored]) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const before = yield* read;
+        const [result, after] = change(before);
+        if (after !== before) {
+          yield* write(after);
+          cached = after;
+        }
+        return result;
+      }),
+    );
+
+  /** Phones whose sign-in still counts: revoking a client, or letting it expire, ends its alerts. */
+  const signedIn = Effect.fn("PhoneAlerts.signedIn")(function* (
+    phones: ReadonlyArray<StoredPhone>,
+  ) {
+    if (phones.length === 0) return [];
+    const active = new Map(
+      (yield* storage(sessions.listActive())).map((session) => [
+        session.sessionId as string,
+        session,
+      ]),
+    );
+    return phones.flatMap((phone) => {
+      const session = active.get(phone.sessionId);
+      return session === undefined ? [] : [{ phone, session }];
+    });
+  });
+
+  const push = Effect.fn("PhoneAlerts.push")(function* (
+    phone: StoredPhone,
+    vapid: WebPush.VapidKeys,
+    payload: PushPayload,
+  ) {
+    const result = yield* WebPush.send(phone.subscription, vapid, {
+      payload: encodePayload(payload),
+      tag: payload.tag,
+    }).pipe(Effect.provideService(HttpClient.HttpClient, http));
+    if (result === "gone") yield* remove(phone.id);
+    return result;
+  });
+
+  const status: PhoneAlerts["Service"]["status"] = Effect.fn("PhoneAlerts.status")(
+    function* (sessionId) {
+      const stored = yield* current;
+      return {
+        publicKey: stored.vapid.publicKey,
+        options: stored.options,
+        phones: (yield* signedIn(stored.phones)).map(({ phone, session }) => ({
+          id: phone.id,
+          label:
+            session.client.label ??
+            ([session.client.browser, session.client.os].filter(Boolean).join(", ") || null),
+          current: phone.sessionId === sessionId,
+          addedAt: phone.addedAt,
+          confirmedAt: phone.confirmedAt,
+        })),
+      };
+    },
+  );
+
+  const turnOn: PhoneAlerts["Service"]["turnOn"] = Effect.fn("PhoneAlerts.turnOn")(function* (
+    sessionId,
+    { subscription, texts, id },
+  ) {
+    if (
+      !WebPush.isPushServiceEndpoint(subscription.endpoint) ||
+      !WebPush.areSubscriptionKeysValid(subscription.keys)
+    ) {
+      return yield* new PhoneAlertError({ reason: "unsupported-endpoint" });
+    }
+    const fresh = { id: yield* uuid, addedAt: yield* now, confirmedAt: null };
+    return yield* update<{ readonly id: string | null }>((stored) => {
+      const known = stored.phones.find((phone) => phone.id === id);
+      if (id !== undefined && known === undefined) return [{ id: null }, stored];
+      const phone: StoredPhone = { ...(known ?? fresh), sessionId, subscription, texts };
+      const others = stored.phones.filter(
+        (other) =>
+          other.id !== phone.id &&
+          other.sessionId !== sessionId &&
+          other.subscription.endpoint !== subscription.endpoint,
+      );
+      return [{ id: phone.id }, { ...stored, phones: [...others, phone] }];
+    });
+  });
+
+  const remove: PhoneAlerts["Service"]["remove"] = Effect.fn("PhoneAlerts.remove")((id) =>
+    update((stored) => [
+      undefined,
+      { ...stored, phones: stored.phones.filter((phone) => phone.id !== id) },
+    ]),
+  );
+
+  const setOptions: PhoneAlerts["Service"]["setOptions"] = Effect.fn("PhoneAlerts.setOptions")(
+    (options) => update((stored) => [undefined, { ...stored, options }]),
+  );
+
+  const test: PhoneAlerts["Service"]["test"] = Effect.fn("PhoneAlerts.test")(function* (id) {
+    const stored = yield* current;
+    const phone = stored.phones.find((candidate) => candidate.id === id);
+    if (phone === undefined) return { result: "gone" };
+    const receipt = yield* uuid;
+    receipts.set(receipt, id);
+    const result = yield* push(phone, stored.vapid, {
+      title: "Fox",
+      body: phone.texts.test,
+      url: "/settings/general",
+      tag: "test",
+      receipt,
+    });
+    return { result };
+  });
+
+  const received: PhoneAlerts["Service"]["received"] = Effect.fn("PhoneAlerts.received")(
+    function* (receipt) {
+      const id = receipts.get(receipt);
+      if (id === undefined) return false;
+      receipts.delete(receipt);
+      const confirmedAt = yield* now;
+      return yield* update((stored) => [
+        stored.phones.some((phone) => phone.id === id),
+        {
+          ...stored,
+          phones: stored.phones.map((phone) =>
+            phone.id === id ? { ...phone, confirmedAt } : phone,
+          ),
+        },
+      ]);
+    },
+  );
+
+  const renew: PhoneAlerts["Service"]["renew"] = Effect.fn("PhoneAlerts.renew")(
+    function* (oldEndpoint, subscription) {
+      if (
+        !WebPush.isPushServiceEndpoint(subscription.endpoint) ||
+        !WebPush.areSubscriptionKeysValid(subscription.keys)
+      ) {
+        return false;
+      }
+      return yield* update((stored) => {
+        const known = stored.phones.some((phone) => phone.subscription.endpoint === oldEndpoint);
+        if (!known) return [false, stored];
+        return [
+          true,
+          {
+            ...stored,
+            phones: stored.phones.map((phone) =>
+              phone.subscription.endpoint === oldEndpoint ? { ...phone, subscription } : phone,
+            ),
+          },
+        ];
+      });
+    },
+  );
+
+  /** Someone has this chat in front of them and used the app in the last minutes. */
+  const isWatched = Effect.fn("PhoneAlerts.isWatched")(function* (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) {
+    const { leases, updatedAt } = yield* policy.snapshot;
+    return leases.some(
+      (lease) =>
+        lease.visible &&
+        lease.focused &&
+        lease.recentlyInteracted &&
+        DateTime.isGreaterThan(lease.expiresAt, updatedAt) &&
+        lease.scopes.some((scope) => scope.type === "thread" && threadIds.includes(scope.threadId)),
+    );
+  });
+
+  /** The question or the approval's own words. */
+  const requestContents = Effect.fn("PhoneAlerts.requestContents")(function* (
+    threadId: ThreadId,
+    request: NonNullable<
+      Effect.Success<ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["getRuntimeRequest"]>>
+    >,
+  ) {
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemNodeIds: [request.nodeId],
+      turnItemTypes: ["user_input_request", "approval_request"],
+    });
+    for (const item of turnItems) {
+      if (item.type === "user_input_request" && item.requestId === request.id) {
+        return item.questions[0]?.question;
+      }
+      if (item.type === "approval_request" && item.requestId === request.id) {
+        return item.prompt ?? item.reason;
+      }
+    }
+    return undefined;
+  });
+
+  const answerOf = Effect.fn("PhoneAlerts.answerOf")(function* ({
+    threadId,
+    runId,
+  }: Extract<MilestoneEvent, { readonly type: "thread.run_settled" }>) {
+    if (threadId === null) return undefined;
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+      messageRunIds: [runId],
+      messageRoles: ["assistant"],
+    });
+    return messages.at(-1)?.text;
+  });
+
+  /** The alert for an event that is still news once things have settled, or undefined. */
+  const alertFor = Effect.fn("PhoneAlerts.alertFor")(function* (
+    event: MilestoneEvent,
+    options: PhoneAlertOptions,
+  ) {
+    const workflow = (text: Alert["text"], contents: string | null): Alert | undefined =>
+      options.chats === "pinned" || !("runTitle" in event)
+        ? undefined
+        : {
+            text,
+            title: event.runTitle || event.workflow,
+            url: `/workflows?env=${encodeURIComponent(environmentId)}&run=${encodeURIComponent(event.workflowRunId)}`,
+            tag: event.workflowRunId,
+            contents: contents ?? undefined,
+          };
+    switch (event.type) {
+      case "workflow.needs_input":
+        // An invoked run's question waits for the person as much as any other.
+        if (answered.has(questionKey(event))) return undefined;
+        return workflow(
+          event.workflow === WATCH_PAGE && event.kind === WATCH_FOUND ? "watch" : "input",
+          event.question,
+        );
+      case "workflow.run_paused":
+        return event.isSubagentChild ? undefined : workflow("failed", event.reason);
+      case "workflow.run_ended":
+        // Whoever just answered its last question knows.
+        if (event.isSubagentChild || answered.has(event.workflowRunId)) return undefined;
+        if (event.outcome === "completed") {
+          return options.onlyWhenNeeded ? undefined : workflow("completed", event.detail);
+        }
+        return event.outcome === "stopped" ? workflow("failed", event.detail) : undefined;
+      case "thread.run_settled":
+      case "thread.needs_input":
+      case "thread.guest_request":
+        break;
+      default:
+        return undefined;
+    }
+    if (event.threadId === null) return undefined;
+    // Only what a subagent asks reaches the person, through the chat they know.
+    if (event.isSubagentChild && event.type !== "thread.needs_input") return undefined;
+    const thread = yield* projections.getThreadShell(event.threadId);
+    if (thread === null) return undefined;
+    const chatId = event.isSubagentChild
+      ? thread.lineage.rootThreadId
+      : thread.lineage.sideChat === true
+        ? thread.lineage.parentThreadId
+        : null;
+    const chat = chatId === null ? thread : yield* projections.getThreadShell(chatId);
+    if (chat === null || chat.archivedAt !== null || chat.deletedAt !== null) return undefined;
+    if (options.chats === "pinned" && chat.pinnedAt == null) return undefined;
+    if (yield* isWatched([thread.id, chat.id])) return undefined;
+    const alert = (text: Alert["text"], contents: string | undefined): Alert => ({
+      text,
+      title: chat.title,
+      url: `/${encodeURIComponent(environmentId)}/${encodeURIComponent(chat.id)}`,
+      tag: chat.id,
+      contents,
+    });
+    if (event.type === "thread.guest_request") {
+      return (chat.pendingGuestMessageCount ?? 0) > 0 ? alert("guest", undefined) : undefined;
+    }
+    if (event.type === "thread.needs_input") {
+      const request = yield* projections.getRuntimeRequest(thread.id, event.requestId);
+      if (request?.status !== "pending") return undefined;
+      const contents = options.showContents
+        ? yield* requestContents(thread.id, request)
+        : undefined;
+      return alert(event.kind === "approval" ? "approval" : "input", contents);
+    }
+    // The workflow tells of its own agent steps.
+    if (thread.latestRunId !== event.runId || thread.lineage.workflowStep === true) {
+      return undefined;
+    }
+    if (event.outcome === "failed" && thread.status === "failed") {
+      const limited = thread.lastErrorClass === "usage_limit";
+      return alert(limited ? "limited" : "failed", thread.lastError ?? undefined);
+    }
+    if (event.outcome !== "completed" || options.onlyWhenNeeded) return undefined;
+    if (!isFinished(thread, yield* DateTime.now)) return undefined;
+    return alert("completed", options.showContents ? yield* answerOf(event) : undefined);
+  });
+
+  const handle: PhoneAlerts["Service"]["handle"] = Effect.fn("PhoneAlerts.handle")(
+    function* (event) {
+      if ((yield* current).phones.length === 0) return;
+      if (event.type === "workflow.input_resolved") {
+        const keys = [
+          questionKey(event),
+          ...(event.resolution === "answered" ? [event.workflowRunId] : []),
+        ];
+        for (const key of keys) answered.add(key);
+        // Longer than an alert that waits, which looks here at the end of its own delay.
+        yield* Effect.sleep("10 seconds");
+        for (const key of keys) answered.delete(key);
+        return;
+      }
+      yield* Effect.sleep(SETTLE_DELAY);
+      const { options, phones, vapid } = yield* current;
+      if (isQuietAt(options.quietHours, yield* DateTime.now)) return;
+      const alert = yield* alertFor(event, options);
+      if (alert === undefined) return;
+      yield* Effect.forEach(
+        yield* signedIn(phones),
+        ({ phone }) => {
+          const state = phone.texts[alert.text] ?? phone.texts.input;
+          const contents = options.showContents ? excerpt(alert.contents, CONTENTS_LENGTH) : "";
+          return push(phone, vapid, {
+            title: excerpt(alert.title, TITLE_LENGTH) || "Fox",
+            body: contents === "" ? state : `${state}\n${contents}`,
+            url: alert.url,
+            tag: alert.tag,
+          });
+        },
+        { concurrency: 4, discard: true },
+      );
+    },
+    (effect, event) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a phone alert failed", { milestoneId: event.id, cause }),
+        ),
+      ),
+  );
+
+  const start: PhoneAlerts["Service"]["start"] = Effect.fn("PhoneAlerts.start")(function* () {
+    const events = yield* hub.subscribe({ includeSubagentChildren: true });
+    yield* forkParked(
+      Effect.scoped(Stream.runForEach(events, (event) => Effect.forkScoped(handle(event)))),
+    );
+  });
+
+  return PhoneAlerts.of({
+    status,
+    address: phoneAddress.resolve,
+    turnOn,
+    remove,
+    setOptions,
+    test,
+    received,
+    renew,
+    handle,
+    start,
+  });
+});
+
+/** The answer is in, and nobody stopped, muted or snoozed it. Background work reports by itself. */
+function isFinished(thread: OrchestrationV2ThreadShell, now: DateTime.Utc): boolean {
+  return (
+    (thread.status === "completed" || thread.status === "idle") &&
+    thread.latestRunQuiet !== true &&
+    thread.latestRunStopRequested !== true &&
+    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    !ProjectionStore.isSnoozed(
+      {
+        snoozedUntil: thread.snoozedUntil ?? null,
+        snoozedAt: thread.snoozedAt ?? null,
+        latestRunCompletedAt: thread.latestRunCompletedAt ?? null,
+        status: thread.status,
+        pendingRuntimeRequest: thread.pendingRuntimeRequest,
+        pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+      },
+      DateTime.toEpochMillis(now),
+    )
+  );
+}
+
+export const layer = Layer.effect(PhoneAlerts, make);

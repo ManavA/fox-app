@@ -175,6 +175,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
+import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
@@ -300,6 +301,8 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
+import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
+import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -3490,6 +3493,7 @@ const layerWsRpc = (
         const foxdb = yield* Foxdb.Foxdb;
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
+        const foxAgents = yield* FoxAgents.FoxAgents;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
@@ -3524,6 +3528,8 @@ const layerWsRpc = (
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
+        const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
+        const savedSkills = yield* SavedSkills.SavedSkills;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
@@ -3760,7 +3766,7 @@ const layerWsRpc = (
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
-          [WS_METHODS.foxAddToAgents]: () => fox.addToAgents,
+          [WS_METHODS.foxAgents]: () => foxAgents.list,
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5199,6 +5205,22 @@ const layerWsRpc = (
           [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
+          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
+          [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
+          [WS_METHODS.phoneAlertsTurnOn]: (input) =>
+            phoneAlerts.turnOn(currentSession.sessionId, input),
+          [WS_METHODS.phoneAlertsRemove]: ({ id }) =>
+            Effect.andThen(phoneAlerts.remove(id), phoneAlerts.status(currentSession.sessionId)),
+          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
+            Effect.andThen(
+              phoneAlerts.setOptions(options),
+              phoneAlerts.status(currentSession.sessionId),
+            ),
+          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(id),
+          [WS_METHODS.savedSkillsList]: () => savedSkills.list,
+          [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
+          [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
+          [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
           [WS_METHODS.computerControlStatus]: () => computerControl.status,
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),

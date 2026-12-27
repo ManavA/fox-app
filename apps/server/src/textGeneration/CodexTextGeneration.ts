@@ -72,6 +72,7 @@ type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "
 const CODEX_THREAD_SOURCE = {
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",
+  generateSkillDraft: "skill_draft",
   generatePrContent: "pr_content",
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
