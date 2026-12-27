@@ -9582,7 +9582,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   Effect.map(hasCodexComputerUse),
                   Effect.timeout("2 seconds"),
                   Effect.catch(() =>
-                    Effect.logDebug("Codex plugin list failed.").pipe(Effect.as(false)),
+                    Effect.logDebug("Codex plugin list failed.").pipe(
+                      Effect.as("unknown" as const),
+                    ),
                   ),
                 ));
               yield* mcpSessions.setOwnComputerControl(mcpSession, loaded);

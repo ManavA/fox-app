@@ -24,7 +24,7 @@ const run = Effect.fn("ComputerToolkit.run")(function* (
       threadId: caller.id,
       title: caller.title,
       instanceId: caller.modelSelection.instanceId,
-      ownControlLoaded: scope.ownComputerControl === true,
+      ownControlLoaded: scope.ownComputerControl ?? false,
       latestUserAuthoredMessageAt: caller.latestUserAuthoredMessageAt ?? null,
     },
     method,

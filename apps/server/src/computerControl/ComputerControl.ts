@@ -36,7 +36,7 @@ export interface ComputerCaller {
   readonly title: string;
   readonly instanceId: ProviderInstanceId;
   /** The agent's own computer control is still loaded in this chat. */
-  readonly ownControlLoaded?: boolean;
+  readonly ownControlLoaded?: boolean | "unknown";
   /** Written by the user: a wake or another agent's message must not undo Stop. */
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
 }
@@ -263,6 +263,12 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
     if (!offered) return yield* ownControl;
+    if (caller.ownControlLoaded === "unknown") {
+      return yield* refuse(
+        "own_control",
+        "Fox could not find out from your program whether its own computer control is on, and only one may act. Fox asks again with the user's next message.",
+      );
+    }
     if (caller.ownControlLoaded === true) {
       return yield* refuse(
         "own_control",

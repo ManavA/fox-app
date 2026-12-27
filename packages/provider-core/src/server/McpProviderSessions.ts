@@ -118,13 +118,13 @@ export class McpProviderSessions extends Context.Service<
     /**
      * Notes that the agent has computer control of its own loaded in a thread where Fox's would
      * work too. Fox's is not offered there meanwhile, so only one of them can act. The note ends
-     * with the provider session it was made for.
+     * with the provider session it was made for. "unknown" counts as loaded until the agent says.
      */
     readonly setOwnComputerControl: (
       session: Pick<McpProviderSessionConfig, "threadId" | "providerSessionId">,
-      loaded: boolean,
+      loaded: boolean | "unknown",
     ) => Effect.Effect<void>;
-    readonly usesOwnComputerControl: (threadId: ThreadId) => Effect.Effect<boolean>;
+    readonly usesOwnComputerControl: (threadId: ThreadId) => Effect.Effect<boolean | "unknown">;
     /** Threads whose note changed. */
     readonly ownComputerControlChanges: Stream.Stream<ThreadId>;
     readonly recordHtmlRender: (
@@ -358,7 +358,10 @@ const make = Effect.gen(function* () {
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const computerTools = new Map<ThreadId, boolean>();
-  const ownComputerControl = new Map<ThreadId, string>();
+  const ownComputerControl = new Map<
+    ThreadId,
+    { readonly providerSessionId: string; readonly loaded: true | "unknown" }
+  >();
   const ownComputerControlChanges = yield* PubSub.unbounded<ThreadId>();
   const forgetOwnComputerControl = (threadId: ThreadId) =>
     Effect.suspend(() =>
@@ -480,7 +483,7 @@ const make = Effect.gen(function* () {
         };
       });
       const noted = ownComputerControl.get(config.threadId);
-      if (noted !== undefined && noted !== config.providerSessionId) {
+      if (noted !== undefined && noted.providerSessionId !== config.providerSessionId) {
         yield* forgetOwnComputerControl(config.threadId);
       }
     }),
@@ -511,17 +514,18 @@ const make = Effect.gen(function* () {
       { threadId, providerSessionId },
       loaded,
     ) {
-      const noted = ownComputerControl.get(threadId) === providerSessionId;
+      const note = ownComputerControl.get(threadId);
+      const noted = note?.providerSessionId === providerSessionId && note.loaded;
       if (noted === loaded) return;
       if (!loaded) return yield* forgetOwnComputerControl(threadId);
       const { sessions } = yield* Ref.get(store);
       if (sessions.get(threadId)?.providerSessionId !== providerSessionId) return;
-      ownComputerControl.set(threadId, providerSessionId);
+      ownComputerControl.set(threadId, { providerSessionId, loaded });
       yield* PubSub.publish(ownComputerControlChanges, threadId);
     }),
     usesOwnComputerControl: Effect.fn("McpProviderSessions.usesOwnComputerControl")(
       function (threadId) {
-        return Effect.succeed(ownComputerControl.has(threadId));
+        return Effect.succeed(ownComputerControl.get(threadId)?.loaded ?? false);
       },
     ),
     ownComputerControlChanges: Stream.fromPubSub(ownComputerControlChanges),

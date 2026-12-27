@@ -197,7 +197,7 @@ const call = (
   name: string,
   args: Record<string, unknown>,
   threadId = first,
-  scope: { readonly ownComputerControl?: boolean } = {},
+  scope: Pick<McpInvocationContext.McpInvocationScope, "ownComputerControl"> = {},
 ) =>
   Effect.flatMap(McpServer.McpServer, (server) =>
     server.callTool({ name, arguments: args }).pipe(
@@ -510,6 +510,8 @@ it.effect("does not act in a chat where the agent's own control is still loaded"
   return Effect.gen(function* () {
     const blocked = yield* call("computer_act", click, first, { ownComputerControl: true });
     expect(texts(blocked).join()).toContain("only one may act");
+    const unknown = yield* call("computer_act", click, first, { ownComputerControl: "unknown" });
+    expect(texts(unknown).join()).toContain("could not find out");
     expect(world.helperCalls).toEqual([]);
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
@@ -663,11 +665,13 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
     );
     yield* Effect.sleep("50 millis").pipe(TestClock.withLive);
     yield* sessions.setOwnComputerControl(firstSession, true);
+    yield* sessions.setOwnComputerControl(secondSession, "unknown");
+    expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");
     yield* sessions.setOwnComputerControl(secondSession, false);
     expect(yield* request(codexServer.http_headers, "tools/list", {})).toContain("computer_act");
     // The stream ends with the credential, so nothing listens on after the session.
     yield* registry.revokeThread(second);
-    expect(yield* Fiber.join(heard)).toHaveLength(1);
+    expect((yield* Fiber.join(heard)).join("").match(/list_changed/g)).toHaveLength(2);
   }).pipe(
     Effect.provide(
       HttpRouter.serve(McpHttpServer.layerMcpTransport(McpHttpServer.layerComputerToolkit), {
