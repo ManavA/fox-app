@@ -154,6 +154,19 @@ export const layer = Layer.effect(
       );
       return response === 0;
     });
+    const warnStillKept = Effect.suspend(() =>
+      dialog.showMessageBox({
+        type: "warning",
+        message: m(msg("It is off now, but it may come back when Fox restarts")),
+        detail: m(
+          msg("Fox could not delete your saved permission. Restart Fox and turn it off again."),
+        ),
+        buttons: [m(msg("OK"))],
+      }),
+    ).pipe(
+      Effect.catch((error) => Effect.logWarning("Could not show the warning", error)),
+      Effect.asVoid,
+    );
     // Suspended, so each question is in the language of the moment it is asked.
     const confirmComputerControl = Effect.suspend(() =>
       confirm({
@@ -189,11 +202,15 @@ export const layer = Layer.effect(
           "",
           m(
             msg(
-              "Fox does not keep what they type into apps. The agents' own programs, such as Claude Code and Codex, still keep it in their history files, passwords too.",
+              "Fox leaves what they type into apps out of its history. Text that an agent reads in an ordinary field later is kept. The agents' own programs, such as Claude Code and Codex, keep all of it in their history files, passwords too.",
             ),
           ),
           "",
-          m(msg("It stays on until you turn it off. Agents cannot use Fox's own windows.")),
+          m(
+            msg(
+              "It stays on until you turn it off. Fox's tools do not let agents use Fox's own windows, but a program that an agent writes itself can click anything you can.",
+            ),
+          ),
         ].join("\n"),
         yes: m(msg("Turn on Super agent mode")),
       }),
@@ -242,8 +259,12 @@ export const layer = Layer.effect(
     });
 
     return yield* DesktopComputerHost.makeWith({
-      approval: yield* ComputerApproval.make("computer-control", confirmComputerControl),
-      superAgent: yield* ComputerApproval.make("super-agent", confirmSuperAgent),
+      approval: yield* ComputerApproval.make(
+        "computer-control",
+        confirmComputerControl,
+        warnStillKept,
+      ),
+      superAgent: yield* ComputerApproval.make("super-agent", confirmSuperAgent, warnStillKept),
       show: (title, onStop, superAgent) => attempt(() => indicator.show(title, onStop, superAgent)),
       nameApp: (app) => indicator.nameApp(app),
       hide: () => indicator.hide(),

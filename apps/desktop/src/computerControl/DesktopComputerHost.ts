@@ -66,6 +66,9 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
       );
     });
   };
+  // In the background, because it may show the person a message.
+  const forget = (approval: ComputerApproval) =>
+    approval.forget.pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid);
   const checkApproval = answering(ports.approval, (approved, asked) => ({
     type: "approval",
     approved,
@@ -90,9 +93,9 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
         const { app } = command.value;
         return yield* Effect.sync(() => ports.nameApp(app));
       }
-      if (command.value.type === "forgetApproval") return yield* ports.approval.forget;
+      if (command.value.type === "forgetApproval") return yield* forget(ports.approval);
       if (command.value.type === "checkApproval") return yield* checkApproval(command.value.ask);
-      if (command.value.type === "forgetSuperAgent") return yield* ports.superAgent.forget;
+      if (command.value.type === "forgetSuperAgent") return yield* forget(ports.superAgent);
       if (command.value.type === "checkSuperAgent") {
         return yield* checkSuperAgent(command.value.ask);
       }

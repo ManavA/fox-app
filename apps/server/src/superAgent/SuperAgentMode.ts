@@ -33,8 +33,8 @@ export interface SuperAgentModeShape {
 
 /**
  * Whether the person gave every agent full access without questions. It lies over the saved modes
- * and settings and changes none of them. Only the desktop app's encrypted approval turns it on, so
- * no agent can do it through a file, a tool or a request. Off wherever nothing provides it.
+ * and settings and changes none of them. Only the desktop app's encrypted approval turns it on: no
+ * setting, tool or request does. An agent's own program could still click that app's question. Off wherever nothing provides it.
  */
 export const SuperAgentMode = Context.Reference<SuperAgentModeShape>(
   "t3/superAgent/SuperAgentMode",

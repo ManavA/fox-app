@@ -55,10 +55,13 @@ const start = (
   folder: string,
   options: { click: boolean; keyring: string },
   name: "computer-control" | "super-agent" = "computer-control",
+  warnings: Array<string> = [],
 ) =>
-  ComputerApproval.make(name, Effect.succeed(options.click)).pipe(
-    Effect.provide(layer(folder, options)),
-  );
+  ComputerApproval.make(
+    name,
+    Effect.succeed(options.click),
+    Effect.sync(() => void warnings.push(name)),
+  ).pipe(Effect.provide(layer(folder, options)));
 
 it.effect("remembers a yes across starts until it is turned off", () =>
   inFolder((folder) =>
@@ -91,6 +94,26 @@ it.effect("does not take a yes to computer control as a yes to Super agent mode"
       expect(yield* superAgent.read).toBe(false);
       expect(yield* superAgent.ask).toBe(true);
       expect(yield* (yield* start(folder, yes, "super-agent")).read).toBe(true);
+    }),
+  ),
+);
+
+it.effect("tells the person when a kept yes could not be deleted, and stays off", () =>
+  inFolder((folder) =>
+    Effect.gen(function* () {
+      const yes = { click: true, keyring: "kwallet6" };
+      const warnings: Array<string> = [];
+      const approval = yield* start(folder, yes, "super-agent", warnings);
+      yield* approval.ask;
+      const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment.pipe(
+        Effect.provide(layer(folder, yes)),
+      );
+      const files = yield* FileSystem.FileSystem;
+      yield* files.chmod(stateDir, 0o500);
+      yield* approval.forget;
+      yield* files.chmod(stateDir, 0o700);
+      expect(warnings).toEqual(["super-agent"]);
+      expect(yield* approval.read).toBe(false);
     }),
   ),
 );

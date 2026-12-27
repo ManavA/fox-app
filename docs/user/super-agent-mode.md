@@ -8,7 +8,7 @@ One switch that gives every agent all permissions, in every thread and project. 
 2. Fox asks once, in a window of its own, and lists what agents can then do. Click **Turn on Super agent mode**.
 3. If your system has not yet allowed Fox to use other apps, press **Set up**. Only you can answer the system's questions.
 
-Only a click in that window turns it on: no agent, settings file, browser or phone can. It stays on after restarts and updates. On Linux without a system keyring, Fox forgets it when it closes.
+The settings file, Fox's tools for agents, a browser and a phone cannot turn it on. It stays on after restarts and updates. On Linux without a system keyring, Fox forgets it when it closes.
 
 ## What changes
 
@@ -25,7 +25,7 @@ Use the same switch, **Turn off** in the sidebar, or the switch on the computer'
 ## What stays
 
 - **Stop** and **Ctrl+Shift+Esc** work as before, and one thread controls the computer at a time.
-- Agents cannot use Fox's own windows. Otherwise they could give themselves permissions.
+- Agents cannot use Fox's own windows with Fox's tools. Otherwise they could give themselves permissions.
 - Your system still decides some steps by itself, such as Touch ID or a permission switch. The agent then tells you what to do.
 - Agents keep their own judgement. They can refuse something or ask you a question, and Fox does not answer questions for you.
 - Requests from another computer to link with this one, and requests for a saved secret, still ask you. Work that arrives over a link with less than Full access keeps the access you approved for that link.
@@ -34,7 +34,7 @@ Use the same switch, **Turn off** in the sidebar, or the switch on the computer'
 
 ## Passwords
 
-Fox does not keep text that agents type into apps: its history, logs and error messages show **[not recorded]** instead. Agents do not get to read password fields.
+Fox leaves text that agents type into apps out of its history and logs, also where the result of that step repeats it. They show **[not recorded]** instead. Fox's tools do not read password fields. If an agent looks at an ordinary field later, Fox keeps the text it finds there.
 
 The agents' own programs keep a history of their own, which Fox does not control. A password that an agent types is in it:
 
@@ -67,3 +67,9 @@ Fox gives each agent the widest access that agent offers. Fox does not change th
 | fx                                            | Full access, from version 0.0.14                  | In older versions, Fox approves what it asks                                                                                                                    |
 
 Every model can also decline a task by its own rules.
+
+## Known limits
+
+- An agent with Full access runs programs as you. Such a program can click Fox's own question, or put back a copy of your saved permission, which then counts at the next start.
+- **Turn off** does not stop programs that an agent started and detached from itself.
+- Typed text can stay in a result where an app shows it in another form, for example with other spacing or cut into short pieces.

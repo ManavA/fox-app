@@ -8,11 +8,13 @@ import type { ComputerApproval } from "./DesktopComputerHost.ts";
 
 /**
  * Agents can write any file of the user's, so the answer is kept encrypted with the system's key.
- * Where there is none, it lasts until Fox quits.
+ * Where there is none, it lasts until Fox quits. A copy of the file, put back later, still counts.
  */
 export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
   name: "computer-control" | "super-agent",
   confirm: Effect.Effect<boolean, E>,
+  /** Tells the person that the kept answer could not be deleted. */
+  warnStillKept: Effect.Effect<void>,
 ) {
   const granted = `${name}:approved`;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -33,7 +35,12 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
     return fileSystem
       .remove(file, { force: true })
       .pipe(
-        Effect.catch((error) => Effect.logWarning(`Could not remove the ${name} approval`, error)),
+        Effect.catch((error) =>
+          Effect.andThen(
+            Effect.logWarning(`Could not remove the ${name} approval`, error),
+            warnStillKept,
+          ),
+        ),
       );
   });
 
