@@ -77,6 +77,8 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
     readonly workspace: ReadonlyArray<string>;
     /** Outside the temporary folders, where dsh's sandbox lets any chat change files. */
     readonly launchDir: string;
+    /** Skills for this session on top of the ones dsh finds itself. */
+    readonly skillFolder?: string | undefined;
   },
 ) {
   if (!isDshConfig(settings)) return { spawn, confirm: Effect.void };
@@ -103,6 +105,20 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
             name: pluginPath,
             config: { mode: options.runtimeMode, ready, workspace: options.workspace },
           },
+          ...(options.skillFolder === undefined
+            ? []
+            : [
+                {
+                  id: "fox-skills",
+                  name: "@deepseek-ai/dsh-skill-filesystem",
+                  config: {
+                    providerName: "fox",
+                    includeDefaultRoots: false,
+                    customSkillDirs: [options.skillFolder],
+                    watch: false,
+                  },
+                },
+              ]),
         ],
       },
       ...(spawn.env?.[FOX_KEY_VARIABLE] === undefined

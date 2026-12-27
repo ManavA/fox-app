@@ -113,6 +113,32 @@ T3 Code signed in to through the MCP gateway. OpenCode 1.x gets
 them only when T3 Code starts the OpenCode server, not on one set by URL. Muse Code and Pi aren't
 supported yet.
 
+## Fox in your agents
+
+The desktop app gives every agent FoxDB, and gives Fox skills to the agents that can take them. Both
+are on for new users, and Fox never writes to an agent's own configuration. Change them in
+**Settings → Providers → Fox in your agents**. A change applies to new sessions.
+
+| Agent                         | FoxDB tools | Project note and matching code with your message | Fox skills                 |
+| ----------------------------- | ----------- | ------------------------------------------------ | -------------------------- |
+| Claude Code                   | Yes         | Yes                                              | Yes, as `/fox-dev:build`   |
+| Codex                         | Yes         | Yes                                              | Yes, as `$fox-dev:build`   |
+| DeepSeek Harness (dsh)        | Yes         | Yes                                              | Yes, as `/fox-dev-build`   |
+| OpenCode 1                    | Yes         | Matching code only                               | Yes, named `fox-dev-build` |
+| OpenCode 2                    | Yes         | Matching code only                               | No                         |
+| Other ACP agents              | Yes         | Matching code only                               | No                         |
+| Cursor, Copilot, Muse, others | Yes         | No                                               | No                         |
+
+- **Your own setup wins.** If an agent's configuration, or an MCP server you added in Fox, already runs
+  FoxDB, Fox adds none. The same goes for an agent with its own fox-dev.
+- **Other skill packs.** With superpowers, mattpocock-skills or agent-skills in an agent, Fox leaves
+  its skills out there. **Use Fox skills too** adds them anyway.
+- **When FoxDB does not answer,** agents start without it. The agent's line says so, and Fox tries
+  again a minute later. **Check** asks at once.
+- **Callers after a signature change.** FoxDB's instructions ask the agent to run `fox check`. Fox does not
+  run it by itself.
+- **Indexing.** Fox indexes a Git project at low priority when its first session starts.
+
 ## Skills
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's

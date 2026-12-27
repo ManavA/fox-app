@@ -7,6 +7,8 @@ import { claudeLocalSettingsDirectory } from "./Drivers/ClaudeHome.ts";
 import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
 
 import { readFoxConfigurationFile } from "./foxConfigurationFile.ts";
+import { skillPackName } from "./skillPacks.ts";
+
 const decodeConfig = Schema.decodeUnknownEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -63,6 +65,17 @@ export const readClaudeFoxConfiguration = Effect.fn("readClaudeFoxConfiguration"
         const current = entryAt(layer?.enabledPlugins, name);
         return typeof current === "boolean" || Array.isArray(current) ? current : previous;
       }, undefined);
+    const plugins = new Set(
+      settingsLayers.flatMap((layer) =>
+        layer?.enabledPlugins !== null && typeof layer?.enabledPlugins === "object"
+          ? Object.keys(layer.enabledPlugins)
+          : [],
+      ),
+    );
+    const skillPack = [...plugins]
+      .filter((name) => pluginSetting(name) !== false)
+      .map(skillPackName)
+      .find((name) => name !== undefined);
     const foxdbPlugin = pluginSetting("foxdb@foxdb");
     const foxDevPlugin = pluginSetting("fox-dev@fox-dev");
     // The agent server list leaves out .mcp.json.
@@ -75,6 +88,7 @@ export const readClaudeFoxConfiguration = Effect.fn("readClaudeFoxConfiguration"
       foxdbDisabled: projectFoxdbDisabled || (!directFoxdb && foxdbPlugin === false),
       foxDev: foxDevPlugin !== undefined,
       foxDevDisabled: foxDevPlugin === false,
+      skillPack,
     };
   },
 );

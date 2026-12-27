@@ -1,6 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -16,7 +15,6 @@ import {
   projectId,
   statusJson,
 } from "../project/FoxWorkspace.testkit.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
 import * as Fox from "./Fox.ts";
 
 const coverage = { complete: true, notes: [] };
@@ -155,12 +153,10 @@ const withFox = <A, E>(
   workspace: string,
   run: ProcessRunner.ProcessRunner["Service"]["run"],
   use: (fox: Fox.Fox["Service"]) => Effect.Effect<A, E>,
-  settings: Partial<ServerSettings> = {},
 ) =>
   Effect.flatMap(Fox.Fox, use).pipe(
     Effect.provide(
       Fox.layer.pipe(
-        Layer.provide(ServerSettingsService.layerTest(settings)),
         Layer.provide(layerFoxWorkspace(workspace, run)),
         Layer.provide(NodeServices.layer),
       ),
@@ -332,31 +328,4 @@ it.effect("stops the process when the last request for it is cancelled", () =>
       }),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect("adds foxdb to T3's servers once and leaves an entry that runs fox alone", () =>
-  Effect.gen(function* () {
-    const noProcess = () => Effect.die("unexpected Fox subprocess");
-    yield* withFox("/unused", noProcess, (fox) =>
-      Effect.gen(function* () {
-        expect(yield* fox.addToAgents).toEqual({ added: true, name: "foxdb", enabled: true });
-        expect(yield* fox.addToAgents).toEqual({ added: false, name: "foxdb", enabled: true });
-      }),
-    );
-    const server = (command: string) => ({
-      enabled: false,
-      transport: { type: "stdio" as const, command, args: ["mcp"], env: [] },
-    });
-    expect(
-      yield* withFox("/unused", noProcess, (fox) => fox.addToAgents, {
-        mcpServers: { code: server("/opt/fox") },
-      }),
-    ).toEqual({ added: false, name: "code", enabled: false });
-    // Another program under the name stays.
-    expect(
-      yield* withFox("/unused", noProcess, (fox) => Effect.flip(fox.addToAgents), {
-        mcpServers: { foxdb: server("/opt/other") },
-      }),
-    ).toMatchObject({ reason: "failed" });
-  }),
 );

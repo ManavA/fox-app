@@ -42,7 +42,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.foxRadar]: "fox",
   [WS_METHODS.foxMap]: "fox",
   [WS_METHODS.foxWhy]: "fox",
-  [WS_METHODS.foxAddToAgents]: "fox",
+  [WS_METHODS.foxAgents]: "fox",
   [WS_METHODS.projectsMutate]: "orchestration",
   [WS_METHODS.serverProbe]: "server",
   [WS_METHODS.serverGetConfig]: "server",

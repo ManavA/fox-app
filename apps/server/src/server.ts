@@ -152,6 +152,7 @@ import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as Foxdb from "./project/Foxdb.ts";
 import * as Fox from "./fox/Fox.ts";
+import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -639,6 +640,13 @@ const layerComputerControl = ComputerControl.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
+const layerFoxAgents = FoxAgents.layer.pipe(
+  // Its own copy, without the icons: a new session must not wait for downloads.
+  Layer.provide(Layer.fresh(AgentMcpServers.layer)),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(layerServerSettings),
+);
+
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
@@ -947,7 +955,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerComputerControl),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerComputerControl, layerFoxAgents),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

@@ -874,11 +874,18 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
-    id: "claude-fox-dev",
-    title: msg("Fox Dev skills for Claude"),
+    id: "fox-db-agents",
+    title: msg("fox-db for every agent"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    searchTerms: [msg("fox-dev Claude Code bundled plugin workflow skills")],
+    searchTerms: [msg("fox foxdb mcp server code index memory Claude Codex dsh OpenCode")],
+  },
+  {
+    id: "fox-skills",
+    title: msg("Fox skills"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("fox-dev plugin workflow skills superpowers Claude Codex dsh OpenCode")],
   },
 
   {

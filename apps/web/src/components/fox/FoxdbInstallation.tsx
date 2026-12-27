@@ -88,9 +88,11 @@ export function FoxdbInstallText({ bundled }: { readonly bundled: boolean }) {
 export function FoxdbUpdateNotice({
   environmentId,
   className,
+  offerTerminal = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly className?: string;
+  readonly offerTerminal?: boolean;
 }) {
   const m = useMessages();
   const { selection, refresh } = useFoxdbSelection(environmentId);
@@ -101,6 +103,7 @@ export function FoxdbUpdateNotice({
       selection={selection}
       canUpdate={canUpdate}
       className={className}
+      offerTerminal={offerTerminal}
       onUpdate={async () => {
         const result = await update({ environmentId, input: {} });
         if (result._tag === "Success") {
@@ -121,57 +124,77 @@ export function FoxdbUpdateCard({
   canUpdate,
   onUpdate,
   className,
+  offerTerminal = false,
 }: {
   readonly selection: FoxdbSelection | null;
   readonly canUpdate: boolean;
   /** Null when the update was interrupted. */
   readonly onUpdate: () => Promise<FoxdbUpdateOutcome | null>;
   readonly className?: string | undefined;
+  /** Offers the fox command for a terminal where only Fox itself has it. */
+  readonly offerTerminal?: boolean;
 }) {
   const gt = useGT();
   const [updating, setUpdating] = useState(false);
   const [outcome, setOutcome] = useState<FoxdbUpdateOutcome | null>(null);
+  const [installed, setInstalled] = useState(false);
   const run = async () => {
     setUpdating(true);
     setOutcome(null);
+    setInstalled(forTerminal);
     setOutcome(await onUpdate());
     setUpdating(false);
   };
 
   const outdated = selection?.outdated ?? null;
+  const forTerminal = offerTerminal && selection?.source === "bundled" && outdated === null;
   if (outcome !== null && "backup" in outcome) {
-    return (
+    return installed ? (
+      <p role="status" className={className}>
+        {gt`Installed. Run ${{ command: "~/.foxdb/bin/fox" }} in a terminal, or add that folder to your PATH.`}
+      </p>
+    ) : (
       <p role="status" className={className}>
         {gt`Updated. The old files are in ${{ folder: outcome.backup }}. Agents that already run change over in their next session.`}
       </p>
     );
   }
   const otherBuild = selection?.otherBuild === true;
-  if (selection === null || (outdated === null && !otherBuild)) return null;
+  if (selection === null || (outdated === null && !otherBuild && !forTerminal)) return null;
   const versions = { bundled: selection.version ?? "", installed: outdated ?? "" };
   return (
     <div className={className}>
       <div className="flex flex-col items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
         <p>
-          {otherBuild
-            ? gt`Fox brings another build of foxdb ${{ bundled: versions.bundled }}. It keeps the installed one, because you may have put that there yourself.`
-            : selection.store === "separate"
-              ? gt`Fox runs its own foxdb ${{ bundled: versions.bundled }} with a separate store. Your other tools use foxdb ${{ installed: versions.installed }}, and the new version would change the store they share. Their notes and indexes do not show here until you update.`
-              : gt`Fox runs its own foxdb ${{ bundled: versions.bundled }}. Your other tools use foxdb ${{ installed: versions.installed }}.`}
+          {forTerminal
+            ? gt`fox-db runs inside Fox and needs no install. Install it only to use the fox command in your own terminal or in agents outside Fox.`
+            : otherBuild
+              ? gt`Fox brings another build of foxdb ${{ bundled: versions.bundled }}. It keeps the installed one, because you may have put that there yourself.`
+              : selection.store === "separate"
+                ? gt`Fox runs its own foxdb ${{ bundled: versions.bundled }} with a separate store. Your other tools use foxdb ${{ installed: versions.installed }}, and the new version would change the store they share. Their notes and indexes do not show here until you update.`
+                : gt`Fox runs its own foxdb ${{ bundled: versions.bundled }}. Your other tools use foxdb ${{ installed: versions.installed }}.`}
         </p>
         {canUpdate ? (
           <Button size="sm" variant="outline" disabled={updating} onClick={() => void run()}>
-            {otherBuild ? gt`Use the build from Fox` : gt`Update foxdb for your other tools`}
+            {forTerminal
+              ? gt`Install the fox command`
+              : otherBuild
+                ? gt`Use the build from Fox`
+                : gt`Update foxdb for your other tools`}
           </Button>
         ) : (
           <p>{gt`This device may not update foxdb on that computer.`}</p>
         )}
         <p>
-          {otherBuild
-            ? gt`This keeps a backup of the old program files. The build from Fox may upgrade the store, which cannot be undone.`
-            : selection.store === "separate"
-              ? gt`This keeps a backup of the old program files. Notes saved in Fox until now stay in the separate store.`
-              : gt`This keeps a backup of the old program files.`}
+          {forTerminal
+            ? selection.store === "separate"
+              ? gt`Notes saved in Fox until now stay in the separate store.`
+              : null
+            : otherBuild
+              ? gt`This keeps a backup of the old program files. The build from Fox may upgrade the store, which cannot be undone.`
+              : selection.store === "separate"
+                ? gt`This keeps a backup of the old program files. Notes saved in Fox until now stay in the separate store.`
+                : gt`This keeps a backup of the old program files.`}
         </p>
         {outcome !== null && "error" in outcome ? (
           <p role="alert" className="text-destructive-foreground">

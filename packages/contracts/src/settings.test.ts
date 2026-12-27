@@ -42,7 +42,7 @@ const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 it("leaves the bundled Claude skill pack off until enabled and preserves explicit settings", () => {
-  expect(decodeServerSettings({}).claudeFoxDevEnabled).toBe(false);
+  expect(decodeServerSettings({}).claudeFoxDevEnabled).toBe(true);
   const enabled = decodeServerSettings({ claudeFoxDevEnabled: true });
   expect(decodeServerSettings(encodeServerSettings(enabled)).claudeFoxDevEnabled).toBe(true);
   const disabled = decodeServerSettings({ claudeFoxDevEnabled: false });

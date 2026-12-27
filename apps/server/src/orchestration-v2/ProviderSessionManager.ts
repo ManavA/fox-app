@@ -85,6 +85,7 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
+import * as FoxAgents from "../fox/FoxAgents.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -873,6 +874,31 @@ export const layerWithOptions = (
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
       const commandRelay = yield* Effect.serviceOption(CommandRelay.CommandRelay);
       const computerControl = yield* Effect.serviceOption(ComputerControl.ComputerControl);
+      const foxAgents = yield* Effect.serviceOption(FoxAgents.FoxAgents);
+      const foxForThread = Effect.fn("ProviderSessionManagerV2.foxForThread")(function* (
+        { projectId, worktreePath }: OrchestrationV2AppThread,
+        instanceId: ProviderInstanceId,
+      ) {
+        if (Option.isNone(foxAgents)) return undefined;
+        const project =
+          worktreePath === null && Option.isSome(projectService)
+            ? yield* projectService.value
+                .getById(projectId)
+                .pipe(Effect.orElseSucceed(() => Option.none()))
+            : Option.none();
+        const cwd = worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot ?? null;
+        return yield* foxAgents.value.forSession({ instanceId, projectId, cwd });
+      });
+      const withFox = (tools: McpProviderSessionTools, fox: FoxAgents.FoxForSession | undefined) =>
+        fox?.server === undefined
+          ? tools
+          : agentTools(
+              [...tools.servers, fox.server].toSorted((left, right) =>
+                left.name.localeCompare(right.name),
+              ),
+              tools.disabledSkills,
+              tools.disabledAgentMcpServers,
+            );
       const mcpGatewayEnabled =
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
@@ -903,13 +929,19 @@ export const layerWithOptions = (
               Effect.orElseSucceed(() => undefined),
             );
             if (!mcpGatewayEnabled || settings === undefined) return session;
-            const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
+            const fox = yield* foxForThread(thread, session.providerInstanceId);
+            const configured = withFox(
+              resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+              fox,
+            );
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
             if (configured.fingerprint === fingerprint) return session;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const updated = {
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
+              foxSkills: fox?.skills,
+              foxdb: fox?.server !== undefined,
               ...gatewayHooks(threadId, configured.fingerprint),
               tools: yield* routeThroughGateway(session, tools),
             };
@@ -951,8 +983,15 @@ export const layerWithOptions = (
               mcpProject,
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
-              tools: configured,
+              tools: listed,
             } = yield* agentAccessSettings(threadId);
+            const thread = yield* projectionStore
+              .getThread(threadId)
+              .pipe(Effect.orElseSucceed(() => undefined));
+            const fox =
+              thread === undefined ? undefined : yield* foxForThread(thread, providerInstanceId);
+            const configured = withFox(listed, fox);
+            const foxParts = { foxSkills: fox?.skills, foxdb: fox?.server !== undefined };
             const routedFingerprint = mcpGatewayEnabled ? configured.fingerprint : undefined;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
@@ -971,10 +1010,7 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
-            const subagent = yield* projectionStore.getThread(threadId).pipe(
-              Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-              Effect.orElseSucceed(() => false),
-            );
+            const subagent = thread?.lineage.relationshipToParent === "subagent";
             const controlsComputer = yield* foxControlsComputer(providerInstanceId);
             const canControlComputer =
               Option.isSome(computerControl) && (yield* computerControl.value.supported);
@@ -1015,6 +1051,7 @@ export const layerWithOptions = (
                     controlsComputer,
                     canControlComputer,
                     mcpProject,
+                    ...foxParts,
                     ...gatewayHooks(threadId, routedFingerprint),
                     tools: yield* routeThroughGateway(existing, tools),
                   });
@@ -1052,6 +1089,7 @@ export const layerWithOptions = (
               canControlComputer,
               subagent,
               mcpProject,
+              ...foxParts,
               ...gatewayHooks(threadId, routedFingerprint),
               tools: yield* routeThroughGateway(credential.config, tools),
               hasPendingWake: Effect.gen(function* () {

@@ -167,7 +167,8 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
       (options.managedSettings && hasPolicy(options.managedSettings)) ||
       options.strictMcpConfig ||
       options.settingSources !== undefined ||
-      options.plugins?.length ||
+      // Fox's own plugin holds only skills.
+      options.plugins?.some(({ path }) => path !== session.foxSkills?.plugin) ||
       // Launch flags arrive separately from the SDK options, including valueless flags.
       [
         "strict-mcp-config",

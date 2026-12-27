@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 const FoxReference = Schema.String.check(Schema.isPattern(/^h:[0-9a-f]+$/));
 // A leading dash would read as a flag, and a bare c: or s: handle can name another project's code.
@@ -305,10 +306,16 @@ export const FoxWhyResult = Schema.Struct({
 });
 export type FoxWhyResult = typeof FoxWhyResult.Type;
 
-export const FoxAddToAgentsResult = Schema.Struct({
-  /** False when a server in T3's list already ran fox; that entry is left as it was. */
-  added: Schema.Boolean,
-  name: Schema.String,
-  enabled: Schema.Boolean,
+/** What one agent gets from Fox in its next session, and why. */
+export const FoxAgent = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  /**
+   * `fox`: Fox supplies fox-db. `settings`: a server in Fox's own list runs it. `own`: the agent's
+   * configuration has it. `broken`: it did not answer, so the agent runs without it.
+   */
+  foxdb: Schema.Literals(["fox", "settings", "own", "off", "missing", "broken"]),
+  /** `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out. */
+  skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported"]),
+  skillPack: Schema.optionalKey(Schema.String),
 });
-export type FoxAddToAgentsResult = typeof FoxAddToAgentsResult.Type;
+export type FoxAgent = typeof FoxAgent.Type;

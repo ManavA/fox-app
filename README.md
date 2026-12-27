@@ -6,8 +6,9 @@ Fox is a desktop and web app for coding agents. It runs agents on your project h
   - **Ready** gives a verdict for the branch: Ready, Blocked or Not proven. It lists callers the change missed, conflicts with work in other checkouts and the thread behind them, the tests that reach the change, and notes that went stale. **Ask the agent** puts the list into the composer for you to send. **Run them** runs only the tests that reach the change, in the thread's terminal. The verdict does not cover reviews or CI.
   - **Code** finds callers proven by the index, traces the impact of changing a symbol, and shows the commits, sessions and notes behind it. It marks guesses and links to files and lines.
   - **Memory** shows the project's read-only memory feed and handoff board. Project settings open the same view.
-- **Bundled fox-dev skills.** Enable the Fox Dev skills for Claude Code in provider settings. Existing Claude-native plugin settings take precedence.
-- **FoxDB for every agent.** Select **Add foxdb to every agent** in the FoxDB section of the project settings, or keep an existing FoxDB configuration in the agent itself. The app does not register FoxDB on its own.
+- **FoxDB for every agent.** The desktop app brings FoxDB and gives it to each agent session, with nothing to install and without changing the agent's own files. A project is indexed in the background the first time you chat in it. An agent that already has FoxDB keeps its own.
+- **Fox skills.** Claude Code, Codex, DeepSeek Harness (dsh) and OpenCode 1 get the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills. If an agent already uses another skill pack, such as superpowers, Fox leaves its own out until you choose.
+- **What each agent gets.** **Settings → Providers → Fox in your agents** has a switch for each and a line per agent with the reason when something is off. See [Fox in your agents](./docs/user/tools.md#fox-in-your-agents).
 
 **Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
 
@@ -28,7 +29,7 @@ sudo apt install ./Fox-*.deb
 
 Fox does not update itself yet. To get a newer version, install a newer package the same way.
 
-The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it. On a computer without FoxDB, the first start puts it in `~/.foxdb`, where your other tools can use it too. A later Fox replaces the copy that Fox put there and keeps the last two sets of old files in `~/.foxdb/backup`. A FoxDB you installed yourself stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it and runs it from inside the app. On a computer without FoxDB, its index and notes are in Fox's own data folder and nothing is written to `~/.foxdb`. To use the `fox` command in your own terminal, choose **Install the fox command** in the FoxDB section of the project settings. Fox updates a copy that it installed and keeps the last two sets of old files in `~/.foxdb/backup`. A FoxDB you installed yourself stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
 For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
 
@@ -67,7 +68,7 @@ The [development runbook](./docs/operations/00_development.md) covers dev server
 | Project                                      | What it provides                                                                |
 | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | [fox-db](https://github.com/ManavA/fox-db)   | The code index, callers and impact queries, shared memory, and handoff storage. |
-| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles the Claude Code plugin.          |
+| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles them for the agents it runs.     |
 
 ## Attribution and license
 

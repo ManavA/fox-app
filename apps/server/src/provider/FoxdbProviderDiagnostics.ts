@@ -2,24 +2,12 @@ import type { AgentMcpServer } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { ClaudeSettings, CodexSettings, type ServerSettings } from "@t3tools/contracts/settings";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
-import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 
-import { resolveClaudeHomePath } from "./Drivers/ClaudeHome.ts";
-import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
-import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
-import { readClaudeFoxConfiguration } from "./claudeFoxConfiguration.ts";
-import { readCodexFoxConfiguration } from "./codexFoxConfiguration.ts";
-
-const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
-const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
+import { readClaudeNativeFox, readCodexNativeFox } from "./nativeFox.ts";
 
 export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(function* ({
   settings,
@@ -36,7 +24,6 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
   hasFox: boolean;
   agentServers: ReadonlyArray<AgentMcpServer>;
 }) {
-  const hostEnvironment = yield* HostProcess.Environment;
   const activeInstance =
     thread === null ? undefined : settings.providerInstances[thread.modelSelection.instanceId];
   const claude =
@@ -47,52 +34,10 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
     activeInstance?.driver === "codex"
       ? activeInstance
       : settings.providerInstances[ProviderInstanceId.make("codex")];
-  const claudeSettings = yield* decodeClaudeSettings(claude?.config ?? {});
-  const codexSettings = yield* decodeCodexSettings(codex?.config ?? {});
-  const claudeEnv = yield* mergeProviderInstanceEnvironment(claude?.environment, hostEnvironment);
-  const codexEnv = yield* mergeProviderInstanceEnvironment(codex?.environment, hostEnvironment);
-  const claudeHome =
-    claudeSettings.homePath.trim() || claudeEnv.CLAUDE_CONFIG_DIR?.trim()
-      ? yield* resolveClaudeHomePath(claudeSettings, claudeEnv)
-      : undefined;
-  const codexHome = yield* resolveCodexHomeLayout(
-    !codexSettings.homePath && codexEnv.CODEX_HOME?.trim()
-      ? { ...codexSettings, homePath: codexEnv.CODEX_HOME }
-      : codexSettings,
-  );
-  const flags = parseCliArgs(codexSettings.launchArgs);
-  const shortProfileIndex = flags.positionals.indexOf("-p");
-  const profile =
-    flags.flags.profile ??
-    (shortProfileIndex >= 0 ? flags.positionals[shortProfileIndex + 1] : undefined);
-  const home = yield* HostProcess.HomeDirectory;
-  const path = yield* Path.Path;
-  // The list shows home as ~.
-  const shown = (file: string) =>
-    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
-  const foxSources = (file: string) =>
-    agentServers
-      .filter(({ name }) => name === "foxdb")
-      .flatMap(({ sources }) => sources)
-      .filter(
-        (source) =>
-          source.file === shown(file) &&
-          (source.project === undefined || source.project === shown(cwd)),
-      );
-  const claudeSources = foxSources(yield* claudeAccountConfigPath(claudeHome));
-  const codexSources = foxSources(path.join(codexHome.sharedHomePath, "config.toml"));
   const { claudeNative, codexNative } = yield* Effect.all(
     {
-      claudeNative: readClaudeFoxConfiguration({
-        configDir: claudeHome,
-        cwd,
-        listed: claudeSources.length > 0,
-      }),
-      codexNative: readCodexFoxConfiguration({
-        homeDirectory: codexHome.sharedHomePath,
-        listed: codexSources[0] && codexSources[0].disabled !== true,
-        ...(profile === undefined ? {} : { profile }),
-      }),
+      claudeNative: readClaudeNativeFox({ instance: claude, cwd, agentServers }),
+      codexNative: readCodexNativeFox({ instance: codex, cwd, agentServers }),
     },
     { concurrency: "unbounded" },
   );
@@ -109,8 +54,10 @@ export const diagnoseFoxProviders = Effect.fn("Foxdb.diagnoseProviders")(functio
     }
     // The app's switch does not reach the agent's own copy.
     if (agentLoadsFoxdb) return "configured" as const;
-    if (appSwitch === false || agentSwitchedOff) return "disabled" as const;
-    return hasFox ? ("unconfigured" as const) : ("unavailable" as const);
+    if (appSwitch === false || agentSwitchedOff || !settings.foxdbForAgents) {
+      return "disabled" as const;
+    }
+    return hasFox ? ("automatic" as const) : ("unavailable" as const);
   };
   return {
     claudeMcp: mcpState(claudeNative),
