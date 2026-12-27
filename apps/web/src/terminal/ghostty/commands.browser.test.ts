@@ -40,6 +40,14 @@ describe("terminal commands", () => {
     ]);
   });
 
+  it("starts a command at a prompt that was drawn before its mark, without a new line", async () => {
+    using core = await createCore();
+    core.write("\x1b7stand-in \x1b]133;P;k=i\x07\x1b8\x1b[J$ ls\r\n\x1b]133;C\x07one\r\n");
+    core.write(`\x1b]133;D;0\x07${PROMPT}`);
+    expect(core.commands.marks(0, ROWS)).toEqual([{ row: 0, status: "succeeded" }]);
+    expect(outputAt(core, 0)).toBe("one");
+  });
+
   it("returns one command's output, without its prompt or the next one", async () => {
     using core = await createCore();
     core.write(run("ls", "one\r\ntwo\r\n") + run("printf x", "no newline") + run("true", ""));

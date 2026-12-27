@@ -21,6 +21,7 @@ const runShell = Effect.fn("runShell")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "shell-integration-" });
   for (const [name, text] of Object.entries(input.startup)) {
+    yield* fs.makeDirectory(`${home}/${name}`.replace(/\/[^/]*$/, ""), { recursive: true });
     yield* fs.writeFileString(`${home}/${name}`, text);
   }
   const directory = `${home}/integration`;
@@ -107,6 +108,109 @@ it.live("bash that already marks its prompt is left alone", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+// Works the way bash-preexec does: it installs itself at the first prompt by rewriting the first
+// PROMPT_COMMAND, and its DEBUG trap fires for the first command after the prompt commands.
+const PREEXEC = [
+  String.raw`__bp_install_string=$'trap - DEBUG\n__bp_install'`,
+  "__bp_interactive_mode() { __bp_preexec_interactive_mode=on; }",
+  "__bp_debug() {",
+  "  [[ $__bp_preexec_interactive_mode ]] || return",
+  "  __bp_preexec_interactive_mode=",
+  String.raw`  [[ $'\n'$PROMPT_COMMAND$'\n' == *$'\n'"$BASH_COMMAND"$'\n'* ]] && return`,
+  "  local text=$(HISTTIMEFORMAT= builtin history 1)",
+  '  preexec "${text#*[0-9]  }"',
+  "}",
+  "__bp_precmd_invoke_cmd() { __bp_last_ret_value=$?; precmd; }",
+  "__bp_install() {",
+  "  [[ $PROMPT_COMMAND == *__bp_precmd_invoke_cmd* ]] && return",
+  "  trap __bp_debug DEBUG",
+  '  PROMPT_COMMAND=${PROMPT_COMMAND//"$__bp_install_string"}',
+  String.raw`  PROMPT_COMMAND=$'__bp_precmd_invoke_cmd\n'$PROMPT_COMMAND$'\n__bp_interactive_mode'`,
+  "  __bp_precmd_invoke_cmd",
+  "  __bp_interactive_mode",
+  "}",
+  String.raw`PROMPT_COMMAND=${"$"}{PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}$__bp_install_string`,
+].join("\n");
+
+it.live.each([
+  { name: "alone", before: "" },
+  { name: "after another prompt command", before: "PROMPT_COMMAND='SEEN=$?'" },
+])("bash keeps bash-preexec working, $name", ({ before }) =>
+  Effect.gen(function* () {
+    const output = yield* runShell({
+      shell: "/bin/bash",
+      startup: {
+        ".bashrc": `${before}\n${PREEXEC}
+precmd() { :; }
+preexec() { echo "[pre:$1]"; }
+PS1='READY> '`,
+      },
+      lines: ["echo one", "sh -c 'exit 3'", "echo two"],
+    });
+    assert.deepEqual(
+      [...output.matchAll(/\[pre:([^\]]*)\]/g)].map((match) => match[1]),
+      ["echo one", "sh -c 'exit 3'", "echo two"],
+    );
+    assert.deepEqual(ends(output), [0, 3, 0]);
+    assert.deepEqual(commands(output).slice(1), ["sh -c 'exit 3'", "echo two"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("bash runs every element of a PROMPT_COMMAND list between the marks", () =>
+  Effect.gen(function* () {
+    const output = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": "PROMPT_COMMAND=('SEEN=$?' 'PS1=\"READY> \"')" },
+      lines: ["(exit 4)", "echo code=$SEEN"],
+    });
+    assert.include(output, "\x07code=4");
+    assert.deepEqual(ends(output), [4, 0]);
+    assert.include(output, "READY> \x1b]133;B\x07");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live.each([
+  "__iterm2_prompt_command",
+  "__ghostty_precmd",
+  "_ksi_prompt_command",
+  "__vsc_prompt_cmd",
+  "__wezterm_semantic_precmd",
+])("bash is left alone when %s is there", (name) =>
+  Effect.gen(function* () {
+    const output = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": `${name}() { :; }; PS1='READY> '` },
+      lines: ["true"],
+    });
+    assert.deepEqual(commands(output), []);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("fish takes out its own data folder and keeps what startup files added", ({ skip }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const shell = "/usr/bin/fish";
+    if (!(yield* fs.exists(shell))) return skip("fish is not installed");
+    const run = (env: Record<string, string>) =>
+      runShell({
+        shell,
+        args: ["-C", "function fish_prompt; echo -n 'READY> '; end; set -g fish_greeting"],
+        env: { fish_features: "no-query-term", ...env },
+        // The same file name as one of the person's own must not hide ours.
+        startup: { ".config/fish/conf.d/fox.fish": "set -gx XDG_DATA_DIRS $XDG_DATA_DIRS:/mine" },
+        lines: ["env | string match -r '^(?:XDG_DATA_DIRS|FOX_).*'"],
+      }).pipe(
+        Effect.map((output) => (output.match(/(?:XDG_DATA_DIRS|FOX_\w+)=\S*/g) ?? []).join(" ")),
+      );
+    const given = yield* run({ XDG_DATA_DIRS: "/a:/b" });
+    assert.include(given, "/a:/b:/mine");
+    assert.notInclude(given, "integration/");
+    const defaults = yield* run({});
+    assert.include(defaults, "/usr/local/share:/usr/share:/mine");
+    assert.notInclude(defaults, "FOX_");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.live("zsh reports each command and gets its ZDOTDIR back", ({ skip }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -131,9 +235,10 @@ it("starts other shells as given", () => {
 it("hands fish the data folders it had", () => {
   assert.deepEqual(
     withShellIntegration({ shell: "fish" }, "/state", { XDG_DATA_DIRS: "/a:/b" }).env,
-    { XDG_DATA_DIRS: "/state/share:/a:/b", FOX_USER_XDG_DATA_DIRS: "/a:/b" },
+    { XDG_DATA_DIRS: "/state/fish:/a:/b" },
   );
   assert.deepEqual(withShellIntegration({ shell: "fish" }, "/state", {}).env, {
-    XDG_DATA_DIRS: "/state/share:/usr/local/share:/usr/share",
+    XDG_DATA_DIRS: "/state/fish:/usr/local/share:/usr/share",
+    FOX_DEFAULT_XDG_DATA_DIRS: "1",
   });
 });

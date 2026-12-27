@@ -14,6 +14,9 @@ import type { ShellCandidate } from "./Manager.ts";
 // which does not come while a scrollback replay is being fitted.
 const PROMPT_START = "133;A;redraw=0";
 
+// What fish and other programs use when XDG_DATA_DIRS is not set.
+const DEFAULT_DATA_DIRS = "/usr/local/share:/usr/share";
+
 // Shell text with \e and $name as written; \${name} is the shell's, ${name} is ours.
 const script = (text: TemplateStringsArray, ...values: ReadonlyArray<string>) =>
   String.raw(text, ...values).replaceAll("\\${", "${");
@@ -43,7 +46,8 @@ _fox_precmd() {
   if (( _fox_state == 0 )); then
     # The rc files have run by now. A shell that already reports its commands is left to it.
     if (( \${+functions[iterm2_precmd]} + \${+functions[_ghostty_precmd]} +
-          \${+functions[_ksi_precmd]} + \${+functions[__vsc_precmd]} )) ||
+          \${+functions[_ksi_precmd]} + \${+functions[__vsc_precmd]} +
+          \${+functions[__wezterm_semantic_precmd]} )) ||
        [[ $PS1 == *']133;'* || $POWERLEVEL9K_TERM_SHELL_INTEGRATION == true ]]; then
       precmd_functions=(\${precmd_functions:#_fox_precmd})
       preexec_functions=(\${preexec_functions:#_fox_preexec})
@@ -54,8 +58,13 @@ _fox_precmd() {
   elif (( _fox_state == 2 )); then
     print -n "\e]133;D;$code\a" >$TTY
   fi
-  # Also starts a fresh line, so zsh does not draw the prompt over output with no final newline.
-  print -n '\e]${PROMPT_START}\a' >$TTY
+  if (( \${+__p9k_instant_prompt_active} )); then
+    # powerlevel10k shows a stand-in prompt and is about to draw over it. A new line would move it.
+    print -n '\e]133;P;k=i\a' >$TTY
+  else
+    # Also starts a fresh line, so zsh does not draw the prompt over output with no final newline.
+    print -n '\e]${PROMPT_START}\a' >$TTY
+  fi
   _fox_state=1
   if [[ $PS1 != *']133;'* ]]; then
     # A lone % at the end would swallow the mark that follows it.
@@ -94,12 +103,17 @@ fi
 shopt -q promptvars || return 0
 # A shell that already reports its commands is left to it.
 [[ $PS0$PS1 != *']133;'* ]] || return 0
-! declare -F iterm2_preexec __ghostty_precmd _ksi_prompt_command __vsc_prompt_cmd >/dev/null || return 0
+for __fox_none in __iterm2_prompt_command __ghostty_precmd _ksi_prompt_command __vsc_prompt_cmd \
+  __wezterm_semantic_precmd; do
+  ! declare -F "$__fox_none" >/dev/null || return 0
+done
 
 __fox_none= __fox_ran=0 __fox_code=0 __fox_history=
 
 __fox_before() {
   __fox_code=$?
+  # Older bash-preexec runs first and does not hand the exit code on.
+  [[ $PROMPT_COMMAND != __bp_precmd_invoke_cmd* ]] || __fox_code=$__bp_last_ret_value
   ((__fox_ran)) && builtin printf '\e]133;D;%s\a' "$__fox_code"
   __fox_ran=0
   return "$__fox_code"
@@ -111,6 +125,9 @@ __fox_after() {
   fi
   local number='\!'
   __fox_history=\${number@P}
+  # bash-preexec takes the next command for the typed one once this has run, and the first time it
+  # is set up before this runs. It must see the typed command and not this function.
+  if declare -F __bp_interactive_mode >/dev/null; then __bp_interactive_mode force; fi
 }
 
 # Prints the command that is about to run, unless history left it out.
@@ -135,27 +152,49 @@ __fox_command() {
 }
 
 PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command \!)\a'
-if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)); then
-  PROMPT_COMMAND=(__fox_before "\${PROMPT_COMMAND[@]}" __fox_after)
+# bash-preexec rewrites the first element at the first prompt and puts its own hooks around what it
+# finds there, so ours go inside the elements that exist and add none.
+if ((\${#PROMPT_COMMAND[@]} > 1)); then
+  __fox_none=("\${!PROMPT_COMMAND[@]}")
+  PROMPT_COMMAND[__fox_none[0]]=$'__fox_before\n'\${PROMPT_COMMAND[__fox_none[0]]}
+  PROMPT_COMMAND[__fox_none[-1]]+=$'\n__fox_after'
+  unset __fox_none
 else
-  PROMPT_COMMAND=$'__fox_before\n'$PROMPT_COMMAND$'\n__fox_after'
-  # A nested bash has none of these functions.
-  export -n PROMPT_COMMAND
+  PROMPT_COMMAND=$'__fox_before\n'"\${PROMPT_COMMAND[*]}"$'\n__fox_after'
 fi
+__fox_none=
+# A nested bash has none of these functions.
+export -n PROMPT_COMMAND
 `;
 
-const FISH = script`# Found by fish through XDG_DATA_DIRS. Give it back before any program sees it.
-if set -q FOX_USER_XDG_DATA_DIRS
-    set -gx XDG_DATA_DIRS $FOX_USER_XDG_DATA_DIRS
-    set -e FOX_USER_XDG_DATA_DIRS
-else
-    set -e XDG_DATA_DIRS
+const FISH = script`# Found by fish through XDG_DATA_DIRS. Take only our own folder out again: the person's conf.d files
+# have run by now and may have changed the others.
+set -l own (string replace -r '/fish/vendor_conf\.d$' '' -- (status dirname))
+set -l rest
+for folder in (string split ':' -- $XDG_DATA_DIRS)
+    test "$folder" = "$own"; or set -a rest $folder
 end
+if set -q FOX_DEFAULT_XDG_DATA_DIRS; and test "$rest" = '${DEFAULT_DATA_DIRS.replace(":", " ")}'
+    set -e XDG_DATA_DIRS
+else
+    set -gx XDG_DATA_DIRS (string join ':' -- $rest)
+end
+set -e FOX_DEFAULT_XDG_DATA_DIRS
 
 # fish 4 reports its commands by itself.
 status is-interactive; and string match -qr '^[0-3]\.' -- $version; or exit
 
 function __fox_prompt --on-event fish_prompt
+    # config.fish has run by the first prompt. A shell that already reports its commands is left to it.
+    if not set -q __fox_ready
+        set -g __fox_ready
+        for name in iterm2_prompt_mark __ghostty_mark_prompt_start __ksi_mark_prompt_start __vsc_cmd_executed
+            if functions -q $name
+                functions -e __fox_preexec __fox_postexec __fox_prompt
+                return
+            end
+        end
+    end
     printf '\e]${PROMPT_START}\a'
 end
 function __fox_preexec --on-event fish_preexec
@@ -170,7 +209,7 @@ const FILES = [
   ["zsh/.zshenv", ZSH_ENV],
   ["zsh/fox.zsh", ZSH],
   ["bash/fox.bash", BASH],
-  ["share/fish/vendor_conf.d/fox.fish", FISH],
+  ["fish/fish/vendor_conf.d/fox-shell-integration.fish", FISH],
 ] as const;
 
 export const writeShellIntegration = Effect.fn("terminal.writeShellIntegration")(function* (
@@ -213,8 +252,8 @@ export function withShellIntegration(
       return {
         ...candidate,
         env: {
-          XDG_DATA_DIRS: `${directory}/share:${env.XDG_DATA_DIRS || "/usr/local/share:/usr/share"}`,
-          ...(env.XDG_DATA_DIRS === undefined ? {} : { FOX_USER_XDG_DATA_DIRS: env.XDG_DATA_DIRS }),
+          XDG_DATA_DIRS: `${directory}/fish:${env.XDG_DATA_DIRS || DEFAULT_DATA_DIRS}`,
+          ...(env.XDG_DATA_DIRS ? {} : { FOX_DEFAULT_XDG_DATA_DIRS: "1" }),
         },
       };
     default:
