@@ -1636,9 +1636,15 @@ fn same_text<'a>(
     let stays = before.iter().all(|(_, text, old)| {
         let mut found = places(now, text).peekable();
         let gone = found.peek().is_none();
-        found.any(|new| is_near(old, new)) || (gone && (is_time(text) || !is_beside(old, &kept.2)))
+        found.any(|new| is_near(old, new)) || (gone && !is_beside(old, &kept.2))
     });
-    stays.then_some(kept)
+    let nothing_new = now.iter().all(|(text, new)| {
+        !is_beside(new, place)
+            || before
+                .iter()
+                .any(|(_, words, old)| words == text && is_near(old, new))
+    });
+    (stays && nothing_new).then_some(kept)
 }
 
 fn places<'a>(texts: &'a [(String, Rect)], words: &'a str) -> impl Iterator<Item = &'a Rect> {
@@ -1652,13 +1658,6 @@ fn places<'a>(texts: &'a [(String, Rect)], words: &'a str) -> impl Iterator<Item
 fn is_beside(one: &Rect, other: &Rect) -> bool {
     let gap = (one.y - other.y - other.height).max(other.y - one.y - one.height);
     gap <= 2.0 * one.height.max(other.height)
-}
-
-/// A clock changes without anything else being another row.
-fn is_time(words: &str) -> bool {
-    let words = words.to_lowercase();
-    let digits = words.trim_end_matches(['a', 'p', 'm', '.', ' ']);
-    digits.contains(':') && digits.chars().all(|c| c.is_ascii_digit() || c == ':')
 }
 
 fn is_app(window: &Window, name: &str) -> bool {
