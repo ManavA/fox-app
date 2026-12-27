@@ -284,6 +284,7 @@ import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
+import * as WorkflowOffers from "./workflows/WorkflowOffers.ts";
 import * as WorkflowPages from "./workflows/WorkflowPages.ts";
 import * as WorkflowPagesBrowser from "./workflows/workflowPagesBrowser.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -1179,6 +1180,13 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provide(
+    WorkflowOffers.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+      ),
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

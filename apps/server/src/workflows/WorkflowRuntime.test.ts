@@ -791,7 +791,7 @@ type Read = string | Partial<PageReading>;
 
 /** A watch whose page the test turns, one read at a time, while the clock runs. */
 const watching = <A, E, R>(
-  input: { readonly rule: object; readonly part?: string },
+  input: { readonly rule: object; readonly part?: string; readonly tell?: string },
   first: Read,
   use: (watch: {
     readonly workflows: Workflows.Workflows["Service"];
@@ -800,6 +800,8 @@ const watching = <A, E, R>(
     /** Gives the read that waits this page, and returns once the watch rests or asks. */
     readonly next: (page: Read) => Effect.Effect<WorkflowRunDetail>;
     readonly answer: (choice: string) => Effect.Effect<WorkflowRunDetail>;
+    /** Leaves the question open until the watch reads again by itself. */
+    readonly unanswered: Effect.Effect<WorkflowRunDetail>;
     /** Minutes between the last two reads. */
     readonly gap: () => number;
   }) => Effect.Effect<A, E, R>,
@@ -858,6 +860,7 @@ const watching = <A, E, R>(
       runId,
       launched,
       next,
+      unanswered: Effect.andThen(reading, Effect.orDie(workflows.get(runId))),
       gap: () => Math.round((times.at(-1)! - times.at(-2)!) / 60_000),
       answer: Effect.fn("test.answer")(function* (choice) {
         const question = (yield* Effect.orDie(workflows.get(runId))).questions![0]!;
@@ -897,28 +900,54 @@ it.effect("a price watch stays quiet, tells the person once, and stops when they
   ),
 );
 
-it.effect("a watch for changes ignores dates and counters, and offers to check less often", () => {
-  const page = (stock: string, noise: string) => `Trail shoes\n${stock}\n${noise}`;
-  return watching(
-    { rule: { change: true } },
-    page("Sold out", "Updated Dec 3, 2026 at 09:14 · 12 people viewing"),
-    (watch) =>
-      Effect.gen(function* () {
-        const noise = "Updated Dec 4, 2026 at 11:20 · 1,204 people viewing";
-        assert.deepStrictEqual(asked(yield* watch.next(page("Sold out", noise))), []);
-        for (const stock of ["2 left", "1 left"]) {
-          assert.deepStrictEqual(asked(yield* watch.next(page(stock, noise))), [
-            `Shoes now says "${stock}".`,
+it.effect(
+  "a watch for changes ignores dates and counters, goes on unanswered, and slows down",
+  () => {
+    const page = (stock: string, noise: string) => `Trail shoes\n${stock}\n${noise}`;
+    return watching(
+      { rule: { change: true } },
+      page("Sold out", "Updated Dec 3, 2026 at 09:14 · 12 people viewing"),
+      (watch) =>
+        Effect.gen(function* () {
+          const noise = "Updated Dec 4, 2026 at 11:20 · 1,204 people viewing";
+          assert.deepStrictEqual(asked(yield* watch.next(page("Sold out", noise))), []);
+          assert.deepStrictEqual(asked(yield* watch.next(page("2 left", noise))), [
+            'Shoes now says "2 left".',
           ]);
-          yield* watch.answer("Keep watching");
-        }
-        const often = yield* watch.next(page("Sold out", noise));
-        assert.include(asked(often)[0], "changed at each of the last 3 checks");
-        yield* watch.answer("Check less often");
-        assert.approximately(watch.gap(), 120, 3);
-      }),
-  );
-});
+          assert.deepStrictEqual(asked(yield* watch.unanswered), [], "its question ran out");
+          assert.approximately(watch.gap(), 30, 3);
+          assert.deepStrictEqual(asked(yield* watch.next(page("1 left", noise))), [
+            'Shoes now says "1 left".',
+          ]);
+          yield* watch.answer("Got it");
+          assert.approximately(watch.gap(), 30, 3);
+          const often = yield* watch.next(page("Sold out", noise));
+          assert.include(asked(often)[0], "last 3 checks. Fox now checks every 2 hours.");
+          yield* watch.unanswered;
+          assert.approximately(watch.gap(), 120, 3);
+        }),
+    );
+  },
+);
+
+it.effect("a price watch goes on by itself once the person wants to hear each time", () =>
+  watching({ rule: { below: 50 } }, "$62", (watch) =>
+    Effect.gen(function* () {
+      assert.lengthOf(asked(yield* watch.next("$45")), 1);
+      yield* watch.answer("Tell me each time");
+      assert.deepStrictEqual(asked(yield* watch.next("$45")), []);
+      assert.deepStrictEqual(asked(yield* watch.next("$60")), []);
+      const again = yield* watch.next("$44");
+      assert.deepStrictEqual(asked(again), ["Shoes is $44 now, below 50."]);
+      assert.match(again.run.title, /^Shoes: \$44 · checked .+ · told you /);
+      assert.deepStrictEqual(asked(yield* watch.unanswered), []);
+      assert.deepStrictEqual(asked(yield* watch.next({ state: "robot-check" })), []);
+      assert.lengthOf(asked(yield* watch.next({ state: "robot-check" })), 1);
+      yield* watch.unanswered;
+      assert.deepStrictEqual(asked(yield* watch.next({ state: "robot-check" })), [], "said once");
+    }),
+  ),
+);
 
 it.effect("a watch that cannot tell the price says so at once and does not go on", () =>
   watching({ rule: { below: 50 } }, "Was $80, now $62", (watch) =>
@@ -956,7 +985,8 @@ it.effect("a long watch goes on in a new run and remembers what it saw", () =>
       Effect.gen(function* () {
         yield* watch.next("One");
         // The third read is the new run's first, and what it finds is not new to it.
-        assert.isNotNull((yield* watch.workflows.get(watch.runId)).run.endedAt);
+        const { run } = yield* watch.workflows.get(watch.runId);
+        assert.strictEqual(run.status, "skipped", "lists leave the old run out");
         const { runId } = (yield* watch.workflows.list()).find((run) => run.endedAt === null)!;
         yield* watch.next("Two");
         yield* watch.workflows.waitFor(runId, (run) => run.detail === "found 1");

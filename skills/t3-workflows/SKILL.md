@@ -9,7 +9,7 @@ A workflow is a TypeScript function the T3 Code server runs durably on Effect v4
 
 Use a workflow for multi-stage work that must not be lost or repeated (triage → fix → verify, nightly reports, webhook reactions). For a single prompt on a timer, use a scheduled task instead.
 
-To watch a web page or a price, write no file: run `fox-app workflow watch <url>` (see `--help`). It checks without starting a model, and asks the person once something changed. Tell them the price or text its first check found.
+To watch a web page or a price, write no file: run `fox-app workflow watch <url>` (see `--help`). It checks without starting a model, and asks the person once something changed. Tell them the price or text its first check found. If workflows are off, it shows the person a card that turns them on; do what it says.
 
 ## Quick start
 

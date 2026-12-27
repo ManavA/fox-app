@@ -17,7 +17,7 @@ it("only questions asked since the last snapshot alert, and none when the app st
   const snapshot = { runs: [], questions: [old, fresh] };
   expect(newQuestions(undefined, snapshot)).toEqual([]);
   expect(newQuestions(new Set([workflowQuestionKey(old)]), snapshot)).toEqual([
-    { question: fresh, text: "Shoes is $45 now." },
+    { question: fresh, text: "Shoes is $45 now.", watched: false },
   ]);
   expect(newQuestions(new Set(snapshot.questions.map(workflowQuestionKey)), snapshot)).toEqual([]);
 });

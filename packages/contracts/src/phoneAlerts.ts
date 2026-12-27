@@ -26,6 +26,8 @@ export const PhoneAlertTexts = Schema.Struct({
   input: PhoneText,
   approval: PhoneText,
   guest: PhoneText,
+  /** Absent from a phone that turned alerts on before Fox watched pages. */
+  watch: Schema.optionalKey(PhoneText),
   test: PhoneText,
 });
 export type PhoneAlertTexts = typeof PhoneAlertTexts.Type;

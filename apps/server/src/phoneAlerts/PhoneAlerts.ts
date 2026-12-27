@@ -32,6 +32,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import { WATCH_FOUND, WATCH_PAGE } from "../workflows/watchPage.ts";
 import * as PhoneAddress from "./PhoneAddress.ts";
 import * as WebPush from "./WebPush.ts";
 
@@ -79,6 +80,9 @@ interface Alert {
   readonly tag: string;
   readonly contents: string | undefined;
 }
+
+const questionKey = (event: { readonly workflowRunId: string; readonly step: string }) =>
+  `${event.workflowRunId}:${event.step}`;
 
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
@@ -136,6 +140,8 @@ const make = Effect.gen(function* () {
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const lock = yield* Semaphore.make(1);
   const receipts = new Map<string, string>();
+  /** Questions answered, and runs whose person just answered, within the settle time. */
+  const answered = new Set<string>();
   const uuid = random.uuidV4().pipe(Effect.orDie);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -384,21 +390,28 @@ const make = Effect.gen(function* () {
     options: PhoneAlertOptions,
   ) {
     const workflow = (text: Alert["text"], contents: string | null): Alert | undefined =>
-      options.chats === "pinned" || !("runTitle" in event) || event.isSubagentChild
+      options.chats === "pinned" || !("runTitle" in event)
         ? undefined
         : {
             text,
             title: event.runTitle || event.workflow,
-            url: `/workflows?run=${encodeURIComponent(event.workflowRunId)}`,
+            url: `/workflows?env=${encodeURIComponent(environmentId)}&run=${encodeURIComponent(event.workflowRunId)}`,
             tag: event.workflowRunId,
             contents: contents ?? undefined,
           };
     switch (event.type) {
       case "workflow.needs_input":
-        return workflow("input", event.question);
+        // An invoked run's question waits for the person as much as any other.
+        if (answered.has(questionKey(event))) return undefined;
+        return workflow(
+          event.workflow === WATCH_PAGE && event.kind === WATCH_FOUND ? "watch" : "input",
+          event.question,
+        );
       case "workflow.run_paused":
-        return workflow("failed", event.reason);
+        return event.isSubagentChild ? undefined : workflow("failed", event.reason);
       case "workflow.run_ended":
+        // Whoever just answered its last question knows.
+        if (event.isSubagentChild || answered.has(event.workflowRunId)) return undefined;
         if (event.outcome === "completed") {
           return options.onlyWhenNeeded ? undefined : workflow("completed", event.detail);
         }
@@ -458,6 +471,17 @@ const make = Effect.gen(function* () {
   const handle: PhoneAlerts["Service"]["handle"] = Effect.fn("PhoneAlerts.handle")(
     function* (event) {
       if ((yield* current).phones.length === 0) return;
+      if (event.type === "workflow.input_resolved") {
+        const keys = [
+          questionKey(event),
+          ...(event.resolution === "answered" ? [event.workflowRunId] : []),
+        ];
+        for (const key of keys) answered.add(key);
+        // Longer than an alert that waits, which looks here at the end of its own delay.
+        yield* Effect.sleep("10 seconds");
+        for (const key of keys) answered.delete(key);
+        return;
+      }
       yield* Effect.sleep(SETTLE_DELAY);
       const { options, phones, vapid } = yield* current;
       if (isQuietAt(options.quietHours, yield* DateTime.now)) return;
@@ -466,7 +490,7 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(
         yield* signedIn(phones),
         ({ phone }) => {
-          const state = phone.texts[alert.text];
+          const state = phone.texts[alert.text] ?? phone.texts.input;
           const contents = options.showContents ? excerpt(alert.contents, CONTENTS_LENGTH) : "";
           return push(phone, vapid, {
             title: excerpt(alert.title, TITLE_LENGTH) || "Fox",

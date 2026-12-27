@@ -42,23 +42,25 @@ export default workflow(
 
 ## Watch a page or a price
 
-Tell an agent what to look for, such as "watch this page and tell me when the price is under 50", or press **Watch a page** on the Workflows page to start from a ready request. Fox then reads the page by itself every 30 minutes, and starts no model while nothing changes.
+Tell an agent what to look for, such as "watch this page and tell me when the price is under 50", or press **Watch a page** on the Workflows page to start from a ready request. If Workflows are off, both offer to turn them on and then go on. Fox reads the page by itself every 30 minutes, and starts no model while nothing changes.
 
 - The agent tells you which price or text it found at the start. If it is the wrong one, say so and it picks another part of the page.
 - Fox compares only that part. It ignores dates, times and visitor counters.
-- When it happens, a question waits under **Needs you**: keep watching or stop. Fox on your computer also alerts you while it is open; there is no push to your phone. The watch pauses until you answer.
+- When it happens, Fox shows it on your computer while the app is open, even with other alerts off, and on your phone if you set up [phone alerts](./mobile-notifications.md#alerts-through-the-browser). The alert opens the watch.
+- **Once** is the default for a price or a text: Fox asks whether to keep watching, and pauses until you answer. After you keep watching, it tells you of a price only when it is lower than the last one.
+- **Each time** is the default for any change: Fox tells you and goes on by itself. Say which you want, or pick **Tell me each time** in the question. A page that changes at every check is checked less often, and Fox says so.
 - You can also ask that an agent does something first, such as comparing two offers. It is told not to buy, order or submit anything.
 
-**All runs** shows each watch with what it last read and when. Press **Cancel** in a watch to end it. From a terminal:
+**All runs** shows each watch with what it last read and when. Press **Stop** in a watch to end it. From a terminal:
 
 ```sh
 fox-app workflow watch https://example.com/shoes --part '.price' --below 50 --name Shoes
-fox-app workflow watch https://example.com/shoes --contains 'In stock' --every 60
+fox-app workflow watch https://example.com/shoes --contains 'In stock' --every 60 --tell each
 fox-app workflow list --tag watch
 fox-app workflow cancel <run>
 ```
 
-Fox reads pages without your accounts and only looks at them. It asks you what to do when a page is gone, needs a sign-in, or checks whether a person is reading; it does not try to pass such a check. If the part changes at every check, you can choose to check less often. While the computer sleeps nothing is read; Fox checks once after it wakes.
+Fox reads pages without your accounts and only looks at them. It asks you what to do when a page is gone, needs a sign-in, or checks whether a person is reading; it does not try to pass such a check. While the computer sleeps nothing is read; Fox checks once after it wakes.
 
 The first watch adds `watch-page.js` to your workflows folder. You can change it like any other workflow file.
 

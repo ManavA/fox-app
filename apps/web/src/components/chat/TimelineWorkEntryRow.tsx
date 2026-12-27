@@ -47,6 +47,7 @@ import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
+import { TurnOnWorkflowsCard } from "./TurnOnWorkflowsCard";
 import * as DateTime from "effect/DateTime";
 import {
   ChevronRightIcon,
@@ -540,6 +541,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         providerThreadId={notice.providerThreadId}
         server={notice.mcpSignIn.server}
         noticeAt={DateTime.toEpochMillis(notice.updatedAt)}
+      />
+    );
+  }
+  if (notice?.type === "system_notice" && notice.turnOn === "workflows") {
+    return (
+      <TurnOnWorkflowsCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        threadId={notice.threadId}
       />
     );
   }
