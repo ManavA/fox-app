@@ -26,6 +26,7 @@ import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
+import { startWorkflowNotifications } from "./components/workflows/workflowNotifications";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
@@ -316,6 +317,7 @@ export function startAppServices(): AppRouter {
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
+  startWorkflowNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

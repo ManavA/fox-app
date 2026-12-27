@@ -86,6 +86,7 @@ import {
   WorkflowRunNotFoundError,
   Workflows,
 } from "./Workflows.ts";
+import * as WorkflowPages from "./WorkflowPages.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import { routineSpan, withoutRoutineSpans } from "@t3tools/shared/observability";
 
@@ -138,6 +139,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const link = yield* EngineLink;
   const forge = plainForge(
     Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable),
+  );
+  const pages = Option.getOrElse(
+    yield* Effect.serviceOption(WorkflowPages.WorkflowPages),
+    () => WorkflowPages.unavailable,
   );
   const messages = yield* Effect.serviceOption(MessageStorage.MessageStorage);
   const sharding = yield* Effect.serviceOption(Sharding.Sharding);
@@ -958,7 +963,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
             }),
           ),
         ),
-        Effect.provideContext(forStep(store, keyValues, link, forge, row.run_id, END_STEP)),
+        Effect.provideContext(forStep(store, keyValues, link, forge, pages, row.run_id, END_STEP)),
         // The sweep that runs it reads the engine's BigInts; the cleanup's own code must not.
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.matchCauseEffect({

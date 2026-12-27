@@ -24,4 +24,5 @@ export {
   within,
   workflow,
 } from "./workflow.ts";
+export { PageReading, readPage } from "./WorkflowPages.ts";
 export { agent, ask } from "./workflowAgent.ts";

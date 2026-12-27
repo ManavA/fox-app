@@ -1,7 +1,12 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the watch test serves a page of its own.
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { chromium } from "playwright-core";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -29,9 +34,14 @@ import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_Wo
 import WorkflowStepMessageMigration from "../persistence/Migrations/182_WorkflowStepMessage.ts";
 import { type AgentResult, WorkflowAgents } from "./WorkflowAgents.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
+import * as WorkflowPages from "./WorkflowPages.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
 import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
+
+import type { PageReading, WorkflowRunDetail } from "@t3tools/contracts/workflow";
+import { readPage } from "../preview/readPage.ts";
+import { watchPageSource } from "./watchPage.ts";
 
 /** Waits to be let go. */
 const hold = `T3.workflow("hold", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
@@ -106,6 +116,7 @@ const setup = Effect.fn("setup")(function* (
   options: {
     readonly wrap?: (fileSystem: FileSystem.FileSystem) => FileSystem.FileSystem;
     readonly agents?: WorkflowAgents["Service"];
+    readonly pages?: WorkflowPages.WorkflowPages["Service"];
     readonly store?: typeof WorkflowStore.layer;
   } = {},
 ) {
@@ -129,6 +140,9 @@ const setup = Effect.fn("setup")(function* (
     Effect.succeed((definitions) =>
       WorkflowEngine.layer(definitions, options.store).pipe(
         Layer.provide(Layer.succeed(WorkflowAgents, options.agents ?? makeInMemoryAgents())),
+        Layer.provide(
+          Layer.succeed(WorkflowPages.WorkflowPages, options.pages ?? WorkflowPages.unavailable),
+        ),
         Layer.provide(database),
         Layer.provide(NodeCrypto.layer),
       ),
@@ -771,4 +785,223 @@ it.effect(
         assert.equal(freed.result, "go on");
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+type Read = string | Partial<PageReading>;
+
+/** A watch whose page the test turns, one read at a time, while the clock runs. */
+const watching = <A, E, R>(
+  input: { readonly rule: object; readonly part?: string },
+  first: Read,
+  use: (watch: {
+    readonly workflows: Workflows.Workflows["Service"];
+    readonly runId: string;
+    readonly launched: ReadonlyArray<string>;
+    /** Gives the read that waits this page, and returns once the watch rests or asks. */
+    readonly next: (page: Read) => Effect.Effect<WorkflowRunDetail>;
+    readonly answer: (choice: string) => Effect.Effect<WorkflowRunDetail>;
+    /** Minutes between the last two reads. */
+    readonly gap: () => number;
+  }) => Effect.Effect<A, E, R>,
+  checksPerRun = 100,
+) =>
+  Effect.gen(function* () {
+    const pages = yield* Queue.unbounded<Read>();
+    const begun = yield* Queue.unbounded<number>();
+    const times: Array<number> = [];
+    const launched: Array<string> = [];
+    const agents = makeInMemoryAgents();
+    const { runtime } = yield* setup({
+      pages: WorkflowPages.WorkflowPages.of({
+        connect: () => Effect.void,
+        read: Effect.fn("test.read")(function* (request) {
+          yield* Queue.offer(begun, yield* Clock.currentTimeMillis);
+          const page = yield* Queue.take(pages);
+          const empty = { state: "ok" as const, url: request.url, title: "Shop", text: "" };
+          return typeof page === "string" ? { ...empty, text: page } : { ...empty, ...page };
+        }),
+      }),
+      agents: WorkflowAgents.of({
+        ...agents,
+        start: (request) =>
+          Effect.suspend(() => {
+            launched.push(request.key);
+            return agents.start(request);
+          }),
+      }),
+    });
+    const context = yield* Layer.build(runtime);
+    const workflows = Context.get(context, Workflows.Workflows);
+    const saved = yield* Context.get(context, WorkflowRuntime.WorkflowDefinitions).save(
+      "watch-page.js",
+      watchPageSource().replace("CHECKS_PER_RUN = 100", `CHECKS_PER_RUN = ${checksPerRun}`),
+    );
+    assert.deepStrictEqual(saved, { changed: true, problems: [] });
+    const { runId } = yield* workflows.start(
+      "watch-page",
+      { url: "https://shop.test/shoes", name: "Shoes", ...input },
+      { idempotencyKey: "watch" },
+    );
+    const reading = Effect.map(Queue.take(begun), (at) => void times.push(at));
+    const rests = Effect.raceFirst(
+      reading,
+      workflows.waitFor(
+        runId,
+        (run) => run.endedAt !== null || /^(found|trouble) /.test(run.detail ?? ""),
+      ),
+    ).pipe(Effect.andThen(workflows.get(runId)), Effect.orDie);
+    const next = (page: Read) => Effect.andThen(Queue.offer(pages, page), rests);
+    yield* reading;
+    yield* next(first);
+    return yield* use({
+      workflows,
+      runId,
+      launched,
+      next,
+      gap: () => Math.round((times.at(-1)! - times.at(-2)!) / 60_000),
+      answer: Effect.fn("test.answer")(function* (choice) {
+        const question = (yield* Effect.orDie(workflows.get(runId))).questions![0]!;
+        yield* Effect.orDie(workflows.answer(runId, question.name, { choice }, { label: "Ada" }));
+        if (choice === "Stop watching") {
+          yield* Effect.orDie(workflows.waitFor(runId, (run) => run.endedAt !== null));
+        } else yield* reading;
+        return yield* Effect.orDie(workflows.get(runId));
+      }),
+    });
+  }).pipe(
+    Effect.scoped,
+    Effect.raceFirst(Effect.forever(TestClock.adjust("1 minute"))),
+    Effect.provide(NodeServices.layer),
+  );
+const asked = (detail: WorkflowRunDetail) =>
+  (detail.questions ?? []).map((question) => (question.request as { title: string }).title);
+
+it.effect("a price watch stays quiet, tells the person once, and stops when they say so", () =>
+  watching({ rule: { below: 50 }, part: ".price" }, "$62.00", (watch) =>
+    Effect.gen(function* () {
+      const quiet = yield* watch.next("$1,050.00");
+      assert.match(quiet.run.title, /^Shoes: \$1,050\.00 · checked /);
+      assert.deepStrictEqual(asked(quiet), []);
+      assert.approximately(watch.gap(), 30, 3);
+      assert.deepStrictEqual(asked(yield* watch.next("$45.00")), [
+        "Shoes is $45.00 now, below 50.",
+      ]);
+      yield* watch.answer("Keep watching");
+      assert.deepStrictEqual(asked(yield* watch.next("$45.00")), [], "it was told already");
+      assert.deepStrictEqual(asked(yield* watch.next("39,99 €")), [
+        "Shoes is 39,99 € now, below 50.",
+      ]);
+      assert.strictEqual((yield* watch.answer("Stop watching")).run.status, "completed");
+      assert.deepStrictEqual(watch.launched, [], "no agent ran");
+    }),
+  ),
+);
+
+it.effect("a watch for changes ignores dates and counters, and offers to check less often", () => {
+  const page = (stock: string, noise: string) => `Trail shoes\n${stock}\n${noise}`;
+  return watching(
+    { rule: { change: true } },
+    page("Sold out", "Updated Dec 3, 2026 at 09:14 · 12 people viewing"),
+    (watch) =>
+      Effect.gen(function* () {
+        const noise = "Updated Dec 4, 2026 at 11:20 · 1,204 people viewing";
+        assert.deepStrictEqual(asked(yield* watch.next(page("Sold out", noise))), []);
+        for (const stock of ["2 left", "1 left"]) {
+          assert.deepStrictEqual(asked(yield* watch.next(page(stock, noise))), [
+            `Shoes now says "${stock}".`,
+          ]);
+          yield* watch.answer("Keep watching");
+        }
+        const often = yield* watch.next(page("Sold out", noise));
+        assert.include(asked(often)[0], "changed at each of the last 3 checks");
+        yield* watch.answer("Check less often");
+        assert.approximately(watch.gap(), 120, 3);
+      }),
+  );
+});
+
+it.effect("a watch that cannot tell the price says so at once and does not go on", () =>
+  watching({ rule: { below: 50 } }, "Was $80, now $62", (watch) =>
+    Effect.gen(function* () {
+      const { run } = yield* watch.workflows.get(watch.runId);
+      assert.strictEqual(run.status, "stopped");
+      assert.include(run.detail, "several prices");
+      assert.include(run.detail, "$80, $62");
+    }),
+  ),
+);
+
+it.effect("a page that cannot be read is said once it stays so, and one bad read is not", () =>
+  watching({ rule: { contains: "in stock" } }, "Sold out", (watch) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(asked(yield* watch.next({ state: "robot-check" })), []);
+      assert.include(
+        asked(yield* watch.next({ state: "robot-check" }))[0],
+        "asks whether a person is reading",
+      );
+      yield* watch.answer("Keep watching");
+      assert.deepStrictEqual(asked(yield* watch.next({ state: "gone" })), []);
+      assert.deepStrictEqual(asked(yield* watch.next("In stock: 4")), [
+        'Shoes now says "In stock: 4".',
+      ]);
+    }),
+  ),
+);
+
+it.effect("a long watch goes on in a new run and remembers what it saw", () =>
+  watching(
+    { rule: { change: true } },
+    "One",
+    (watch) =>
+      Effect.gen(function* () {
+        yield* watch.next("One");
+        // The third read is the new run's first, and what it finds is not new to it.
+        assert.isNotNull((yield* watch.workflows.get(watch.runId)).run.endedAt);
+        const { runId } = (yield* watch.workflows.list()).find((run) => run.endedAt === null)!;
+        yield* watch.next("Two");
+        yield* watch.workflows.waitFor(runId, (run) => run.detail === "found 1");
+        const [next] = yield* watch.workflows.questions;
+        assert.include(JSON.stringify(next?.request), 'Shoes now says \\"Two\\"');
+        assert.notStrictEqual(next?.runId, watch.runId);
+      }),
+    2,
+  ),
+);
+
+it.effect("a price on a local page that changes is read in a browser and reported", () =>
+  Effect.gen(function* () {
+    let price = "$62.00";
+    const server = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeHttp.Server>((resolve) => {
+            const listening = NodeHttp.createServer((_request, response) => {
+              response.setHeader("content-type", "text/html");
+              response.end(`<title>Shop</title><p>Updated ${price.length} minutes ago</p>
+                <script>document.body.insertAdjacentHTML("beforeend", '<b class="price">${price}</b>')</script>`);
+            }).listen(0, "127.0.0.1", () => resolve(listening));
+          }),
+      ),
+      (listening) => Effect.sync(() => void listening.close()),
+    );
+    const chrome = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (launched) => Effect.promise(() => launched.close()),
+    );
+    const { port } = server.address() as NodeNet.AddressInfo;
+    const look = Effect.promise(async () => {
+      const page = await chrome.newPage();
+      const request = { url: `http://127.0.0.1:${port}/`, part: ".price", timeoutMs: 10_000 };
+      return readPage(page, request).finally(() => page.close());
+    });
+    yield* watching({ rule: { below: 50 }, part: ".price" }, yield* look, (watch) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(asked(yield* watch.next(yield* look)), []);
+        price = "$45.00";
+        assert.deepStrictEqual(asked(yield* watch.next(yield* look)), [
+          "Shoes is $45.00 now, below 50.",
+        ]);
+      }),
+    );
+  }).pipe(Effect.scoped),
 );

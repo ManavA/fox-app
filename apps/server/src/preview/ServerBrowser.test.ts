@@ -46,6 +46,7 @@ import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
+import { readPage } from "./readPage.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
@@ -4660,4 +4661,68 @@ it.live("a frame that loads late leaves the refs of the page around it valid", (
       expect(stale.message).toContain("stale");
     }),
   ).pipe(Effect.provide(layer)),
+);
+
+it.live("a page is read once for a watch, and says why when it cannot be", () =>
+  Effect.gen(function* () {
+    const chromiumBrowser = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (launched) => Effect.promise(() => launched.close()),
+    );
+    const pages: Record<string, { readonly status?: number; readonly body: string }> = {
+      "/shoes": {
+        body: `<h1>Shoes</h1><p class="price"></p><input type="password">
+          <script>setTimeout(() => { document.querySelector(".price").textContent = "$45.00"; }, 300)</script>`,
+      },
+      "/late": {
+        body: `<h1>Shoes</h1><script>setTimeout(() => { document.body.innerHTML += '<b class="price">$45</b>'; }, 900)</script>`,
+      },
+      "/gone": { status: 404, body: "<h1>Not found</h1>" },
+      "/account": { body: `<form><input type="password"></form>` },
+      "/robot": { status: 403, body: `<title>Just a moment...</title>` },
+      "/busy": { status: 503, body: "Busy" },
+    };
+    const read = (path: string, part?: string) =>
+      Effect.promise(async () => {
+        const page = await chromiumBrowser.newPage();
+        await page.route("http://shop.test/**", (route) => {
+          const { status = 200, body } = pages[new URL(route.request().url()).pathname]!;
+          return route.fulfill({ status, contentType: "text/html", body });
+        });
+        const url = `http://shop.test${path}`;
+        return readPage(page, { url, part, timeoutMs: 10_000 }).finally(() => page.close());
+      });
+    expect(yield* read("/late", ".price")).toMatchObject({ state: "ok", text: "$45" });
+    expect(yield* read("/shoes")).toMatchObject({ state: "ok" });
+    expect(yield* read("/gone")).toMatchObject({ state: "gone" });
+    expect(yield* read("/account", ".price")).toMatchObject({ state: "sign-in" });
+    expect(yield* read("/robot")).toMatchObject({ state: "robot-check" });
+    expect(yield* read("/shoes", "h1")).toMatchObject({ state: "ok", text: "Shoes" });
+    expect(yield* read("/late", ".missing[")).toMatchObject({ state: "no-part" });
+    expect(yield* read("/busy")).toMatchObject({
+      state: "unreachable",
+      detail: "The site answered 503.",
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.live("a page for a watch is read in a hidden page that closes afterwards", () =>
+  Effect.gen(function* () {
+    const chromiumBrowser = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (launched) => Effect.promise(() => launched.close()),
+    );
+    const page = yield* Effect.promise(() => chromiumBrowser.newPage());
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (encoderPageOverride = undefined)));
+    encoderPageOverride = page;
+    yield* Effect.promise(() =>
+      page.route("http://shop.test/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<h1>Shoes</h1>" }),
+      ),
+    );
+    const browser = yield* ServerBrowser.ServerBrowser;
+    const reading = yield* browser.readPage({ url: "http://shop.test/", timeoutMs: 10_000 });
+    expect(reading).toMatchObject({ state: "ok", text: "Shoes" });
+    expect(page.isClosed()).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
