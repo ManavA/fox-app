@@ -1112,3 +1112,228 @@ fn words_that_are_gone_bring_the_text_that_is_there_now() {
     assert!(message.contains("seen \"Delete\""), "{message}");
     assert!(world.borrow().log.is_empty());
 }
+
+/// Three rows of a list that keeps only what it shows.
+fn page(first: usize) -> RawNode<String> {
+    let rows: Vec<Value> = (first..first + 3)
+        .map(|row| {
+            json!({ "handle": format!("row{row}"), "role": "row", "name": format!("Song {row}"),
+                "rect": { "x": 0, "y": 100 + 50 * (row - first), "width": 800, "height": 40 } })
+        })
+        .collect();
+    let next = json!({ "handle": "next", "role": "button", "name": "Next", "abilities": ["press"],
+        "rect": { "x": 0, "y": 500, "width": 80, "height": 40 } });
+    serde_json::from_value(json!({
+        "handle": "window", "role": "window", "name": "Songs",
+        "rect": { "x": 0, "y": 0, "width": 800, "height": 600 },
+        "children": rows.into_iter().chain([next]).collect::<Vec<_>>(),
+    }))
+    .unwrap()
+}
+
+/// Each press of Next shows the next three songs, up to the twelfth.
+fn songs() -> (Session<Fake>, Rc<RefCell<World>>) {
+    let (mut session, world) = setup(|world| {
+        world.trees.insert("main".into(), page(1));
+        for first in [4, 7, 10] {
+            world.reactions.push((
+                "Press next".into(),
+                Box::new(move |world| {
+                    world.trees.insert("main".into(), page(first));
+                }),
+            ));
+        }
+    });
+    session.look(&LookInput::default()).unwrap();
+    (session, world)
+}
+
+#[test]
+fn a_repeated_step_runs_to_the_end_and_returns_every_new_row_once() {
+    let (mut session, world) = songs();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Next", "repeat": 20}]}),
+    );
+    assert_eq!(out["repeated"][0]["ended"], "end");
+    assert_eq!(out["repeated"][0]["times"], 4);
+    assert_eq!(world.borrow().log.len(), 4);
+    let changes = out["changes"].as_str().unwrap();
+    assert!(!changes.contains("Song 1\""), "{changes}");
+    assert!(
+        changes.starts_with("Came by on the way:\nrow \"Song 4\"\n"),
+        "{changes}"
+    );
+    for song in 4..=12 {
+        assert_eq!(
+            changes.matches(&format!("Song {song}\"")).count(),
+            1,
+            "{changes}"
+        );
+    }
+}
+
+#[test]
+fn a_repeated_step_stops_at_its_text_and_the_batch_goes_on() {
+    let (mut session, world) = songs();
+    let out = act(
+        &mut session,
+        json!({"steps": [
+            {"do": "click", "on": "Next", "until": "song 8"},
+            {"do": "click", "on": "Song 8"},
+        ]}),
+    );
+    assert_eq!(out["done"], 2);
+    assert_eq!(
+        out["repeated"][0],
+        json!({"step": 1, "times": 2, "ended": "text"})
+    );
+    assert_eq!(world.borrow().log[..2], ["Press next", "Press next"]);
+
+    let already = json!({"steps": [{"do": "click", "on": "Next", "until": "Song 8"}]});
+    assert_eq!(act(&mut session, already)["repeated"][0]["times"], 0);
+}
+
+#[test]
+fn a_repeated_step_fails_when_its_text_never_comes() {
+    let (mut session, _) = songs();
+    let step = |repeat: u32| {
+        json!({"steps": [
+            {"do": "click", "on": "Next", "until": "Song 99", "repeat": repeat},
+            {"do": "click", "on": "Song 1"},
+        ]})
+    };
+    let out = act(&mut session, step(2));
+    assert_eq!(out["done"], 0);
+    assert_eq!(out["failed"]["code"], "not_reached");
+    assert_eq!(out["repeated"][0]["ended"], "times");
+    assert!(out["changes"].as_str().unwrap().contains("Song 5"));
+    assert_eq!(act(&mut session, step(9))["repeated"][0]["ended"], "end");
+}
+
+#[test]
+fn a_repeated_step_stops_when_its_button_becomes_another() {
+    let (mut session, world) = songs();
+    world.borrow_mut().reactions.truncate(1);
+    world.borrow_mut().reactions.push((
+        "Press next".into(),
+        Box::new(|world| {
+            let mut tree = page(7);
+            tree.children[3].name = "Buy all".into();
+            world.trees.insert("main".into(), tree);
+        }),
+    ));
+    let id = session
+        .known
+        .iter()
+        .find(|(_, (_, known))| known.name == "Next");
+    let id = id.unwrap().0.clone();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": id, "repeat": 20}]}),
+    );
+    assert_eq!(world.borrow().log, ["Press next", "Press next"]);
+    assert_eq!(out["failed"]["code"], "changed");
+    assert!(out["changes"].as_str().unwrap().contains("Buy all"));
+}
+
+#[test]
+fn a_repeated_step_stops_with_the_users_stop() {
+    let (mut session, world) = songs();
+    world.borrow_mut().stop_on_read = Some(5);
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Next", "repeat": 20}]}),
+    );
+    assert_eq!(out["failed"]["code"], "stopped");
+    assert!(world.borrow().log.len() < 4);
+    assert!(out.get("changes").is_none());
+}
+
+#[test]
+fn only_steps_that_can_be_done_again_repeat() {
+    let (mut session, world) = songs();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "type", "text": "x", "repeat": 3}]}),
+    );
+    assert_eq!(out["failed"]["code"], "invalid");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn scrolling_a_picture_reads_what_comes_by() {
+    let words = |row: usize| (format!("Mail {row}"), rect(10.0, 100.0, 200.0, 20.0));
+    let (mut session, world) = setup(|world| {
+        world.trees.insert(
+            "main".into(),
+            serde_json::from_value(
+                json!({ "handle": "window", "role": "window", "name": "Remote",
+                "rect": { "x": 0, "y": 0, "width": 800, "height": 600 } }),
+            )
+            .unwrap(),
+        );
+        world.drawn = vec![words(1)];
+    });
+    session.look(&LookInput::default()).unwrap();
+    let step = json!({"steps": [{"do": "scroll", "repeat": 9}]});
+    let log = {
+        act(&mut session, json!({"steps": [{"do": "scroll"}]}));
+        world.borrow().log[0].clone()
+    };
+    for row in [2, 3, 4] {
+        world.borrow_mut().reactions.push((
+            log.clone(),
+            Box::new(move |world| {
+                world.drawn = vec![(format!("Mail {row}"), rect(10.0, 100.0, 200.0, 20.0))];
+                world.shade += 40;
+            }),
+        ));
+    }
+    let out = act(&mut session, step);
+    assert_eq!(out["repeated"][0]["ended"], "end");
+    let changes = out["changes"].as_str().unwrap();
+    assert!(
+        changes
+            .starts_with("Came by on the way:\nseen \"Mail 2\"\nseen \"Mail 3\"\nThe window now:"),
+        "{changes}"
+    );
+    assert!(changes.contains("seen \"Mail 4\""), "{changes}");
+}
+
+#[test]
+fn an_element_that_says_something_else_now_is_not_used() {
+    let (mut session, world) = setup(|_| {});
+    session.look(&LookInput::default()).unwrap();
+    let pin = json!({"steps": [{"do": "click", "on": "e7"}]});
+    act(&mut session, pin.clone());
+    assert_eq!(world.borrow().log, ["Press pin"]);
+
+    world.borrow_mut().trees.get_mut("main").unwrap().children[3].name = "Delete all".into();
+    let out = act(&mut session, pin.clone());
+    assert_eq!(out["failed"]["code"], "changed");
+    assert!(out["changes"].as_str().unwrap().contains("Delete all"));
+    assert_eq!(world.borrow().log, ["Press pin"]);
+    // Now the agent knows.
+    act(&mut session, pin);
+    assert_eq!(world.borrow().log, ["Press pin", "Press pin"]);
+}
+
+#[test]
+fn a_step_does_not_press_what_an_earlier_step_of_the_batch_turned_its_element_into() {
+    let (mut session, world) = setup(|world| {
+        world.reactions.push((
+            "Press pin".into(),
+            Box::new(|world| {
+                world.trees.get_mut("main").unwrap().children[3].name = "Delete all".into();
+            }),
+        ));
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "e7"}, {"do": "click", "on": "e7"}]}),
+    );
+    assert_eq!(out["failed"]["code"], "changed");
+    assert_eq!(world.borrow().log, ["Press pin"]);
+}

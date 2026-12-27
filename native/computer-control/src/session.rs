@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+mod repeat;
+
 pub const MAX_STEPS: usize = 50;
 const MAX_EDGE: usize = 1_280;
 const LARGEST_EDGE: usize = 2_560;
@@ -137,6 +139,10 @@ pub struct Step {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub foreground: bool,
+    /// Do it up to this many times, until nothing changes.
+    pub repeat: Option<u32>,
+    #[serde(default, deserialize_with = "filled")]
+    pub until: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +187,9 @@ pub struct Session<B: Backend> {
     current: Option<Target>,
     /// The app the last step acted on, to find its next window when one closes.
     last_pid: Option<i32>,
+    /// The elements this batch names by id, as the agent knew them when it wrote the batch.
+    meant: HashMap<String, Element<B::Handle>>,
+    repeats: repeat::Repeats,
 }
 
 impl<B: Backend> Session<B> {
@@ -201,6 +210,8 @@ impl<B: Backend> Session<B> {
             deaf: HashSet::new(),
             current: None,
             last_pid: None,
+            meant: HashMap::new(),
+            repeats: repeat::Repeats::default(),
         }
     }
 
@@ -372,6 +383,13 @@ impl<B: Backend> Session<B> {
             }
             self.current = Some(target);
         }
+        self.repeats = repeat::Repeats::default();
+        self.meant = input
+            .steps
+            .iter()
+            .filter_map(|step| step.at.on.as_deref())
+            .filter_map(|id| Some((id.to_owned(), self.known.get(id)?.1.clone())))
+            .collect();
         let mut used = BTreeSet::new();
         let mut done = 0;
         let mut failed = None;
@@ -380,7 +398,9 @@ impl<B: Backend> Session<B> {
             let focused = self.focused_window(self.last_pid);
             let started = Instant::now();
             let front = self.backend.front_app();
-            let result = self.stopped().and_then(|()| self.step(step, &mut used));
+            let result = self
+                .stopped()
+                .and_then(|()| self.step_or_repeat(index + 1, step, &mut used));
             if let Err(error) = result {
                 failed = Some((index, step.action, error));
                 break;
@@ -407,6 +427,9 @@ impl<B: Backend> Session<B> {
             }
         }
         let mut out = json!({ "done": done, "of": input.steps.len() });
+        if !self.repeats.done.is_empty() {
+            out["repeated"] = json!(self.repeats.done);
+        }
         if let Some((index, action, error)) = &failed {
             out["failed"] = json!({
                 "step": index + 1,
@@ -475,6 +498,14 @@ impl<B: Backend> Session<B> {
             Target::Screen(index) => {
                 out["window"] = json!({ "id": format!("screen{}", index + 1) });
             }
+        }
+        let key = match &target {
+            Target::Window(key) => Some(key.as_str()),
+            Target::Screen(_) => None,
+        };
+        let changes = out["changes"].as_str().unwrap_or_default();
+        if let Some(changes) = self.add_passed(key, changes) {
+            out["changes"] = json!(changes);
         }
         if !pictured {
             match self.shoot(&target, None, input.max_edge) {
@@ -595,14 +626,12 @@ impl<B: Backend> Session<B> {
     }
 
     /// Reads the text in a window's picture. Empty where this system cannot.
-    fn scan(&mut self, window: &Window) {
+    fn scan(&mut self, window: &Window) -> Option<Frame> {
         let before = self.texts.remove(&window.key).unwrap_or_default();
         if self.stopped().is_err() {
-            return;
+            return None;
         }
-        let Ok(frame) = self.backend.capture_window(window) else {
-            return;
-        };
+        let frame = self.backend.capture_window(window).ok()?;
         let mut texts = self.backend.read_text(&frame);
         texts.truncate(MAX_SEEN);
         let now: Vec<(String, Rect)> = texts
@@ -628,6 +657,7 @@ impl<B: Backend> Session<B> {
         });
         let texts = texts.collect();
         self.texts.insert(window.key.clone(), texts);
+        Some(frame)
     }
 
     /// Reads the window's picture again and says where a text is now, by id or by its exact words.
@@ -1148,6 +1178,11 @@ impl<B: Backend> Session<B> {
                     format!("{on} is in another window. Pass that window's id."),
                 ));
             }
+            let element = if matches!(action, Do::Scroll | Do::Drag) {
+                element
+            } else {
+                self.still_meant(window, on, element)?
+            };
             return Ok(Spot::Element(on.to_owned(), element));
         }
         if is_text_id(on.trim())
@@ -1196,6 +1231,36 @@ impl<B: Backend> Session<B> {
         }
     }
 
+    /// Reads an element again right before a step uses it. Apps reuse a button for something else,
+    /// and the agent chose it by what it said.
+    fn still_meant(
+        &mut self,
+        window: &Window,
+        id: &str,
+        element: Element<B::Handle>,
+    ) -> Result<Element<B::Handle>> {
+        let root = self.backend.tree(window)?;
+        let mut all = tree::all(&root, &mut self.elements);
+        // One that is gone is looked up by its name when the step fails.
+        let Some(now) = all.elements.remove(id) else {
+            return Ok(element);
+        };
+        let meant = self.meant.get(id).unwrap_or(&element);
+        if now.role != meant.role || now.name != meant.name || now.secure != meant.secure {
+            return Err(fail(
+                "changed",
+                format!(
+                    "{id} is now {} \"{}\", not {} \"{}\", so nothing was done with it. Repeat the step if you still want it.",
+                    now.role,
+                    tree::clip(&now.name, 120),
+                    meant.role,
+                    tree::clip(&meant.name, 120),
+                ),
+            ));
+        }
+        Ok(now)
+    }
+
     fn spot_point(&mut self, target: &Target, window: &Window, step: &Step) -> Result<Point> {
         match self.spot(target, window, &step.at, step.action, find_limit(step))? {
             Spot::Point(point) => Ok(point),
@@ -1226,6 +1291,7 @@ impl<B: Backend> Session<B> {
         self.learn(window, &all);
         all.elements
             .get(id)
+            .filter(|now| now.role == element.role && now.name == element.name)
             .cloned()
             .ok_or_else(|| gone(id, &element))
     }

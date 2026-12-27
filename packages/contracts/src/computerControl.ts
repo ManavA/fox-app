@@ -201,6 +201,14 @@ export const ComputerStep = Schema.Struct({
     Schema.Boolean.annotate({ description: "wait: until the text disappears." }),
   ),
   timeout_ms: Schema.optional(Schema.Int),
+  repeat: Schema.optional(
+    Schema.Int.annotate({
+      description: "click, key, scroll: up to this often, until nothing changes. Returns all rows.",
+    }),
+  ),
+  until: Schema.optional(
+    Schema.String.annotate({ description: "Repeat until this text is visible." }),
+  ),
   foreground: Schema.optional(
     Schema.Boolean.annotate({
       description:
