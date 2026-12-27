@@ -7581,6 +7581,19 @@
   "02f1078e231259b9": "Import zatrzymany.",
   "c18a2abc448cc0ef": "Nie dodano nowych czatów.",
   "aa14c5813bb7059d": [["count", "plural", { "one": ["Zaimportowano ", ["count"], " czat."], "few": ["Zaimportowano ", ["count"], " czaty."], "many": ["Zaimportowano ", ["count"], " czatów."], "other": ["Zaimportowano ", ["count"], " czatu."] }]],
+  "2a9c209f642282d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " czat zmienił się po imporcie. Fox zachował Twój czat i dodał nowszą wersję osobno."],
+        "few": [["count"], " czaty zmieniły się po imporcie. Fox zachował Twoje czaty i dodał nowsze wersje osobno."],
+        "many": [["count"], " czatów zmieniło się po imporcie. Fox zachował Twoje czaty i dodał nowsze wersje osobno."],
+        "other": [["count"], " czatu zmieniło się po imporcie. Fox zachował Twoje czaty i dodał nowsze wersje osobno."]
+      }
+    ]
+  ],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " czat w Fox otrzymał nowe wiadomości."], "few": [["count"], " czaty w Fox otrzymały nowe wiadomości."], "many": [["count"], " czatów w Fox otrzymało nowe wiadomości."], "other": [["count"], " czatu w Fox otrzymało nowe wiadomości."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " czat był już w Fox."], "few": [["count"], " czaty były już w Fox."], "many": [["count"], " czatów było już w Fox."], "other": [["count"], " czatu było już w Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["Nie udało się zaimportować ", ["count"], " czatu."], "few": ["Nie udało się zaimportować ", ["count"], " czatów."], "many": ["Nie udało się zaimportować ", ["count"], " czatów."], "other": ["Nie udało się zaimportować ", ["count"], " czatu."] }]],
   "a817a687bc0e277a": "Znajdziesz je na pasku bocznym w sekcji Dokończone, z oryginalnymi tytułami i datami. Otwórz czat i wyślij wiadomość, aby kontynuować go z dowolnym agentem.",

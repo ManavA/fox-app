@@ -731,6 +731,30 @@ it.effect("re-import brings back an import thread deleted with its previous proj
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
+const startedRun = (thread: OrchestrationV2AppThread): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`${thread.id}:run`),
+  type: "run.updated",
+  threadId: thread.id,
+  occurredAt: now,
+  payload: {
+    id: RunId.make(`${thread.id}:run`),
+    threadId: thread.id,
+    ordinal: 1,
+    providerInstanceId: thread.providerInstanceId,
+    modelSelection: thread.modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make(`${thread.id}:prompt`),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "queued",
+    requestedAt: now,
+    startedAt: null,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  },
+});
+
 it.effect("re-import leaves an import thread that has runs at its stored messages", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -740,31 +764,7 @@ it.effect("re-import leaves an import thread that has runs at its stored message
     yield* (yield* makeImporter([first])).run;
     const { thread } = yield* projections.getThreadRecords(threadId, []);
     yield* sink.write({
-      events: [
-        {
-          id: EventId.make(`${threadId}:run`),
-          type: "run.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            id: RunId.make(`${threadId}:run`),
-            threadId,
-            ordinal: 1,
-            providerInstanceId: thread.providerInstanceId,
-            modelSelection: thread.modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make(`${threadId}:prompt`),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "queued",
-            requestedAt: now,
-            startedAt: null,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        },
-      ],
+      events: [startedRun(thread)],
     });
     const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
     continued.source.size = 200;
@@ -1240,7 +1240,13 @@ it.effect("imports a web chat once with its title and dates, open to any agent",
 
     expect(
       yield* importer.importWebChats({ projectId, chats, modelSelection: CLAUDE_MODEL_SELECTION }),
-    ).toEqual({ importedCount: 1, existingCount: 0, skippedCount: 2 });
+    ).toEqual({
+      importedCount: 1,
+      newerCount: 0,
+      updatedCount: 0,
+      existingCount: 0,
+      skippedCount: 2,
+    });
     const threadId = ThreadId.make("import:web:chatgpt:chat-1");
     const { thread, messages, turnItems, runs } = yield* projections.getThreadRecords(threadId, [
       "messages",
@@ -1274,6 +1280,8 @@ it.effect("imports a web chat once with its title and dates, open to any agent",
     importer.published.length = 0;
     expect(yield* importer.importWebChats({ projectId, chats: [webChat()] })).toEqual({
       importedCount: 0,
+      newerCount: 0,
+      updatedCount: 0,
       existingCount: 1,
       skippedCount: 0,
     });
@@ -1293,10 +1301,13 @@ it.effect("adds the messages a newer export holds and moves the chat to its new 
       messages: [...first.messages, { role: "user", text: "And rye?", createdAt: updatedAt }],
     });
     expect(yield* importer.importWebChats({ projectId, chats: [newer] })).toMatchObject({
-      existingCount: 1,
+      updatedCount: 1,
+      existingCount: 0,
     });
     // An older export afterwards takes nothing away.
-    yield* importer.importWebChats({ projectId, chats: [first] });
+    expect(yield* importer.importWebChats({ projectId, chats: [first] })).toMatchObject({
+      existingCount: 1,
+    });
 
     const { thread, messages } = yield* projections.getThreadRecords(
       ThreadId.make("import:web:chatgpt:chat-1"),
@@ -1308,5 +1319,89 @@ it.effect("adds the messages a newer export holds and moves the chat to its new 
       "And rye?",
     ]);
     expect(DateTime.formatIso(thread.updatedAt)).toBe(updatedAt);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+const laterWebChat = (texts: ReadonlyArray<string>, updatedAt: string) =>
+  webChat({
+    updatedAt,
+    messages: texts.map((text, index) => ({
+      role: index % 2 === 0 ? "user" : "assistant",
+      text,
+      createdAt: index === 0 ? "2024-02-01T08:00:00.000Z" : updatedAt,
+    })),
+  });
+
+it.effect("adds the newer version of a chat continued in Fox once, as a second chat", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const importer = yield* makeImporter([]);
+    const threadId = ThreadId.make("import:web:chatgpt:chat-1");
+    const secondId = ThreadId.make("import:web:chatgpt:chat-1:2");
+    yield* importer.importWebChats({ projectId, chats: [webChat()] });
+    const before = yield* projections.getThreadRecords(threadId, ["messages"]);
+    yield* eventSink.write({ events: [startedRun(before.thread)] });
+
+    // Exported again without a change on the website.
+    expect(
+      yield* importer.importWebChats({
+        projectId,
+        chats: [webChat({ updatedAt: "2024-03-01T00:00:00.000Z" })],
+      }),
+    ).toMatchObject({ existingCount: 1, newerCount: 0 });
+
+    const newer = laterWebChat(
+      ["How long do I bake it?", "Forty minutes.", "And rye?"],
+      "2024-05-01T10:00:00.000Z",
+    );
+    expect(yield* importer.importWebChats({ projectId, chats: [newer] })).toEqual({
+      importedCount: 0,
+      newerCount: 1,
+      updatedCount: 0,
+      existingCount: 0,
+      skippedCount: 0,
+    });
+    expect(yield* importer.importWebChats({ projectId, chats: [newer] })).toMatchObject({
+      newerCount: 0,
+      existingCount: 1,
+    });
+    const after = yield* projections.getThreadRecords(threadId, ["messages"]);
+    expect(after.messages).toEqual(before.messages);
+    expect(after.thread.title).toBe("Bread recipe");
+    const second = yield* projections.getThreadRecords(secondId, ["messages", "turnItems"]);
+    expect(second.thread.title).toBe("Bread recipe (newer version)");
+    expect(second.messages).toHaveLength(3);
+    expect(second.turnItems[0]).toMatchObject({
+      message: expect.stringContaining("The chat you already had in Fox is unchanged."),
+    });
+
+    // The second chat was not continued, so it takes later messages itself.
+    const newest = laterWebChat(
+      ["How long do I bake it?", "Forty minutes.", "And rye?", "Fifty."],
+      "2024-06-01T10:00:00.000Z",
+    );
+    expect(yield* importer.importWebChats({ projectId, chats: [newest] })).toMatchObject({
+      newerCount: 0,
+      updatedCount: 1,
+    });
+    expect((yield* projections.getThreadRecords(secondId, ["messages"])).messages).toHaveLength(4);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("adds a newer, shorter branch as a second chat", () =>
+  Effect.gen(function* () {
+    const importer = yield* makeImporter([]);
+    const long = laterWebChat(["A", "B", "C", "D"], "2024-03-01T00:00:00.000Z");
+    const short = laterWebChat(["A", "Another answer"], "2024-04-01T00:00:00.000Z");
+    yield* importer.importWebChats({ projectId, chats: [long] });
+    expect(yield* importer.importWebChats({ projectId, chats: [short] })).toMatchObject({
+      newerCount: 1,
+    });
+    for (const chat of [short, long]) {
+      expect(yield* importer.importWebChats({ projectId, chats: [chat] })).toMatchObject({
+        existingCount: 1,
+      });
+    }
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

@@ -38,7 +38,9 @@ The file is read in the app and is not uploaded. Only the chats you pick are sav
 
 When the file says which chats belonged to a ChatGPT or Claude project, Fox can give each of those projects its own Fox project. If the file has no name for a project, Fox numbers it. All other chats go into the one project you choose.
 
-Importing the same file again adds nothing. A newer file adds the new messages to chats you already imported.
+Importing the same file again adds nothing. A newer file adds the new messages to chats you already imported. If you continued such a chat in Fox, Fox leaves it alone and adds the website's version once as a separate chat with **(newer version)** in its title.
+
+If you edited a message on the website, only the branch you last had open is imported.
 
 Left out: images, files, voice recordings, the agent's reasoning and its tool activity. Text that was transcribed from voice is kept. In chats with more than 1,000 messages, Fox keeps the first request and the newest messages.
 

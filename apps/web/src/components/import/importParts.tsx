@@ -37,11 +37,15 @@ export function ImportProgressBar({ label, value }: { label: string; value: numb
 /** What an import did, in plain words. Shared by both kinds of import. */
 export function ImportOutcomeText({
   importedCount,
+  newerCount = 0,
+  updatedCount = 0,
   existingCount = 0,
   skippedCount,
   stopped,
 }: {
   readonly importedCount: number;
+  readonly newerCount?: number;
+  readonly updatedCount?: number;
   readonly existingCount?: number;
   readonly skippedCount: number;
   readonly stopped: boolean;
@@ -51,16 +55,40 @@ export function ImportOutcomeText({
     <div role="status" className="space-y-2 text-sm">
       <p className="font-medium">
         {stopped ? `${gt`Import stopped.`} ` : ""}
-        {importedCount === 0
+        {importedCount === 0 && newerCount === 0 && updatedCount === 0
           ? gt`No new chats were added.`
-          : gt`${plural(
-              { count: importedCount },
-              {
-                one: part`Imported ${{ count: importedCount }} chat.`,
-                other: part`Imported ${{ count: importedCount }} chats.`,
-              },
-            )}`}
+          : importedCount === 0
+            ? null
+            : gt`${plural(
+                { count: importedCount },
+                {
+                  one: part`Imported ${{ count: importedCount }} chat.`,
+                  other: part`Imported ${{ count: importedCount }} chats.`,
+                },
+              )}`}
       </p>
+      {newerCount > 0 ? (
+        <p>
+          {gt`${plural(
+            { count: newerCount },
+            {
+              one: part`${{ count: newerCount }} chat changed after you imported it. Fox kept your chat and added the newer version as a separate one.`,
+              other: part`${{ count: newerCount }} chats changed after you imported them. Fox kept your chats and added the newer versions as separate ones.`,
+            },
+          )}`}
+        </p>
+      ) : null}
+      {updatedCount > 0 ? (
+        <p>
+          {gt`${plural(
+            { count: updatedCount },
+            {
+              one: part`${{ count: updatedCount }} chat already in Fox got its new messages.`,
+              other: part`${{ count: updatedCount }} chats already in Fox got their new messages.`,
+            },
+          )}`}
+        </p>
+      ) : null}
       {existingCount > 0 ? (
         <p className="text-muted-foreground">
           {gt`${plural(
@@ -83,7 +111,7 @@ export function ImportOutcomeText({
           )}`}
         </p>
       ) : null}
-      {importedCount > 0 ? (
+      {importedCount + newerCount > 0 ? (
         <p className="text-muted-foreground">
           <T>
             Find them in the sidebar under Settled, with their original titles and dates. Open one

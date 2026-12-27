@@ -145,6 +145,7 @@ function originNoticeEvent(input: {
   readonly source: keyof typeof SOURCE_NAMES;
   readonly omittedMessageCount: number;
   readonly omittedMedia?: boolean;
+  readonly isNewerVersion?: boolean;
 }): OrchestrationV2DomainEvent {
   const { threadId, at, omittedMessageCount } = input;
   const message = [
@@ -155,6 +156,9 @@ function originNoticeEvent(input: {
         ]
       : []),
     ...(input.omittedMedia === true ? ["Images, files and voice were left out."] : []),
+    ...(input.isNewerVersion === true
+      ? ["This is a newer version. The chat you already had in Fox is unchanged."]
+      : []),
     "The original is unchanged.",
   ].join(" ");
   return {
@@ -227,8 +231,9 @@ function importedThread(
   };
 }
 
-const webChatThreadId = (chat: Pick<WebChat, "source" | "id">) =>
-  ThreadId.make(`import:web:${chat.source}:${chat.id}`);
+/** Later versions exist when the first one could not take a change made on the website. */
+const webChatThreadId = (chat: Pick<WebChat, "source" | "id">, version = 1) =>
+  ThreadId.make(`import:web:${chat.source}:${chat.id}${version === 1 ? "" : `:${version}`}`);
 
 const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
@@ -270,10 +275,12 @@ const make = Effect.gen(function* () {
   /**
    * The original can change after the import. A thread without runs holds only imported history,
    * so it takes the changed messages. `onCurrent` runs once the thread holds exactly `messages`.
+   * With `newestAt`, a thread whose imported history is at least that new stays as it is.
    */
   const refreshThread = <E>(input: {
     readonly threadId: ThreadId;
     readonly messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>;
+    readonly newestAt?: DateTime.Utc;
     readonly notice: (at: DateTime.Utc) => OrchestrationV2DomainEvent;
     readonly onCurrent: Effect.Effect<void, E>;
   }) =>
@@ -298,6 +305,16 @@ const make = Effect.gen(function* () {
           yield* input.onCurrent;
           return "current" as const;
         }
+        const { newestAt } = input;
+        if (
+          newestAt !== undefined &&
+          stored.some(
+            ({ runId, createdAt }) =>
+              runId === null && DateTime.isGreaterThanOrEqualTo(createdAt, newestAt),
+          )
+        ) {
+          return "existing" as const;
+        }
         if (runs.length > 0) {
           // Turns run here shift positions against a capped transcript window, so match
           // by content: only a transcript message the thread lacks counts as skipped.
@@ -319,7 +336,7 @@ const make = Effect.gen(function* () {
           events: yield* withFreshIds(threadId, [input.notice(thread.createdAt), ...changed]),
         });
         yield* input.onCurrent;
-        return "current" as const;
+        return "updated" as const;
       }),
     );
 
@@ -529,7 +546,7 @@ const make = Effect.gen(function* () {
                 Effect.andThen(runtimes.recordImportedTranscript({ threadId, source })),
               ),
             });
-            if (current !== "current") return current;
+            if (current !== "current" && current !== "updated") return current;
             importedThreadIds.add(threadId);
             return "existing" as const;
           }
@@ -688,7 +705,13 @@ const make = Effect.gen(function* () {
         instanceId: ProviderInstanceId.make("codex"),
         model: DEFAULT_MODEL,
       };
-    const result = { importedCount: 0, existingCount: 0, skippedCount: 0 };
+    const result = {
+      importedCount: 0,
+      newerCount: 0,
+      updatedCount: 0,
+      existingCount: 0,
+      skippedCount: 0,
+    };
     for (const chat of input.chats) {
       const outcome = yield* importWebChat(chat, {
         projectId: project.id,
@@ -711,7 +734,7 @@ const make = Effect.gen(function* () {
     input: WebChatFindInput,
   ) {
     const threads = yield* orchestrator
-      .getThreadLinkMetadata(input.chats.map(webChatThreadId))
+      .getThreadLinkMetadata(input.chats.map((chat) => webChatThreadId(chat)))
       .pipe(
         Effect.mapError(
           (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
@@ -742,16 +765,41 @@ const make = Effect.gen(function* () {
         ? message.createdAt
         : chat.createdAt,
     }));
-    const threadId = webChatThreadId(chat);
-    const notice = (at: DateTime.Utc) => originNoticeEvent({ ...chat, threadId, at });
-    const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
-    if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
-      yield* refreshThread({ threadId, messages, notice, onCurrent: Effect.void });
-      return "existingCount" as const;
+    // Asks the newest version first: an older one stays behind it on purpose.
+    const threads: Array<{ readonly exists: boolean; readonly isLive: boolean }> = [];
+    do {
+      const thread = yield* Effect.option(
+        orchestrator.getThreadRecords(webChatThreadId(chat, threads.length + 1), []),
+      );
+      threads.push({
+        exists: Option.isSome(thread),
+        isLive: Option.isSome(thread) && thread.value.thread.deletedAt === null,
+      });
+    } while (threads.at(-1)?.exists === true);
+    const isNewerVersion = threads.some(({ isLive }) => isLive);
+    const newestAt = messages.reduce(
+      (newest, { createdAt }) => DateTime.max(newest, dateTime(createdAt)),
+      updated.value,
+    );
+    for (let version = threads.length; version >= 1; version--) {
+      if (threads[version - 1]?.isLive !== true) continue;
+      const threadId = webChatThreadId(chat, version);
+      const outcome = yield* refreshThread({
+        threadId,
+        messages,
+        newestAt,
+        notice: (at) => originNoticeEvent({ ...chat, threadId, at, isNewerVersion: version > 1 }),
+        onCurrent: Effect.void,
+      });
+      if (outcome === "updated") return "updatedCount" as const;
+      if (outcome !== "thread-diverged") return "existingCount" as const;
     }
+    const freeSlot = threads.findIndex(({ isLive }) => !isLive);
+    const threadId = webChatThreadId(chat, freeSlot + 1);
+    const title = `${chat.title.trim() === "" ? "Untitled thread" : chat.title} (newer version)`;
     const committed = yield* createThread({
       threadId,
-      wasDeleted: Option.isSome(existing),
+      wasDeleted: threads[freeSlot]?.exists === true,
       events: [
         {
           id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
@@ -762,18 +810,19 @@ const make = Effect.gen(function* () {
           payload: importedThread({
             ...target,
             id: threadId,
-            title: chat.title,
+            title: isNewerVersion ? title : chat.title,
             activeProviderThreadId: null,
             createdAt: created.value,
             updatedAt: updated.value,
             worktree: null,
           }),
         },
-        notice(created.value),
+        originNoticeEvent({ ...chat, threadId, at: created.value, isNewerVersion }),
         ...messages.flatMap((message, index) => messageEvents({ threadId, index, message })),
       ],
     });
-    return committed === null ? ("skippedCount" as const) : ("importedCount" as const);
+    if (committed === null) return "skippedCount" as const;
+    return isNewerVersion ? ("newerCount" as const) : ("importedCount" as const);
   });
 
   /**

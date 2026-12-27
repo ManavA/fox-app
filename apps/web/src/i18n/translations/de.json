@@ -7211,6 +7211,14 @@
   "02f1078e231259b9": "Import gestoppt.",
   "c18a2abc448cc0ef": "Es wurden keine neuen Chats hinzugefügt.",
   "aa14c5813bb7059d": [["count", "plural", { "one": [["count"], " Chat importiert."], "other": [["count"], " Chats importiert."] }]],
+  "2a9c209f642282d1": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " Chat hat sich nach dem Import geändert. Fox hat deinen Chat behalten und die neuere Version als eigenen Chat hinzugefügt."], "other": [["count"], " Chats haben sich nach dem Import geändert. Fox hat deine Chats behalten und die neueren Versionen als eigene Chats hinzugefügt."] }
+    ]
+  ],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " Chat in Fox hat seine neuen Nachrichten erhalten."], "other": [["count"], " Chats in Fox haben ihre neuen Nachrichten erhalten."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " Chat war bereits in Fox."], "other": [["count"], " Chats waren bereits in Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " Chat konnte nicht importiert werden."], "other": [["count"], " Chats konnten nicht importiert werden."] }]],
   "a817a687bc0e277a": "Du findest sie in der Seitenleiste unter „Erledigt“, mit ihren ursprünglichen Titeln und Daten. Öffne einen Chat und sende eine Nachricht, um ihn mit einem beliebigen Agenten fortzusetzen.",

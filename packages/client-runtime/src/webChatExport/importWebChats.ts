@@ -65,6 +65,8 @@ export async function importWebChats(input: {
     done: 0,
     total: input.picked.size,
     importedCount: 0,
+    newerCount: 0,
+    updatedCount: 0,
     existingCount: 0,
     skippedCount: 0,
   };
@@ -94,6 +96,8 @@ export async function importWebChats(input: {
       ...totals,
       done: totals.done + batch.chats.length,
       importedCount: totals.importedCount + result.importedCount,
+      newerCount: totals.newerCount + result.newerCount,
+      updatedCount: totals.updatedCount + result.updatedCount,
       existingCount: totals.existingCount + result.existingCount,
       skippedCount: totals.skippedCount + result.skippedCount,
     };

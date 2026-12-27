@@ -7019,6 +7019,8 @@
   "02f1078e231259b9": "Importación detenida.",
   "c18a2abc448cc0ef": "No se añadieron chats nuevos.",
   "aa14c5813bb7059d": [["count", "plural", { "one": ["Se importó ", ["count"], " chat."], "other": ["Se importaron ", ["count"], " chats."] }]],
+  "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chat cambió después de importarlo. Fox conservó tu chat y añadió la versión más reciente por separado."], "other": [["count"], " chats cambiaron después de importarlos. Fox conservó tus chats y añadió las versiones más recientes por separado."] }]],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat que ya estaba en Fox recibió sus mensajes nuevos."], "other": [["count"], " chats que ya estaban en Fox recibieron sus mensajes nuevos."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat ya estaba en Fox."], "other": [["count"], " chats ya estaban en Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["No se pudo importar ", ["count"], " chat."], "other": ["No se pudieron importar ", ["count"], " chats."] }]],
   "a817a687bc0e277a": "Los encontrarás en la barra lateral, en Resueltos, con sus títulos y fechas originales. Abre uno y envía un mensaje para continuarlo con cualquier agente.",

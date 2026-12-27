@@ -6774,6 +6774,8 @@
   "02f1078e231259b9": "Importen stoppades.",
   "c18a2abc448cc0ef": "Inga nya chattar lades till.",
   "aa14c5813bb7059d": [["count", "plural", { "one": [["count"], " chatt importerades."], "other": [["count"], " chattar importerades."] }]],
+  "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chatt ändrades efter importen. Fox behöll din chatt och lade till den nyare versionen separat."], "other": [["count"], " chattar ändrades efter importen. Fox behöll dina chattar och lade till de nyare versionerna separat."] }]],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chatt i Fox fick sina nya meddelanden."], "other": [["count"], " chattar i Fox fick sina nya meddelanden."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chatt fanns redan i Fox."], "other": [["count"], " chattar fanns redan i Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " chatt kunde inte importeras."], "other": [["count"], " chattar kunde inte importeras."] }]],
   "a817a687bc0e277a": "Du hittar dem i sidofältet under Klara, med ursprungliga titlar och datum. Öppna en och skicka ett meddelande för att fortsätta den med valfri agent.",

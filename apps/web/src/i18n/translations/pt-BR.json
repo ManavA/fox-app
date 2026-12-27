@@ -6979,6 +6979,10 @@
   "02f1078e231259b9": "Importação interrompida.",
   "c18a2abc448cc0ef": "Nenhum chat novo foi adicionado.",
   "aa14c5813bb7059d": [["count", "plural", { "one": [["count"], " chat importado."], "other": [["count"], " chats importados."] }]],
+  "2a9c209f642282d1": [
+    ["count", "plural", { "one": [["count"], " chat mudou depois da importação. O Fox manteve o seu chat e adicionou a versão mais recente separadamente."], "other": [["count"], " chats mudaram depois da importação. O Fox manteve os seus chats e adicionou as versões mais recentes separadamente."] }]
+  ],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat que já estava no Fox recebeu as mensagens novas."], "other": [["count"], " chats que já estavam no Fox receberam as mensagens novas."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat já estava no Fox."], "other": [["count"], " chats já estavam no Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["Não foi possível importar ", ["count"], " chat."], "other": ["Não foi possível importar ", ["count"], " chats."] }]],
   "a817a687bc0e277a": "Encontre-os na barra lateral em Concluídas, com os títulos e as datas originais. Abra um e envie uma mensagem para continuá-lo com qualquer agente.",

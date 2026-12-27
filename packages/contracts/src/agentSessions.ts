@@ -142,7 +142,11 @@ export type WebChatImportInput = typeof WebChatImportInput.Type;
 
 export const WebChatImportResult = Schema.Struct({
   importedCount: NonNegativeInt,
-  /** Already in Fox, in this project or another one. */
+  /** Changed since an earlier import whose chat stays as it is, so added as a second chat. */
+  newerCount: NonNegativeInt,
+  /** Already in Fox and not continued there, so given the messages it lacked. */
+  updatedCount: NonNegativeInt,
+  /** Already in Fox, in this project or another one, with nothing to add. */
   existingCount: NonNegativeInt,
   skippedCount: NonNegativeInt,
 });

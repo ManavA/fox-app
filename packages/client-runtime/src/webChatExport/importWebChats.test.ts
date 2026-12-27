@@ -14,6 +14,14 @@ const claude = (uuid: string, project?: string) => ({
   chat_messages: [{ sender: "human", text: "Hello", created_at: "2025-03-01T10:00:00Z" }],
 });
 
+const result = (importedCount: number) => ({
+  importedCount,
+  newerCount: 0,
+  updatedCount: 0,
+  existingCount: 0,
+  skippedCount: 0,
+});
+
 const readExport = (chats: ReadonlyArray<unknown>) =>
   readWebChatExport([new File([JSON.stringify(chats)], "conversations.json")]);
 
@@ -40,7 +48,7 @@ it("keeps the export's projects apart and leaves known chats where they are", as
     },
     send: async (projectId, chats) => {
       sent.push([projectId, chats.map(({ id }) => id)]);
-      return { importedCount: chats.length, existingCount: 0, skippedCount: 0 };
+      return result(chats.length);
     },
     onProgress: () => {},
     signal: new AbortController().signal,
@@ -67,7 +75,7 @@ it("sends at most 50 chats at a time and stops between batches", async () => {
     send: async (_projectId, chats: ReadonlyArray<WebChat>) => {
       sizes.push(chats.length);
       if (sizes.length === 2) controller.abort();
-      return { importedCount: chats.length, existingCount: 0, skippedCount: 0 };
+      return result(chats.length);
     },
     onProgress: () => {},
     signal: controller.signal,
@@ -97,7 +105,7 @@ it("creates a project only for a batch it sends, and stops after that batch is i
     send: async (projectId, chats, signal) => {
       signal?.throwIfAborted();
       sent.push(projectId);
-      return { importedCount: chats.length, existingCount: 0, skippedCount: 0 };
+      return result(chats.length);
     },
     onProgress: () => {},
     signal: controller.signal,

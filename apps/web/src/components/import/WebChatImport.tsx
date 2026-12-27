@@ -272,6 +272,8 @@ export function WebChatImport({
           <DialogPanel>
             <ImportOutcomeText
               importedCount={step.totals?.importedCount ?? 0}
+              newerCount={step.totals?.newerCount ?? 0}
+              updatedCount={step.totals?.updatedCount ?? 0}
               existingCount={step.totals?.existingCount ?? 0}
               skippedCount={step.totals?.skippedCount ?? 0}
               stopped={step.stopped}

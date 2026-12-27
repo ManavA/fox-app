@@ -6511,6 +6511,8 @@
   "02f1078e231259b9": "Import stopped.",
   "c18a2abc448cc0ef": "No new chats were added.",
   "aa14c5813bb7059d": [["count", "plural", { "one": ["Imported ", ["count"], " chat."], "other": ["Imported ", ["count"], " chats."] }]],
+  "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chat changed after you imported it. Fox kept your chat and added the newer version as a separate one."], "other": [["count"], " chats changed after you imported them. Fox kept your chats and added the newer versions as separate ones."] }]],
+  "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat already in Fox got its new messages."], "other": [["count"], " chats already in Fox got their new messages."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat was already in Fox."], "other": [["count"], " chats were already in Fox."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " chat could not be imported."], "other": [["count"], " chats could not be imported."] }]],
   "a817a687bc0e277a": "Find them in the sidebar under Settled, with their original titles and dates. Open one and send a message to continue it with any agent.",
