@@ -2339,6 +2339,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:list-text-generator-models",
       tag: WS_METHODS.serverListTextGeneratorModels,
     }),
+    checkModelVendor: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:check-model-vendor",
+      tag: WS_METHODS.serverCheckModelVendor,
+    }),
+    saveModelVendor: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-model-vendor",
+      tag: WS_METHODS.serverSaveModelVendor,
+    }),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

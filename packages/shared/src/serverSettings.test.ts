@@ -79,6 +79,22 @@ describe("fallbackTextGenerationModelSelection", () => {
     );
     expect(fallback).toEqual({ instanceId: configured, model: "claude-haiku-5-5" });
   });
+  it("never falls back to a vendor whose every request is paid for", () => {
+    const vendor = ProviderInstanceId.make("claude_openrouter");
+    const providerInstances = {
+      [vendor]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: { vendor: "openrouter", customModels: ["maker/coder"] },
+      },
+    };
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === vendor,
+        { defaultModelSelection: { instanceId: vendor, model: "maker/coder" } },
+      ),
+    ).toBeNull();
+  });
   // Cursor retired Composer 2; its runs now fail with "Composer 2 is retired".
   it("uses Composer 2.5 when only Cursor is enabled", () => {
     expect(

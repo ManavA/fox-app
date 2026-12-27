@@ -12,6 +12,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Runtime from "effect/Runtime";
 import { afterAll, beforeEach, vi } from "vite-plus/test";
 
 const clerkStateDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-clerk-"));
@@ -48,7 +49,6 @@ vi.mock("@clerk/electron", () => ({
 vi.mock("@clerk/electron/storage", () => ({
   storage: storageMock,
 }));
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -364,33 +364,54 @@ describe("DesktopClerk", () => {
     );
   });
 
-  it.effect.each(["darwin"] as const)(
-    "quits a second launch before initializing Clerk or the application runtime on %s",
+  const lostLockExit = (platform: "darwin" | "linux" | "win32", runningApp: boolean) =>
+    Effect.gen(function* () {
+      requestSingleInstanceLockMock.mockReturnValueOnce(false);
+      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+      const events: string[] = [];
+      const fileSystem = FileSystem.layerNoop(
+        runningApp ? { readLink: () => Effect.succeed("host-1234") } : {},
+      );
+      const runtime = layerDesktopClerk(false, events, platform, fileSystem).pipe(
+        Layer.flatMap(() =>
+          Layer.effectDiscard(
+            Effect.sync(() => {
+              events.push("initializeApplicationRuntime");
+            }),
+          ),
+        ),
+      );
+      const exit = yield* Effect.exit(Effect.scoped(Layer.build(runtime)));
+      assert.deepEqual(events, [
+        "setPath:userData:/tmp/app-data/Fox",
+        "requestSingleInstanceLock",
+        "quit",
+      ]);
+      assert.equal(createClerkBridgeMock.mock.calls.length, 0);
+      assert.equal(storageMock.mock.calls.length, 0);
+      const exitCodes: Array<number> = [];
+      Runtime.defaultTeardown(exit, (code) => exitCodes.push(code));
+      return exitCodes;
+    });
+
+  it.effect.each(["darwin", "linux"] as const)(
+    "ends a second launch with 0 before initializing Clerk or the application runtime on %s",
     (platform) =>
       Effect.gen(function* () {
-        requestSingleInstanceLockMock.mockReturnValueOnce(false);
-        createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
-        const events: string[] = [];
-        const runtime = layerDesktopClerk(false, events, platform).pipe(
-          Layer.flatMap(() =>
-            Layer.effectDiscard(
-              Effect.sync(() => {
-                events.push("initializeApplicationRuntime");
-              }),
-            ),
-          ),
-        );
-        const exit = yield* Effect.exit(Effect.scoped(Layer.build(runtime)));
-
-        assert.isTrue(Exit.hasInterrupts(exit));
-        assert.deepEqual(events, [
-          "setPath:userData:/tmp/app-data/Fox",
-          "requestSingleInstanceLock",
-          "quit",
-        ]);
-        assert.equal(createClerkBridgeMock.mock.calls.length, 0);
-        assert.equal(storageMock.mock.calls.length, 0);
+        assert.deepEqual(yield* lostLockExit(platform, true), [0]);
       }),
+  );
+
+  it.effect("ends with an error when the lock failed and no app is running", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* lostLockExit("linux", false), [1]);
+    }),
+  );
+
+  it.effect("ends a second launch with 0 on Windows, which has no lock link", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* lostLockExit("win32", false), [0]);
+    }),
   );
 
   it.effect("prompts to switch channels when another channel hits second-instance", () => {

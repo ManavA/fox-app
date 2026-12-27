@@ -113,6 +113,7 @@ export function AgentRowLayout({
       <RowIcon>
         <ProviderInstanceIcon
           driverKind={provider.driver}
+          vendor={provider.vendor}
           displayName={name}
           iconClassName={compact ? "size-4" : "size-[18px]"}
         />

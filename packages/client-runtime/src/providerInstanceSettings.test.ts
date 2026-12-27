@@ -2,6 +2,7 @@ import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -11,6 +12,7 @@ import {
   canWriteProviderOverride,
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
+  resolveTextGenerationProvider,
 } from "./providerInstanceSettings.ts";
 
 describe("buildProviderInstanceOverridePatch", () => {
@@ -157,6 +159,29 @@ const policy: ManagedPolicySummary = {
     },
   },
 };
+
+describe("resolveTextGenerationProvider", () => {
+  it("shows a vendor that bills per request only where it was chosen", () => {
+    const vendor = ProviderInstanceId.make("claude_openrouter");
+    const provider: ServerProvider = {
+      instanceId: vendor,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      vendor: "openrouter",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "1970-01-01T00:00:00Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+    const codex = ProviderInstanceId.make("codex");
+    expect(resolveTextGenerationProvider(codex, [provider])).toBeUndefined();
+    expect(resolveTextGenerationProvider(vendor, [provider])).toBe(provider);
+  });
+});
 
 describe("managedInstanceLocks", () => {
   it("splits locked instance paths into config keys and environment names", () => {

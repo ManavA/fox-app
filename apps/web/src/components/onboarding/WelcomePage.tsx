@@ -107,8 +107,11 @@ import {
   managedInstanceLocks,
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
+import { offeredModelVendors } from "@t3tools/client-runtime/model-vendors";
 import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
+import type { ModelVendorId } from "@t3tools/contracts/modelVendor";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+import { ModelVendorDialog } from "../settings/ModelVendorDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { useTelemetryLockedOffMessage } from "../settings/TelemetrySettings";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
@@ -543,7 +546,10 @@ interface AgentTerminalSession {
  * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
  * once installed. Null when the agent has no such command.
  */
-type WelcomeServerConfig = Pick<ServerConfig, "environment" | "managedPolicy" | "settings">;
+type WelcomeServerConfig = Pick<
+  ServerConfig,
+  "environment" | "managedPolicy" | "settings" | "modelVendors"
+>;
 
 const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): WelcomeServerConfig | null => {
@@ -554,13 +560,15 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       previous !== null &&
       previous.environment === config.environment &&
       previous.managedPolicy === config.managedPolicy &&
-      previous.settings === config.settings
+      previous.settings === config.settings &&
+      previous.modelVendors === config.modelVendors
     ) {
       return previous;
     }
     return {
       environment: config.environment,
       settings: config.settings,
+      ...(config.modelVendors === undefined ? {} : { modelVendors: config.modelVendors }),
       ...(config.managedPolicy !== undefined ? { managedPolicy: config.managedPolicy } : {}),
     };
   }).pipe(Atom.withLabel(`web-welcome-server-config:${environmentId}`)),
@@ -593,6 +601,7 @@ function useWelcomeAgents(environmentId: EnvironmentId) {
 
 const isImportSource = Schema.is(AgentSessionSource);
 
+const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
 /** The headline, with Set up all, and the agents: one guided agent open at a time. */
@@ -626,6 +635,13 @@ function AgentsSection({
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
+  const everyVendor = new Set(
+    [...found, ...available].flatMap((provider) => provider.vendor ?? []),
+  );
+  const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
+  const vendors = offeredModelVendors(serverConfig, managedPolicy).filter(
+    ({ id }) => !everyVendor.has(id),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -913,6 +929,33 @@ function AgentsSection({
                     action={actionFor(provider)}
                   />
                 ))}
+                {vendors.map((vendor) => (
+                  <div key={vendor.id} className="flex min-h-9 items-center gap-3">
+                    <RowIcon>
+                      <ProviderInstanceIcon
+                        driverKind={CLAUDE_DRIVER_KIND}
+                        vendor={vendor.id}
+                        displayName={vendor.label}
+                        iconClassName="size-4"
+                      />
+                    </RowIcon>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-foreground">{vendor.label}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        <T>Pay-as-you-go models, with your own key</T>
+                      </span>
+                    </div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-label={gt`Add ${{ provider: vendor.label }}`}
+                      disabled={!canManageProviders}
+                      onClick={() => setAddingVendor(vendor.id)}
+                    >
+                      {gt({ context: "verb, adds a provider" })`Add`}
+                    </Button>
+                  </div>
+                ))}
               </div>
               {acpAllowed ? (
                 <div className="flex min-h-9 items-center gap-3">
@@ -946,6 +989,15 @@ function AgentsSection({
                 })
               }
               onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
+            />
+          ) : null}
+          {addingVendor ? (
+            <ModelVendorDialog
+              environmentId={environmentId}
+              environmentLabel={label}
+              vendor={addingVendor}
+              onClose={() => setAddingVendor(null)}
+              onSaved={() => void refreshProviders({ environmentId, input: {} })}
             />
           ) : null}
           {addingProvider ? (
@@ -984,6 +1036,7 @@ function AgentLogoStack({
         <ProviderInstanceIcon
           key={provider.instanceId}
           driverKind={provider.driver}
+          vendor={provider.vendor}
           displayName={agentName(provider)}
           iconClassName="size-3.5"
         />

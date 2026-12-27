@@ -247,6 +247,110 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
   }),
 );
 
+it.effect.each([
+  { name: "a chat elsewhere never spends the vendor's credit", thread: "codex", writes: null },
+  { name: "a chat on the vendor uses its cheapest model", thread: "vendor", writes: "cheap" },
+  { name: "the vendor chosen in settings uses its cheapest model", chosen: true, writes: "cheap" },
+] as const)("titles with Codex used up: $name", (testCase) =>
+  Effect.gen(function* () {
+    const codex = ProviderInstanceId.make("codex");
+    const vendor = ProviderInstanceId.make("claude_openrouter");
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const calls: ModelSelection[] = [];
+    const base = {
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      version: null,
+      checkedAt: "1970-01-01T00:00:00Z",
+      slashCommands: [],
+      skills: [],
+    } as const;
+    const model = (slug: string, writer: boolean) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+      ...(writer ? {} : { supportsTextGeneration: false }),
+    });
+    const snapshots: ReadonlyArray<ServerProvider> = [
+      {
+        ...base,
+        instanceId: codex,
+        driver: ProviderDriverKind.make("codex"),
+        models: [],
+        usageLimits: {
+          checkedAt: "1970-01-01T00:00:00Z",
+          windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 100 }],
+        },
+      },
+      {
+        ...base,
+        instanceId: vendor,
+        driver: claudeDriver,
+        vendor: "openrouter",
+        models: [model("dear", false), model("cheap", true)],
+      },
+    ];
+    const instances = snapshots.map((snapshot): ProviderInstance => ({
+      instanceId: snapshot.instanceId,
+      driverKind: snapshot.driver,
+      continuationIdentity: {
+        driverKind: snapshot.driver,
+        continuationKey: snapshot.instanceId,
+      },
+      displayName: undefined,
+      enabled: true,
+      snapshot: makeStaticSnapshot(snapshot),
+      orchestrationAdapter: makeTestOrchestrationAdapter(snapshot.instanceId, snapshot.driver),
+      textGeneration: makeRecordingTextGeneration(calls, JSON.stringify({ title: "Title" })),
+    }));
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry(instances),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(
+          Layer.provideMerge(
+            ServerSettings.layerTest({
+              providerInstances: {
+                [vendor]: { driver: claudeDriver, config: { vendor: "openrouter" } },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const chosen = "chosen" in testCase;
+    yield* service
+      .generateThreadTitle({
+        cwd: "/tmp",
+        message: "hello",
+        linkedContext: "",
+        modelSelection: chosen
+          ? { instanceId: vendor, model: "dear" }
+          : { instanceId: codex, model: "gpt" },
+        threadInstanceId: chosen || testCase.thread === "codex" ? codex : vendor,
+      })
+      .pipe(Effect.exit);
+    expect(calls.filter(({ instanceId }) => instanceId === vendor)).toEqual(
+      testCase.writes === null ? [] : [{ instanceId: vendor, model: testCase.writes }],
+    );
+  }),
+);
+
 it.effect.each(["openrouter", "opencode"] as const)(
   "a review guide aimed at %s falls back to an agent that can read the checkout",
   (writer) =>

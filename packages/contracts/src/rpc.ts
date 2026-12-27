@@ -498,6 +498,13 @@ import {
   TextGeneratorError,
 } from "./settings.ts";
 import {
+  CheckModelVendorInput,
+  CheckModelVendorResult,
+  ModelVendorError,
+  SaveModelVendorInput,
+  SaveModelVendorResult,
+} from "./modelVendor.ts";
+import {
   WorkflowAnswerInput,
   WorkflowRequestError,
   WorkflowDefinitionChangeResult,
@@ -761,6 +768,8 @@ export const WS_METHODS = {
   serverSetTelemetryTier: "server.setTelemetryTier",
   serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
+  serverCheckModelVendor: "server.checkModelVendor",
+  serverSaveModelVendor: "server.saveModelVendor",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1413,6 +1422,18 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerCheckModelVendorRpc = Rpc.make(WS_METHODS.serverCheckModelVendor, {
+  payload: CheckModelVendorInput,
+  success: CheckModelVendorResult,
+  error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSaveModelVendorRpc = Rpc.make(WS_METHODS.serverSaveModelVendor, {
+  payload: SaveModelVendorInput,
+  success: SaveModelVendorResult,
+  error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -3160,6 +3181,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSetTelemetryTierRpc,
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsServerCheckModelVendorRpc,
+  WsServerSaveModelVendorRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

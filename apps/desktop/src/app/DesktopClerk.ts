@@ -1,12 +1,15 @@
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { msg } from "gt-i18n";
@@ -43,6 +46,15 @@ export class DesktopClerkBridgeInitializationError extends Schema.TaggedError<De
 ) {
   override get message(): string {
     return `Failed to initialize the desktop Clerk bridge for state directory "${this.stateDir}" (development: ${this.isDevelopment}).`;
+  }
+}
+
+export class DesktopInstanceLockError extends Schema.TaggedError<DesktopInstanceLockError>()(
+  "DesktopInstanceLockError",
+  { userDataPath: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Fox could not start because it cannot use its data folder "${this.userDataPath}".`;
   }
 }
 
@@ -126,6 +138,11 @@ function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean
 // Matches devSupervisedLaunchFlag in apps/desktop/scripts/dev-electron.mjs.
 const DEV_SUPERVISED_LAUNCH_FLAG = "--t3code-dev-supervised";
 
+// The running app has the launch now, so this one is done, not cancelled: it exits with 0, not 130.
+const handedToRunningApp = Effect.failCause(
+  Cause.annotate(Cause.interrupt(), Context.make(Runtime.InterruptExitCode, 0)),
+);
+
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -145,7 +162,14 @@ export const make = Effect.gen(function* () {
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock({ stageLabel, execPath }))) {
     yield* electronApp.quit;
-    return yield* Effect.interrupt;
+    // Electron also reports a lock it could not create. Only a running app leaves this link.
+    if (environment.platform !== "win32") {
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem
+        .readLink(path.join(userDataPath, "SingletonLock"))
+        .pipe(Effect.mapError((cause) => new DesktopInstanceLockError({ userDataPath, cause })));
+    }
+    return yield* handedToRunningApp;
   }
   // Chromium opens these caches at the first event-loop turn, before ready.
   yield* DesktopUserData.clearStaleGpuCaches({

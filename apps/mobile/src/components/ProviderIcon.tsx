@@ -16,7 +16,7 @@ import { AppText as Text } from "./ui/AppText";
 import {
   elevenLabsIcon,
   getProviderClient,
-  openRouterIcon,
+  modelVendorIcon,
   xaiIcon,
 } from "@t3tools/client-runtime/provider-clients";
 
@@ -107,8 +107,8 @@ export function ProviderIcon(props: ProviderIconProps) {
   }
 
   const packageIcon =
-    props.provider === "openrouter"
-      ? openRouterIcon
+    props.provider === "openrouter" || props.provider === "deepseek"
+      ? modelVendorIcon(props.provider)
       : props.provider === "xai" || props.provider === "grok"
         ? xaiIcon
         : props.provider === "elevenlabs"

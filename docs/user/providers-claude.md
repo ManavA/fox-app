@@ -60,17 +60,30 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 - Turning off **Settings → Browser → Agent browser access** only stops T3 Code from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
 - Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
 
-## OpenRouter and local routers
+## OpenRouter and DeepSeek
 
-Create a separate Claude instance with its own config directory (e.g. `~/.claude_openrouter`, after running `/logout` if it had a cached Anthropic login) and set **Environment variables**:
+Use other companies' models with your own key, billed by them as you go. They run in Claude Code, so tools, permission modes and Stop work as they do with Claude. Your Claude account is not used, and you don't need one.
 
-| Variable               | Value                                    |
-| ---------------------- | ---------------------------------------- |
-| `ANTHROPIC_BASE_URL`   | `https://openrouter.ai/api`              |
-| `ANTHROPIC_AUTH_TOKEN` | Your OpenRouter API key (mark Sensitive) |
-| `ANTHROPIC_API_KEY`    | Explicitly empty                         |
+1. Open **Settings → Providers → Add provider** and choose **OpenRouter** or **DeepSeek**. On the Welcome page, both are under **Add more agents**.
+2. Paste your key. For OpenRouter you can choose **Sign in with OpenRouter** instead. Fox checks the key and tells you if it is wrong or the account has no credit.
+3. Pick the models you want. For OpenRouter, search the list; it shows only models that can use tools. Each row shows how much the model can read, and its price where the vendor lists one.
+4. Start a chat and choose one of those models. The first one you picked starts new chats.
 
-Add unlisted OpenRouter models via **Add custom model** in the instance settings. See the [OpenRouter Claude Code guide](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) or [Claude Code Router](https://github.com/musistudio/claude-code-router) for local router setup.
+To change the key or the models later, open the provider in **Settings → Providers** and choose **Change** next to **Key and models**.
+
+- Claude Code must be installed on the computer that runs the chat. If it is missing, the provider's page offers to install it.
+- The key is stored with your other provider keys and sent only to OpenRouter or DeepSeek. Keys and endpoints in your environment, your Claude settings or a project's Claude settings are ignored for these providers, and your own Claude provider never sees this key.
+- Each provider has its own Claude config folder, so skills and plugins from `~/.claude` don't load there. A project's `.claude/skills` do.
+- They need Claude Code 2.1.222 or newer. Fox starts nothing on an older one and asks you to update.
+- Fox writes titles, branch names and commit messages with your other providers. It uses OpenRouter or DeepSeek for this only when you choose one in Settings, or for a chat that runs on one when no other provider can. It then uses the cheapest model you picked. Suggested next messages are off for these chats, because each one would cost you a request.
+- Claude Code also does small jobs of its own, such as naming things. With OpenRouter these use the cheapest model you picked. With DeepSeek these and subagents use DeepSeek Flash.
+- Prices and sizes are the ones listed when you last saved. Choose **Change**, then **Save**, to read them again. Your bill is on the vendor's site.
+- OpenRouter says Claude Code is only guaranteed to work with Anthropic's own models there. If a model stops early or misuses tools, try another one.
+- You can use the phone app to chat with these providers, but add them on the computer or in the browser.
+
+## Local routers
+
+Create a separate Claude instance with its own **Config folder** and set the router's address and key in **Environment variables**: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (mark it Sensitive), and `ANTHROPIC_API_KEY` left empty. Add its models with **Add custom model**. See [Claude Code Router](https://github.com/musistudio/claude-code-router).
 
 **CLIProxyAPI**: To keep Claude's prompt cache working through a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub:
 

@@ -1410,6 +1410,7 @@ function WorkflowBeatRow({
         beat.kind === "agent" && provider !== undefined ? (
           <ProviderInstanceIcon
             driverKind={provider.driver}
+            vendor={provider.vendor}
             displayName={provider.displayName ?? provider.instanceId}
             accentColor={provider.accentColor}
             size="compact"
@@ -1837,6 +1838,7 @@ function WorkflowAgentCard({
           ) : (
             <ProviderInstanceIcon
               driverKind={provider.driver}
+              vendor={provider.vendor}
               displayName={provider.displayName ?? provider.instanceId}
               accentColor={provider.accentColor}
               size="compact"

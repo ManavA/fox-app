@@ -11,6 +11,9 @@ export type ModelEsque = {
   badge?: "new" | undefined;
   isLegacy?: boolean | undefined;
   notice?: string | undefined;
+  contextWindowTokens?: number | undefined;
+  inputPrice?: number | undefined;
+  outputPrice?: number | undefined;
   isUnavailable?: boolean | undefined;
 };
 

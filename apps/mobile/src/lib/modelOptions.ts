@@ -16,6 +16,7 @@ import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
+import type { vendorModelDetail } from "@t3tools/client-runtime/model-vendors";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -36,6 +37,8 @@ export type ModelOption = {
   readonly providerKey: string;
   readonly providerLabel: string;
   readonly providerDriver: string;
+  /** The company whose models it runs, when its logo is not the driver's. */
+  readonly providerVendor?: string | undefined;
   readonly supportsAudioInput?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
@@ -48,6 +51,8 @@ export type ModelOption = {
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
   readonly notice?: string;
+  /** Size and price, which rows put into words. */
+  readonly vendorDetail?: Parameters<typeof vendorModelDetail>[0];
   readonly isUnavailable?: boolean;
   readonly isRetired?: boolean;
   readonly isHidden?: boolean;
@@ -418,6 +423,7 @@ function computeModelOptions(
     instanceId: provider.instanceId,
     displayName: resolveProviderInstanceDisplayName(provider),
     driverKind: provider.driver,
+    vendor: provider.vendor,
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
   }));
@@ -437,6 +443,7 @@ function computeModelOptions(
         displayName: snapshot?.displayName ?? instance?.displayName,
       }),
       driverKind: driver,
+      vendor: snapshot?.vendor,
       acpRegistryAgentId: registryAgentId(instanceId),
       enabled: snapshot?.enabled ?? instance?.enabled ?? false,
     };
@@ -489,6 +496,7 @@ function computeModelOptions(
         providerKey: provider.instanceId,
         providerLabel,
         providerDriver: provider.driver,
+        ...(provider.vendor ? { providerVendor: provider.vendor } : {}),
         ...(model.supportsAudioInput ? { supportsAudioInput: true } : {}),
         providerBadge,
         ...(provider.supportedRuntimeModes === undefined
@@ -499,6 +507,7 @@ function computeModelOptions(
         isDefault: model.isDefault === true,
         isLegacy: model.isLegacy === true,
         ...(model.notice ? { notice: model.notice } : {}),
+        ...(provider.vendor ? { vendorDetail: model } : {}),
         ...(updateRequired ? { providerUpdateRequired: updateRequired } : {}),
         ...(provider.subProviders?.length ? { providerSubProviders: provider.subProviders } : {}),
         capabilities: model.capabilities,
@@ -557,6 +566,7 @@ function computeModelOptions(
         providerKey: fallbackModelSelection.instanceId,
         providerLabel,
         providerDriver,
+        ...(provider?.vendor ? { providerVendor: provider.vendor } : {}),
         providerBadge,
         isDefault: false,
         isLegacy: model?.isLegacy === true,

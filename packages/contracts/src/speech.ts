@@ -38,6 +38,8 @@ export type CloudSpeechKeys = typeof CloudSpeechKeys.Type;
  */
 export const OpenRouterSignInRequest = Schema.Struct({
   callbackUrl: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
+  /** "provider" keeps the key for a provider being added, and leaves the voice key alone. */
+  purpose: Schema.optionalKey(Schema.Literals(["voice", "provider"])),
 });
 export const OpenRouterSignIn = Schema.Struct({
   authorizationUrl: Schema.String,

@@ -107,6 +107,7 @@ import {
   resolveClaudeModelCatalog,
   withClaudeCodeModelRoutes,
 } from "../../provider/ClaudeModelCatalog.ts";
+import { vendorModelCatalog, VendorTurnRefusedError } from "../../provider/claudeVendor.ts";
 import { ClaudeSettingsLaunchArgError } from "../../provider/Drivers/ClaudeSkills.ts";
 import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -196,6 +197,7 @@ interface ClaudeHarnessOptions {
   readonly routeModelCatalog?: ClaudeAdapter.ClaudeAdapterOptions["routeModelCatalog"];
   readonly onSessionInit?: ClaudeAdapter.ClaudeAdapterOptions["onSessionInit"];
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  readonly requireVendorVersion?: ClaudeAdapter.ClaudeAdapterOptions["requireVendorVersion"];
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
   readonly fileSystem?: FileSystem.FileSystem;
   readonly query?: FakeClaudeQueryOptions;
@@ -274,6 +276,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       ? {}
       : { routeModelCatalog: options.routeModelCatalog }),
     ...(options.onSessionInit === undefined ? {} : { onSessionInit: options.onSessionInit }),
+    ...(options.requireVendorVersion === undefined
+      ? {}
+      : { requireVendorVersion: options.requireVendorVersion }),
     ...(options.installationGate === undefined
       ? {}
       : { installationGate: options.installationGate }),
@@ -735,6 +740,22 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.equal(options.resume, resume ? input.nativeThreadId : undefined);
     },
   );
+
+  it("starts Claude Code with the real window of a vendor's model", () => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "maker/coder" },
+      nativeThreadId: "native-vendor",
+      resume: false,
+      cwd: "/workspace",
+      environment: { ANTHROPIC_AUTH_TOKEN: "made-up-key" },
+      modelCatalog: vendorModelCatalog("openrouter", [
+        { slug: "maker/coder", name: "Coder", contextWindowTokens: 131_072 },
+      ]),
+    });
+    assert.equal(options.model, "maker/coder");
+    assert.equal(options.env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "131072");
+    assert.equal(options.env?.ANTHROPIC_AUTH_TOKEN, "made-up-key");
+  });
 
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapter.makeClaudeQueryOptions({
@@ -1288,6 +1309,79 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.equal(
         makeProviderFailure({ cause: exit.cause, class: "provider_error" }).message,
         expectedMessage(cwd),
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts nothing for a vendor when Claude Code is too old for its key", () =>
+    Effect.gen(function* () {
+      const nativeId = "0d7c3f0e-6f0a-4c59-9d7e-1c1f7b0a5e11";
+      const message = "Update Claude Code to use OpenRouter.";
+      const h = yield* makeClaudeHarness({
+        environment: yield* savedClaudeHome(nativeId),
+        requireVendorVersion: Effect.fail(new VendorTurnRefusedError({ message })),
+      });
+      const exit = yield* h.startTurn("Hello").pipe(Effect.exit);
+      assert.equal(h.claude.processCount(), 0);
+      assert.isTrue(Exit.isFailure(exit));
+      if (!Exit.isFailure(exit)) return;
+      assert.equal(
+        makeProviderFailure({ cause: exit.cause, class: "provider_error" }).message,
+        message,
+      );
+      const terminal = yield* h.adapter.terminalCommand!({
+        threadId: h.threadId,
+        providerThread: {
+          ...h.providerThread,
+          nativeConversationHeadRef: null,
+          nativeThreadRef: { ...h.providerThread.nativeThreadRef!, nativeId },
+        },
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      }).pipe(Effect.flip);
+      assert.equal(terminal.reason, "start-failed");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("gives a terminal the real window of a vendor's model", () =>
+    Effect.gen(function* () {
+      const nativeId = "0d7c3f0e-6f0a-4c59-9d7e-1c1f7b0a5e11";
+      const coder = { slug: "maker/coder", name: "Coder", contextWindowTokens: 131_072 };
+      const h = yield* makeClaudeHarness({
+        environment: yield* savedClaudeHome(nativeId),
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, vendor: "openrouter", vendorModels: [coder] },
+        modelCatalog: Effect.succeed(vendorModelCatalog("openrouter", [coder])),
+      });
+      const { env } = yield* h.adapter.terminalCommand!({
+        threadId: h.threadId,
+        providerThread: {
+          ...h.providerThread,
+          nativeConversationHeadRef: null,
+          nativeThreadRef: { ...h.providerThread.nativeThreadRef!, nativeId },
+        },
+        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: coder.slug },
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      assert.equal(env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "131072");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends a vendor no model the person never picked", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          vendor: "openrouter",
+          vendorModels: [{ slug: "maker/coder", name: "Coder" }],
+        },
+      });
+      const exit = yield* h.startTurn("Hello").pipe(Effect.exit);
+      assert.equal(h.claude.processCount(), 0);
+      assert.isTrue(Exit.isFailure(exit));
+      if (!Exit.isFailure(exit)) return;
+      assert.include(
+        makeProviderFailure({ cause: exit.cause, class: "provider_error" }).message,
+        "isn't one of your OpenRouter models",
       );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
@@ -6885,6 +6979,36 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       if (row.expected !== undefined) assert.equal(terminal.failure.message, row.expected);
       else assert.isNotEmpty(terminal.failure.message);
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "says once, in plain words, that a vendor refused the key, and asks for no extras",
+    () =>
+      Effect.gen(function* () {
+        const coder = { slug: "maker/coder", name: "Coder" };
+        const h = yield* makeClaudeHarness({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, vendor: "openrouter", vendorModels: [coder] },
+          modelCatalog: Effect.succeed(vendorModelCatalog("openrouter", [coder])),
+          modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: coder.slug },
+          promptSuggestions: Effect.succeed(true),
+        });
+        yield* h.startTurn("Continue.");
+        assert.isFalse(h.claude.latestOptions()?.promptSuggestions);
+        const raw = "Failed to authenticate. API Error: 401 User not found.";
+        yield* h.claude.emitAll([
+          F.assistantError("authentication_failed", { text: raw }),
+          F.result({ result: raw, apiErrorStatus: 401, terminalReason: "api_error" }),
+        ]);
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, "failed");
+        if (terminal.status !== "failed") return;
+        assert.include(terminal.failure.message, "OpenRouter didn't accept the key");
+        assert.isFalse(
+          h.harness
+            .eventsOf("turn_item.updated")
+            .some((event) => event.turnItem.type === "assistant_message"),
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("names an expired Claude login instead of the terminal API error", () =>

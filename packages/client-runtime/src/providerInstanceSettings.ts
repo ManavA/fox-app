@@ -479,7 +479,8 @@ export function withGenericProviderEnvironment(
   ]);
 }
 
-/** The enabled, available provider that writes text such as titles: the chosen one, else the first. */
+/** The enabled, available provider that writes text such as titles: the chosen one, else the first that has no
+ * bill per request. */
 export function resolveTextGenerationProvider(
   instanceId: ProviderInstanceId,
   providers: ReadonlyArray<ServerProvider>,
@@ -490,7 +491,10 @@ export function resolveTextGenerationProvider(
       provider.enabled &&
       provider.availability !== "unavailable",
   );
-  return usable.find((provider) => provider.instanceId === instanceId) ?? usable[0];
+  return (
+    usable.find((provider) => provider.instanceId === instanceId) ??
+    usable.find((provider) => provider.vendor === undefined)
+  );
 }
 
 type ProviderInstanceUpsert = Extract<ProviderInstanceMutation, { readonly operation: "upsert" }>;

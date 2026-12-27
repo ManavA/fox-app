@@ -55,7 +55,7 @@ T3 Code intentionally does not include an automatic multi-account switcher to av
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 
-Yes. Add another provider instance in **Settings → Providers** with its own environment variables and endpoint (your subscription setup stays untouched). See [OpenRouter for Claude](./providers-claude.md#openrouter-and-local-routers) and [Providers](./install.md#providers).
+Yes. In **Settings → Providers → Add provider**, choose **OpenRouter** or **DeepSeek** and paste your key (your subscription setup stays untouched). For another endpoint, add a provider with its own environment variables. See [OpenRouter and DeepSeek](./providers-claude.md#openrouter-and-deepseek) and [Providers](./install.md#providers).
 
 ## Does T3 Code support local models?
 

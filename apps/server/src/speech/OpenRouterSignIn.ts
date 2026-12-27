@@ -24,13 +24,16 @@ const AUTHORIZE_URL = "https://openrouter.ai/auth";
 const EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys";
 // OpenRouter's codes last ten minutes; a sign-in left open longer is abandoned.
 const SIGN_IN_LIFETIME = Duration.minutes(10);
+// Long enough to pick models after signing in.
+const PROVIDER_KEY_LIFETIME = Duration.minutes(30);
 const MAX_PENDING = 16;
 
 const ExchangedKey = Schema.Struct({ key: Schema.String });
 
 /**
- * OpenRouter's OAuth PKCE sign-in, which creates an API key for this environment's cloud speech.
- * The verifier and the key stay on the environment; clients only open the authorization URL.
+ * OpenRouter's OAuth PKCE sign-in, which creates an API key for this environment's cloud speech or
+ * for a provider being added. The verifier and the key stay on the environment; clients only open
+ * the authorization URL.
  */
 export class OpenRouterSignIn extends Context.Service<
   OpenRouterSignIn,
@@ -39,11 +42,15 @@ export class OpenRouterSignIn extends Context.Service<
     readonly start: (input: {
       readonly callbackUrl: string | null;
       readonly label: string;
+      readonly purpose?: "voice" | "provider" | undefined;
     }) => Effect.Effect<SignIn>;
-    /** Exchanges the code a started sign-in returned for a key, and saves it for OpenRouter. */
+    /** Exchanges the code for a key: saved for voice, or held for the provider being added. */
     readonly finish: (state: string, code: string) => Effect.Effect<void, OpenRouterSignInError>;
     /** Where a sign-in stands, so a client can tell it finished even when a key was saved before. */
     readonly status: (state: string) => Effect.Effect<OpenRouterSignInStatus["status"]>;
+    /** The key a finished provider sign-in is holding, until it expires. */
+    readonly providerKey: (state: string) => Effect.Effect<Redacted.Redacted<string> | undefined>;
+    readonly forgetProviderKey: (state: string) => Effect.Effect<void>;
   }
 >()("t3/speech/OpenRouterSignIn") {}
 
@@ -52,7 +59,18 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
-  const pending = new Map<string, { readonly verifier: string; readonly expiresAt: number }>();
+  const pending = new Map<
+    string,
+    {
+      readonly verifier: string;
+      readonly purpose: "voice" | "provider";
+      readonly expiresAt: number;
+    }
+  >();
+  const providerKeys = new Map<
+    string,
+    { readonly key: Redacted.Redacted<string>; readonly expiresAt: number }
+  >();
   // How finished sign-ins ended, kept as long as a sign-in could still be waited on.
   const outcomes = new Map<
     string,
@@ -66,10 +84,13 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("OpenRouterSignIn.start")(function* (input: {
     readonly callbackUrl: string | null;
     readonly label: string;
+    readonly purpose?: "voice" | "provider" | undefined;
   }) {
     const now = yield* Clock.currentTimeMillis;
     for (const [state, entry] of pending) if (entry.expiresAt <= now) pending.delete(state);
     for (const [state, entry] of outcomes) if (entry.expiresAt <= now) outcomes.delete(state);
+    for (const [state, entry] of providerKeys)
+      if (entry.expiresAt <= now) providerKeys.delete(state);
     // Each start is a click; a flood of them must not grow without bound.
     while (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value!);
     const state = yield* token(32);
@@ -77,7 +98,11 @@ const make = Effect.gen(function* () {
     const challenge = Base64Url.encode(
       yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)),
     );
-    pending.set(state, { verifier, expiresAt: now + Duration.toMillis(SIGN_IN_LIFETIME) });
+    pending.set(state, {
+      verifier,
+      purpose: input.purpose ?? "voice",
+      expiresAt: now + Duration.toMillis(SIGN_IN_LIFETIME),
+    });
     const url = new URL(AUTHORIZE_URL);
     // OpenRouter returns `state` to the callback; the pasted-code flow sends it back itself.
     url.search = new URLSearchParams({
@@ -117,6 +142,13 @@ const make = Effect.gen(function* () {
     const { key } = yield* HttpClientResponse.schemaBodyJson(ExchangedKey)(response).pipe(
       Effect.mapError((cause) => new OpenRouterSignInError({ reason: "unavailable", cause })),
     );
+    if (entry.purpose === "provider") {
+      providerKeys.set(state, {
+        key: Redacted.make(key),
+        expiresAt: (yield* Clock.currentTimeMillis) + Duration.toMillis(PROVIDER_KEY_LIFETIME),
+      });
+      return;
+    }
     yield* cloud
       .setKey("openrouter", Redacted.make(key))
       .pipe(
@@ -144,7 +176,16 @@ const make = Effect.gen(function* () {
     return outcome && outcome.expiresAt > now ? outcome.status : ("expired" as const);
   });
 
-  return OpenRouterSignIn.of({ start, finish, status });
+  const providerKey = Effect.fn("OpenRouterSignIn.providerKey")(function* (state: string) {
+    const held = providerKeys.get(state);
+    return held && held.expiresAt > (yield* Clock.currentTimeMillis) ? held.key : undefined;
+  });
+  const forgetProviderKey = (state: string) =>
+    Effect.sync(() => {
+      providerKeys.delete(state);
+    });
+
+  return OpenRouterSignIn.of({ start, finish, status, providerKey, forgetProviderKey });
 });
 
 export const layer = Layer.effect(OpenRouterSignIn, make);
