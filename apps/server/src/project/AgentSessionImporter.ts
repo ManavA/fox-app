@@ -8,6 +8,8 @@ import {
   type AgentSessionImportResult,
   type AgentSessionPeriodImportInput,
   type WebChat,
+  type WebChatFindInput,
+  type WebChatFindResult,
   type WebChatImportInput,
   type WebChatImportResult,
 } from "@t3tools/contracts/agentSessions";
@@ -224,6 +226,9 @@ function importedThread(
     deletedAt: null,
   };
 }
+
+const webChatThreadId = (chat: Pick<WebChat, "source" | "id">) =>
+  ThreadId.make(`import:web:${chat.source}:${chat.id}`);
 
 const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
@@ -700,6 +705,26 @@ const make = Effect.gen(function* () {
     return result satisfies WebChatImportResult;
   });
 
+  const findWebChats = Effect.fn("AgentSessionImporter.findWebChats")(function* (
+    input: WebChatFindInput,
+  ) {
+    const threads = yield* orchestrator
+      .getThreadLinkMetadata(input.chats.map(webChatThreadId))
+      .pipe(
+        Effect.mapError(
+          (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+        ),
+      );
+    return {
+      chats: input.chats.flatMap(({ source, id }) => {
+        const threadId = webChatThreadId({ source, id });
+        const thread = threads[threadId];
+        const projectId = thread?.projectId;
+        return projectId == null ? [] : [{ source, id, threadId, projectId }];
+      }),
+    } satisfies WebChatFindResult;
+  });
+
   const importWebChat = Effect.fnUntraced(function* (
     chat: WebChat,
     target: Pick<OrchestrationV2AppThread, "projectId" | "runtimeMode" | "modelSelection">,
@@ -715,7 +740,7 @@ const make = Effect.gen(function* () {
         ? message.createdAt
         : chat.createdAt,
     }));
-    const threadId = ThreadId.make(`import:web:${chat.source}:${chat.id}`);
+    const threadId = webChatThreadId(chat);
     const notice = (at: DateTime.Utc) => originNoticeEvent({ ...chat, threadId, at });
     const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
     if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
@@ -857,7 +882,13 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importPeriod, importWebChats, importNativeHistory };
+  return {
+    importRecentAgentThreads,
+    importPeriod,
+    importWebChats,
+    findWebChats,
+    importNativeHistory,
+  };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

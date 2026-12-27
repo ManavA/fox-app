@@ -4906,6 +4906,7 @@ const layerWsRpc = (
             agentSessionImporter.importRecentAgentThreads(input),
           [WS_METHODS.agentSessionsImportPeriod]: (input) =>
             agentSessionImporter.importPeriod(input),
+          [WS_METHODS.webChatsFind]: (input) => agentSessionImporter.findWebChats(input),
           [WS_METHODS.webChatsImport]: (input) => agentSessionImporter.importWebChats(input),
           [WS_METHODS.assetsCreateUrl]:
             /* Request instrumentation already owns the span; keep this helper in that context. */

@@ -4,6 +4,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -110,6 +111,23 @@ export const WebChat = Schema.Struct({
   omittedMedia: Schema.Boolean,
 });
 export type WebChat = typeof WebChat.Type;
+
+export const WEB_CHATS_PER_LOOKUP = 5_000;
+
+const WebChatRef = Schema.Struct({ source: WebChatSource, id: WebChat.fields.id });
+
+export const WebChatFindInput = Schema.Struct({
+  chats: Schema.Array(WebChatRef).check(Schema.isMaxLength(WEB_CHATS_PER_LOOKUP)),
+});
+export type WebChatFindInput = typeof WebChatFindInput.Type;
+
+/** The chats that are already threads here, and their projects. */
+export const WebChatFindResult = Schema.Struct({
+  chats: Schema.Array(
+    Schema.Struct({ ...WebChatRef.fields, threadId: ThreadId, projectId: ProjectId }),
+  ),
+});
+export type WebChatFindResult = typeof WebChatFindResult.Type;
 
 export const WebChatImportInput = Schema.Struct({
   projectId: ProjectId,

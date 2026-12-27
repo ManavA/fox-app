@@ -409,6 +409,7 @@ const makeImporter = Effect.fn(function* (
     run: importer.importRecentAgentThreads({ projectId }),
     importPeriod: importer.importPeriod({ projectId, days: null }),
     importWebChats: importer.importWebChats,
+    findWebChats: importer.findWebChats,
     importNativeHistory: importer.importNativeHistory,
     published,
   };
@@ -1264,6 +1265,10 @@ it.effect("imports a web chat once with its title and dates, open to any agent",
       type: "system_notice",
       message:
         "Imported from ChatGPT. Images, files and voice were left out. The original is unchanged.",
+    });
+
+    expect(yield* importer.findWebChats({ chats })).toEqual({
+      chats: [{ source: "chatgpt", id: "chat-1", threadId, projectId }],
     });
 
     importer.published.length = 0;

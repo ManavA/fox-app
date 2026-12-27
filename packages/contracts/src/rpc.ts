@@ -154,6 +154,8 @@ import {
   AgentSessionScanInput,
   AgentSessionScanResult,
   AgentSessionScanError,
+  WebChatFindInput,
+  WebChatFindResult,
   WebChatImportInput,
   WebChatImportResult,
 } from "./agentSessions.ts";
@@ -613,6 +615,7 @@ export const WS_METHODS = {
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   agentSessionsImportPeriod: "agentSessions.importPeriod",
+  webChatsFind: "webChats.find",
   webChatsImport: "webChats.import",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
@@ -2146,6 +2149,12 @@ const WsAgentSessionsImportPeriodRpc = Rpc.make(WS_METHODS.agentSessionsImportPe
   stream: true,
 });
 
+const WsWebChatsFindRpc = Rpc.make(WS_METHODS.webChatsFind, {
+  payload: WebChatFindInput,
+  success: WebChatFindResult,
+  error: Schema.Union([AgentSessionScanError, EnvironmentAuthorizationError]),
+});
+
 const WsWebChatsImportRpc = Rpc.make(WS_METHODS.webChatsImport, {
   payload: WebChatImportInput,
   success: WebChatImportResult,
@@ -3259,6 +3268,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
   WsAgentSessionsImportPeriodRpc,
+  WsWebChatsFindRpc,
   WsWebChatsImportRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
