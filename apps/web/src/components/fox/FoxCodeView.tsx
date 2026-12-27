@@ -87,7 +87,7 @@ export function FoxCodeView({ workspace }: { readonly workspace: FoxWorkspace })
         <label className="flex flex-col gap-1.5 text-sm">
           {gt`Relationship`}
           <select
-            className="h-8.5 rounded-lg border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-7.5"
+            className="h-8.5 rounded-lg border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-8"
             value={relation}
             onChange={(event) =>
               setRelation(event.target.value === "impact" ? "impact" : "callers")
