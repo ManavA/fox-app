@@ -5,6 +5,7 @@ import { T, useGT } from "gt-react";
 import { ZapIcon } from "lucide-react";
 import { use } from "react";
 
+import { cn } from "../../lib/utils";
 import { computerControlEnvironment } from "../../state/computerControl";
 import { useServerConfigs } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
@@ -39,7 +40,11 @@ export function SuperAgentSettings() {
   return environmentId === null || mode === null ? null : (
     <SuperAgentSettingsSection
       mode={mode}
-      missing={mode.on ? <SuperAgentPermissions environmentId={environmentId} /> : null}
+      missing={
+        mode.on ? (
+          <SuperAgentPermissions environmentId={environmentId} className="px-4 py-3" />
+        ) : null
+      }
     />
   );
 }
@@ -68,15 +73,20 @@ export function SuperAgentSettingsSection({
             onCheckedChange={(on) => mode.change?.(on)}
           />
         }
-      >
-        {missing}
-      </SettingsRow>
+      />
+      {missing}
     </SettingsSection>
   );
 }
 
 /** The system's own permissions, which only the person can give. */
-function SuperAgentPermissions({ environmentId }: { environmentId: EnvironmentId }) {
+function SuperAgentPermissions({
+  environmentId,
+  className,
+}: {
+  environmentId: EnvironmentId;
+  className: string;
+}) {
   const navigate = useNavigate();
   const status = useEnvironmentQuery(
     computerControlEnvironment.status({ environmentId, input: {} }),
@@ -84,6 +94,7 @@ function SuperAgentPermissions({ environmentId }: { environmentId: EnvironmentId
   return (
     <SuperAgentPermissionsNotice
       status={status.data}
+      className={className}
       onSetUp={() => {
         saveComputerSetupInProgress(environmentId, true);
         void navigate({ to: "/settings/computer-control" });
@@ -94,16 +105,18 @@ function SuperAgentPermissions({ environmentId }: { environmentId: EnvironmentId
 
 export function SuperAgentPermissionsNotice({
   status,
+  className,
   onSetUp,
 }: {
   status: ComputerControlStatus | null;
+  className?: string;
   onSetUp: () => void;
 }) {
   if (status?.availability !== "ready" || status.permissions.every(({ granted }) => granted)) {
     return null;
   }
   return (
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div className={cn("flex flex-wrap items-center justify-between gap-2 text-xs", className)}>
       <span>
         <T>One step is left: this computer has to allow Fox to use its apps.</T>
       </span>
@@ -176,7 +189,7 @@ function SuperAgentEnvironmentBanner({
     <SuperAgentBanner
       mode={mode}
       label={label}
-      missing={<SuperAgentPermissions environmentId={environmentId} />}
+      missing={<SuperAgentPermissions environmentId={environmentId} className="mt-2" />}
     />
   );
 }
