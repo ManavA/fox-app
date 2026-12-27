@@ -107,6 +107,7 @@ import {
   resolveClaudeModelCatalog,
   withClaudeCodeModelRoutes,
 } from "../../provider/ClaudeModelCatalog.ts";
+import { vendorModelCatalog } from "../../provider/claudeVendor.ts";
 import { ClaudeSettingsLaunchArgError } from "../../provider/Drivers/ClaudeSkills.ts";
 import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -735,6 +736,22 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.equal(options.resume, resume ? input.nativeThreadId : undefined);
     },
   );
+
+  it("starts Claude Code with the real window of a vendor's model", () => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "maker/coder" },
+      nativeThreadId: "native-vendor",
+      resume: false,
+      cwd: "/workspace",
+      environment: { ANTHROPIC_AUTH_TOKEN: "made-up-key" },
+      modelCatalog: vendorModelCatalog([
+        { slug: "maker/coder", name: "Coder", contextWindowTokens: 131_072 },
+      ]),
+    });
+    assert.equal(options.model, "maker/coder");
+    assert.equal(options.env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "131072");
+    assert.equal(options.env?.ANTHROPIC_AUTH_TOKEN, "made-up-key");
+  });
 
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapter.makeClaudeQueryOptions({

@@ -53,6 +53,7 @@ import {
 } from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
 import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
+import { vendorModelCatalog } from "./claudeVendor.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -3674,6 +3675,36 @@ it.layer(
           );
           assert.ok(!status.message?.includes("private-token"));
         }
+      }),
+    );
+
+    it.effect("reports a vendor by its key, with none of Claude's account, limits or models", () =>
+      Effect.gen(function* () {
+        const check = (environment: NodeJS.ProcessEnv) =>
+          checkClaudeProviderStatus(
+            { ...defaultClaudeSettings, vendor: "deepseek" },
+            claudeCapabilities({ subscriptionType: "max", email: "person@example.com" }),
+            environment,
+            undefined,
+            vendorModelCatalog([{ slug: "deepseek-flash", name: "DeepSeek Flash" }]),
+          ).pipe(
+            Effect.provide(layerMockSpawner(() => ({ stdout: "2.1.300\n", stderr: "", code: 0 }))),
+          );
+        const ready = yield* check({ ANTHROPIC_AUTH_TOKEN: "made-up-key" });
+        assert.strictEqual(ready.status, "ready");
+        assert.deepStrictEqual(ready.auth, {
+          status: "authenticated",
+          type: "apiKey",
+          label: "DeepSeek API key",
+        });
+        assert.isUndefined(ready.usageLimits);
+        assert.deepStrictEqual(
+          ready.models.map(({ slug }) => slug),
+          ["deepseek-flash"],
+        );
+        const missing = yield* check({ ANTHROPIC_AUTH_TOKEN: "" });
+        assert.strictEqual(missing.auth.status, "unauthenticated");
+        assert.ok(missing.message?.includes("DeepSeek key"));
       }),
     );
 
