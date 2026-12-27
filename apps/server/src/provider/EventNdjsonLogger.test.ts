@@ -47,6 +47,35 @@ function parseLogLine(line: string) {
 }
 
 it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
+  it.effect("leaves out what an agent typed into an app", () =>
+    Effect.gen(function* () {
+      const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));
+      const basePath = NodePath.join(tempDir, "events.log");
+      try {
+        const store = yield* makeEventNdjsonLogStore(basePath, { batchWindowMs: 0 });
+        const steps = [{ do: "type", text: "hunter2" }];
+        const threadId = ThreadId.make("thread-typed");
+        for (const stream of ["native", "canonical", "orchestration"] as const) {
+          yield* store
+            .logger(stream)
+            .write(
+              { params: { input: { steps }, arguments: JSON.stringify({ steps }) } },
+              threadId,
+            );
+          yield* store
+            .logger(stream)
+            .write({ result: [{ text: 'e1 field "Name" = "hunter2"' }] }, threadId);
+        }
+        yield* store.close();
+        const written = NodeFS.readFileSync(ownedLogPath(basePath, "thread-typed"), "utf8");
+        assert.notInclude(written, "hunter2");
+        assert.equal(written.split("[not recorded]").length - 1, 9);
+      } finally {
+        NodeFS.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }),
+  );
+
   it.effect("keeps shared store views non-owning when one adapter closes", () =>
     Effect.gen(function* () {
       const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));

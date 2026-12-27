@@ -11528,6 +11528,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ...(input.questions === undefined && input.requestKind !== "mcp-elicitation"
                 ? { supportsFeedback: true }
                 : {}),
+              ...(input.context.input.runtimePolicy.runtimeMode === "full-access" &&
+              input.context.input.runtimePolicy.interactionMode !== "plan" &&
+              input.context.queryPolicy.permissionMode !== "bypassPermissions"
+                ? { personOnly: true }
+                : {}),
             },
             createdAt,
             resolvedAt: null,

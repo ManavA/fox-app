@@ -32,5 +32,14 @@ export function createComputerControlEnvironmentAtoms<R, E>(
       label: "environment-data:computer-control:test",
       tag: WS_METHODS.computerControlTest,
     }),
+    /** Answers once the person has, in the desktop app. */
+    turnOnSuperAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:super-agent:turn-on",
+      tag: WS_METHODS.superAgentTurnOn,
+    }),
+    turnOffSuperAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:super-agent:turn-off",
+      tag: WS_METHODS.superAgentTurnOff,
+    }),
   };
 }

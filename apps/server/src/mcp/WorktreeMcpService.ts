@@ -26,6 +26,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { dispatchFailure, unavailable } from "./threadAccess.ts";
@@ -79,6 +80,7 @@ const make = Effect.gen(function* () {
   const taskFolders = yield* TaskFolders.TaskFolders;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
+  const superAgent = yield* SuperAgentMode.SuperAgentMode;
 
   // Serialize handoffs per thread to avoid creating two worktrees and orphaning one.
   const handoffThreadsInFlight = new Set<string>();
@@ -184,7 +186,8 @@ const make = Effect.gen(function* () {
     // The agent asks, so its thread's modes decide what of the project's own code runs for it:
     // as they are when each piece is about to run, since the fetch in between can take a while.
     const projectCommandsNow = loadThread(scope).pipe(
-      Effect.map(({ thread }) =>
+      Effect.flatMap(({ thread }) => SuperAgentMode.effective(superAgent, thread)),
+      Effect.map((thread) =>
         TaskFolders.projectCommandsForAgent(thread.linkOrigin, thread, maxRuntimeMode),
       ),
       // A thread that cannot be read might be below Full access.

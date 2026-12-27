@@ -50,6 +50,8 @@ Before the move, Fox names the older version in **Applications** that goes to th
 
 ## Limits
 
+[Super agent mode](./super-agent-mode.md) lifts these limits, except for Fox's own windows.
+
 - Agents cannot use Fox's own windows, System Settings, password prompts or permission requests. They cannot see text in password fields.
 - Text on the screen reaches the agent marked as data. An agent can still be misled by what it reads, so close what it should not see.
 - Agents can look at a terminal window but cannot type or click in it, because another agent may be asking for approval there. They have their own shell. Terminals inside other apps, such as code editors, are not recognized.

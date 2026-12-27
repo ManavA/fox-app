@@ -26,6 +26,7 @@ import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import { controllable } from "../superAgent/SuperAgentMode.testkit.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
@@ -275,6 +276,32 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
     ),
   ),
 );
+
+it.effect("Super agent mode lays full access over the saved mode and takes it off again", () => {
+  const superAgent = controllable(false);
+  return Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({
+      now: yield* DateTime.now,
+      worktreePath: null,
+      runtimeMode: "approval-required",
+    });
+    const linked = {
+      ...thread,
+      linkOrigin: { sessionId: "link", label: "Laptop", access: "auto" as const },
+    };
+    const modes = Effect.forEach([thread, linked], (each) =>
+      policy
+        .resolve({ thread: each, modelSelection })
+        .pipe(Effect.map((resolved) => resolved.runtimeMode)),
+    );
+    assert.deepEqual(yield* modes, ["approval-required", "approval-required"]);
+    yield* superAgent.set(true);
+    assert.deepEqual(yield* modes, ["full-access", "approval-required"]);
+    yield* superAgent.set(false);
+    assert.deepEqual(yield* modes, ["approval-required", "approval-required"]);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(superAgent.layer))));
+});
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {
   it.effect("runs a mode the provider does not offer in Supervised", () =>

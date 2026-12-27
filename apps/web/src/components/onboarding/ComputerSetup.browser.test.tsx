@@ -141,6 +141,18 @@ it("leads from the first question to a visible test, one step at a time", async 
   expect(done.at(-1)).toMatch(/^try Open the calculator/);
 });
 
+it("does not ask for computer control again while Super agent mode has it approved", async () => {
+  await using fake = await setup({ approved: false }, { startAt: "approve" });
+  const { screen, become, done } = fake;
+  await expect.element(screen.getByRole("button", { name: "Turn on" })).toBeVisible();
+  // The server reports this while the mode is on, whatever the person answered before.
+  await become({ approved: true });
+  await expect.element(screen.getByRole("heading", { name: "Accessibility" })).toBeVisible();
+  expect(done).not.toContain("approve");
+  await using later = await setup({ approved: true });
+  expect(later.screen.getByRole("button", { name: "Turn on" }).elements()).toEqual([]);
+});
+
 it("says what a skipped step costs and offers it again at the end", async () => {
   await using fake = await setup({ recording: true });
   const { screen } = fake;

@@ -310,6 +310,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computerControlStop]: "computer-control",
   [WS_METHODS.computerControlTurnOn]: "computer-control",
   [WS_METHODS.computerControlTest]: "computer-control",
+  [WS_METHODS.superAgentTurnOn]: "super-agent",
+  [WS_METHODS.superAgentTurnOff]: "super-agent",
   [WS_METHODS.deviceConfigure]: "device",
   [WS_METHODS.deviceTestHost]: "device",
   [WS_METHODS.deviceEasAccount]: "device",

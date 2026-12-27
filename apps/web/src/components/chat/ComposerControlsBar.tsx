@@ -6,6 +6,7 @@ import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
+import { useSuperAgentOn } from "../../state/superAgent";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -131,7 +132,9 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
-  const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
+  // Super agent mode always shows, since it is not what the thread is set to.
+  const superAgentOn = useSuperAgentOn(environmentId);
+  const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode && !superAgentOn;
   const {
     accessDisplay,
     showModeBlock,

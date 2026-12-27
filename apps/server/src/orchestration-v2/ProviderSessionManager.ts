@@ -26,7 +26,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import type { ThreadPullRequestWatch } from "@t3tools/contracts/threadPullRequest";
@@ -86,6 +86,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
@@ -417,6 +418,7 @@ const COMPUTER_CONTROL_WAITS_NOTICE =
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
+  readonly openedRuntimeMode: RuntimeMode;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
@@ -873,6 +875,7 @@ export const layerWithOptions = (
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
       const commandRelay = yield* Effect.serviceOption(CommandRelay.CommandRelay);
       const computerControl = yield* Effect.serviceOption(ComputerControl.ComputerControl);
+      const superAgent = yield* SuperAgentMode.SuperAgentMode;
       const mcpGatewayEnabled =
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
@@ -935,6 +938,7 @@ export const layerWithOptions = (
         }
         if (Option.isNone(serverSettings)) return true;
         return yield* serverSettings.value.getSettings.pipe(
+          Effect.zipWith(superAgent.active, SuperAgentMode.withComputerControl),
           Effect.map((settings) => ComputerControl.isOfferedTo(settings, instanceId)),
           Effect.orElseSucceed(() => false),
         );
@@ -1127,6 +1131,7 @@ export const layerWithOptions = (
         const listed = yield* mcpSessions.listsComputerTools(threadId);
         const ownLoaded = yield* mcpSessions.usesOwnComputerControl(threadId);
         const on = yield* serverSettings.value.getSettings.pipe(
+          Effect.zipWith(superAgent.active, SuperAgentMode.withComputerControl),
           Effect.map(
             (settings) =>
               !ownLoaded && ComputerControl.isOfferedTo(settings, session.providerInstanceId),
@@ -4168,6 +4173,18 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
+              // A mode set on the thread closes such a session; Super agent mode changes no thread.
+              const { runtimeMode } = input.runtimePolicy;
+              const openedMode =
+                existing !== undefined &&
+                !existing.supportsMultipleProviderThreads &&
+                existing.attachedThreadIds.has(input.threadId) &&
+                !existing.runtime.providerSession.capabilities.sessions
+                  .supportsRuntimeModeSwitchInSession
+                  ? existing.openedRuntimeMode
+                  : runtimeMode;
+              const modeLowered = isRuntimeModeAbove(openedMode, runtimeMode);
+              const modeRaised = isRuntimeModeAbove(runtimeMode, openedMode);
               const toolsChanged =
                 existing !== undefined &&
                 existing.attachedThreadIds.has(input.threadId) &&
@@ -4179,6 +4196,7 @@ export const layerWithOptions = (
               if (!toolsChanged) toldToWaitForTools.delete(input.threadId);
               const replaced =
                 workspaceChanged ||
+                modeLowered ||
                 (existing?.superseded !== undefined &&
                   (yield* Deferred.isDone(existing.superseded)));
               const toolsWait =
@@ -4187,16 +4205,18 @@ export const layerWithOptions = (
                 !replaced &&
                 (yield* hasBackgroundWork(existing));
               if (toolsWait) yield* tellToolsWait(input.threadId);
-              if (existing && (replaced || (toolsChanged && !toolsWait))) {
+              if (existing && (replaced || modeRaised || (toolsChanged && !toolsWait))) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
                 yield* releaseEntry({
                   providerSessionId: input.providerSessionId,
                   reason: "manual_shutdown",
                   detail: workspaceChanged
                     ? "The thread's working directory changed."
-                    : toolsChanged
-                      ? "Computer control was turned on or off."
-                      : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
+                    : modeLowered || modeRaised
+                      ? "The thread's access mode changed."
+                      : toolsChanged
+                        ? "Computer control was turned on or off."
+                        : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                   ...(replaced ? {} : { keepIf: hasBackgroundWork(existing) }),
                 });
@@ -4205,12 +4225,11 @@ export const layerWithOptions = (
                 if (toolsChanged && existing === undefined) {
                   yield* mcpSessions.recordComputerTools(input.threadId, undefined);
                 }
-                if (workspaceChanged && existing !== undefined) {
+                if ((workspaceChanged || modeLowered) && existing !== undefined) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: target.instanceId,
                     providerSessionId: target.providerSessionId,
-                    cause:
-                      "The session is still busy in the previous working directory. Retry when the turn finishes.",
+                    cause: `The session is still busy in the previous ${workspaceChanged ? "working directory" : "access mode"}. Retry when the turn finishes.`,
                   });
                 }
               }
@@ -4356,6 +4375,7 @@ export const layerWithOptions = (
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
+                openedRuntimeMode: input.runtimePolicy.runtimeMode,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

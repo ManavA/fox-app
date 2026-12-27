@@ -45,6 +45,7 @@ import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
 } from "@t3tools/contracts/checkpointDiff";
+import { SuperAgentError } from "@t3tools/contracts/computerControl";
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   type ExecutionEnvironmentCapabilities,
@@ -299,6 +300,7 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
+import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -2327,6 +2329,7 @@ export const layerServerConfigWsRpc = (options: {
           telemetry.configuredTier,
         ),
       });
+      const superAgent = yield* SuperAgentMode.SuperAgentMode;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -2476,6 +2479,7 @@ export const layerServerConfigWsRpc = (options: {
           ...(serverSettings.managedPolicy === undefined
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
+          superAgent: yield* superAgent.status,
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
@@ -2836,12 +2840,26 @@ export const layerServerConfigWsRpc = (options: {
                   ),
                 ),
               );
-              const settingsUpdates = Stream.merge(
-                settingsChanges.pipe(
-                  Stream.tap((settings) => Ref.set(lastSettings, settings)),
-                  Stream.map((settings) => ({ settings, extra: {} })),
+              const superAgentUpdates = superAgent.values.pipe(
+                Stream.mapEffect(() => superAgent.status),
+                Stream.dropWhile((status) => Equal.equals(status, serverConfig.superAgent)),
+                Stream.mapEffect((status) =>
+                  Effect.map(Ref.get(lastSettings), (settings) => ({
+                    settings,
+                    extra: { superAgent: status },
+                  })),
                 ),
-                telemetryUpdates,
+              );
+              const settingsUpdates = Stream.mergeAll(
+                [
+                  settingsChanges.pipe(
+                    Stream.tap((settings) => Ref.set(lastSettings, settings)),
+                    Stream.map((settings) => ({ settings, extra: {} })),
+                  ),
+                  telemetryUpdates,
+                  superAgentUpdates,
+                ],
+                { concurrency: "unbounded" },
               ).pipe(
                 Stream.map(({ settings, extra }) => ({
                   version: 1 as const,
@@ -3506,6 +3524,7 @@ const layerWsRpc = (
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
+        const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
         const serverCommandId = (tag: string) =>
@@ -5185,6 +5204,16 @@ const layerWsRpc = (
             computerControl.requestPermission(permission, help),
           [WS_METHODS.computerControlTurnOn]: () => computerControl.turnOn,
           [WS_METHODS.computerControlTest]: () => computerControl.test,
+          [WS_METHODS.superAgentTurnOn]: () =>
+            currentSession.subject === "desktop-bootstrap"
+              ? superAgent.turnOn
+              : Effect.fail(
+                  new SuperAgentError({
+                    message:
+                      "Super agent mode can only be turned on in the Fox desktop app on that computer.",
+                  }),
+                ),
+          [WS_METHODS.superAgentTurnOff]: () => superAgent.turnOff,
           [WS_METHODS.computerControlStop]: () =>
             Effect.andThen(computerControl.stop, computerControl.status),
           [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),

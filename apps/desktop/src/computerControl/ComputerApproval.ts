@@ -6,19 +6,21 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import type { ComputerApproval } from "./DesktopComputerHost.ts";
 
-const APPROVED = "computer-control:approved";
-
 /**
  * Agents can write any file of the user's, so the answer is kept encrypted with the system's key.
- * Where there is none, it lasts until Fox quits.
+ * Where there is none, it lasts until Fox quits. A copy of the file, put back later, still counts.
  */
 export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
+  name: "computer-control" | "super-agent",
   confirm: Effect.Effect<boolean, E>,
+  /** Tells the person that the kept answer could not be deleted. */
+  warnStillKept: Effect.Effect<void>,
 ) {
+  const granted = `${name}:approved`;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
-  const file = environment.path.join(environment.stateDir, "computer-control-approval.bin");
+  const file = environment.path.join(environment.stateDir, `${name}-approval.bin`);
   let approved: boolean | undefined;
 
   const canKeep = Effect.gen(function* () {
@@ -34,7 +36,10 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
       .remove(file, { force: true })
       .pipe(
         Effect.catch((error) =>
-          Effect.logWarning("Could not remove the computer control approval", error),
+          Effect.andThen(
+            Effect.logWarning(`Could not remove the ${name} approval`, error),
+            warnStillKept,
+          ),
         ),
       );
   });
@@ -45,7 +50,7 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
       (yield* canKeep) &&
       (yield* fileSystem.readFile(file).pipe(
         Effect.flatMap(safeStorage.decryptString),
-        Effect.map((text) => text === APPROVED),
+        Effect.map((text) => text === granted),
         Effect.orElseSucceed(() => false),
       ));
     approved ??= kept;
@@ -56,18 +61,16 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
     if (!(yield* confirm)) return false;
     approved = true;
     if (yield* canKeep) {
-      yield* safeStorage.encryptString(APPROVED).pipe(
+      yield* safeStorage.encryptString(granted).pipe(
         Effect.tap(() => fileSystem.makeDirectory(environment.stateDir, { recursive: true })),
         Effect.flatMap((bytes) => fileSystem.writeFile(file, bytes, { mode: 0o600 })),
-        Effect.catch((error) =>
-          Effect.logWarning("Could not keep the computer control approval", error),
-        ),
+        Effect.catch((error) => Effect.logWarning(`Could not keep the ${name} approval`, error)),
       );
     }
     return true;
   }).pipe(
     Effect.catch((error) =>
-      Effect.as(Effect.logWarning("Could not ask about computer control", error), false),
+      Effect.as(Effect.logWarning(`Could not ask about ${name}`, error), false),
     ),
   );
 
