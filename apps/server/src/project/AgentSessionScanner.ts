@@ -86,15 +86,34 @@ const MAX_CODEX_SESSION_INDEX_BYTES = 1024 * 1024;
 const MAX_CODEX_PROJECT_ROOT_ROWS = 100_000;
 const MAX_CODEX_GLOBAL_STATE_BYTES = 32 * 1024 * 1024;
 
-const MAX_TRANSCRIPTS_PER_SOURCE = 5000;
 const SOURCE_CONCURRENCY = 3;
 
-const MAX_DISCOVERY_OPERATIONS_PER_SOURCE = MAX_TRANSCRIPTS_PER_SOURCE * 4;
-const MAX_METADATA_BYTES_PER_SOURCE = 64 * 1024 * 1024;
-const MAX_METADATA_OPERATIONS_PER_SOURCE = MAX_TRANSCRIPTS_PER_SOURCE * 4;
-const MAX_METADATA_RECORDS_PER_SOURCE = 100_000;
+/** What one collection may read per agent. */
+interface CollectionLimits {
+  readonly transcripts: number;
+  readonly discoveryOperations: number;
+  readonly metadataBytes: number;
+  readonly metadataOperations: number;
+  readonly metadataRecords: number;
+}
+const QUICK_LIMITS: CollectionLimits = {
+  transcripts: 5000,
+  discoveryOperations: 20_000,
+  metadataBytes: 64 * 1024 * 1024,
+  metadataOperations: 20_000,
+  metadataRecords: 100_000,
+};
+// A person who names a period waits for all of it. One read is still at most 8 KiB, so memory stays flat.
+const PERIOD_LIMITS: CollectionLimits = {
+  transcripts: 200_000,
+  discoveryOperations: 1_000_000,
+  metadataBytes: 32 * 1024 * 1024 * 1024,
+  metadataOperations: 10_000_000,
+  metadataRecords: 20_000_000,
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_METADATA_RECORDS_PER_TRANSCRIPT = 1_000;
-const RECENT_THREAD_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const RECENT_THREAD_WINDOW_MS = 30 * DAY_MS;
 // Screenshot-heavy transcripts can reach GiB; select fields while streaming to avoid allocating payloads.
 const MAX_IMPORTED_TRANSCRIPT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORTED_MESSAGES = 200;
@@ -303,13 +322,28 @@ export type AgentSessionSkipReason =
   | "outside-project"
   | "nothing-to-import";
 
+/** `days` counts back from now; null reaches back to the first session. */
+export interface AgentSessionPeriod {
+  readonly days: number | null;
+}
+
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    /** Counts only sessions of the period, and reads past the limits of `scan`. */
+    readonly scanPeriod: (
+      period: AgentSessionPeriod,
+    ) => Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    /** Without a `period`: the last 30 days, up to a limit per call. */
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
+      options?: {
+        readonly period: AgentSessionPeriod;
+        /** Told how many transcripts the stream will go through, before it starts. */
+        readonly onTotal: (total: number) => Effect.Effect<void>;
+      },
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
@@ -353,16 +387,16 @@ function splitOperationBudget(budget: number, count: number): Array<number> {
   );
 }
 
-function selectMetadataTranscripts(transcripts: ReadonlyArray<TranscriptCandidate>) {
+function selectMetadataTranscripts(transcripts: ReadonlyArray<TranscriptCandidate>, limit: number) {
   const selected: Array<TranscriptCandidate> = [];
   let pending = Array.from(
     Map.groupBy(transcripts, (transcript) => transcript.providerInstanceId).values(),
     (entries) => entries.values(),
   );
-  while (pending.length > 0 && selected.length < MAX_TRANSCRIPTS_PER_SOURCE) {
+  while (pending.length > 0 && selected.length < limit) {
     const nextRound: typeof pending = [];
     for (const iterator of pending) {
-      if (selected.length === MAX_TRANSCRIPTS_PER_SOURCE) break;
+      if (selected.length === limit) break;
       const next = iterator.next();
       if (next.done) continue;
       selected.push(next.value);
@@ -2132,6 +2166,26 @@ export const make = Effect.gen(function* () {
     return { transcripts, truncated, operationsUsed: operationBudget - operationsRemaining };
   });
 
+  // Reading where a session ran is the slow part of a scan, and a longer period repeats a shorter one.
+  const knownCwds = new Map<
+    string,
+    { readonly identity: TranscriptIdentity; readonly cwd: string | false }
+  >();
+  const readKnownCwd = Effect.fnUntraced(function* (
+    source: AgentSessionSource,
+    transcript: TranscriptCandidate,
+    budget: MetadataReadBudget,
+  ) {
+    const key = `${source}\0${transcript.filePath}`;
+    const known = knownCwds.get(key);
+    if (known !== undefined && sameTranscriptIdentity(known.identity, transcript.identity)) {
+      return known.cwd;
+    }
+    const cwd = yield* readCwd(source, transcript, budget);
+    if (cwd !== null) knownCwds.set(key, { identity: transcript.identity, cwd });
+    return cwd;
+  });
+
   const groupTranscriptsByCwd = Effect.fn("AgentSessionScanner.groupTranscriptsByCwd")(function* (
     source: AgentSessionSource,
     transcripts: ReadonlyArray<TranscriptCandidate>,
@@ -2186,7 +2240,7 @@ export const make = Effect.gen(function* () {
           (imported) =>
             imported.source.provider === source &&
             sameTranscriptIdentity(imported.source, candidate.identity),
-        )?.cwd ?? (yield* readCwd(source, candidate, budget));
+        )?.cwd ?? (yield* readKnownCwd(source, candidate, budget));
       if (rolloutCwd === null || rolloutCwd === false) continue;
       const transcript = yield* withDesktopProjectRoots(candidate, rolloutCwd);
       const cwd = yield* projectCwd(rolloutCwd, transcript.projectRoots);
@@ -2314,7 +2368,16 @@ export const make = Effect.gen(function* () {
     return bySource;
   });
 
-  const collectCandidates = Effect.fn("AgentSessionScanner.collectCandidates")(function* () {
+  const periodStart = (days: number | null) =>
+    days === null
+      ? Effect.succeed(Number.NEGATIVE_INFINITY)
+      : Effect.map(DateTime.now, (now) => DateTime.toEpochMillis(now) - days * DAY_MS);
+
+  const collectCandidates = Effect.fn("AgentSessionScanner.collectCandidates")(function* (
+    period?: AgentSessionPeriod,
+  ) {
+    const limits = period === undefined ? QUICK_LIMITS : PERIOD_LIMITS;
+    const cutoffMs = yield* periodStart(period?.days ?? null);
     const homesBySource = yield* resolveHomes();
     const runtimeRows = yield* runtimes
       .list()
@@ -2345,7 +2408,7 @@ export const make = Effect.gen(function* () {
           : source === "codex"
             ? discoverCodexTranscripts
             : discoverPiTranscripts;
-      const shares = splitOperationBudget(MAX_DISCOVERY_OPERATIONS_PER_SOURCE, homes.length);
+      const shares = splitOperationBudget(limits.discoveryOperations, homes.length);
       const discovered: Array<{
         readonly transcripts: ReadonlyArray<TranscriptCandidate>;
         readonly truncated: boolean;
@@ -2363,7 +2426,7 @@ export const make = Effect.gen(function* () {
       // Each takes an even split of what is still unused; a pass in which no home finishes spends
       // it all, so every repeat has fewer starved homes.
       let unused =
-        MAX_DISCOVERY_OPERATIONS_PER_SOURCE -
+        limits.discoveryOperations -
         discovered.reduce((total, result) => total + result.operationsUsed, 0);
       let starved = discovered.flatMap((result, index) => (result.truncated ? [index] : []));
       while (unused > 0 && starved.length > 0) {
@@ -2380,18 +2443,23 @@ export const make = Effect.gen(function* () {
       }
       for (const result of discovered) {
         truncated ||= result.truncated;
-        transcriptCandidates.push(...result.transcripts);
+        for (const transcript of result.transcripts) {
+          if (transcript.mtimeMs >= cutoffMs) transcriptCandidates.push(transcript);
+        }
       }
 
       transcriptCandidates.sort(compareTranscriptsNewestFirst);
-      if (transcriptCandidates.length > MAX_TRANSCRIPTS_PER_SOURCE) {
+      if (transcriptCandidates.length > limits.transcripts) {
         truncated = true;
       }
-      const selectedTranscripts = selectMetadataTranscripts(transcriptCandidates);
+      const selectedTranscripts = selectMetadataTranscripts(
+        transcriptCandidates,
+        limits.transcripts,
+      );
       const metadataBudget: MetadataReadBudget = {
-        bytesRemaining: MAX_METADATA_BYTES_PER_SOURCE,
-        operationsRemaining: MAX_METADATA_OPERATIONS_PER_SOURCE,
-        recordsRemaining: MAX_METADATA_RECORDS_PER_SOURCE,
+        bytesRemaining: limits.metadataBytes,
+        operationsRemaining: limits.metadataOperations,
+        recordsRemaining: limits.metadataRecords,
         truncated: false,
       };
       const candidates = yield* groupTranscriptsByCwd(
@@ -2414,12 +2482,20 @@ export const make = Effect.gen(function* () {
     return { candidates: raw, truncated: truncated || metadataTruncated, metadataTruncated };
   });
 
-  let cachedCandidates: Effect.Success<ReturnType<typeof collectCandidates>> | null = null;
+  let cachedCandidates:
+    | (Effect.Success<ReturnType<typeof collectCandidates>> & {
+        readonly period: AgentSessionPeriod | undefined;
+      })
+    | null = null;
+  const collectAndCache = Effect.fnUntraced(function* (period: AgentSessionPeriod | undefined) {
+    const collected = { ...(yield* collectCandidates(period)), period };
+    cachedCandidates = collected;
+    return collected;
+  });
 
-  const scan: AgentSessionScanner["Service"]["scan"] = Effect.gen(function* () {
+  const scanWithin = Effect.fn("AgentSessionScanner.scan")(function* (period?: AgentSessionPeriod) {
     const { projects: importedProjects, roots: explicitRoots } = yield* listProjects();
-    cachedCandidates = yield* collectCandidates();
-    const { candidates: raw, truncated } = cachedCandidates;
+    const { candidates: raw, truncated } = yield* collectAndCache(period);
 
     const merged = new Map<
       string,
@@ -2518,6 +2594,7 @@ export const make = Effect.gen(function* () {
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
+    options: Parameters<AgentSessionScanner["Service"]["recentThreads"]>[2],
   ) {
     const { roots: explicitRoots } = yield* listProjects();
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
@@ -2526,18 +2603,24 @@ export const make = Effect.gen(function* () {
       isExcludedProjectPath(root, explicitRoots) ||
       isExcludedProjectPath(realRoot, explicitRoots, realT3Dirs)
     ) {
+      yield* options?.onTotal(0) ?? Effect.void;
       return Stream.empty;
     }
     const rootIdentity = yield* directoryIdentity(root);
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
+    const period = options?.period;
+    const cutoffMs =
+      period === undefined ? nowMs - RECENT_THREAD_WINDOW_MS : yield* periodStart(period.days);
 
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
     const cached = cachedCandidates;
     let candidates: RawCandidate[];
-    if (cached === null || cached.metadataTruncated) {
-      cachedCandidates = yield* collectCandidates();
-      candidates = cachedCandidates.candidates;
+    if (
+      cached === null ||
+      (period === undefined && cached.metadataTruncated) ||
+      cached.period?.days !== period?.days
+    ) {
+      candidates = (yield* collectAndCache(period)).candidates;
     } else {
       const homes = yield* resolveHomes();
       candidates = cached.candidates.filter((candidate) =>
@@ -2635,15 +2718,20 @@ export const make = Effect.gen(function* () {
       compareTranscriptsNewestFirst(left.transcript, right.transcript),
     );
 
+    yield* options?.onTotal(eligibleTranscripts.length) ?? Effect.void;
+
     const completedByFile = Map.groupBy(
       completedSources,
       (source) => `${source.providerInstanceId}\0${source.filePath}`,
     );
     const importedSessions = new Set<string>();
     const codexThreadNamesByHome = new Map<string, ReadonlyMap<string, string>>();
-    let bytesRemaining = MAX_IMPORT_BYTES;
-    const decompressionBudget = { bytesRemaining: MAX_IMPORT_BYTES };
-    let transcriptsRemaining = MAX_IMPORT_TRANSCRIPTS;
+    // A period import streams its progress and can be stopped, so only its single files are limited.
+    const maxImportBytes = period === undefined ? MAX_IMPORT_BYTES : Number.POSITIVE_INFINITY;
+    let bytesRemaining = maxImportBytes;
+    const decompressionBudget = { bytesRemaining: maxImportBytes };
+    let transcriptsRemaining =
+      period === undefined ? MAX_IMPORT_TRANSCRIPTS : Number.POSITIVE_INFINITY;
     const codexRolloutPaths = new Map<ProviderInstanceId, ReadonlyMap<string, string>>();
     const codexArchivedRolloutPaths = new Map<string, ReadonlyMap<string, string>>();
     const indexCodexRollouts = (filePaths: ReadonlyArray<string>) =>
@@ -2882,9 +2970,10 @@ export const make = Effect.gen(function* () {
   const recentThreads: AgentSessionScanner["Service"]["recentThreads"] = (
     workspaceRoot,
     completedSources = [],
-  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
+    options,
+  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, options));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  return AgentSessionScanner.of({ scan: scanWithin(), scanPeriod: scanWithin, recentThreads });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

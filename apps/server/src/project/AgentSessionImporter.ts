@@ -4,7 +4,12 @@ import {
   AgentSessionScanError,
   AgentSessionSource,
   type AgentSessionImportInput,
+  type AgentSessionImportProgress,
   type AgentSessionImportResult,
+  type AgentSessionPeriodImportInput,
+  type WebChat,
+  type WebChatImportInput,
+  type WebChatImportResult,
 } from "@t3tools/contracts/agentSessions";
 import { EventId, ProjectId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -13,11 +18,12 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderThread,
 } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   isRuntimeModeAbove,
+  type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -26,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -121,13 +128,35 @@ const messageEvents = (input: {
   readonly message: ImportedHistory.ImportedHistoryMessage;
 }) => ImportedHistory.importedMessageEvents({ prefix: IMPORT_EVENT_PREFIX, ...input });
 
-function historyTruncatedEvent(input: {
+const SOURCE_NAMES: Record<AgentSessionSource | WebChat["source"], string> = {
+  claudeAgent: "Claude Code",
+  codex: "Codex",
+  pi: "Pi",
+  chatgpt: "ChatGPT",
+  claude: "Claude",
+};
+
+/** The thread's first row: where the conversation came from and what is missing from it. */
+function originNoticeEvent(input: {
   readonly threadId: ThreadId;
   readonly at: DateTime.Utc;
+  readonly source: keyof typeof SOURCE_NAMES;
   readonly omittedMessageCount: number;
+  readonly omittedMedia?: boolean;
 }): OrchestrationV2DomainEvent {
   const { threadId, at, omittedMessageCount } = input;
+  const message = [
+    `Imported from ${SOURCE_NAMES[input.source]}.`,
+    ...(omittedMessageCount > 0
+      ? [
+          `${omittedMessageCount} earlier ${omittedMessageCount === 1 ? "message was" : "messages were"} not imported. This thread keeps the first user message and the most recent history.`,
+        ]
+      : []),
+    ...(input.omittedMedia === true ? ["Images, files and voice were left out."] : []),
+    "The original is unchanged.",
+  ].join(" ");
   return {
+    // The id predates the origin; a re-import has to update the row an older version wrote.
     id: EventId.make(`${IMPORT_EVENT_PREFIX}:history-truncated:${threadId}`),
     type: "turn-item.updated",
     threadId,
@@ -148,8 +177,51 @@ function historyTruncatedEvent(input: {
       completedAt: at,
       updatedAt: at,
       type: "system_notice",
-      message: `${omittedMessageCount} earlier ${omittedMessageCount === 1 ? "message was" : "messages were"} not imported. This thread keeps the first user message and the most recent history. The original session transcript is unchanged.`,
+      message,
     },
+  };
+}
+
+/** A settled thread that holds only history, dated as the original conversation was. */
+function importedThread(
+  input: Pick<
+    OrchestrationV2AppThread,
+    | "id"
+    | "projectId"
+    | "title"
+    | "modelSelection"
+    | "runtimeMode"
+    | "activeProviderThreadId"
+    | "createdAt"
+    | "updatedAt"
+  > & { readonly worktree: { readonly path: string; readonly branch: string | null } | null },
+): OrchestrationV2AppThread {
+  const { worktree, ...thread } = input;
+  return {
+    ...thread,
+    createdBy: "system",
+    creationSource: "server",
+    title: thread.title.trim() === "" ? "Untitled thread" : thread.title,
+    providerInstanceId: thread.modelSelection.instanceId,
+    interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+    branch: worktree?.branch ?? null,
+    worktreePath: worktree?.path ?? null,
+    linkedPullRequest: null,
+    branchPullRequest: null,
+    historyOrigin: "v1_import",
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: thread.id },
+    forkedFrom: null,
+    archivedAt: null,
+    settledOverride: "settled",
+    settledAt: thread.updatedAt,
+    unsettledAt: null,
+    snoozedUntil: null,
+    snoozedAt: null,
+    pinnedAt: null,
+    pinOrderKey: null,
+    activeOrderKey: null,
+    lastVisitedAt: null,
+    deletedAt: null,
   };
 }
 
@@ -165,19 +237,133 @@ const make = Effect.gen(function* () {
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
-  const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
-    input: AgentSessionImportInput,
-  ) {
-    const project = yield* projects.getById(input.projectId).pipe(
+
+  const requireProject = (projectId: ProjectId) =>
+    projects.getById(projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
       Effect.flatMap(
         Option.match({
-          onNone: () =>
-            Effect.fail(new AgentSessionImportProjectNotFoundError({ projectId: input.projectId })),
+          onNone: () => Effect.fail(new AgentSessionImportProjectNotFoundError({ projectId })),
           onSome: Effect.succeed,
         }),
       ),
     );
+  const readProjectSettings = (project: Effect.Success<ReturnType<typeof requireProject>>) =>
+    settingsService.getSettings.pipe(
+      Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-settings", cause })),
+      Effect.map((settings) => resolveProjectSettings(settings, project.id, project).settings),
+    );
+  const withinCeiling = (mode: RuntimeMode) =>
+    ceiling !== undefined && isRuntimeModeAbove(mode, ceiling) ? ceiling : mode;
+
+  // Import event ids name a message slot, and a slot's later revisions need their own.
+  const withFreshIds = (threadId: ThreadId, events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+    Effect.forEach(events, (event) =>
+      Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({ ...event, id })),
+    );
+
+  /**
+   * The original can change after the import. A thread without runs holds only imported history,
+   * so it takes the changed messages. `onCurrent` runs once the thread holds exactly `messages`.
+   */
+  const refreshThread = <E>(input: {
+    readonly threadId: ThreadId;
+    readonly messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>;
+    readonly notice: (at: DateTime.Utc) => OrchestrationV2DomainEvent;
+    readonly onCurrent: Effect.Effect<void, E>;
+  }) =>
+    threadCommands.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const { threadId, messages } = input;
+        const {
+          thread,
+          messages: stored,
+          runs,
+        } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs"]);
+        if (thread.deletedAt !== null || thread.historyOrigin !== "v1_import") {
+          return "thread-diverged" as const;
+        }
+        const changed = messages.flatMap((message, index) =>
+          stored[index]?.role === message.role && stored[index]?.text === message.text
+            ? []
+            : messageEvents({ threadId, index, message }),
+        );
+        if (changed.length === 0 && stored.length === messages.length) {
+          yield* input.onCurrent;
+          return "current" as const;
+        }
+        if (runs.length > 0) {
+          // Turns run here shift positions against a capped transcript window, so match
+          // by content: only a transcript message the thread lacks counts as skipped.
+          const unmatched = new Map<string, number>();
+          for (const { role, text } of stored) {
+            const key = `${role}:${text}`;
+            unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
+          }
+          const holdsAll = messages.every(({ role, text }) => {
+            const key = `${role}:${text}`;
+            const left = unmatched.get(key) ?? 0;
+            unmatched.set(key, left - 1);
+            return left > 0;
+          });
+          return holdsAll ? ("existing" as const) : ("thread-diverged" as const);
+        }
+        if (stored.length > messages.length) return "thread-diverged" as const;
+        yield* eventSink.write({
+          events: yield* withFreshIds(threadId, [input.notice(thread.createdAt), ...changed]),
+        });
+        yield* input.onCurrent;
+        return "current" as const;
+      }),
+    );
+
+  /**
+   * Creates the thread, or brings a deleted one back as its original alone. Null while the
+   * deleted one cannot be purged yet, and empty when another thread owns the native session.
+   */
+  const createThread = (input: {
+    readonly threadId: ThreadId;
+    readonly wasDeleted: boolean;
+    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly providerThread?: OrchestrationV2ProviderThread;
+  }) => {
+    const owner =
+      input.providerThread === undefined ? {} : { unlessNativeThreadOwned: input.providerThread };
+    if (!input.wasDeleted) return eventSink.write({ ...owner, events: input.events });
+    // Finish its purge, then create it again in the tombstone: clients reload a thread whose
+    // replay holds a creation.
+    return threadCommands.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        yield* maintenance.purgeDeletedThread(input.threadId);
+        // The purge leaves a thread that a live fork still shows or that queued teardown
+        // still reads; its title marks one that ran. That teardown works by thread id,
+        // so it must not find the thread restored.
+        const kept = yield* orchestrator.getThreadRecords(input.threadId, []);
+        if (
+          kept.thread.deletedAt === null ||
+          kept.thread.title !== ProjectionMaintenance.DELETED_THREAD_TITLE
+        ) {
+          return null;
+        }
+        // The tombstone keeps the first import's creation event, and its id with it.
+        return yield* eventSink.write({
+          ...owner,
+          events: yield* withFreshIds(input.threadId, input.events),
+        });
+      }),
+    );
+  };
+
+  const runImport = Effect.fn("AgentSessionImporter.runImport")(function* (
+    input: AgentSessionImportInput,
+    period?: {
+      readonly days: number | null;
+      readonly onProgress: (progress: AgentSessionImportProgress) => Effect.Effect<void>;
+    },
+  ) {
+    const project = yield* requireProject(input.projectId);
     if (
       input.expectedWorkspaceRoot !== undefined &&
       normalizeProjectPathForComparison(project.workspaceRoot) !==
@@ -190,16 +376,7 @@ const make = Effect.gen(function* () {
     const runtimeMode =
       ceiling === undefined
         ? DEFAULT_RUNTIME_MODE
-        : yield* settingsService.getSettings.pipe(
-            Effect.mapError(
-              (cause) => new AgentSessionScanError({ operation: "read-settings", cause }),
-            ),
-            Effect.map((settings) => {
-              const mode = resolveProjectSettings(settings, input.projectId, project).settings
-                .defaultRuntimeMode;
-              return isRuntimeModeAbove(mode, ceiling) ? ceiling : mode;
-            }),
-          );
+        : withinCeiling((yield* readProjectSettings(project)).defaultRuntimeMode);
     const runtimeRows = yield* runtimes
       .list()
       .pipe(
@@ -234,7 +411,26 @@ const make = Effect.gen(function* () {
         }
       }
     }
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources);
+    let total = 0;
+    let done = 0;
+    const report = () =>
+      period === undefined
+        ? Effect.void
+        : period.onProgress({ total, done: Math.min(done, total), importedCount, skippedCount });
+    const outcomes = scanner.recentThreads(
+      project.workspaceRoot,
+      completedSources,
+      period === undefined
+        ? undefined
+        : {
+            period: { days: period.days },
+            onTotal: (count) =>
+              Effect.suspend(() => {
+                total = count;
+                return report();
+              }),
+          },
+    );
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;
     let skippedCount = 0;
@@ -312,74 +508,22 @@ const make = Effect.gen(function* () {
             }
           }
           if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
-            // A transcript can change after the import. A thread without runs holds only
-            // imported history, so it takes the changed messages; record the transcript
-            // only once the thread holds exactly its messages.
-            const current = yield* threadCommands.withLock(
+            // Record the transcript only once the thread holds exactly its messages.
+            const current = yield* refreshThread({
               threadId,
-              Effect.gen(function* () {
-                const {
-                  thread: lockedThread,
-                  messages: stored,
-                  runs,
-                } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs"]);
-                if (lockedThread.deletedAt !== null || lockedThread.historyOrigin !== "v1_import") {
-                  return "thread-diverged" as const;
-                }
-                const changed = thread.messages.flatMap((message, index) =>
-                  stored[index]?.role === message.role && stored[index]?.text === message.text
-                    ? []
-                    : messageEvents({ threadId, index, message }),
-                );
-                if (changed.length === 0 && stored.length === thread.messages.length) {
-                  yield* persistRuntime;
-                  yield* runtimes.recordImportedTranscript({ threadId, source });
-                  return "imported" as const;
-                }
-                if (runs.length > 0) {
-                  // Turns run here shift positions against a capped transcript window, so match
-                  // by content: only a transcript message the thread lacks counts as skipped.
-                  const unmatched = new Map<string, number>();
-                  for (const { role, text } of stored) {
-                    const key = `${role}:${text}`;
-                    unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
-                  }
-                  const holdsAll = thread.messages.every(({ role, text }) => {
-                    const key = `${role}:${text}`;
-                    const left = unmatched.get(key) ?? 0;
-                    unmatched.set(key, left - 1);
-                    return left > 0;
-                  });
-                  return holdsAll ? ("existing" as const) : ("thread-diverged" as const);
-                }
-                if (stored.length > thread.messages.length) return "thread-diverged" as const;
-                const events = [
-                  ...(thread.omittedMessageCount > 0
-                    ? [
-                        historyTruncatedEvent({
-                          threadId,
-                          at: lockedThread.createdAt,
-                          omittedMessageCount: thread.omittedMessageCount,
-                        }),
-                      ]
-                    : []),
-                  ...changed,
-                ];
-                // Import event ids name a message slot, and a slot's later revisions need their own.
-                yield* eventSink.write({
-                  events: yield* Effect.forEach(events, (event) =>
-                    Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({
-                      ...event,
-                      id,
-                    })),
-                  ),
-                });
-                yield* persistRuntime;
-                yield* runtimes.recordImportedTranscript({ threadId, source });
-                return "imported" as const;
-              }),
-            );
-            if (current !== "imported") return current;
+              messages: thread.messages,
+              notice: (at) =>
+                originNoticeEvent({
+                  threadId,
+                  at,
+                  source: thread.source,
+                  omittedMessageCount: thread.omittedMessageCount,
+                }),
+              onCurrent: persistRuntime.pipe(
+                Effect.andThen(runtimes.recordImportedTranscript({ threadId, source })),
+              ),
+            });
+            if (current !== "current") return current;
             importedThreadIds.add(threadId);
             return "existing" as const;
           }
@@ -392,42 +536,17 @@ const make = Effect.gen(function* () {
           });
           const createdAt = dateTime(thread.createdAt);
           const updatedAt = dateTime(thread.updatedAt);
-          const appThread: OrchestrationV2AppThread = {
-            createdBy: "system",
-            creationSource: "server",
+          const appThread = importedThread({
             id: threadId,
             projectId: input.projectId,
-            title: thread.title.trim() === "" ? "Untitled thread" : thread.title,
-            providerInstanceId: thread.providerInstanceId,
+            title: thread.title,
             modelSelection: { instanceId: thread.providerInstanceId, model },
             runtimeMode,
-            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-            branch: outcome.worktree?.branch ?? null,
-            worktreePath: outcome.worktree?.path ?? null,
-            linkedPullRequest: null,
-            branchPullRequest: null,
             activeProviderThreadId: providerThreadId,
-            historyOrigin: "v1_import",
-            lineage: {
-              parentThreadId: null,
-              relationshipToParent: null,
-              rootThreadId: threadId,
-            },
-            forkedFrom: null,
             createdAt,
             updatedAt,
-            archivedAt: null,
-            settledOverride: "settled",
-            settledAt: updatedAt,
-            unsettledAt: null,
-            snoozedUntil: null,
-            snoozedAt: null,
-            pinnedAt: null,
-            pinOrderKey: null,
-            activeOrderKey: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          };
+            worktree: outcome.worktree,
+          });
           const providerThread: OrchestrationV2ProviderThread = {
             id: providerThreadId,
             driver,
@@ -460,15 +579,12 @@ const make = Effect.gen(function* () {
               occurredAt: createdAt,
               payload: appThread,
             },
-            ...(thread.omittedMessageCount > 0
-              ? [
-                  historyTruncatedEvent({
-                    threadId,
-                    at: createdAt,
-                    omittedMessageCount: thread.omittedMessageCount,
-                  }),
-                ]
-              : []),
+            originNoticeEvent({
+              threadId,
+              at: createdAt,
+              source: thread.source,
+              omittedMessageCount: thread.omittedMessageCount,
+            }),
             ...thread.messages.flatMap((message, index) =>
               messageEvents({ threadId, index, message }),
             ),
@@ -482,36 +598,12 @@ const make = Effect.gen(function* () {
               payload: providerThread,
             },
           ];
-          // A deleted thread comes back as its transcript alone. Finish its purge, then create
-          // it again in the tombstone: clients reload a thread whose replay holds a creation.
-          const committed = Option.isNone(existing)
-            ? yield* eventSink.write({ unlessNativeThreadOwned: providerThread, events })
-            : yield* threadCommands.withLock(
-                threadId,
-                Effect.gen(function* () {
-                  yield* maintenance.purgeDeletedThread(threadId);
-                  // The purge leaves a thread that a live fork still shows or that queued teardown
-                  // still reads; its title marks one that ran. That teardown works by thread id,
-                  // so it must not find the thread restored.
-                  const kept = yield* orchestrator.getThreadRecords(threadId, []);
-                  if (
-                    kept.thread.deletedAt === null ||
-                    kept.thread.title !== ProjectionMaintenance.DELETED_THREAD_TITLE
-                  ) {
-                    return null;
-                  }
-                  // The tombstone keeps the first import's creation event, and its id with it.
-                  return yield* eventSink.write({
-                    unlessNativeThreadOwned: providerThread,
-                    events: yield* Effect.forEach(events, (event) =>
-                      Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({
-                        ...event,
-                        id,
-                      })),
-                    ),
-                  });
-                }),
-              );
+          const committed = yield* createThread({
+            threadId,
+            wasDeleted: Option.isSome(existing),
+            events,
+            providerThread,
+          });
           if (committed === null) return "thread-deleting" as const;
           if (committed.length === 0) return "existing" as const;
           yield* persistRuntime;
@@ -532,8 +624,20 @@ const make = Effect.gen(function* () {
         } else if (imported !== "existing") {
           skip(imported);
         }
-      }),
+      }).pipe(
+        // Stopping between two threads leaves none half written.
+        Effect.uninterruptible,
+        Effect.andThen(
+          Effect.suspend(() => {
+            done += 1;
+            return report();
+          }),
+        ),
+      ),
     );
+    // Transcripts that hold no conversation produce no outcome.
+    done = total;
+    yield* report();
     if (skippedCount > 0) {
       yield* Effect.logWarning("Skipped agent sessions during import", {
         projectId: input.projectId,
@@ -542,6 +646,107 @@ const make = Effect.gen(function* () {
     }
 
     return { importedCount, skippedCount } satisfies AgentSessionImportResult;
+  });
+
+  const importRecentAgentThreads = (input: AgentSessionImportInput) => runImport(input);
+
+  /** Imports a whole period, however many sessions it holds. Interrupting it keeps what is done. */
+  const importPeriod = ({ days, ...input }: AgentSessionPeriodImportInput) =>
+    Stream.callback<AgentSessionImportProgress, Effect.Error<ReturnType<typeof runImport>>>(
+      (queue) =>
+        runImport(input, {
+          days,
+          onProgress: (progress) => Queue.offer(queue, progress).pipe(Effect.asVoid),
+        }).pipe(
+          Effect.matchCauseEffect({
+            onFailure: (cause) => Queue.failCause(queue, cause),
+            onSuccess: () => Queue.end(queue),
+          }),
+          Effect.forkScoped,
+        ),
+    );
+
+  /**
+   * Chats of a chatgpt.com or claude.ai data export. No agent here has a session for them, so
+   * the first run gets the history as context, whichever agent it uses.
+   */
+  const importWebChats = Effect.fn("AgentSessionImporter.importWebChats")(function* (
+    input: WebChatImportInput,
+  ) {
+    const project = yield* requireProject(input.projectId);
+    const settings = yield* readProjectSettings(project);
+    const runtimeMode = withinCeiling(settings.defaultRuntimeMode);
+    const modelSelection = input.modelSelection ??
+      settings.defaultModelSelection ?? {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: DEFAULT_MODEL,
+      };
+    const result = { importedCount: 0, existingCount: 0, skippedCount: 0 };
+    for (const chat of input.chats) {
+      const outcome = yield* importWebChat(chat, {
+        projectId: project.id,
+        runtimeMode,
+        modelSelection,
+      }).pipe(
+        Effect.uninterruptible,
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not import a web chat", { source: chat.source, cause }).pipe(
+            Effect.as("skippedCount" as const),
+          ),
+        ),
+      );
+      result[outcome] += 1;
+    }
+    return result satisfies WebChatImportResult;
+  });
+
+  const importWebChat = Effect.fnUntraced(function* (
+    chat: WebChat,
+    target: Pick<OrchestrationV2AppThread, "projectId" | "runtimeMode" | "modelSelection">,
+  ) {
+    const created = DateTime.make(chat.createdAt);
+    const updated = DateTime.make(chat.updatedAt);
+    if (Option.isNone(created) || Option.isNone(updated) || chat.messages.length === 0) {
+      return "skippedCount" as const;
+    }
+    const messages = chat.messages.map((message) => ({
+      ...message,
+      createdAt: Option.isSome(DateTime.make(message.createdAt))
+        ? message.createdAt
+        : chat.createdAt,
+    }));
+    const threadId = ThreadId.make(`import:web:${chat.source}:${chat.id}`);
+    const notice = (at: DateTime.Utc) => originNoticeEvent({ ...chat, threadId, at });
+    const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+    if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
+      yield* refreshThread({ threadId, messages, notice, onCurrent: Effect.void });
+      return "existingCount" as const;
+    }
+    const committed = yield* createThread({
+      threadId,
+      wasDeleted: Option.isSome(existing),
+      events: [
+        {
+          id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
+          type: "thread.created",
+          threadId,
+          providerInstanceId: target.modelSelection.instanceId,
+          occurredAt: created.value,
+          payload: importedThread({
+            ...target,
+            id: threadId,
+            title: chat.title,
+            activeProviderThreadId: null,
+            createdAt: created.value,
+            updatedAt: updated.value,
+            worktree: null,
+          }),
+        },
+        notice(created.value),
+        ...messages.flatMap((message, index) => messageEvents({ threadId, index, message })),
+      ],
+    });
+    return committed === null ? ("skippedCount" as const) : ("importedCount" as const);
   });
 
   /**
@@ -652,7 +857,7 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importNativeHistory };
+  return { importRecentAgentThreads, importPeriod, importWebChats, importNativeHistory };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

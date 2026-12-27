@@ -4898,9 +4898,15 @@ const layerWsRpc = (
             ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
           [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
           [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-          [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+          [WS_METHODS.agentSessionsScan]: ({ days }) =>
+            days === undefined
+              ? agentSessionScanner.scan
+              : agentSessionScanner.scanPeriod({ days }),
           [WS_METHODS.agentSessionsImport]: (input) =>
             agentSessionImporter.importRecentAgentThreads(input),
+          [WS_METHODS.agentSessionsImportPeriod]: (input) =>
+            agentSessionImporter.importPeriod(input),
+          [WS_METHODS.webChatsImport]: (input) => agentSessionImporter.importWebChats(input),
           [WS_METHODS.assetsCreateUrl]:
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (input) {

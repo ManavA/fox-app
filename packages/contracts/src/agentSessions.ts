@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
@@ -20,7 +27,14 @@ export const AgentSessionImportSource = Schema.Struct({
 });
 export type AgentSessionImportSource = typeof AgentSessionImportSource.Type;
 
-export const AgentSessionScanInput = Schema.Struct({});
+/** How many days back a scan or import reaches; null reaches back to the first session. */
+export const AgentSessionPeriodDays = Schema.NullOr(PositiveInt);
+export type AgentSessionPeriodDays = typeof AgentSessionPeriodDays.Type;
+
+export const AgentSessionScanInput = Schema.Struct({
+  /** Counts only sessions of this period, without the default scan limits. */
+  days: Schema.optional(AgentSessionPeriodDays),
+});
 export type AgentSessionScanInput = typeof AgentSessionScanInput.Type;
 
 export const AgentSessionProjectGit = Schema.Struct({
@@ -53,6 +67,65 @@ export const AgentSessionImportInput = Schema.Struct({
   expectedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
 });
 export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
+
+export const AgentSessionPeriodImportInput = Schema.Struct({
+  ...AgentSessionImportInput.fields,
+  days: AgentSessionPeriodDays,
+});
+export type AgentSessionPeriodImportInput = typeof AgentSessionPeriodImportInput.Type;
+
+/** Counts so far. The last one has `done` equal to `total`. */
+export const AgentSessionImportProgress = Schema.Struct({
+  total: NonNegativeInt,
+  done: NonNegativeInt,
+  importedCount: NonNegativeInt,
+  skippedCount: NonNegativeInt,
+});
+export type AgentSessionImportProgress = typeof AgentSessionImportProgress.Type;
+
+export const WebChatSource = Schema.Literals(["chatgpt", "claude"]);
+export type WebChatSource = typeof WebChatSource.Type;
+
+export const WEB_CHAT_MAX_MESSAGES = 1_000;
+export const WEB_CHAT_MAX_TEXT_LENGTH = 4 * 1024 * 1024;
+export const WEB_CHATS_PER_IMPORT = 50;
+
+export const WebChatMessage = Schema.Struct({
+  role: Schema.Literals(["user", "assistant"]),
+  text: Schema.String.check(Schema.isMaxLength(WEB_CHAT_MAX_TEXT_LENGTH)),
+  createdAt: IsoDateTime,
+});
+export type WebChatMessage = typeof WebChatMessage.Type;
+
+/** A chat from the data export of chatgpt.com or claude.ai. */
+export const WebChat = Schema.Struct({
+  source: WebChatSource,
+  id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/)),
+  title: Schema.String.check(Schema.isMaxLength(500)),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  messages: Schema.Array(WebChatMessage).check(Schema.isMaxLength(WEB_CHAT_MAX_MESSAGES)),
+  omittedMessageCount: NonNegativeInt,
+  /** The chat held images, files or voice, which are not imported. */
+  omittedMedia: Schema.Boolean,
+});
+export type WebChat = typeof WebChat.Type;
+
+export const WebChatImportInput = Schema.Struct({
+  projectId: ProjectId,
+  chats: Schema.Array(WebChat).check(Schema.isMaxLength(WEB_CHATS_PER_IMPORT)),
+  /** The agent and model a reply starts with until the person picks another. */
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type WebChatImportInput = typeof WebChatImportInput.Type;
+
+export const WebChatImportResult = Schema.Struct({
+  importedCount: NonNegativeInt,
+  /** Already in Fox, in this project or another one. */
+  existingCount: NonNegativeInt,
+  skippedCount: NonNegativeInt,
+});
+export type WebChatImportResult = typeof WebChatImportResult.Type;
 
 export class AgentSessionImportProjectNotFoundError extends Schema.TaggedError<AgentSessionImportProjectNotFoundError>()(
   "AgentSessionImportProjectNotFoundError",

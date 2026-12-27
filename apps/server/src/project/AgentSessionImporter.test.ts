@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { AgentSessionSource } from "@t3tools/contracts/agentSessions";
+import type { AgentSessionSource, WebChat } from "@t3tools/contracts/agentSessions";
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
 import { EventId, ProjectId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -386,8 +386,14 @@ const makeImporter = Effect.fn(function* (
           Layer.succeed(
             AgentSessionScanner.AgentSessionScanner,
             AgentSessionScanner.AgentSessionScanner.of({
-              scan: Effect.die("unused in AgentSessionImporter tests"),
-              recentThreads: () => Stream.fromIterable(candidates),
+              scan: Effect.succeed({ candidates: [], scannedAt: timestamp }),
+              scanPeriod: () => Effect.succeed({ candidates: [], scannedAt: timestamp }),
+              recentThreads: (_root, _completed, options) =>
+                Stream.unwrap(
+                  (options?.onTotal(candidates.length) ?? Effect.void).pipe(
+                    Effect.as(Stream.fromIterable(candidates)),
+                  ),
+                ),
             }),
           ),
           Layer.succeed(
@@ -401,6 +407,8 @@ const makeImporter = Effect.fn(function* (
   const importer = Context.get(context, AgentSessionImporter.AgentSessionImporter);
   return {
     run: importer.importRecentAgentThreads({ projectId }),
+    importPeriod: importer.importPeriod({ projectId, days: null }),
+    importWebChats: importer.importWebChats,
     importNativeHistory: importer.importNativeHistory,
     published,
   };
@@ -481,18 +489,16 @@ it.effect(
         ]);
         expect(records.messages.map((message) => message.text)).toEqual(["Fix it", "Fixed"]);
         const notices = records.turnItems.filter((item) => item.type === "system_notice");
-        if (source === unowned) {
-          expect(records.turnItems[0]).toBe(notices[0]);
-          expect(notices).toMatchObject([
-            {
-              ordinal: 1,
-              runId: null,
-              message: expect.stringContaining("1 earlier message was not imported"),
-            },
-          ]);
-        } else {
-          expect(notices).toEqual([]);
-        }
+        expect(records.turnItems[0]).toBe(notices[0]);
+        const from = { claudeAgent: "Claude Code", codex: "Codex", pi: "Pi" }[
+          source.source.provider
+        ];
+        const missing =
+          source === unowned ? "1 earlier message was not imported" : "The original is unchanged.";
+        expect(notices).toMatchObject([
+          { ordinal: 1, runId: null, message: expect.stringContaining(`Imported from ${from}. `) },
+        ]);
+        expect(notices).toMatchObject([{ message: expect.stringContaining(missing) }]);
         expect(records.thread.historyOrigin).toBe("v1_import");
         expect(records.thread.worktreePath).toBe(source.worktree?.path ?? null);
         expect(records.thread.branch).toBe(source.worktree?.branch ?? null);
@@ -535,15 +541,15 @@ it.effect(
       yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
       expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
       const committed = yield* events.read({ threadId }).pipe(Stream.runCollect);
-      expect(committed).toHaveLength(6);
-      expect(importer.published).toHaveLength(6);
+      expect(committed).toHaveLength(7);
+      expect(importer.published).toHaveLength(7);
       expect(yield* runtimes.list()).toEqual([]);
       yield* sql`DROP TRIGGER fail_runtime`;
 
       expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
       expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
       expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(committed);
-      expect(importer.published).toHaveLength(6);
+      expect(importer.published).toHaveLength(7);
       expect(
         (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
           (message) => message.text,
@@ -1178,5 +1184,124 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
     expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
     expect((yield* projections.getThread(threadId)).runtimeMode).toBe("auto-accept-edits");
     expect((yield* runtimeOf(threadId))?.runtimeMode).toBe("auto-accept-edits");
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports progress per session, and a stop keeps the finished ones", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sessions = ["one", "two", "three"].map((id) => candidate(CODEX_MODEL_SELECTION, id));
+    const importer = yield* makeImporter(sessions);
+
+    yield* importer.importPeriod.pipe(
+      Stream.takeUntil(({ importedCount }) => importedCount === 1),
+      Stream.runDrain,
+    );
+    expect(Option.isSome(yield* Effect.option(projections.getThread(importId(sessions[0]!))))).toBe(
+      true,
+    );
+
+    const progress = Array.from(yield* Stream.runCollect(importer.importPeriod));
+    expect(progress[0]).toEqual({ total: 3, done: 0, importedCount: 0, skippedCount: 0 });
+    expect(progress.at(-1)).toMatchObject({ total: 3, done: 3, skippedCount: 0 });
+    for (const session of sessions) {
+      expect(Option.isSome(yield* Effect.option(projections.getThread(importId(session))))).toBe(
+        true,
+      );
+    }
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+const webChat = (overrides: Partial<WebChat> = {}): WebChat => ({
+  source: "chatgpt",
+  id: "chat-1",
+  title: "Bread recipe",
+  createdAt: "2024-02-01T08:00:00.000Z",
+  updatedAt: "2024-02-03T09:00:00.000Z",
+  messages: [
+    { role: "user", text: "How long do I bake it?", createdAt: "2024-02-01T08:00:00.000Z" },
+    { role: "assistant", text: "Forty minutes.", createdAt: "2024-02-03T09:00:00.000Z" },
+  ],
+  omittedMessageCount: 0,
+  omittedMedia: true,
+  ...overrides,
+});
+
+it.effect("imports a web chat once with its title and dates, open to any agent", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const importer = yield* makeImporter([]);
+    const chats = [
+      webChat(),
+      webChat({ id: "no-date", createdAt: "yesterday" }),
+      webChat({ id: "empty", messages: [] }),
+    ];
+
+    expect(
+      yield* importer.importWebChats({ projectId, chats, modelSelection: CLAUDE_MODEL_SELECTION }),
+    ).toEqual({ importedCount: 1, existingCount: 0, skippedCount: 2 });
+    const threadId = ThreadId.make("import:web:chatgpt:chat-1");
+    const { thread, messages, turnItems, runs } = yield* projections.getThreadRecords(threadId, [
+      "messages",
+      "turnItems",
+      "runs",
+    ]);
+    expect(thread).toMatchObject({
+      title: "Bread recipe",
+      historyOrigin: "v1_import",
+      activeProviderThreadId: null,
+      modelSelection: CLAUDE_MODEL_SELECTION,
+      settledOverride: "settled",
+    });
+    expect(DateTime.formatIso(thread.createdAt)).toBe("2024-02-01T08:00:00.000Z");
+    expect(DateTime.formatIso(thread.updatedAt)).toBe("2024-02-03T09:00:00.000Z");
+    expect(messages.map(({ role, text }) => [role, text])).toEqual([
+      ["user", "How long do I bake it?"],
+      ["assistant", "Forty minutes."],
+    ]);
+    expect(runs).toEqual([]);
+    expect(turnItems[0]).toMatchObject({
+      type: "system_notice",
+      message:
+        "Imported from ChatGPT. Images, files and voice were left out. The original is unchanged.",
+    });
+
+    importer.published.length = 0;
+    expect(yield* importer.importWebChats({ projectId, chats: [webChat()] })).toEqual({
+      importedCount: 0,
+      existingCount: 1,
+      skippedCount: 0,
+    });
+    expect(importer.published).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("adds the messages a newer export holds and moves the chat to its new date", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const importer = yield* makeImporter([]);
+    const first = webChat();
+    yield* importer.importWebChats({ projectId, chats: [first] });
+    const updatedAt = "2024-05-01T10:00:00.000Z";
+    const newer = webChat({
+      updatedAt,
+      messages: [...first.messages, { role: "user", text: "And rye?", createdAt: updatedAt }],
+    });
+    expect(yield* importer.importWebChats({ projectId, chats: [newer] })).toMatchObject({
+      existingCount: 1,
+    });
+    // An older export afterwards takes nothing away.
+    yield* importer.importWebChats({ projectId, chats: [first] });
+
+    const { thread, messages } = yield* projections.getThreadRecords(
+      ThreadId.make("import:web:chatgpt:chat-1"),
+      ["messages"],
+    );
+    expect(messages.map(({ text }) => text)).toEqual([
+      "How long do I bake it?",
+      "Forty minutes.",
+      "And rye?",
+    ]);
+    expect(DateTime.formatIso(thread.updatedAt)).toBe(updatedAt);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

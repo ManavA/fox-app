@@ -1128,6 +1128,51 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
     );
   });
 
+  it.effect("scans and imports a whole period, past the limits of a quick import", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+      const dayMs = 24 * 60 * 60 * 1000;
+      yield* TestClock.setTime(nowMs);
+      const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+      const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+      const workspace = yield* makeTempDir("t3code-workspace-");
+      const write = (sessionId: string, ageDays: number) =>
+        writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "work", `${sessionId}.jsonl`),
+          contents: claudeTranscript(workspace, sessionId),
+          mtimeMs: nowMs - ageDays * dayMs,
+        });
+      for (let index = 0; index < 120; index++) yield* write(`recent-${index}`, 1);
+      yield* write("spring", 80);
+      yield* write("last-year", 400);
+
+      yield* Effect.gen(function* () {
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+        for (const [days, count] of [
+          [30, 120],
+          [90, 121],
+          [null, 122],
+        ] as const) {
+          const { candidates } = yield* scanner.scanPeriod({ days });
+          expect(candidates.map(({ threadCount }) => threadCount)).toEqual([count]);
+          let total = 0;
+          const outcomes = yield* scanner
+            .recentThreads(workspace, [], {
+              period: { days },
+              onTotal: (value) =>
+                Effect.sync(() => {
+                  total = value;
+                }),
+            })
+            .pipe(Stream.runCollect);
+          expect(total).toBe(count);
+          expect(outcomes.filter(({ _tag }) => _tag === "Importable")).toHaveLength(count);
+        }
+      }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+    }),
+  );
+
   describe("recentThreads", () => {
     it.effect("imports Codex conversations stored only as zstd-compressed rollouts", () =>
       Effect.gen(function* () {
