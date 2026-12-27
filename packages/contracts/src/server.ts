@@ -1266,6 +1266,8 @@ export const ServerConfig = Schema.Struct({
   pastedSecretReferences: Schema.optionalKey(Schema.Boolean),
   /** Adds OpenRouter and DeepSeek as providers. */
   modelVendors: Schema.optionalKey(Schema.Boolean),
+  /** Finds and adds DeepSeek Harness (dsh). */
+  dshSetup: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   newProjectsRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /**

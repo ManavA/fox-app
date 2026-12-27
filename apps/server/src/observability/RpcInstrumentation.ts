@@ -124,6 +124,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverListTextGeneratorModels]: "server",
   [WS_METHODS.serverCheckModelVendor]: "server",
   [WS_METHODS.serverSaveModelVendor]: "server",
+  [WS_METHODS.serverCheckDsh]: "server",
+  [WS_METHODS.serverSaveDsh]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetUsageSummary]: "server",
   [WS_METHODS.serverGetWrappedHistory]: "server",

@@ -270,6 +270,7 @@ import {
   userFacingDatabaseErrorMessage,
   userFacingDispatchErrorMessage,
 } from "./orchestration-v2/UserFacingErrors.ts";
+import * as DshSetup from "./provider/DshSetup.ts";
 import * as ModelVendors from "./provider/ModelVendors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -2490,6 +2491,7 @@ export const layerServerConfigWsRpc = (options: {
           pastedSecretFiles: true,
           pastedSecretReferences: true,
           modelVendors: true,
+          dshSetup: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
           },
@@ -3572,6 +3574,7 @@ const layerWsRpc = (
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const modelVendors = yield* ModelVendors.ModelVendors;
+        const dshSetup = yield* DshSetup.DshSetup;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
         const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
@@ -4497,6 +4500,8 @@ const layerWsRpc = (
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverCheckModelVendor]: (input) => modelVendors.check(input),
           [WS_METHODS.serverSaveModelVendor]: (input) => modelVendors.save(input),
+          [WS_METHODS.serverCheckDsh]: (input) => dshSetup.check(input),
+          [WS_METHODS.serverSaveDsh]: (input) => dshSetup.save(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
@@ -5424,6 +5429,7 @@ export const layer = Layer.unwrap(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(DshSetup.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(

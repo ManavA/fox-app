@@ -497,6 +497,7 @@ import {
   ListTextGeneratorModelsResult,
   TextGeneratorError,
 } from "./settings.ts";
+import { CheckDshInput, CheckDshResult, SaveDshInput, SaveDshResult } from "./dsh.ts";
 import {
   CheckModelVendorInput,
   CheckModelVendorResult,
@@ -770,6 +771,8 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverCheckModelVendor: "server.checkModelVendor",
   serverSaveModelVendor: "server.saveModelVendor",
+  serverCheckDsh: "server.checkDsh",
+  serverSaveDsh: "server.saveDsh",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1433,6 +1436,18 @@ const WsServerCheckModelVendorRpc = Rpc.make(WS_METHODS.serverCheckModelVendor, 
 const WsServerSaveModelVendorRpc = Rpc.make(WS_METHODS.serverSaveModelVendor, {
   payload: SaveModelVendorInput,
   success: SaveModelVendorResult,
+  error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerCheckDshRpc = Rpc.make(WS_METHODS.serverCheckDsh, {
+  payload: CheckDshInput,
+  success: CheckDshResult,
+  error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSaveDshRpc = Rpc.make(WS_METHODS.serverSaveDsh, {
+  payload: SaveDshInput,
+  success: SaveDshResult,
   error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
 });
 
@@ -3183,6 +3198,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerCheckModelVendorRpc,
   WsServerSaveModelVendorRpc,
+  WsServerCheckDshRpc,
+  WsServerSaveDshRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
