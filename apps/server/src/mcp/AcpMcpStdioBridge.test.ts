@@ -4,6 +4,7 @@ import * as NodeStream from "node:stream";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import { mcpToolSession, runAcpMcpCliFastPath, runAcpMcpStdioBridge } from "./AcpMcpStdioBridge.ts";
@@ -429,6 +430,43 @@ describe("AcpMcpStdioBridge", () => {
       input.end();
       yield* Fiber.join(fiber);
       expect(written).toHaveLength(2);
+    }),
+  );
+
+  it.effect("tells an open agent that the tool list changed", () =>
+    Effect.gen(function* () {
+      const changed = { jsonrpc: "2.0", method: "notifications/tools/list_changed" };
+      let streams = 0;
+      const harness = makeHarness(async (request) => {
+        if (request.method === "GET") {
+          streams += 1;
+          return new Response(`: open\n\nevent: message\ndata: ${JSON.stringify(changed)}\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        const message = JSON.parse(await request.text()) as { id?: number };
+        return message.id === undefined
+          ? new Response(null, { status: 202 })
+          : Response.json(
+              { jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18" } },
+              { headers: { "mcp-session-id": "session-7" } },
+            );
+      });
+      const fiber = yield* Effect.forkChild(harness.bridge, { startImmediately: true });
+      harness.input.write('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n');
+      harness.input.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+      const lines = () => harness.written.map((line) => JSON.parse(line) as unknown);
+      yield* Effect.promise(() => vi.waitFor(() => expect(lines()).toContainEqual(changed)));
+      const stream = harness.requests.find(({ headers }) => !headers.has("content-type"))!;
+      expect(stream.headers.get("mcp-session-id")).toBe("session-7");
+      expect(stream.headers.get("mcp-protocol-version")).toBe("2025-06-18");
+
+      // It listens again after a dropped connection, and does not trust that nothing changed.
+      yield* TestClock.adjust("5 seconds");
+      yield* Effect.promise(() => vi.waitFor(() => expect(streams).toBe(2)));
+      yield* Effect.promise(() => vi.waitFor(() => expect(lines()).toHaveLength(4)));
+      harness.input.end();
+      yield* Fiber.join(fiber);
     }),
   );
 

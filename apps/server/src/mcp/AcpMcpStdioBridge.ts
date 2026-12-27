@@ -255,6 +255,7 @@ function callAcpMcpTool(options: {
 export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.Effect<void> {
   const fetchImplementation = options.fetchImplementation ?? fetch;
   return Effect.gen(function* () {
+    const scope = yield* Effect.scope;
     let sessionId: string | null = null;
     let protocolVersion: string | null = null;
     let sessionGeneration = 0;
@@ -276,6 +277,42 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
           protocolVersion = protocolVersionOf(entry) ?? protocolVersion;
         }
         yield* writeMessage(entry);
+      }
+    });
+
+    /** Passes on what the server says unasked, as when computer control is turned on. */
+    const listen = Effect.fn("AcpMcpStdioBridge.listen")(function* (generation: number) {
+      const isCurrent = () => generation === sessionGeneration;
+      for (let connected = 0; isCurrent(); connected++) {
+        const refused = yield* Effect.gen(function* () {
+          const response = yield* Effect.tryPromise({
+            try: (signal) =>
+              fetchImplementation(options.endpoint, {
+                headers: {
+                  accept: "text/event-stream",
+                  authorization: options.authorization,
+                  ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
+                  ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
+                },
+                signal,
+              }),
+            catch: bridgeError,
+          });
+          if (!response.ok) {
+            yield* discardResponseBody(response);
+            return true;
+          }
+          // A change can fall into the gap between two connections.
+          if (connected > 0) {
+            yield* writeMessage({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+          }
+          yield* Stream.runForEach(responsePayloads(response, bridgeError), (payload) =>
+            handleServerPayload(payload, generation),
+          );
+          return false;
+        }).pipe(Effect.catchCause(() => Effect.succeed(false)));
+        if (refused) return;
+        yield* Effect.sleep("5 seconds");
       }
     });
 
@@ -339,6 +376,9 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
         yield* Stream.runForEach(responsePayloads(response, bridgeError), (payload) =>
           handleServerPayload(payload, requestGeneration),
         );
+        if (envelope.method === "notifications/initialized") {
+          yield* Effect.forkIn(listen(requestGeneration), scope);
+        }
       },
       (effect, _line, envelope) =>
         effect.pipe(
@@ -438,7 +478,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
       Effect.ignoreCause,
     );
     yield* Fiber.awaitAll(running);
-  });
+  }).pipe(Effect.scoped);
 }
 
 async function readStdin(): Promise<string> {
