@@ -73,14 +73,35 @@ pub fn crop(frame: &Frame, region: Rect) -> Result<Frame> {
     })
 }
 
-/// Shrinks to `max_edge` by averaging, which keeps small text readable. Never enlarges.
-pub fn shrink(frame: Frame, max_edge: usize) -> Frame {
-    let edge = frame.width.max(frame.height);
-    if edge <= max_edge {
+/// Vision models read a picture in squares of this many pixels.
+const PATCH: usize = 28;
+
+/// The largest size within `max_edge` and `max_patches`. A model's API shrinks a larger picture
+/// without saying so, and then the model's coordinates no longer fit it.
+fn fit(width: usize, height: usize, max_edge: usize, max_patches: usize) -> (usize, usize) {
+    let edge = width.max(height);
+    let at = |limit: usize| {
+        let scale = |side: usize| ((side * limit + edge / 2) / edge).max(1);
+        (scale(width), scale(height))
+    };
+    let mut limit = max_edge.min(edge);
+    loop {
+        let (width, height) = at(limit);
+        let patches = width.div_ceil(PATCH) * height.div_ceil(PATCH);
+        if patches <= max_patches || limit == 1 {
+            return (width, height);
+        }
+        let ratio = (max_patches as f64 / patches as f64).sqrt();
+        limit = ((limit as f64 * ratio) as usize).clamp(1, limit - 1);
+    }
+}
+
+/// Shrinks by averaging, which keeps small text readable. Never enlarges.
+pub fn shrink(frame: Frame, max_edge: usize, max_patches: usize) -> Frame {
+    let (width, height) = fit(frame.width, frame.height, max_edge, max_patches);
+    if (width, height) == (frame.width, frame.height) {
         return frame;
     }
-    let scale = |side: usize| ((side * max_edge + edge / 2) / edge).max(1);
-    let (width, height) = (scale(frame.width), scale(frame.height));
     let mut rgba = Vec::with_capacity(width * height * 4);
     for y in 0..height {
         let rows = y * frame.height / height..((y + 1) * frame.height).div_ceil(height);
@@ -91,7 +112,7 @@ pub fn shrink(frame: Frame, max_edge: usize) -> Frame {
             for row in rows.clone() {
                 let start = (row * frame.width + columns.start) * 4;
                 let end = (row * frame.width + columns.end) * 4;
-                for pixel in frame.rgba[start..end].chunks_exact(4) {
+                for pixel in frame.rgba[start..end].as_chunks::<4>().0 {
                     for (total, value) in sum.iter_mut().zip(pixel) {
                         *total += u32::from(*value);
                     }
@@ -109,10 +130,25 @@ pub fn shrink(frame: Frame, max_edge: usize) -> Frame {
     }
 }
 
+/// Whether two pictures of a window show the same, apart from a blinking caret.
+pub fn same(before: &Frame, after: &Frame) -> bool {
+    if (before.width, before.height) != (after.width, after.height) {
+        return false;
+    }
+    let pixels = before.rgba.as_chunks::<4>().0.iter();
+    let changed = pixels
+        .zip(after.rgba.as_chunks::<4>().0)
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .count();
+    changed <= before.width * before.height / 5_000
+}
+
 pub fn encode(frame: &Frame) -> Result<Vec<u8>> {
     let rgb: Vec<u8> = frame
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
         .collect();
     let mut out = Vec::new();
@@ -165,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_shrunk_screenshot_still_maps_to_screen_points() {
-        let small = shrink(retina(), 200);
+        let small = shrink(retina(), 200, 1_568);
         assert_eq!((small.width, small.height), (200, 100));
         let point = shot(&small).to_screen(100.0, 25.0).unwrap();
         assert_eq!(point, Point { x: 300.0, y: 100.0 });
@@ -178,7 +214,7 @@ mod tests {
     #[test]
     fn zoom_reads_native_pixels_and_maps_back() {
         let native = retina();
-        let small = shrink(native.clone(), 200);
+        let small = shrink(native.clone(), 200, 1_568);
         let region = shot(&small)
             .region(Rect {
                 x: 100.0,
@@ -209,7 +245,32 @@ mod tests {
                 height: 1.0,
             },
         };
-        assert_eq!(shrink(frame.clone(), 10).width, 2);
-        assert_eq!(shrink(frame, 1).rgba, [100, 50, 25, 255]);
+        assert_eq!(shrink(frame.clone(), 10, 1_568).width, 2);
+        assert_eq!(shrink(frame, 1, 1_568).rgba, [100, 50, 25, 255]);
+    }
+
+    #[test]
+    fn a_picture_stays_within_what_models_take_unscaled() {
+        for (width, height) in [(3_456, 2_234), (2_000, 2_000), (1_280, 960), (5_120, 200)] {
+            let (small, low) = fit(width, height, 1_280, 1_568);
+            assert!(small.max(low) <= 1_280);
+            assert!(small.div_ceil(PATCH) * low.div_ceil(PATCH) <= 1_568);
+        }
+        assert_eq!(fit(1_280, 800, 1_280, 1_568), (1_280, 800));
+        assert_eq!(fit(1_000, 1_000, 1_280, 1_568), (1_000, 1_000));
+    }
+
+    #[test]
+    fn a_caret_is_no_change_and_a_new_line_of_text_is() {
+        let before = retina();
+        let mut after = before.clone();
+        let mut paint = |pixels: usize| {
+            for value in &mut after.rgba[..pixels * 4] {
+                *value ^= 0x80;
+            }
+            same(&before, &after)
+        };
+        assert!(paint(32));
+        assert!(!paint(2_000));
     }
 }

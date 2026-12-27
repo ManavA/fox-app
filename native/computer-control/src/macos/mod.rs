@@ -1,6 +1,7 @@
 mod ax;
 mod capture;
 mod keyboard;
+pub mod text;
 
 use crate::backend::{Backend, Button, ElementAction, PermissionState, Pointer};
 use crate::image::Frame;
@@ -863,6 +864,9 @@ impl Backend for Mac {
         capture::capture(&Subject::Window(number))
     }
 
+    fn read_text(&mut self, frame: &Frame) -> Vec<(String, Rect)> {
+        text::read(frame)
+    }
     fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame> {
         need_screen()?;
         let id = *display_ids()

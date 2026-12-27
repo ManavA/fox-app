@@ -80,6 +80,10 @@ pub trait Backend {
     fn tree(&mut self, window: &Window) -> Result<RawNode<Self::Handle>>;
     fn capture_window(&mut self, window: &Window) -> Result<Frame>;
     fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame>;
+    /// The text drawn in a picture and where on the screen it is, read on this computer.
+    fn read_text(&mut self, _frame: &Frame) -> Vec<(String, Rect)> {
+        Vec::new()
+    }
 
     /// Fails with `stale` when the element is gone.
     fn element(

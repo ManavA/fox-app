@@ -297,7 +297,10 @@ impl Backend for Linux {
                 (((part.y + part.height - rect.y) * down).ceil() as usize).min(frame.height);
             for row in ((part.y - rect.y) * down) as usize..bottom {
                 let start = row * frame.width * 4;
-                for pixel in frame.rgba[start + left * 4..start + right * 4].chunks_exact_mut(4) {
+                for pixel in frame.rgba[start + left * 4..start + right * 4]
+                    .as_chunks_mut::<4>()
+                    .0
+                {
                     pixel.copy_from_slice(&[128, 128, 128, 255]);
                 }
             }

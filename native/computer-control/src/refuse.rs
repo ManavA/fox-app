@@ -122,6 +122,44 @@ pub fn is_own(app: &App, own: &Own) -> bool {
     own.pids.contains(&app.pid) || FOX.iter().any(|id| id.eq_ignore_ascii_case(&app.id))
 }
 
+/// Apps whose windows show another computer. Fox cannot see which dialog is open over there.
+const REMOTE: &[&str] = &[
+    "anydesk",
+    "com.apple.screensharing",
+    "com.carriez.rustdesk",
+    "com.microsoft.rdc.macos",
+    "com.moonlight-stream.moonlight",
+    "com.p5sys.jump.mac.viewer",
+    "com.parallels.desktop.console",
+    "com.teamviewer.teamviewer",
+    "com.utmapp.utm",
+    "com.vmware.fusion",
+    "gnome-boxes",
+    "krdc",
+    "moonlight",
+    "org.gnome.connections",
+    "org.remmina.remmina",
+    "parallels desktop",
+    "realvnc",
+    "remmina",
+    "rustdesk",
+    "screen sharing",
+    "teamviewer",
+    "virt-manager",
+    "virt-viewer",
+    "virtualbox",
+    "virtualboxvm",
+    "vmware",
+    "vnc viewer",
+    "vncviewer",
+    "windows app",
+    "xfreerdp",
+];
+
+pub fn is_remote(app: &App) -> bool {
+    any_name(app, |name| REMOTE.contains(&name))
+}
+
 /// Whether an agent may read or picture this app.
 pub fn check(app: &App, own: &Own) -> Result<()> {
     if is_own(app, own) {

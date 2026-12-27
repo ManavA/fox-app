@@ -71,6 +71,8 @@ pub struct Compact<H> {
     pub elements: HashMap<String, Element<H>>,
     pub off_screen: usize,
     pub truncated: bool,
+    /// Much of the window is drawn without telling anyone what it shows.
+    pub poor: bool,
 }
 
 impl<H> Compact<H> {
@@ -292,6 +294,7 @@ fn walk<H: Eq + Hash + Clone>(
             elements: HashMap::new(),
             off_screen: 0,
             truncated: false,
+            poor: false,
         },
     };
     for node in nodes {
@@ -306,12 +309,42 @@ pub fn compact<H: Eq + Hash + Clone>(
     view: Rect,
     ids: &mut Ids<H>,
 ) -> Compact<H> {
-    walk(&[root], Some(view), MAX_VALUE, MAX_LINES, ids)
+    Compact {
+        poor: is_poor(root, view),
+        ..walk(&[root], Some(view), MAX_VALUE, MAX_LINES, ids)
+    }
 }
 
 /// The start of a window, for an answer that nobody asked to be complete.
 pub fn brief<H: Eq + Hash + Clone>(root: &RawNode<H>, view: Rect, ids: &mut Ids<H>) -> Compact<H> {
-    walk(&[root], Some(view), MAX_VALUE, BRIEF_LINES, ids)
+    Compact {
+        poor: is_poor(root, view),
+        ..walk(&[root], Some(view), MAX_VALUE, BRIEF_LINES, ids)
+    }
+}
+
+/// Games, remote desktops, Flutter apps and walls of tiles leave large areas unnamed.
+pub fn is_poor<H>(root: &RawNode<H>, view: Rect) -> bool {
+    mute_area(root, view) * 4.0 >= view.width * view.height
+}
+
+fn mute_area<H>(node: &RawNode<H>, view: Rect) -> f64 {
+    if !node.children.is_empty() {
+        return node
+            .children
+            .iter()
+            .map(|child| mute_area(child, view))
+            .sum();
+    }
+    let role = node.role.as_str();
+    let mute = STRUCTURE.contains(&role) || ["image", "page", "window", "dialog"].contains(&role);
+    let named = !node.name.trim().is_empty() && role != "window" && role != "dialog";
+    if !mute || named || node.value.is_some() || node.secure {
+        return 0.0;
+    }
+    node.rect
+        .and_then(|rect| view.intersect(&rect))
+        .map_or(0.0, |rect| rect.width * rect.height)
 }
 
 /// Every element of a window, for finding one by name.
@@ -513,6 +546,28 @@ mod tests {
         let text = diff(&before, &after).unwrap();
         assert!(text.starts_with("The window shows new content:\ne19 button"));
         assert!(!text.contains("gone"));
+    }
+
+    #[test]
+    fn a_window_that_names_little_of_what_it_shows_is_poor() {
+        let mut root = editor();
+        assert!(!is_poor(&root, VIEW));
+        let canvas = |name: &str, height: f64| RawNode {
+            name: name.into(),
+            role: "group".into(),
+            rect: Some(Rect { height, ..VIEW }),
+            children: Vec::new(),
+            value: None,
+            ..editor()
+        };
+        root.children.push(canvas("", 100.0));
+        assert!(!is_poor(&root, VIEW));
+        root.children.push(canvas("Map of Berlin", 600.0));
+        assert!(!is_poor(&root, VIEW));
+        root.children.push(canvas("", 600.0));
+        assert!(is_poor(&root, VIEW));
+        root.children.clear();
+        assert!(is_poor(&root, VIEW));
     }
 
     #[test]
