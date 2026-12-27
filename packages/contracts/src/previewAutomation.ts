@@ -479,7 +479,7 @@ const ActFields = {
   deltaY: Schema.optional(Schema.Finite),
 };
 
-export const PREVIEW_AUTOMATION_MAX_STEPS = 20;
+const PREVIEW_AUTOMATION_MAX_STEPS = 20;
 
 /** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({
