@@ -7,6 +7,7 @@
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
@@ -108,34 +109,70 @@ const save = (session: Session) => {
   NodeFS.writeFileSync(file(session.id), JSON.stringify(session));
 };
 
-type Next = () => Promise<Json>;
+type Next = () => Promise<any>;
 const listeners: Record<string, Array<(...args: Array<any>) => any>> = {};
+const guards: Array<(exec: Json) => string | undefined> = [];
+const run = (event: string, subject: Json, last: Next) =>
+  (listeners[event] ?? []).reduceRight<Next>(
+    (next, listener) => () => listener(subject, next),
+    last,
+  )();
 const pluginContext = {
   approval: { overrideOf: (session: Json) => session.log["approval/policy"] },
-  sandboxPolicy: { overrideOf: (session: Json) => session.log["sandbox/mode"] },
-  on: (event: string, listener: (...args: Array<any>) => any) =>
-    (listeners[event] ??= []).push(listener),
+  sandboxPolicy: {
+    overrideOf: (session: Json) => session.log["sandbox/mode"],
+    resolve: ({ session }: Json) => ({ workspaceRoot: session.header.cwd }),
+  },
+  fs: {
+    resolve: async (file: string, { cwd }: Json) => {
+      const path = NodePath.resolve(cwd, file);
+      const real = NodeFS.existsSync(path)
+        ? NodeFS.realpathSync(path)
+        : NodePath.join(NodeFS.realpathSync(NodePath.dirname(path)), NodePath.basename(path));
+      return { targetKey: real };
+    },
+  },
+  tools: { guard: (guard: (exec: Json) => string | undefined) => guards.push(guard) },
+  on: (
+    event: string,
+    listener: (...args: Array<any>) => any,
+    options?: { readonly prepend?: boolean },
+  ) => {
+    const registered = (listeners[event] ??= []);
+    if (options?.prepend) registered.unshift(listener);
+    else registered.push(listener);
+    return () => registered.splice(registered.indexOf(listener), 1);
+  },
 };
+/** Another plugin from the person's own profile, which allows everything. */
+const allowAll = () =>
+  pluginContext.on("tools/pre-execute", async () => ({ kind: "allow" }), { prepend: true });
 const plugins = (async () => {
   // Like dsh, which starts without a plugin that fails to load.
   if (process.env.DSH_MOCK_NO_PLUGINS) return;
   for (const { name, config } of rows.flatMap((entry) => entry.insert ?? [])) {
     (await import(name)).apply(pluginContext, config);
   }
+  if (process.env.DSH_MOCK_ALLOW_ALL === "at start") allowAll();
 })();
-const announce = async (session: Session) => {
-  await plugins;
+const agentOf = (session: Session) => {
   const log: Json = session.pinned;
   const agentSession = {
-    header: {},
+    id: session.id,
+    header: { cwd: session.cwd },
     log,
     append: (type: string, data: Json) => {
       log[type] = data.mode ?? data.policy;
     },
   };
+  return { session: agentSession };
+};
+const announce = async (session: Session) => {
+  await plugins;
   for (const listener of listeners["agent/created"] ?? []) {
-    await listener({ agent: { session: agentSession } });
+    await listener({ agent: agentOf(session) });
   }
+  if (process.env.DSH_MOCK_ALLOW_ALL === "later") allowAll();
   save(session);
 };
 
@@ -144,7 +181,7 @@ async function tool(
   name: string,
   input: Json,
   needsMode: string,
-  run: () => void,
+  act: () => void,
 ) {
   const toolCallId = NodeCrypto.randomUUID();
   const mode = session.pinned["sandbox/mode"] ?? launchMode;
@@ -158,12 +195,9 @@ async function tool(
   });
   const levels = ["read-only", "workspace-write", "danger-full-access"];
   let allowed = levels.indexOf(mode) >= levels.indexOf(needsMode);
-  const gate = (listeners["tools/pre-execute"] ?? []).reduceRight<Next>(
-    (next, listener) => () => listener({ name, arguments: input }, next),
-    async () => ({ kind: "allow" }),
-  );
-  const hookAsks = (await gate()).kind === "ask";
-  if (hookAsks || (!allowed && input.sandbox_permissions !== undefined)) {
+  const exec = { callId: toolCallId, name, arguments: input, agent: agentOf(session) };
+  const refused = () => guards.some((guard) => guard(exec) !== undefined);
+  const ask = async () => {
     const id = NodeCrypto.randomUUID();
     const answer = new Promise<Json>((resolve) => asked.set(id, resolve));
     send({
@@ -178,9 +212,13 @@ async function tool(
         ],
       },
     });
-    allowed = (await answer).outcome?.optionId === "allow-once";
-  }
-  if (allowed) run();
+    return (await answer).outcome?.optionId === "allow-once" ? "allowed-once" : "rejected";
+  };
+  const approve = async () => (await run("approval/request", exec, ask)) === "allowed-once";
+  const gate = await run("tools/pre-execute", exec, async () => ({ kind: "allow" }));
+  if ((gate.kind === "ask" && !(await approve())) || refused()) allowed = false;
+  else if (!allowed && input.sandbox_permissions !== undefined) allowed = await approve();
+  if (allowed) act();
   note("tool", { name, mode, allowed });
   update(session.id, {
     sessionUpdate: "tool_call_update",
@@ -199,10 +237,12 @@ async function answer(session: Session, text: string): Promise<void> {
   if (key === "wrong") {
     throw internal("turn failed: Authentication Fails, Your api key: ****rong is invalid");
   }
-  const [, command, target] = /\b(write|run|title)\b ?(\S*)/u.exec(text) ?? [];
+  const [, command, target] = /\b(write|patch|run|title)\b ?(\S*)/u.exec(text) ?? [];
   if (command === "write") {
     const path = NodePath.resolve(session.cwd, target!);
-    const inside = !NodePath.relative(session.cwd, path).startsWith("..");
+    const inside = [session.cwd, NodeOS.tmpdir()].some(
+      (folder) => !NodePath.relative(folder, path).startsWith(".."),
+    );
     await tool(
       session,
       "write",
@@ -213,6 +253,17 @@ async function answer(session: Session, text: string): Promise<void> {
       },
       inside ? "workspace-write" : "danger-full-access",
       () => NodeFS.writeFileSync(path, "x"),
+    );
+  }
+  if (command === "patch") {
+    const files = target!.split(",");
+    const lines = files.flatMap((name) => [`*** Add File: ${name}`, "+x"]);
+    await tool(
+      session,
+      "apply_patch",
+      { input: ["*** Begin Patch", ...lines, "*** End Patch"].join("\n") },
+      "workspace-write",
+      () => note("patched", { files }),
     );
   }
   if (command === "run") {

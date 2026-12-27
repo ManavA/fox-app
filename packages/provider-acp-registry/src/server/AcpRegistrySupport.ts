@@ -544,6 +544,8 @@ export type AcpRegistryInspection =
 export class AcpRegistryCatalog extends Context.Service<
   AcpRegistryCatalog,
   {
+    /** Holds the files written for one launch of an agent. */
+    readonly launchDir: string;
     readonly search: (
       input: AcpRegistrySearchInput,
     ) => Effect.Effect<AcpRegistrySearchResult, AcpRegistryError>;
@@ -2541,6 +2543,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       );
 
   return AcpRegistryCatalog.of({
+    launchDir: path.join(input.cacheDir, "acp-launches"),
     search,
     prepare,
     refreshIndex,

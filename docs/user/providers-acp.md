@@ -21,8 +21,9 @@ To change the key, open dsh in **Settings → Providers** and choose **Change** 
 
 - Chats in Fox use the key you entered in Fox. Without one, they use the key stored in dsh. Fox never changes that one.
 - **Supervised** asks before every command, file change, web request and MCP tool. Reading and searching files, FoxDB and looking up Fox's own tools don't ask.
-- **Auto-accept edits** lets dsh change files in the project and use Fox's own tools without asking. It asks before everything else, including every command and any change outside the project. **Auto** does the same, because dsh has no automatic review that Fox can use.
+- **Auto-accept edits** lets dsh change files in the project and use Fox's own tools without asking. It asks before everything else, including every command and any change outside the project, temporary folders included. **Auto** does the same, because dsh has no automatic review that Fox can use.
 - **Full access** never asks.
+- A plugin in your own dsh setup that allows a command doesn't skip Fox's question. One that answers dsh's approval requests does.
 - An approved command can reach the network, because dsh's sandbox limits only which files it can change.
 - dsh's subagents can't ask you. Outside **Full access**, what would need your approval is refused for them.
 - dsh's models read text only, so they can't see screenshots from the browser or computer control.

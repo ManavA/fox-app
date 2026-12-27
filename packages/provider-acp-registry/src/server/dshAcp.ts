@@ -73,12 +73,20 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
     readonly runtimeMode: RuntimeMode;
     /** Keeps the session out of the person's own dsh history, which dsh can't delete from. */
     readonly temporaryHistory: boolean;
+    /** The folders the chat may edit files in without asking. */
+    readonly workspace: ReadonlyArray<string>;
+    /** Outside the temporary folders, where dsh's sandbox lets any chat change files. */
+    readonly launchDir: string;
   },
 ) {
   if (!isDshConfig(settings)) return { spawn, confirm: Effect.void };
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dsh-acp-" });
+  yield* fs.makeDirectory(options.launchDir, { recursive: true });
+  const directory = yield* fs.makeTempDirectoryScoped({
+    directory: options.launchDir,
+    prefix: "dsh-",
+  });
   const patchPath = path.join(directory, "fox.json");
   const pluginPath = path.join(directory, "fox-permissions.mjs");
   const ready = path.join(directory, "ready");
@@ -90,7 +98,11 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
       { id: "permission", disabled: true },
       {
         insert: [
-          { id: "fox-permissions", name: pluginPath, config: { mode: options.runtimeMode, ready } },
+          {
+            id: "fox-permissions",
+            name: pluginPath,
+            config: { mode: options.runtimeMode, ready, workspace: options.workspace },
+          },
         ],
       },
       ...(spawn.env?.[FOX_KEY_VARIABLE] === undefined
