@@ -119,7 +119,7 @@ describe("GhosttyTerminalSurface visibility", () => {
       private isHidden = false;
 
       get clientWidth() {
-        return readLayout(168);
+        return readLayout(180);
       }
       get clientHeight() {
         return readLayout(104);
@@ -284,7 +284,8 @@ describe("GhosttyTerminalSurface visibility", () => {
       },
       pointer(
         type: string,
-        clientX: number,
+        /** 5 is just inside the first column. */
+        x: number,
         buttons: number,
         modifiers: boolean | Partial<Pick<MouseEvent, "ctrlKey" | "metaKey" | "shiftKey">> = {},
         button = 0,
@@ -296,7 +297,7 @@ describe("GhosttyTerminalSurface visibility", () => {
               value: 0,
             }),
             {
-              clientX,
+              clientX: x + 6,
               clientY,
               pointerId: 1,
               button,
@@ -494,7 +495,7 @@ describe("GhosttyTerminalSurface visibility", () => {
     surface.input.dispatchEvent(new Event("input"));
     harness.flushFrame();
     expect(input.style.opacity).toBe("1");
-    expect(input.style.left).toBe(`${4 + 2 * 8}px`);
+    expect(input.style.left).toBe(`${10 + 2 * 8}px`);
     expect(input.style.width).toBe("17px");
     expect(harness.onData).not.toHaveBeenCalled();
 
@@ -832,18 +833,18 @@ describe("GhosttyTerminalSurface visibility", () => {
     });
     surface.write("hello world");
     harness.flushFrame();
-    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 5, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointermove", { ...move, clientX: 37, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 37, clientY: 5, buttons: 0 });
+    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 11, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointermove", { ...move, clientX: 43, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 43, clientY: 5, buttons: 0 });
     expect(surface.getSelection()).toBe("hello");
 
     // Dragging across a link cancels activation and selects text instead.
     surface.clearSelection();
     surface.write("\r\x1b[2Ksrc/main.ts");
     harness.flushFrame();
-    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 5, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointermove", { ...move, clientX: 45, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 5, clientY: 5, buttons: 0 });
+    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 11, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointermove", { ...move, clientX: 51, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 11, clientY: 5, buttons: 0 });
     expect(onLinkActivate).not.toHaveBeenCalled();
     expect(surface.getSelection()).not.toBe("");
 
@@ -861,9 +862,9 @@ describe("GhosttyTerminalSurface visibility", () => {
     harness.onData.mockClear();
     surface.write("\x1b[?1002h\x1b[?1006h");
     harness.flushFrame();
-    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 5, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointermove", { ...move, clientX: 37, clientY: 5, buttons: 1 });
-    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 37, clientY: 5, buttons: 0 });
+    dispatch(harness.canvas, "pointerdown", { ...mouse, clientX: 11, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointermove", { ...move, clientX: 43, clientY: 5, buttons: 1 });
+    dispatch(harness.canvas, "pointerup", { ...mouse, clientX: 43, clientY: 5, buttons: 0 });
     expect(harness.onData.mock.calls.map(([data]) => data)).toContain("\x1b[<32;5;1M");
   }
 
@@ -1418,17 +1419,17 @@ describe("terminalWheelDeltaRows", () => {
 describe("advanceTerminalSelectionClickSequence", () => {
   it("recognizes stationary double and triple pointer presses without PointerEvent.detail", () => {
     const first = advanceTerminalSelectionClickSequence(null, {
-      clientX: 20,
+      clientX: 26,
       clientY: 30,
       timeStamp: 1_000,
     });
     const second = advanceTerminalSelectionClickSequence(first, {
-      clientX: 22,
+      clientX: 28,
       clientY: 29,
       timeStamp: 1_200,
     });
     const third = advanceTerminalSelectionClickSequence(second, {
-      clientX: 21,
+      clientX: 27,
       clientY: 31,
       timeStamp: 1_400,
     });

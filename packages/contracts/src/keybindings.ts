@@ -75,6 +75,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "terminal.close",
   "terminal.previous",
   "terminal.next",
+  "terminal.previousCommand",
+  "terminal.nextCommand",
   "rightPanel.toggle",
   "rightPanel.new",
   "threadPanel.toggle",

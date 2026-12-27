@@ -547,6 +547,17 @@ export function isTerminalCycleShortcut(
   return command === "terminal.previous" || command === "terminal.next";
 }
 
+/** Which way a shortcut moves through the terminal's commands, or null for any other key. */
+export function terminalCommandJump(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutMatchOptions,
+): "previous" | "next" | null {
+  const command = resolveShortcutCommand(event, keybindings, options);
+  if (command === "terminal.previousCommand") return "previous";
+  return command === "terminal.nextCommand" ? "next" : null;
+}
+
 export function isTerminalCloseShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./commands": "./src/commands.ts",
     "./core": "./src/core.ts",
     "./host": "./src/host.ts",
     "./keyCodes": "./src/keyCodes.ts",

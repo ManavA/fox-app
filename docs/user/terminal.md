@@ -35,9 +35,21 @@ Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the s
 | Jump to start / latest     | `Cmd+Shift+Home` / `Cmd+Shift+End` | `Ctrl+Shift+Home` / `Ctrl+Shift+End`         |
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
+| Previous / next command    | `Cmd+Up` / `Cmd+Down`              | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`          |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
+
+## Command marks
+
+On web and desktop, a small bar sits beside each command you ran: short and green when it passed, tall and red when it failed, gray while it runs. Right-click a command or its output to use:
+
+- **Copy command output**: copies only what that command printed.
+- **Send command to chat**: adds the command and its output to the composer.
+
+Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and they come back with the scrollback after a reconnect. `/bin/bash` on macOS is too old for them. T3 Code loads a small script when it starts the shell and never edits your shell files. If your shell already sends its own marks (OSC 133), T3 Code uses those.
+
+To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
 
 ## fish shell
 

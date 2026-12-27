@@ -1232,6 +1232,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "terminal-command-marks",
+    title: msg("Command marks"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

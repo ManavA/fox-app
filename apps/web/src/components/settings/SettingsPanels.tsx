@@ -2114,6 +2114,42 @@ function PromptSuggestionsRow() {
   );
 }
 
+function TerminalCommandMarksRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["terminalCommandMarks"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("terminal-command-marks")}
+      settingKeys={["terminalCommandMarks"]}
+      description={gt`Mark each command as passed or failed, jump between commands, and copy one command's output. Works in zsh, bash and fish. Your shell files stay as they are. New terminals follow a change.`}
+      resetAction={
+        mixed || settings.terminalCommandMarks !== DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset command marks to default`}
+            onClick={() =>
+              updateSettings({
+                terminalCommandMarks: DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["terminalCommandMarks"]}
+          checked={settings.terminalCommandMarks}
+          onCheckedChange={(checked) => updateSettings({ terminalCommandMarks: Boolean(checked) })}
+          aria-label={gt`Command marks`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2627,6 +2663,10 @@ export function ThreadsSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection id="terminal" title={gt`Terminal`}>
+        <TerminalCommandMarksRow />
       </SettingsSection>
     </SettingsPageContainer>
   );

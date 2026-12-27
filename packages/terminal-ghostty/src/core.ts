@@ -1,5 +1,6 @@
 import { ghosttyConsumedMods, ghosttyKeyForEvent, ghosttyUnshiftedCodepoint } from "./keyCodes";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
+import { TerminalCommands, type TerminalPoint } from "./commands";
 import { GhosttyRuntime } from "./runtime";
 
 const GHOSTTY_SUCCESS = 0;
@@ -388,6 +389,7 @@ export class GhosttyTerminalCore {
   private plainCells: GhosttyCell[] = [];
   private readonly cellReader: CellReader;
   private cursor = DEFAULT_CURSOR;
+  private commandsOrNull: TerminalCommands | null = null;
   private disposed = false;
 
   private constructor(runtime: GhosttyRuntime) {
@@ -454,6 +456,10 @@ export class GhosttyTerminalCore {
     this.applyDefaultCursor();
     this.ptyWriter = onPtyData;
     this.ptyWriterId = this.runtime.attachPtyWriter(this.terminal, onPtyData);
+
+    this.commandsOrNull = new TerminalCommands(this.runtime, this.terminal, () =>
+      this.isAlternateScreen(),
+    );
 
     this.renderStateSlot = this.runtime.allocOpaque();
     this.assertSuccess(
@@ -571,6 +577,7 @@ export class GhosttyTerminalCore {
     this.runtime.call("ghostty_terminal_reset", this.terminal);
     // RIS restores the built-in steady cursor; reapply the embedder default before replay.
     this.applyDefaultCursor();
+    this.commands.clear();
     this.rows = [];
     if (data.length === 0) return;
     const writer = this.ptyWriter;
@@ -618,6 +625,25 @@ export class GhosttyTerminalCore {
       TERMINAL_OPT.defaultCursorBlink,
       this.scratch,
     );
+  }
+
+  get commands(): TerminalCommands {
+    this.ensureActive();
+    return this.commandsOrNull!;
+  }
+
+  /** The text from `start` up to `end`, which is not included. Leaves the selection as it was. */
+  textBetween(start: TerminalPoint, end: TerminalPoint, cols: number): string {
+    const previous = this.selectionRange();
+    const last = end.x > 0 ? { x: end.x - 1, y: end.y } : { x: cols - 1, y: end.y - 1 };
+    this.setSelection({ ...start, tag: 2 }, { ...last, tag: 2 });
+    const text = this.selectionText();
+    if (previous) {
+      this.setSelection({ ...previous.start, tag: 2 }, { ...previous.end, tag: 2 });
+    } else {
+      this.clearSelection();
+    }
+    return text;
   }
 
   setCursor(cursor: GhosttyCursor): void {
@@ -1307,6 +1333,7 @@ export class GhosttyTerminalCore {
     if (this.pointStorage)
       this.runtime.free(this.pointStorage, this.runtime.layout("GhosttyPoint").size);
     if (this.renderState) this.runtime.call("ghostty_render_state_free", this.renderState);
+    this.commandsOrNull?.dispose();
     if (this.terminal) {
       if (this.ptyWriterId) this.runtime.detachPtyWriter(this.terminal, this.ptyWriterId);
       this.runtime.call("ghostty_terminal_free", this.terminal);
