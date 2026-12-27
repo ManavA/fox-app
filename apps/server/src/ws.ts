@@ -5203,6 +5203,7 @@ const layerWsRpc = (
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),
           [WS_METHODS.computerControlTurnOn]: () => computerControl.turnOn,
+          [WS_METHODS.computerControlTest]: () => computerControl.test,
           [WS_METHODS.superAgentTurnOn]: () =>
             currentSession.subject === "desktop-bootstrap"
               ? superAgent.turnOn

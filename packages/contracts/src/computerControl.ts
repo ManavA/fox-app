@@ -51,6 +51,52 @@ export const ComputerPermissionInput = Schema.Struct({
 });
 export type ComputerPermissionInput = typeof ComputerPermissionInput.Type;
 
+/** `title` is what the helper read from Fox's own test window, or null when it found none. */
+export const ComputerControlTestResult = Schema.Struct({ title: Schema.NullOr(Schema.String) });
+
+/**
+ * The app in Applications that has this one's name. Only `replaceable`, a Fox that is not newer
+ * and does not run, may go to the Trash.
+ */
+export const DesktopReplacedApp = Schema.Struct({
+  kind: Schema.Literals(["replaceable", "newer", "running", "other-app"]),
+  version: Schema.NullOr(Schema.String),
+});
+export type DesktopReplacedApp = typeof DesktopReplacedApp.Type;
+
+/** What only the desktop app can say about this computer while the person sets it up. */
+export const DesktopComputerSetup = Schema.Struct({
+  /**
+   * macOS permissions stick to a copy in Applications. `temporary`: macOS runs a quarantined app
+   * from a random read-only folder. `elsewhere` is fine, as is every place on Linux.
+   */
+  location: Schema.Literals(["applications", "disk-image", "temporary", "downloads", "elsewhere"]),
+  /** Paths of other Fox copies, whose entries in System Settings look like this one's. */
+  otherCopies: Schema.Array(Schema.String),
+  /** What a move to Applications would meet there. */
+  replaces: Schema.NullOr(DesktopReplacedApp),
+  /** An organization manages this Mac and may keep the person from changing permissions. */
+  managed: Schema.Boolean,
+  microphone: Schema.Literals(["not-determined", "granted", "denied", "restricted", "unknown"]),
+});
+export type DesktopComputerSetup = typeof DesktopComputerSetup.Type;
+
+/**
+ * Each answers whether it worked. `test-notification`: whether the system showed it.
+ * `look-again`: the next read looks for other copies anew.
+ */
+export const DesktopComputerSetupAction = Schema.Literals([
+  "look-again",
+  "move-to-applications",
+  "ask-microphone",
+  "open-microphone-settings",
+  "open-notification-settings",
+  "test-notification",
+  "show-test-window",
+  "close-test-window",
+]);
+export type DesktopComputerSetupAction = typeof DesktopComputerSetupAction.Type;
+
 export class ComputerControlError extends Schema.TaggedError<ComputerControlError>()(
   "ComputerControlError",
   {

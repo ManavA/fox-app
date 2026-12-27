@@ -18,6 +18,7 @@ import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ApproveAgentRouteImport } from './routes/approve-agent'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as SetupComputerRouteImport } from './routes/setup.computer'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
@@ -102,6 +103,11 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ChatRoute,
+} as any)
+const SetupComputerRoute = SetupComputerRouteImport.update({
+  id: '/setup/computer',
+  path: '/setup/computer',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   id: '/projects/$projectKey',
@@ -330,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/setup/computer': typeof SetupComputerRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
@@ -379,6 +386,7 @@ export interface FileRoutesByTo {
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/setup/computer': typeof SetupComputerRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -431,6 +439,7 @@ export interface FileRoutesById {
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/setup/computer': typeof SetupComputerRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -484,6 +493,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
+    | '/setup/computer'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/settings/about'
@@ -533,6 +543,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
+    | '/setup/computer'
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -584,6 +595,7 @@ export interface FileRouteTypes {
     | '/_chat/usage'
     | '/_chat/workflows'
     | '/projects/$projectKey'
+    | '/setup/computer'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
@@ -630,6 +642,7 @@ export interface RootRouteChildren {
   WelcomeRoute: typeof WelcomeRoute
   WrappedRoute: typeof WrappedRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
+  SetupComputerRoute: typeof SetupComputerRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
@@ -697,6 +710,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/setup/computer': {
+      id: '/setup/computer'
+      path: '/setup/computer'
+      fullPath: '/setup/computer'
+      preLoaderRoute: typeof SetupComputerRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/projects/$projectKey': {
       id: '/projects/$projectKey'
@@ -1088,6 +1108,7 @@ const rootRouteChildren: RootRouteChildren = {
   WelcomeRoute: WelcomeRoute,
   WrappedRoute: WrappedRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
+  SetupComputerRoute: SetupComputerRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }
 export const routeTree = rootRouteImport

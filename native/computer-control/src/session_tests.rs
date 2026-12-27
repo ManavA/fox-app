@@ -1141,3 +1141,23 @@ fn words_that_are_gone_bring_the_text_that_is_there_now() {
     assert!(message.contains("seen \"Delete\""), "{message}");
     assert!(world.borrow().log.is_empty());
 }
+
+#[test]
+fn reads_only_the_title_of_foxs_own_test_window() {
+    let (mut session, world) = setup(|world| {
+        world
+            .windows
+            .push(window("fake", 10, "Notes", "Fox test 1111"));
+    });
+    assert_eq!(session.test_title().unwrap(), None);
+    world
+        .borrow_mut()
+        .windows
+        .push(window("test", 40, "Fox", "Fox test 4821"));
+    assert_eq!(
+        session.test_title().unwrap().as_deref(),
+        Some("Fox test 4821")
+    );
+    assert!(world.borrow().log.is_empty());
+    assert!(world.borrow().log_reads.is_empty());
+}

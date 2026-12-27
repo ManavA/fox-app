@@ -282,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerControlTurnOn]: AuthSettingsWriteScope,
+  [WS_METHODS.computerControlTest]: AuthSettingsWriteScope,
   [WS_METHODS.superAgentTurnOn]: AuthSettingsWriteScope,
   // Stopping is for everyone who may start work, as Stop is.
   [WS_METHODS.superAgentTurnOff]: AuthOrchestrationOperateScope,

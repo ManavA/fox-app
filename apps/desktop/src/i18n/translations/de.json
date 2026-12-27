@@ -73,6 +73,8 @@
   "a7f25a1e17c913d2": "Dürfen Agenten diesen Computer steuern?",
   "39752ee9b1e8c7f4": "Agenten in Threads mit Vollzugriff sehen dann diesen Bildschirm und bedienen seine Apps, ohne bei jedem Schritt zu fragen. Du kannst sie jederzeit stoppen.",
   "8f3335918314189a": "Computersteuerung einschalten",
+  "584a404b1e7688fc": "Benachrichtigungen funktionieren. Fox sagt dir hier, wenn ein Agent dich braucht.",
+  "56f061287a30e66f": "Fox liest den Titel dieses Fensters und sonst nichts.",
   "fa12418f7f25dd55": "Super-Agent-Modus einschalten?",
   "d890939cd57e9795": "Jeder Agent tut in jedem Thread und Projekt Folgendes, ohne dich zu fragen, auch wenn die eigenen Einstellungen des Agenten eine Nachfrage vorsehen:",
   "9d9141852305fc80": "Befehle ausführen und jede deiner Dateien lesen, ändern und löschen",

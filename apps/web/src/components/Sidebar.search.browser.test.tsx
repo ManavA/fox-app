@@ -168,3 +168,25 @@ it("widens the header icon buttons' touch targets without covering each other", 
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
 });
+
+it("does not start the computer setup again while the next page loads", async () => {
+  using _environment = installFakeEnvironment([]);
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  await using app = await openApp("/setup/computer");
+  const setup = app.getByRole("main", { name: "Set up computer control" });
+  await expect.element(setup).toBeVisible();
+  const first = setup.element();
+  const again: Array<Element> = [];
+  const observer = new MutationObserver(() => {
+    const now = setup.query();
+    if (now !== null && now !== first) again.push(now);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  await app.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  observer.disconnect();
+  expect(again).toEqual([]);
+});
