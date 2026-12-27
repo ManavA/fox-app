@@ -1,3 +1,4 @@
+import type { CodeTheme } from "@t3tools/contracts/settings";
 import type { EnvironmentTheme } from "@t3tools/contracts/server";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -150,6 +151,19 @@ export function notifyThemeSyntaxListeners(): void {
 function setAppliedThemeSyntax(syntax: ThemeDefinition["syntax"]): void {
   if (appliedThemeSyntax === syntax) return;
   appliedThemeSyntax = syntax;
+  notifyThemeSyntaxListeners();
+}
+
+let codeTheme: CodeTheme = "fox";
+
+export function getCodeTheme(): CodeTheme {
+  return codeTheme;
+}
+
+/** Picks the code colors. An app theme's own code colors apply only while this is left on Fox's. */
+export function setCodeTheme(next: CodeTheme): void {
+  if (codeTheme === next) return;
+  codeTheme = next;
   notifyThemeSyntaxListeners();
 }
 

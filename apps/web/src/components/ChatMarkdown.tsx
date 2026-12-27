@@ -139,6 +139,8 @@ import {
 } from "../editorPreferences";
 import { openInEditorMenuLabel } from "../editorLabels";
 import { useDiffThemeName } from "../lib/diffRendering";
+import { DiffFence } from "./chat/DiffFence";
+import { diffFenceLines } from "./chat/diffFence";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
@@ -263,6 +265,7 @@ import { markdownUrlTransform } from "./chat/markdownUrlTransform";
 import { hastHasText, hastPlainTextDeep, hastUrls, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
+  guessFenceLanguage,
   extractFenceLanguage,
   extractFenceTitle,
   extractPreCodeMeta,
@@ -2294,9 +2297,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
       return <pre {...props}>{children}</pre>;
     }
 
-    const language = extractFenceLanguage(codeBlock.className);
+    const closed = !isStreaming || isClosedCodeFence(node, text, codeBlock.code);
+    const guessedLanguage =
+      closed && !/(?:^|\s)language-/.test(codeBlock.className ?? "")
+        ? guessFenceLanguage(codeBlock.code)
+        : null;
+    const language = guessedLanguage ?? extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node, text));
-    const highlightedCode = (
+    const diffLines = closed && language === "diff" ? diffFenceLines(codeBlock.code) : null;
+    const plainCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
         fallback={<pre {...props}>{children}</pre>}
@@ -2309,7 +2318,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           }
         >
           <SuspenseShikiCodeBlock
-            className={codeBlock.className}
+            className={guessedLanguage ? `language-${guessedLanguage}` : codeBlock.className}
             code={codeBlock.code}
             themeName={diffThemeName}
             isStreaming={isStreaming}
@@ -2317,6 +2326,21 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    const highlightedCode =
+      diffLines === null ? (
+        plainCode
+      ) : (
+        <RenderErrorBoundary resetKeys={[codeBlock.code, diffThemeName]} fallback={plainCode}>
+          <Suspense fallback={plainCode}>
+            <DiffFence
+              code={codeBlock.code}
+              lines={diffLines}
+              fileName={fenceTitle}
+              themeName={diffThemeName}
+            />
+          </Suspense>
+        </RenderErrorBoundary>
+      );
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock
@@ -2354,7 +2378,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
         fenceTitle={fenceTitle}
         theme={resolvedTheme}
         onRunShellCommand={
-          onRunShellCommand && !isStreaming && isClosedCodeFence(node, text, codeBlock.code)
+          onRunShellCommand &&
+          !guessedLanguage &&
+          !isStreaming &&
+          isClosedCodeFence(node, text, codeBlock.code)
             ? onRunShellCommand
             : undefined
         }

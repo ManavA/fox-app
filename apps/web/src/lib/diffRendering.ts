@@ -15,15 +15,15 @@ import { useSyncExternalStore } from "react";
 import type { MessageResolver } from "../i18n/messages";
 import {
   getAppliedThemeSyntax,
+  getCodeTheme,
   notifyThemeSyntaxListeners,
   subscribeToThemeSyntax,
 } from "../themePalette";
-import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
+import { codeThemeName } from "./codeThemes";
 
-// Light mode uses a darker pierre-light so syntax stays readable on every code surface.
 export const DIFF_THEME_NAMES = {
-  light: READABLE_LIGHT_THEME_NAME,
-  dark: "pierre-dark",
+  light: codeThemeName("fox", "light"),
+  dark: codeThemeName("fox", "dark"),
 } as const;
 
 export type DiffThemeName = string;
@@ -42,8 +42,10 @@ function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax): string {
   return name;
 }
 
-// Imported syntax colors become a Highlights palette once it resolves; until then code keeps Pierre.
+// Imported syntax colors become a Highlights palette once it resolves; until then code keeps Fox's.
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
+  const codeTheme = getCodeTheme();
+  if (codeTheme !== "fox") return loadedThemeName(codeThemeName(codeTheme, theme), theme);
   const syntax = getAppliedThemeSyntax(theme);
   if (!syntax) return DIFF_THEME_NAMES[theme];
   const name = syntaxThemeName(theme, syntax);
@@ -69,6 +71,12 @@ export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
       "zed",
     );
   }
+  return loadedThemeName(name, theme);
+}
+
+/** The theme once it has loaded, and Fox's until then; the load tells its readers. */
+function loadedThemeName(name: string, theme: "light" | "dark"): DiffThemeName {
+  if (hasResolvedThemes([name], "highlights")) return name;
   if (!loadingSyntaxThemes.has(name)) {
     loadingSyntaxThemes.add(name);
     // A failed load is forgotten, so the next read tries again, as Pierre's own loaders do.

@@ -27,6 +27,8 @@ const clientSettings: ClientSettings = {
   browserAutoShowFloatingPreview: false,
   browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
   browserDefaultProfileId: "work",
+  chatDetail: "everything",
+  codeTheme: "github",
   confirmQuit: "double-click",
   confirmThreadArchive: true,
   confirmThreadDelete: false,

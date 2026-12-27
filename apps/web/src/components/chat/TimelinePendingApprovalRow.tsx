@@ -90,7 +90,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
             text={approval.detail || m(presentation.label)}
             label={m(presentation.detailLabel)}
             {...(approval.requestKind === "command"
-              ? {}
+              ? { command: true }
               : { className: "font-sans text-muted-foreground" })}
           />
         )}

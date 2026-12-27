@@ -34,6 +34,23 @@ export function readableOnLightCode(color: string, minContrast = MIN_CONTRAST): 
   return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}${match[2] ?? ""}`;
 }
 
+// The lightest dark code surface: a changed word on an added line, rounded up for margin.
+const LIGHTEST_DARK_SURFACE_LUMINANCE = 0.046;
+
+/** Moves a #rrggbb color away from its code surfaces until it reads on all of them. */
+export function readableCodeColor(color: string, appearance: "light" | "dark"): string {
+  if (appearance === "light") return readableOnLightCode(color);
+  let rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16));
+  const contrast = () => {
+    const [r, g, b] = rgb.map(channelLuminance) as [number, number, number];
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) / (LIGHTEST_DARK_SURFACE_LUMINANCE + 0.05);
+  };
+  while (contrast() < MIN_CONTRAST) {
+    rgb = rgb.map((channel) => Math.min(255, Math.ceil(channel + (255 - channel) * 0.06)));
+  }
+  return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
 type ZedTheme = NonNullable<DiffsTheme["zed"]>;
 
 // Pairs that differ only in lightness would merge at one floor. The darker color of each pair

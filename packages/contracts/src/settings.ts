@@ -382,6 +382,14 @@ export type EffortDisplay = typeof EffortDisplay.Type;
 export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
 export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 
+/** The colours of code in chat, tool steps, files and diffs. */
+export const CodeTheme = Schema.Literals(["fox", "github", "one", "catppuccin", "pierre"]);
+export type CodeTheme = typeof CodeTheme.Type;
+
+/** How much of the agent's work the chat shows: folded groups, one line per step, or every step opened. */
+export const ChatDetail = Schema.Literals(["brief", "normal", "everything"]);
+export type ChatDetail = typeof ChatDetail.Type;
+
 /** What the open thread reads to a screen reader: turn status, the agent's in-between messages too, or every step. */
 export const ScreenReaderAnnouncements = Schema.Literals(["status", "messages", "everything"]);
 export type ScreenReaderAnnouncements = typeof ScreenReaderAnnouncements.Type;
@@ -579,6 +587,7 @@ export const ClientSettingsSchema = Schema.Struct({
   fontFamilySans: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilyTerminal: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 
+  codeTheme: CodeTheme.pipe(Schema.withDecodingDefault(Effect.succeed("fox" as const))),
   fontSmoothing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
@@ -629,6 +638,7 @@ export const ClientSettingsSchema = Schema.Struct({
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
+  chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
