@@ -1439,6 +1439,16 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
   },
   {
+    id: "super-agent-mode",
+    title: msg("Super agent mode"),
+    to: "/settings/general",
+    searchTerms: [
+      msg(
+        "all permissions everything full access no questions approvals passwords files commands computer control unlimited",
+      ),
+    ],
+  },
+  {
     id: "computer-control",
     title: msg("Computer control"),
     to: "/settings/computer-control",

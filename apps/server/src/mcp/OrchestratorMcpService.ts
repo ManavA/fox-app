@@ -177,6 +177,7 @@ import {
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
+  callerModeLimit,
   runtimeModeRank,
   taskPrompt,
   withoutAgentModePicks,
@@ -3911,8 +3912,7 @@ const make = Effect.gen(function* () {
       const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
       const stopWithinLimit = stopChild.pipe(
         Effect.provideService(DispatchModeLimit, {
-          runtimeMode: parentProjection.thread.runtimeMode,
-          interactionMode: parentProjection.thread.interactionMode,
+          ...callerModeLimit(scope, parentProjection.thread),
           refused,
         }),
         Effect.catch((error) =>
@@ -4133,8 +4133,7 @@ const make = Effect.gen(function* () {
                   })
                   .pipe(
                     Effect.provideService(DispatchModeLimit, {
-                      runtimeMode: currentParent.runtimeMode,
-                      interactionMode: currentParent.interactionMode,
+                      ...callerModeLimit(scope, currentParent),
                       refused,
                     }),
                     Effect.mapError((error) =>
@@ -4758,7 +4757,7 @@ const make = Effect.gen(function* () {
           });
           return stopped;
         }).pipe(
-          Effect.provideService(DispatchModeLimit, { ...limits, refused }),
+          Effect.provideService(DispatchModeLimit, { ...callerModeLimit(scope, limits), refused }),
           Effect.catch((error) =>
             Effect.flatMap(Ref.get(refused), (refusal) =>
               refusal === undefined
@@ -4837,7 +4836,7 @@ const make = Effect.gen(function* () {
       return yield* threadManagement
         .forceStopThread({ threadId: input.threadId, runId: input.runId })
         .pipe(
-          Effect.provideService(DispatchModeLimit, { ...limits, refused }),
+          Effect.provideService(DispatchModeLimit, { ...callerModeLimit(scope, limits), refused }),
           Effect.catch((error) =>
             Effect.gen(function* () {
               const refusal = yield* Ref.get(refused);

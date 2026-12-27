@@ -60,6 +60,18 @@ export class ComputerControlError extends Schema.TaggedError<ComputerControlErro
   },
 ) {}
 
+/** Super agent mode: every agent works with full access and without questions from Fox. */
+export const SuperAgentStatus = Schema.Struct({
+  /** `managed`: the organization's policy keeps chats below full access. */
+  availability: Schema.Literals(["ready", "no-desktop-app", "managed"]),
+  on: Schema.Boolean,
+});
+export type SuperAgentStatus = typeof SuperAgentStatus.Type;
+
+export class SuperAgentError extends Schema.TaggedError<SuperAgentError>()("SuperAgentError", {
+  message: Schema.String,
+}) {}
+
 /** From the desktop app, over the pipe only it and its server share. */
 export const DesktopComputerEvent = Schema.Union([
   /** The indicator with its Stop button is on the screen. */
@@ -71,11 +83,20 @@ export const DesktopComputerEvent = Schema.Union([
     /** Repeats the command's `ask`. */
     asked: Schema.Boolean,
   }),
+  Schema.Struct({
+    type: Schema.Literal("superAgent"),
+    on: Schema.Boolean,
+    asked: Schema.Boolean,
+  }),
 ]);
 export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
 
 export const DesktopComputerCommand = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("showIndicator"), title: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("showIndicator"),
+    title: Schema.String,
+    superAgent: Schema.optionalKey(Schema.Boolean),
+  }),
   /** Names the app that is being controlled in the indicator. */
   Schema.Struct({ type: Schema.Literal("nameApp"), app: Schema.String }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
@@ -86,6 +107,9 @@ export const DesktopComputerCommand = Schema.Union([
   /** With `ask`, the desktop app asks the person in its own window first. */
   Schema.Struct({ type: Schema.Literal("checkApproval"), ask: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("forgetApproval") }),
+  /** Super agent mode has its own approval, because it allows much more. */
+  Schema.Struct({ type: Schema.Literal("checkSuperAgent"), ask: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("forgetSuperAgent") }),
 ]);
 export type DesktopComputerCommand = typeof DesktopComputerCommand.Type;
 

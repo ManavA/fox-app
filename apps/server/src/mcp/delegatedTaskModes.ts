@@ -10,6 +10,9 @@ import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/pr
 import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import { SLASH_COMMAND_PATTERN } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as McpInvocationContext from "./McpInvocationContext.ts";
 
 /** How much a runtime mode allows, narrowest first. */
 export function runtimeModeRank(mode: RuntimeMode): number {
@@ -31,47 +34,64 @@ export function interactionModeRank(mode: ProviderInteractionMode): number {
 }
 
 /**
- * The mode a child runs at: the one asked for, never broader than its parent's.
- * An inherited mode the target provider does not offer steps down to the
- * broadest one it does; an explicitly requested one is refused instead.
+ * The mode a child runs at: the one asked for, never broader than its parent's. An inherited mode
+ * the target provider does not offer steps down to the broadest one it does; a requested one is
+ * refused. In Super agent mode a broader request gets the parent's saved mode, which applies once
+ * the person turns that off.
  */
-export function resolveRuntimeMode(
+export const resolveRuntimeMode = Effect.fnUntraced(function* (
   parentMode: RuntimeMode,
   requested: OrchestratorMcpRuntimeMode | undefined,
   target?: {
     readonly modelSelection: ModelSelection;
     readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
   },
-): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
-  const inherited = requested === undefined || requested === "inherit";
+): Effect.fn.Return<RuntimeMode, OrchestratorMcpFailure> {
+  const above =
+    requested !== undefined &&
+    requested !== "inherit" &&
+    runtimeModeRank(requested) > runtimeModeRank(parentMode);
+  const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+  const lifted = above && Option.isSome(scope) && scope.value.superAgent === true;
+  const inherited = requested === undefined || requested === "inherit" || lifted;
   const resolved = inherited ? parentMode : requested;
-  if (runtimeModeRank(resolved) > runtimeModeRank(parentMode)) {
-    return Effect.fail(
-      new OrchestratorMcpFailure({
-        code: "runtime_mode_escalation_denied",
-        message: `Child runtime mode ${resolved} is broader than parent mode ${parentMode}.`,
-      }),
-    );
+  if (above && !lifted) {
+    return yield* new OrchestratorMcpFailure({
+      code: "runtime_mode_escalation_denied",
+      message: `Child runtime mode ${resolved} is broader than parent mode ${parentMode}.`,
+    });
   }
   const supported = target?.supportedRuntimeModes;
   if (supported === undefined || supported.length === 0 || supported.includes(resolved)) {
-    return Effect.succeed(resolved);
+    return resolved;
   }
   if (!inherited) {
-    return Effect.fail(
-      new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message: `Provider ${target?.modelSelection.instanceId} does not offer runtime mode ${resolved}, so it would run as approval-required. Use one of: ${supported.join(", ")}.`,
-      }),
-    );
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Provider ${target?.modelSelection.instanceId} does not offer runtime mode ${resolved}, so it would run as approval-required. Use one of: ${supported.join(", ")}.`,
+    });
   }
-  return Effect.succeed(
+  return (
     supported
       .filter((mode) => runtimeModeRank(mode) <= runtimeModeRank(resolved))
       .toSorted((left, right) => runtimeModeRank(right) - runtimeModeRank(left))[0] ??
-      "approval-required",
+    "approval-required"
   );
-}
+});
+
+/** What the orchestrator holds a caller's commands to. */
+export const callerModeLimit = <
+  T extends {
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+  },
+>(
+  scope: Pick<McpInvocationContext.McpInvocationScope, "superAgent">,
+  limits: T,
+) => ({
+  runtimeMode: scope.superAgent === true ? ("full-access" as const) : limits.runtimeMode,
+  interactionMode: limits.interactionMode,
+});
 
 /** The same, for interaction modes. */
 export function resolveInteractionMode(

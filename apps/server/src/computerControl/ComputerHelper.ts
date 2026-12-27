@@ -57,6 +57,7 @@ export class ComputerHelper extends Context.Service<
     readonly call: (
       method: string,
       params?: unknown,
+      options?: { readonly noLimits: boolean },
     ) => Effect.Effect<HelperResult, ComputerControlError>;
     /** Stops every call made so far, also one that still waits for the helper to start. */
     readonly cancel: Effect.Effect<void>;
@@ -186,7 +187,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
       running = undefined;
       return current === undefined ? Effect.void : Scope.close(current.scope, Exit.void);
     }),
-    call: Effect.fn("ComputerHelper.call")(function* (method, params) {
+    call: Effect.fn("ComputerHelper.call")(function* (method, params, options) {
       const before = cancels;
       const current = yield* starting.withPermits(1)(
         Effect.suspend(() => (running === undefined ? start : Effect.succeed(running))),
@@ -201,7 +202,12 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
       const id = ++nextId;
       const waiting: Waiting = { answer };
       current.pending.set(id, waiting);
-      current.send({ id, method, params: params ?? {} });
+      current.send({
+        id,
+        method,
+        params: params ?? {},
+        ...(options?.noLimits === true ? { no_limits: true } : {}),
+      });
       return yield* Deferred.await(answer).pipe(
         Effect.onInterrupt(() =>
           Effect.sync(() => {

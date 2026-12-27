@@ -30,35 +30,55 @@ export class DesktopComputerHost extends Context.Service<
 >()("@t3tools/desktop/computerControl/DesktopComputerHost") {}
 
 export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>(ports: {
-  readonly show: (title: string, onStop: () => void) => Effect.Effect<void, E>;
+  readonly show: (title: string, onStop: () => void, superAgent: boolean) => Effect.Effect<void, E>;
   readonly nameApp: (app: string) => void;
   readonly hide: () => void;
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval;
+  readonly superAgent: ComputerApproval;
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
   const lineEncoder = new TextEncoder();
   const hide = Effect.sync(ports.hide);
   yield* Effect.addFinalizer(() => hide);
   const scope = yield* Effect.scope;
-  let asking = false;
-  const answer = (approved: boolean, asked: boolean) =>
-    PubSub.publish<DesktopComputerEvent>(outbox, { type: "approval", approved, asked });
-  // In the background, because Stop and the indicator use the same pipe.
-  const ask = Effect.suspend(() => {
-    if (asking) return Effect.void;
-    asking = true;
-    return ports.approval.ask.pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          asking = false;
-        }),
-      ),
-      Effect.flatMap((approved) => answer(approved, true)),
-      Effect.forkIn(scope),
-      Effect.asVoid,
-    );
-  });
+  const answering = (
+    approval: ComputerApproval,
+    event: (yes: boolean, asked: boolean) => DesktopComputerEvent,
+  ) => {
+    let asking = false;
+    return Effect.fnUntraced(function* (ask: boolean) {
+      if (!ask) {
+        yield* PubSub.publish(outbox, event(yield* approval.read, false));
+        return;
+      }
+      if (asking) return;
+      asking = true;
+      // In the background, because Stop and the indicator use the same pipe.
+      yield* approval.ask.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            asking = false;
+          }),
+        ),
+        Effect.flatMap((yes) => PubSub.publish(outbox, event(yes, true))),
+        Effect.forkIn(scope),
+      );
+    });
+  };
+  // In the background, because it may show the person a message.
+  const forget = (approval: ComputerApproval) =>
+    approval.forget.pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid);
+  const checkApproval = answering(ports.approval, (approved, asked) => ({
+    type: "approval",
+    approved,
+    asked,
+  }));
+  const checkSuperAgent = answering(ports.superAgent, (on, asked) => ({
+    type: "superAgent",
+    on,
+    asked,
+  }));
 
   return DesktopComputerHost.of({
     events: Stream.fromPubSub(outbox).pipe(
@@ -73,23 +93,23 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
         const { app } = command.value;
         return yield* Effect.sync(() => ports.nameApp(app));
       }
-      if (command.value.type === "forgetApproval") return yield* ports.approval.forget;
-      if (command.value.type === "checkApproval") {
-        if (command.value.ask) return yield* ask;
-        yield* answer(yield* ports.approval.read, false);
-        return;
+      if (command.value.type === "forgetApproval") return yield* forget(ports.approval);
+      if (command.value.type === "checkApproval") return yield* checkApproval(command.value.ask);
+      if (command.value.type === "forgetSuperAgent") return yield* forget(ports.superAgent);
+      if (command.value.type === "checkSuperAgent") {
+        return yield* checkSuperAgent(command.value.ask);
       }
       if (command.value.type === "helpWithPermission") {
         // In the background, because Stop uses the same pipe.
         yield* ports.helpWithPermission(command.value).pipe(Effect.forkIn(scope));
         return;
       }
-      const { title } = command.value;
+      const { title, superAgent = false } = command.value;
       const stop = () => {
         ports.hide();
         PubSub.publishUnsafe<DesktopComputerEvent>(outbox, { type: "stop" });
       };
-      yield* ports.show(title, stop).pipe(
+      yield* ports.show(title, stop, superAgent).pipe(
         Effect.andThen(PubSub.publish<DesktopComputerEvent>(outbox, { type: "indicatorShown" })),
         Effect.catch((error) =>
           Effect.andThen(

@@ -98,6 +98,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -4586,6 +4587,28 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       Effect.gen(function* () {
         assert.equal(yield* resolveRuntimeMode("full-access", "inherit", muse), "full-access");
         assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
+      }),
+    );
+
+    it.effect("saves the caller's own mode for a broader request in Super agent mode", () =>
+      Effect.gen(function* () {
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:super-agent"),
+          requestNamespace: "client:super-agent",
+          thread: undefined,
+          client: undefined,
+          capabilities: new Set(),
+          issuedAt: 1,
+        };
+        const ask = (superAgent: boolean) =>
+          resolveRuntimeMode("auto", "full-access").pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              ...scope,
+              superAgent,
+            }),
+          );
+        assert.equal(yield* ask(true), "auto");
+        assert.equal((yield* Effect.flip(ask(false))).code, "runtime_mode_escalation_denied");
       }),
     );
   });

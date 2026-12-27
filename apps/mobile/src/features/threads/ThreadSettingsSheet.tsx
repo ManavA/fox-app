@@ -320,6 +320,8 @@ type ThreadSettingsSessionValue = {
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
+  /** The environment gives every thread all permissions, whatever this thread's own mode. */
+  readonly superAgent: boolean;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
@@ -583,6 +585,7 @@ function ThreadSettingsSessionProvider(
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
+    superAgent: config?.superAgent?.on === true,
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
     displayedDescriptors,
     promptTraits,
@@ -914,6 +917,7 @@ function ThreadSettingsOptionsItem(props: {
             isLast
             label={gt({ context: "agent permission mode setting" })`Runtime`}
             value={(() => {
+              if (session.superAgent) return gt`Super agent mode`;
               const label = session.runtimeModeChoices.find(
                 (choice) => choice.mode === session.runtimeMode,
               )?.label;
