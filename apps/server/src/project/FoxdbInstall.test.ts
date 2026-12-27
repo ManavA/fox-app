@@ -1,10 +1,14 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Watches for a detached daemon.
+import * as NodeFS from "node:fs";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import { refreshPathFromLoginShell } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -13,7 +17,13 @@ import * as Foxdb from "./Foxdb.ts";
 import * as FoxdbInstall from "./FoxdbInstall.ts";
 
 /** A stand-in for fox: prints its version, the store it was given and the store's state. */
-const fakeFox = (version: string, store: string) => `#!/bin/sh
+const fakeFox = (version: string, store: string, build = "") => `#!/bin/sh
+# ${build}
+case "$0 $1 $2" in
+  *"/foxd  ") echo "$FOXDB_HOME ${build}" > "$FOXDB_HOME/foxd.sock"; exit ;;
+  *" daemon status") [ -e "$FOXDB_HOME/foxd.sock" ] && echo "foxd running at $FOXDB_HOME/foxd.sock"; exit ;;
+  *" daemon stop") rm "$FOXDB_HOME/foxd.sock"; exit ;;
+esac
 case "$1" in
   --version) echo "fox ${version}" ;;
   status) echo '{"version":1,"fox_version":"${version}","indexed":false,"root":null,"store":${store},"daemon":{"running":false}}' ;;
@@ -31,11 +41,11 @@ const setup = Effect.fnUntraced(function* (options: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "fox's install-" }));
-  const place = Effect.fnUntraced(function* (directory: string, version: string) {
+  const place = Effect.fnUntraced(function* (directory: string, version: string, build?: string) {
     yield* fs.makeDirectory(directory, { recursive: true });
     for (const name of ["fox", "foxd"]) {
       const file = path.join(directory, name);
-      yield* fs.writeFileString(file, fakeFox(version, options.store ?? OLD_STORE));
+      yield* fs.writeFileString(file, fakeFox(version, options.store ?? OLD_STORE, build));
       yield* fs.chmod(file, 0o755);
     }
   });
@@ -64,6 +74,15 @@ const setup = Effect.fnUntraced(function* (options: {
     env,
     stateDir,
     run,
+    place,
+    /** Another Fox build with the same foxdb version, packaged in that year. */
+    ship: Effect.fnUntraced(function* (build: string, year: number) {
+      yield* place(bundle, "0.4.0", build);
+      const packaged = Date.UTC(year, 0) / 1000;
+      for (const name of ["fox", "foxd"]) {
+        yield* fs.utimes(path.join(bundle, name), packaged, packaged);
+      }
+    }),
     prepare: run(FoxdbInstall.make({ stateDir, bundle })),
     /** What agents, terminals and the server itself run as `fox`. */
     active: (...args: ReadonlyArray<string>) =>
@@ -78,7 +97,9 @@ const setup = Effect.fnUntraced(function* (options: {
   };
 });
 
-it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("FoxdbInstall", (it) => {
+const services = Layer.provideMerge(ProcessRunner.layer, NodeServices.layer);
+
+it.layer(services)("FoxdbInstall", (it) => {
   it.effect("puts the bundled foxdb in place on a computer without one", () =>
     Effect.gen(function* () {
       const at = yield* setup({});
@@ -211,6 +232,126 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("FoxdbInst
     }),
   );
 
+  it.effect("replaces its own copy with a later build of the same version", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      yield* at.prepare;
+      const fox = at.path.join(at.home, "bin/fox");
+      yield* at.fs.writeFileString(at.path.join(at.home, "fox.db"), "the store");
+      const first = yield* at.fs.readFileString(fox);
+
+      yield* at.ship("second", 2100);
+      const install = yield* at.prepare;
+      expect(yield* install.current).toEqual({
+        source: "installed",
+        store: "shared",
+        version: "0.4.0",
+        outdated: null,
+      });
+      expect(yield* at.fs.readFileString(fox)).toContain("# second");
+      const [backup] = yield* at.fs.readDirectory(at.path.join(at.home, "backup"));
+      expect(yield* at.fs.readFileString(at.path.join(at.home, "backup", backup!, "fox"))).toBe(
+        first,
+      );
+      expect(yield* at.fs.readFileString(at.path.join(at.home, "fox.db"))).toBe("the store");
+
+      // An older Fox opened later does not take the newer build away.
+      yield* at.ship("before second", 2099);
+      expect(yield* (yield* at.prepare).current).not.toHaveProperty("otherBuild");
+      expect(yield* at.fs.readFileString(fox)).toContain("# second");
+    }),
+  );
+
+  it.effect("keeps a copy that the person changed, also with the same version", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      yield* at.prepare;
+      const bin = at.path.join(at.home, "bin");
+      yield* at.place(bin, "0.4.0", "my own");
+      yield* at.ship("second", 2100);
+      const install = yield* at.prepare;
+
+      expect(yield* install.current).toMatchObject({ source: "installed", otherBuild: true });
+      expect(yield* at.fs.readFileString(at.path.join(bin, "fox"))).toContain("# my own");
+      expect(yield* at.fs.readFileString(at.path.join(bin, "foxd"))).toContain("# my own");
+      expect(yield* at.fs.exists(at.path.join(at.home, "backup"))).toBe(false);
+    }),
+  );
+
+  it.effect("offers its later build for a copy it has no record of, then keeps it current", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ installed: "0.4.0", store: CURRENT_STORE });
+      const fox = at.path.join(at.home, "bin/fox");
+      yield* at.ship("second", 2100);
+      const install = yield* at.prepare;
+      expect(yield* install.current).toMatchObject({ outdated: null, otherBuild: true });
+      expect(yield* at.fs.readFileString(fox)).not.toContain("# second");
+
+      const { backup } = yield* at.run(install.update);
+      expect(yield* at.fs.exists(at.path.join(backup, "fox"))).toBe(true);
+      expect(yield* at.fs.readFileString(fox)).toContain("# second");
+      expect(yield* install.current).not.toHaveProperty("otherBuild");
+
+      yield* at.ship("third", 2101);
+      yield* at.prepare;
+      expect(yield* at.fs.readFileString(fox)).toContain("# third");
+    }),
+  );
+
+  it.effect("keeps only the two newest backups that it made itself", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      yield* at.prepare;
+      const backups = at.path.join(at.home, "backup");
+      for (const name of ["mine", "1969-01-01T00-00-00-000Z"]) {
+        yield* at.place(at.path.join(backups, name), "0.4.0", "theirs");
+      }
+      const made: Array<string> = [];
+      for (const year of [2100, 2101, 2102, 2103]) {
+        yield* TestClock.adjust("1 hour");
+        const before = yield* at.fs.readDirectory(backups);
+        yield* at.ship(`build ${year}`, year);
+        yield* at.prepare;
+        const after = yield* at.fs.readDirectory(backups);
+        made.push(...after.filter((name) => !before.includes(name)));
+        // Something the person put into a backup keeps it.
+        if (year === 2100) {
+          yield* at.fs.writeFileString(at.path.join(backups, made[0]!, "note.txt"), "keep");
+        }
+      }
+
+      expect(made).toHaveLength(4);
+      expect((yield* at.fs.readDirectory(backups)).toSorted()).toEqual(
+        ["1969-01-01T00-00-00-000Z", "mine", made[0]!, made[2]!, made[3]!].toSorted(),
+      );
+    }),
+  );
+
+  it.effect("does not offer a build older than the installed files", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ installed: "0.4.0", store: CURRENT_STORE });
+      yield* at.ship("old", 2001);
+      expect(yield* (yield* at.prepare).current).not.toHaveProperty("otherBuild");
+    }),
+  );
+
+  it.effect("asks first when the new build would upgrade the store under another copy", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: OLD_STORE });
+      yield* at.prepare;
+      yield* at.place(at.other, "0.3.0");
+      yield* at.ship("second", 2100);
+      const install = yield* at.prepare;
+
+      expect(yield* install.current).toMatchObject({ otherBuild: true });
+      const fox = at.path.join(at.home, "bin/fox");
+      expect(yield* at.fs.readFileString(fox)).not.toContain("# second");
+      yield* at.run(install.update);
+      expect(yield* at.fs.readFileString(fox)).toContain("# second");
+      expect(yield* at.fs.readFileString(at.path.join(at.other, "fox"))).toContain("# second");
+    }),
+  );
+
   it.effect("stays first on PATH when the desktop or a login shell sends another one", () =>
     Effect.gen(function* () {
       const at = yield* setup({ installed: "0.3.0" });
@@ -243,3 +384,24 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("FoxdbInst
     }),
   );
 });
+
+it.live("restarts a running foxd with the new build, and starts none by itself", () =>
+  Effect.gen(function* () {
+    const at = yield* setup({ store: CURRENT_STORE });
+    yield* at.prepare;
+    const socket = at.path.join(at.home, "foxd.sock");
+    yield* at.ship("second", 2100);
+    yield* at.prepare;
+    expect(yield* at.fs.exists(socket)).toBe(false);
+
+    yield* at.fs.writeFileString(socket, "old daemon");
+    yield* at.ship("third", 2101);
+    yield* at.prepare;
+    yield* Effect.promise(() =>
+      vi.waitFor(
+        () => expect(NodeFS.readFileSync(socket, "utf8").trim()).toBe(`${at.home} third`),
+        10_000,
+      ),
+    );
+  }).pipe(Effect.provide(services)),
+);

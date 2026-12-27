@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
+import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
@@ -231,6 +232,7 @@ export const make = Effect.gen(function* () {
   };
 
   const configure = Effect.gen(function* () {
+    const published = yield* FoxReleasesPublished;
     const saved = (yield* settings.get).customFrontend;
     const active = frontend.current() !== undefined;
     const source = saved && ("server" in saved ? saved.server : saved.directory);
@@ -273,10 +275,9 @@ export const make = Effect.gen(function* () {
         label: environment.displayName,
         submenu: [
           { role: "about", label: m(msg`About ${{ appName: environment.displayName }}`) },
-          {
-            label: m(msg("Check for Updates...")),
-            click: checkForUpdatesClick,
-          },
+          ...(published
+            ? [{ label: m(msg("Check for Updates...")), click: checkForUpdatesClick }]
+            : []),
           { type: "separator" },
           {
             label: m(msg("Settings...")),
@@ -471,17 +472,17 @@ export const make = Effect.gen(function* () {
             : []),
         ],
       },
-      {
+    );
+    // macOS adds its own search to an empty Help menu; elsewhere it would open nothing.
+    if (published || environment.platform === "darwin") {
+      template.push({
         role: "help",
         label: m(msg({ context: "menu bar title" })`Help`),
-        submenu: [
-          {
-            label: m(msg("Check for Updates...")),
-            click: checkForUpdatesClick,
-          },
-        ],
-      },
-    );
+        submenu: published
+          ? [{ label: m(msg("Check for Updates...")), click: checkForUpdatesClick }]
+          : [],
+      });
+    }
 
     yield* electronMenu.setApplicationMenu(template);
   }).pipe(Effect.withSpan("desktop.menu.configure"));

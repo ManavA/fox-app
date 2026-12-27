@@ -28,7 +28,7 @@ sudo apt install ./Fox-*.deb
 
 Fox does not update itself yet. To get a newer version, install a newer package the same way.
 
-The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it. On a computer without FoxDB, the first start puts it in `~/.foxdb`, where your other tools can use it too. An installed FoxDB stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it. On a computer without FoxDB, the first start puts it in `~/.foxdb`, where your other tools can use it too. A later Fox replaces the copy that Fox put there and keeps the last two sets of old files in `~/.foxdb/backup`. A FoxDB you installed yourself stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
 
 For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
 

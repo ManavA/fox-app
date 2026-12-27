@@ -1,5 +1,8 @@
 import * as Context from "effect/Context";
 
+/** Read by clients. Everything that downloads asks `FoxReleasesPublished`, which tests can change. */
+export const FOX_RELEASES_PUBLISHED: boolean = false;
+
 /**
  * Off until Fox publishes releases. The release addresses in this repository are T3 Code's, so every
  * path that downloads a server or an app asks here first, also for a mirror: T3 Code's settings may
@@ -7,7 +10,7 @@ import * as Context from "effect/Context";
  */
 export const FoxReleasesPublished = Context.Reference<boolean>(
   "@t3tools/shared/foxReleases/FoxReleasesPublished",
-  { defaultValue: () => false },
+  { defaultValue: () => FOX_RELEASES_PUBLISHED },
 );
 
 export const FOX_UPDATES_OFF =

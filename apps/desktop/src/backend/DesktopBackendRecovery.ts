@@ -15,7 +15,11 @@ import {
   type MacProcessAuditToken,
 } from "./MacProcessAuditToken.ts";
 import { linuxProcessIdentity } from "./LinuxProcessIdentity.ts";
-import { ownsPrivateFile, recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
+import {
+  ownsPrivateFile,
+  recoveryDirectory,
+  recoverySource,
+} from "./DesktopBackendRecoveryDirectory.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const maxRecordBytes = 512;
@@ -256,9 +260,10 @@ export function make(input: {
     },
     async recover(signal: AbortSignal = new AbortController().signal): Promise<void> {
       try {
-        await directory.verify();
+        const source = await recoverySource(input.appDataDirectory);
+        await source.directory.verify();
         const { prefix } = await scope();
-        const records = (await NodeFSP.readdir(directory.path)).filter(
+        const records = (await NodeFSP.readdir(source.directory.path)).filter(
           (name) => name.startsWith(`${prefix}.`) && observedFileName.test(name),
         );
         if (records.length === 0) return;
@@ -266,10 +271,10 @@ export function make(input: {
         const [bootId, native] = await Promise.all([readBootId(), loadProcessIdentity()]);
         await Promise.all(
           records.map(async (name) => {
-            const path = NodePath.join(directory.path, name);
+            const path = NodePath.join(source.directory.path, name);
             try {
               const record = await readRecord(path);
-              if (
+              const finished =
                 record === "incomplete" ||
                 (record !== undefined &&
                   record.scope === prefix &&
@@ -278,10 +283,8 @@ export function make(input: {
                       launcherPid: input.launcherPid,
                       signal,
                       onRecovery: input.onRecovery,
-                    }))))
-              ) {
-                await NodeFSP.unlink(path);
-              }
+                    }))));
+              if (finished && !source.readOnly) await NodeFSP.unlink(path);
             } catch (error) {
               // EAGAIN means the launcher is still writing this record.
               if (

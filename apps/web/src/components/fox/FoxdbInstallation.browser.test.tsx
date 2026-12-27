@@ -17,6 +17,27 @@ it("says that the store is separate and updates the older foxdb with one button"
   await expect.element(screen.getByText(/\/home\/me\/\.foxdb\/backup\/now/)).toBeVisible();
 });
 
+it("offers another build of the installed version, and says that the store may change", async () => {
+  await using screen = await render(
+    <FoxdbUpdateCard
+      selection={{
+        source: "installed",
+        store: "shared",
+        version: "0.4.0",
+        outdated: null,
+        otherBuild: true,
+      }}
+      canUpdate
+      onUpdate={async () => ({ backup: "/home/me/.foxdb/backup/now" })}
+    />,
+  );
+
+  await expect.element(screen.getByText(/another build of foxdb 0\.4\.0/)).toBeVisible();
+  await expect.element(screen.getByText(/cannot be undone/)).toBeVisible();
+  await screen.getByRole("button", { name: "Use the build from Fox" }).click();
+  await expect.element(screen.getByText(/\/home\/me\/\.foxdb\/backup\/now/)).toBeVisible();
+});
+
 it("shows the install command only for a server without a bundled foxdb", async () => {
   await using bundled = await render(<FoxdbInstallText bundled />);
   await expect.element(bundled.getByText(/Restart Fox/)).toBeVisible();
