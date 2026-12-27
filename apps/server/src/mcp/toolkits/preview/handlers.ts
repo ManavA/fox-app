@@ -12,6 +12,8 @@ import {
   PreviewAutomationRecordingDesktopUpdateRequiredError,
   PreviewAutomationRecordingArtifact,
   PreviewAutomationActInputs,
+  type PreviewAutomationAction,
+  type PreviewAutomationActInput,
   type PreviewAutomationOperation,
   type PreviewAutomationOpenInput,
   type PreviewAutomationRecordingStatus,
@@ -116,6 +118,21 @@ const invokeTargeted = <A extends object>(
 const decodeActInput = Record.map(PreviewAutomationActInputs, (schema) =>
   Schema.decodeUnknownEffect(schema),
 );
+
+const STEPS_TIMEOUT_MS = 30_000;
+const MAX_STEPS_TIMEOUT_MS = 60_000;
+
+const invalidRequest = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+const decodeAct = (
+  action: PreviewAutomationAction,
+  input: Omit<PreviewAutomationActInput, "action" | "steps">,
+) =>
+  // The flat schema offers modifiers to every action; decoding would silently drop them.
+  input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)
+    ? Effect.fail(invalidRequest(`${action} does not take modifiers; only press does.`))
+    : decodeActInput[action](input).pipe(Effect.mapError((cause) => invalidRequest(cause.message)));
 
 const UploadedRecordingArtifact = Schema.Struct({
   ...PreviewAutomationRecordingArtifact.fields,
@@ -236,30 +253,35 @@ const handlers = {
       },
     );
   }),
-  preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
-    // The flat schema offers modifiers to every action; decoding would silently drop them.
-    (input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)
-      ? Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: `${action} does not take modifiers; only press does.`,
-          }),
-        )
-      : decodeActInput[action](input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
-          ),
-        )
-    ).pipe(
-      Effect.flatMap((decoded) =>
-        invokeTargeted<object>(
+  preview_act: McpToolAccess.actsAsCaller(({ action, steps, ...input }) =>
+    Effect.gen(function* () {
+      if ((action === undefined) === (steps === undefined))
+        return yield* invalidRequest("Pass either action or steps.");
+      if (action !== undefined) {
+        const decoded = yield* decodeAct(action, input);
+        return yield* invokeTargeted<object>(
           action,
           decoded,
           "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
+        );
+      }
+      const { tabId, timeoutMs, ...stray } = input;
+      if (Object.values(stray).some((value) => value !== undefined))
+        return yield* invalidRequest("With steps, put each action's own fields inside its step.");
+      const decoded = yield* Effect.forEach(steps ?? [], ({ action, ...step }, index) =>
+        decodeAct(action, step).pipe(
+          Effect.mapBoth({
+            onFailure: (failure) => invalidRequest(`Step ${index + 1}: ${failure.message}`),
+            onSuccess: (input) => ({ action, input }),
+          }),
         ),
-      ),
-    ),
+      );
+      return yield* invokeTargeted<object>(
+        "act",
+        { ...(tabId === undefined ? {} : { tabId }), steps: decoded },
+        Math.min(Math.max(timeoutMs ?? STEPS_TIMEOUT_MS, 1), MAX_STEPS_TIMEOUT_MS),
+      );
+    }),
   ),
   preview_evaluate: McpToolAccess.actsAsCaller(({ tabId, ...input }) =>
     invoke<unknown>("evaluate", input, undefined, tabId).pipe(

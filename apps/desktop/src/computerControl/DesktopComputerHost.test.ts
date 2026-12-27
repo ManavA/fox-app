@@ -19,6 +19,7 @@ const setup = Effect.gen(function* () {
         return failToShow ? Effect.fail("No display") : Effect.void;
       }),
     nameApp: (app) => calls.push(`name ${app}`),
+    setPaused: (paused) => calls.push(paused ? "pause" : "go on"),
     hide: () => calls.push("hide"),
     approval: {
       read: Effect.succeed(false),
@@ -69,6 +70,9 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
     expect(lines).toEqual(['{"type":"indicatorShown"}\n']);
     yield* host.handleCommandLine('{"type":"nameApp","app":"Notes"}');
     expect(calls.at(-1)).toBe("name Notes");
+    yield* host.handleCommandLine('{"type":"setPaused","paused":true}');
+    yield* host.handleCommandLine('{"type":"setPaused","paused":false}');
+    expect(calls.slice(-2)).toEqual(["pause", "go on"]);
     pressStop();
     yield* Effect.yieldNow;
     expect(calls.at(-1)).toBe("hide");

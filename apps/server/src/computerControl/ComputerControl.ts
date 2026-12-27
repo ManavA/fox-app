@@ -206,6 +206,10 @@ export const make = Effect.gen(function* () {
     Stream.runForEach(() => stop),
     Effect.forkScoped({ startImmediately: true }),
   );
+  yield* Stream.fromPubSub(helper.pauses).pipe(
+    Stream.runForEach((paused) => desktop.send({ type: "setPaused", paused })),
+    Effect.forkScoped({ startImmediately: true }),
+  );
   yield* Stream.unwrap(settings.subscribeChanges).pipe(
     Stream.filter((value) => !value.enableComputerControl),
     Stream.runForEach(() =>

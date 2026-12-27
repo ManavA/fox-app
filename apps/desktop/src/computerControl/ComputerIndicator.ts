@@ -36,6 +36,7 @@ const INDICATOR_WINDOW_TITLE = "Fox computer control";
 class ComputerIndicator {
   private window: Electron.BrowserWindow | undefined;
   private hasShortcut = false;
+  private heading = "";
   private readonly platform: NodeJS.Platform;
 
   constructor(platform: NodeJS.Platform) {
@@ -50,9 +51,19 @@ class ComputerIndicator {
   }
 
   nameApp(app: string) {
-    const heading = JSON.stringify(m(msg`Fox is controlling ${{ app: app.slice(0, 60) }}`));
+    this.heading = m(msg`Fox is controlling ${{ app: app.slice(0, 60) }}`);
+    this.write(this.heading);
+  }
+
+  setPaused(paused: boolean) {
+    this.write(paused ? m(msg("Paused while you use the pointer")) : this.heading);
+  }
+
+  private write(heading: string) {
     void this.window?.webContents
-      .executeJavaScript(`document.getElementById("heading").textContent = ${heading}; undefined`)
+      .executeJavaScript(
+        `document.getElementById("heading").textContent = ${JSON.stringify(heading)}; undefined`,
+      )
       .catch(() => undefined);
   }
 
@@ -93,10 +104,11 @@ class ComputerIndicator {
       event.preventDefault();
       if (event.url === STOP_URL) onStop();
     });
+    this.heading = m(msg("Fox is controlling this computer"));
     const html = renderHtml(indicatorTemplate, {
       locale: escapeHtml(getLocale()),
       title: INDICATOR_WINDOW_TITLE,
-      heading: escapeHtml(m(msg("Fox is controlling this computer"))),
+      heading: escapeHtml(this.heading),
       thread: escapeHtml(threadTitle),
       mode: superAgent ? escapeHtml(m(msg("Super agent mode is on"))) : "",
       details: escapeHtml(
@@ -267,6 +279,7 @@ export const layer = Layer.effect(
       superAgent: yield* ComputerApproval.make("super-agent", confirmSuperAgent, warnStillKept),
       show: (title, onStop, superAgent) => attempt(() => indicator.show(title, onStop, superAgent)),
       nameApp: (app) => indicator.nameApp(app),
+      setPaused: (paused) => indicator.setPaused(paused),
       hide: () => indicator.hide(),
       helpWithPermission: (input) => {
         if (environment.platform === "darwin") return helpOnMac(input);

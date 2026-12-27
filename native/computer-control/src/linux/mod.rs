@@ -392,8 +392,14 @@ impl Backend for Linux {
         true
     }
 
-    fn pointer(&mut self, _: &Window, event: &Pointer, _: bool) -> Result<Via> {
-        self.portal()?.pointer(event)?;
+    fn pointer(
+        &mut self,
+        _: &Window,
+        event: &Pointer,
+        _: bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Via> {
+        self.portal()?.pointer(event, stopped)?;
         Ok(Via::Pointer)
     }
 
