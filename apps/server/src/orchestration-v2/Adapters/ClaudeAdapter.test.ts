@@ -744,7 +744,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       resume: false,
       cwd: "/workspace",
       environment: { ANTHROPIC_AUTH_TOKEN: "made-up-key" },
-      modelCatalog: vendorModelCatalog([
+      modelCatalog: vendorModelCatalog("openrouter", [
         { slug: "maker/coder", name: "Coder", contextWindowTokens: 131_072 },
       ]),
     });

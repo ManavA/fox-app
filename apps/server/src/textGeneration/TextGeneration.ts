@@ -6,7 +6,11 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { isProviderAvailable, isProviderTextGenerationCapable } from "@t3tools/contracts/server";
+import {
+  isProviderAvailable,
+  isProviderTextGenerationCapable,
+  type ServerProvider,
+} from "@t3tools/contracts/server";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
@@ -77,7 +81,13 @@ export const make = Effect.gen(function* () {
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
-    projectId: ProjectId | null | undefined,
+    {
+      projectId,
+      threadInstanceId,
+    }: {
+      readonly projectId?: ProjectId | null | undefined;
+      readonly threadInstanceId?: ProviderInstanceId | undefined;
+    },
     invoke: (
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
@@ -99,6 +109,16 @@ export const make = Effect.gen(function* () {
       );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
+    // A vendor bills per request, so it writes only with the one model its catalog marks for that.
+    const vendorWriter = (provider: ServerProvider | undefined): ModelSelection | undefined => {
+      const model = provider?.models.find(
+        (entry) => !entry.isCustom && entry.supportsTextGeneration !== false,
+      );
+      return provider?.vendor !== undefined && model !== undefined
+        ? { instanceId: provider.instanceId, model: model.slug }
+        : undefined;
+    };
+    selection = vendorWriter(selected) ?? selection;
     const selectedDisabled = selected?.enabled === false;
     // A review guide reaches a text generator or non-investigating agent only through a fallback.
     const cannotInvestigate =
@@ -114,7 +134,9 @@ export const make = Effect.gen(function* () {
           selected.models.find((model) => model.slug === selection.model)
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
-            (!selected.installed || selected.auth.status === "unauthenticated"))));
+            (!selected.installed ||
+              selected.auth.status === "unauthenticated" ||
+              selected.vendor !== undefined))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -149,8 +171,17 @@ export const make = Effect.gen(function* () {
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
+      const threadProvider = snapshots.find(
+        (provider) =>
+          provider.instanceId === threadInstanceId &&
+          provider.instanceId !== rejected.instanceId &&
+          provider.enabled &&
+          provider.status !== "error" &&
+          (operation !== "generateReviewGuide" || investigates(provider.instanceId)),
+      );
       // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      selection =
+        fallbackWhere(false) ?? fallbackWhere(true) ?? vendorWriter(threadProvider) ?? selection;
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
@@ -178,16 +209,13 @@ export const make = Effect.gen(function* () {
       return generate(
         "generateCommitMessage",
         input.modelSelection,
-        input.projectId,
+        input,
         (service, modelSelection) => service.generateCommitMessage({ ...input, modelSelection }),
       );
     }),
     generatePrContent: Effect.fn("TextGeneration.generatePrContent")(function (input) {
-      return generate(
-        "generatePrContent",
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
+      return generate("generatePrContent", input.modelSelection, input, (service, modelSelection) =>
+        service.generatePrContent({ ...input, modelSelection }),
       );
     }),
     generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function* (input) {
@@ -204,7 +232,7 @@ export const make = Effect.gen(function* () {
       return yield* generate(
         "generateBranchName",
         input.modelSelection,
-        input.projectId,
+        input,
         (service, modelSelection) =>
           Deferred.succeed(admitted, undefined).pipe(
             Effect.andThen(service.generateBranchName({ ...input, modelSelection })),
@@ -215,7 +243,7 @@ export const make = Effect.gen(function* () {
       return generate(
         "generateReviewGuide",
         input.modelSelection,
-        input.projectId,
+        input,
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
       );
     }),
@@ -225,7 +253,7 @@ export const make = Effect.gen(function* () {
       return generate(
         "generateTranscriptionPostProcessing",
         input.modelSelection,
-        null,
+        {},
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
@@ -234,7 +262,7 @@ export const make = Effect.gen(function* () {
       return generate(
         "generateThreadTitle",
         input.modelSelection,
-        input.projectId,
+        input,
         (textGeneration, modelSelection) =>
           Effect.gen(function* () {
             const linkedContext =

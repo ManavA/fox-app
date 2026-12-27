@@ -47,6 +47,17 @@ export function withoutClaudeRouting(environment: NodeJS.ProcessEnv): NodeJS.Pro
   );
 }
 
+/** DeepSeek lists no prices; Flash is its cheaper line. */
+function cheapestModel(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorModel>) {
+  const price = (model: ModelVendorModel | undefined) =>
+    model?.inputPrice ??
+    (vendor === "deepseek" && model?.slug.startsWith("deepseek-flash") ? 0 : Infinity);
+  return models.reduce<ModelVendorModel | undefined>(
+    (best, model) => (best === undefined || price(model) < price(best) ? model : best),
+    undefined,
+  );
+}
+
 /** The models Claude Code uses on its own: the opus/sonnet/haiku aliases and subagents. */
 function roleVariables(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorModel>) {
   if (vendor === "deepseek") {
@@ -63,9 +74,7 @@ function roleVariables(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorM
   }
   const [first] = models;
   if (first === undefined) return {};
-  const cheapest = models.reduce((best, model) =>
-    (model.inputPrice ?? Infinity) < (best.inputPrice ?? Infinity) ? model : best,
-  );
+  const cheapest = cheapestModel(vendor, models);
   const main = claudeModelId(first);
   // Only picked models, so nothing is billed on one the person never chose. Subagents without a
   // model of their own follow the chat's.
@@ -73,7 +82,7 @@ function roleVariables(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorM
     ANTHROPIC_DEFAULT_FABLE_MODEL: main,
     ANTHROPIC_DEFAULT_OPUS_MODEL: main,
     ANTHROPIC_DEFAULT_SONNET_MODEL: main,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: claudeModelId(cheapest),
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: claudeModelId(cheapest ?? first),
   };
 }
 
@@ -99,7 +108,11 @@ export function vendorClaudeEnvironment(
   };
 }
 
-function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalogModel {
+function catalogModel(
+  model: ModelVendorModel,
+  isDefault: boolean,
+  writesTitles: boolean,
+): ClaudeCatalogModel {
   const { contextWindowTokens, inputPrice, outputPrice } = model;
   const efforts = (model.efforts ?? []).filter((effort) => effort in EFFORT_LABELS);
   // Claude Code asks for high when nothing is picked.
@@ -112,6 +125,7 @@ function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalo
       name: model.name,
       isCustom: false,
       ...(isDefault ? { isDefault } : {}),
+      ...(writesTitles ? {} : { supportsTextGeneration: false }),
       ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
       ...(inputPrice === undefined ? {} : { inputPrice }),
       ...(outputPrice === undefined ? {} : { outputPrice }),
@@ -156,10 +170,14 @@ function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalo
 
 /** A vendor's instance offers the picked models and none of Claude's own. */
 export const vendorModelCatalog = (
+  vendor: ModelVendorId,
   models: ReadonlyArray<ModelVendorModel>,
-): ClaudeModelCatalog => ({
-  models: models.map((model, index) => catalogModel(model, index === 0)),
-});
+): ClaudeModelCatalog => {
+  const cheapest = cheapestModel(vendor, models);
+  return {
+    models: models.map((model, index) => catalogModel(model, index === 0, model === cheapest)),
+  };
+};
 
 export const vendorKeyRejected = (vendor: ModelVendorId) => {
   const { label } = MODEL_VENDORS[vendor];

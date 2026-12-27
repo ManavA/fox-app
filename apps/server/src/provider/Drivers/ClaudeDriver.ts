@@ -134,7 +134,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelCatalog =
       vendor === undefined
         ? catalogService.current(DRIVER_KIND).pipe(Effect.map(resolveClaudeModelCatalog))
-        : Effect.succeed(vendorModelCatalog(config.vendorModels ?? []));
+        : Effect.succeed(vendorModelCatalog(vendor, config.vendorModels ?? []));
     const processEnv = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       environment,

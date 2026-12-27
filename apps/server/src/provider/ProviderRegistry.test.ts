@@ -3686,7 +3686,7 @@ it.layer(
             claudeCapabilities({ subscriptionType: "max", email: "person@example.com" }),
             environment,
             undefined,
-            vendorModelCatalog([{ slug: "deepseek-flash", name: "DeepSeek Flash" }]),
+            vendorModelCatalog("deepseek", [{ slug: "deepseek-flash", name: "DeepSeek Flash" }]),
           ).pipe(
             Effect.provide(layerMockSpawner(() => ({ stdout: "2.1.300\n", stderr: "", code: 0 }))),
           );

@@ -70,6 +70,11 @@ const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "antigravity",
 ].map((driver) => ProviderDriverKind.make(driver));
 
+/** OpenRouter and DeepSeek bill every request, so only the person's own choice may send them one. */
+const isVendorInstance = (
+  instance: ServerSettings["providerInstances"][ProviderInstanceId] | undefined,
+) => (instance?.config as { readonly vendor?: unknown } | undefined)?.vendor !== undefined;
+
 /** Configured instances come after every default instance, so they only win when no default qualifies. */
 export function fallbackTextGenerationModelSelection(
   providerInstances: ServerSettings["providerInstances"],
@@ -80,7 +85,7 @@ export function fallbackTextGenerationModelSelection(
   // The thread default's custom model wins on its instance; the driver default still serves when that model is unusable.
   const selectionsFor = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
     const instance = providerInstances[instanceId];
-    if (instance && instance.driver !== driver) return [];
+    if (instance && (instance.driver !== driver || isVendorInstance(instance))) return [];
     const config = instance?.config as { customModels?: unknown } | undefined;
     const driverDefault = { instanceId, model: defaultTextGenerationModel(driver) };
     return threadDefault?.instanceId === instanceId &&

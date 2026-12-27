@@ -232,6 +232,7 @@ const make = Effect.gen(function* () {
         instructions: settings.threadTitleInstructions,
         modelSelection: settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
+        threadInstanceId: projection.thread.modelSelection.instanceId,
       });
       if (result.declined) {
         return {

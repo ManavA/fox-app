@@ -103,7 +103,7 @@ it.layer(NodeServices.layer)("vendor environment", (it) => {
 });
 
 describe("vendor models", () => {
-  const catalog = vendorModelCatalog([coder, large]);
+  const catalog = vendorModelCatalog("openrouter", [coder, large]);
   const compile = (model: string, effort?: string) =>
     compileClaudeModelSelection(
       {
@@ -136,13 +136,26 @@ describe("vendor models", () => {
     expect(compile("maker/coder").effort).toBe("high");
     expect(compile("maker/coder", "low").effort).toBe("low");
     expect(compile("maker/large").effort).toBeUndefined();
-    const lowByDefault = vendorModelCatalog([{ ...coder, defaultEffort: "low" }]);
+    const lowByDefault = vendorModelCatalog("openrouter", [{ ...coder, defaultEffort: "low" }]);
     expect(
       compileClaudeModelSelection(
         { instanceId: ProviderInstanceId.make("openrouter"), model: "maker/coder" },
         lowByDefault,
       ).effort,
     ).toBe("low");
+  });
+
+  it("writes titles only with the cheapest picked model", () => {
+    const writers = (vendor: "openrouter" | "deepseek", models: ReadonlyArray<ModelVendorModel>) =>
+      vendorModelCatalog(vendor, models)
+        .models.filter(({ model }) => model.supportsTextGeneration !== false)
+        .map(({ model }) => model.slug);
+    expect(writers("openrouter", [coder, large])).toEqual(["maker/large"]);
+    // DeepSeek's list has no prices.
+    const pro = { slug: "deepseek-pro", name: "Pro" };
+    const flash = { slug: "deepseek-flash", name: "Flash" };
+    expect(writers("deepseek", [pro, flash])).toEqual(["deepseek-flash"]);
+    expect(writers("deepseek", [pro])).toEqual(["deepseek-pro"]);
   });
 
   it("passes on each model's size and price for clients to show", () => {
