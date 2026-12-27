@@ -40,6 +40,22 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
   };
 }
 
+describe("chat detail", () => {
+  it.each([
+    ["MacIntel", event({ key: "o", ctrlKey: true }), event({ key: "o", metaKey: true })],
+    ["Win32", event({ key: "o", ctrlKey: true, altKey: true }), event({ key: "o", ctrlKey: true })],
+  ])("has its own key on %s, and leaves it to a focused terminal", (platform, key, editorKey) => {
+    const command = (input: ShortcutEventLike, terminalFocus: boolean) =>
+      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform,
+        context: { terminalFocus },
+      });
+    assert.equal(command(key, false), "chat.cycleDetail");
+    assert.equal(command(key, true), null);
+    assert.equal(command(editorKey, false), "editor.openFavorite");
+  });
+});
+
 describe("terminal word navigation", () => {
   it.each(["Win32"])("leaves Ctrl+Arrow to the terminal encoder on %s", (platform) => {
     for (const key of ["ArrowLeft", "ArrowRight"]) {

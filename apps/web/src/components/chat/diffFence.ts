@@ -68,3 +68,37 @@ export function diffFenceLines(code: string): ReadonlyArray<DiffFenceLine> | nul
 export function diffFenceFile(code: string): string | null {
   return /^\+\+\+ (?:b\/)?([^\t\n]+)/m.exec(code)?.[1] ?? null;
 }
+
+export interface StepDiffLine extends DiffFenceLine {
+  /** The line's place in the file: the old file for a removed line, else the new one. */
+  readonly number: number | null;
+}
+
+/** A patch as the lines worth showing in a chat: no file headers, and a "⋯" where it skips. */
+export function stepDiffLines(patch: string): ReadonlyArray<StepDiffLine> | null {
+  const lines = diffFenceLines(patch);
+  if (!lines) return null;
+  const files = lines.filter(({ text }) => text.startsWith("+++ ")).length;
+  const shown: StepDiffLine[] = [];
+  let before = 0;
+  let after = 0;
+  let startsFile = true;
+  for (const line of lines) {
+    if (line.kind === "meta") {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u.exec(line.text);
+      const name = files > 1 ? /^\+\+\+ (?:b\/)?([^\t]+)/u.exec(line.text)?.[1] : undefined;
+      if (name !== undefined) shown.push({ kind: "meta", text: name, marks: [], number: null });
+      if (line.text.startsWith("+++ ")) startsFile = true;
+      if (!hunk) continue;
+      if (!startsFile) shown.push({ kind: "meta", text: "⋯", marks: [], number: null });
+      startsFile = false;
+      before = Number(hunk[1]);
+      after = Number(hunk[2]);
+      continue;
+    }
+    shown.push({ ...line, number: line.kind === "removed" ? before : after });
+    if (line.kind !== "added") before += 1;
+    if (line.kind !== "removed") after += 1;
+  }
+  return shown;
+}

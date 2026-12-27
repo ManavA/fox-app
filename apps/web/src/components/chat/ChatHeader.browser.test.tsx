@@ -25,7 +25,11 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   }),
 }));
 
+import { page } from "vite-plus/test/browser";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { render, stubGlobal } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { cycleChatDetail } from "./ChatDetailMenu";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -151,4 +155,22 @@ it("does not open the current thread's menu when the parent is right-clicked", a
     .getByRole("button", { name: "Thread actions for Child thread" })
     .click({ button: "right" });
   expect(openMenu).toHaveBeenLastCalledWith("thread");
+});
+
+it("changes how much of the agent's work chats show", async () => {
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+  await using screen = await render(header("New thread"));
+  await screen.getByRole("button", { name: "Chat detail: Normal" }).click();
+  await page.getByRole("menuitemradio", { name: /^Everything/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Chat detail: Everything" }))
+    .toBeVisible();
+  expect(getClientSettings().chatDetail).toBe("everything");
+
+  // What the shortcut and the command palette run.
+  cycleChatDetail();
+  await expect.element(screen.getByRole("button", { name: "Chat detail: Brief" })).toBeVisible();
 });

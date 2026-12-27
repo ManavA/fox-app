@@ -5,6 +5,7 @@ import {
   acpPermissionDisposition,
   type AcpPermissionDisposition,
 } from "@t3tools/provider-acp/server/clientPolicy";
+import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
 import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -291,3 +292,81 @@ export const dshHasKey = Effect.fn("dshAcp.hasKey")(function* (
   }
   return false;
 });
+
+function toolText(tool: AcpToolCallState): string {
+  const { content } = tool.data;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((entry) => (typeof entry?.content?.text === "string" ? [entry.content.text] : []))
+    .join("\n");
+}
+
+/** The text a patch for one file takes out and puts in, or undefined when it names several. */
+function singleFilePatch(patch: string) {
+  const files = [...patch.matchAll(/^\*\*\* (Add|Update) File: (.+)$/gmu)];
+  if (files.length !== 1 || /^\*\*\* (?:Delete File|Move to):/mu.test(patch)) return undefined;
+  const lines = patch
+    .slice(files[0]!.index)
+    .split(/\r?\n/u)
+    .filter((line) => /^[ +-]/u.test(line));
+  const side = (sign: string) =>
+    lines
+      .flatMap((line) => (line[0] === " " || line[0] === sign ? [line.slice(1)] : []))
+      .join("\n");
+  return {
+    path: files[0]![2]!.trim(),
+    newText: side("+"),
+    ...(files[0]![1] === "Add" ? {} : { oldText: side("-") }),
+  };
+}
+
+/** The change a dsh edit asked for. Its result is only a sentence saying that it worked. */
+function dshEdit(tool: AcpToolCallState) {
+  const input = tool.data.rawInput;
+  if (typeof input !== "object" || input === null) return undefined;
+  const args = input as Record<string, unknown>;
+  if (tool.title === "apply_patch") {
+    return typeof args.input === "string" && toolText(tool).startsWith("Success.")
+      ? singleFilePatch(args.input)
+      : undefined;
+  }
+  if (typeof args.file_path !== "string") return undefined;
+  const path = args.file_path;
+  if (tool.title === "edit" && typeof args.old_string === "string") {
+    return typeof args.new_string === "string"
+      ? { path, oldText: args.old_string, newText: args.new_string }
+      : undefined;
+  }
+  // An overwritten file's old text is unknown, so only a new file has a change to show.
+  return tool.title === "write" &&
+    typeof args.content === "string" &&
+    /^Created file$/mu.test(toolText(tool))
+    ? { path, newText: args.content }
+    : undefined;
+}
+
+/** Puts what dsh sends only as text where Fox looks: file lines, exit codes and changes. */
+export function normalizeDshToolCall(tool: AcpToolCallState): AcpToolCallState {
+  if (tool.status !== "completed") return tool;
+  if (tool.kind === "execute" && tool.data.rawOutput === undefined) {
+    const [marker, exitCode] = /\n?\[exit code: (-?\d+)\]\s*$/u.exec(toolText(tool)) ?? [];
+    if (marker === undefined) return tool;
+    const output = toolText(tool).slice(0, -marker.length);
+    return { ...tool, data: { ...tool.data, rawOutput: { exitCode: Number(exitCode), output } } };
+  }
+  if (tool.kind === "read" && tool.data.rawOutput === undefined) {
+    const [, lines] =
+      /^<path>[^\r\n]+<\/path>\n<type>file<\/type>\n<content>\n([\s\S]*)\n<\/content>$/u.exec(
+        toolText(tool),
+      ) ?? [];
+    return lines === undefined ? tool : { ...tool, data: { ...tool.data, rawOutput: lines } };
+  }
+  const edit = tool.kind === "edit" ? dshEdit(tool) : undefined;
+  if (edit === undefined) return tool;
+  const diff = {
+    type: "diff",
+    ...edit,
+    ...("oldText" in edit ? { patch: { format: "snippet" } } : {}),
+  };
+  return { ...tool, data: { ...tool.data, content: [diff] } };
+}

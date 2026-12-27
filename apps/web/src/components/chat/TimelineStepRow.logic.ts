@@ -1,6 +1,7 @@
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { toolGroupAction, workEntryFileLabel } from "@t3tools/client-runtime/work-log/presentation";
 import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentation";
 import { mSource, msg } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
@@ -9,6 +10,9 @@ import { workEntryDisplayLabel } from "./MessagesTimeline.logic";
 import type { TimelineWorkEntry } from "./timelineRowContext";
 
 const BLANK_EDGES = /^(?:[ \t]*\r?\n)+|\s+$/gu;
+
+// Lines that hold nothing but colour codes are blank on screen too.
+const isBlank = (line: string) => line.replace(/\u001B\[[\d;]*m/gu, "").trim() === "";
 
 /** The first and last lines of a step's output; short output stays whole. */
 export function outputExcerpt(
@@ -19,10 +23,15 @@ export function outputExcerpt(
   const hidden = lines.length - keep.head - keep.tail;
   // Hiding one or two lines costs the reader more than it saves.
   if (hidden <= 2) return { head: lines.join("\n"), hidden: 0, tail: "" };
+  // A blank line beside the cut would read as a gap in the row.
+  let start = keep.head;
+  while (start > 1 && isBlank(lines[start - 1]!)) start -= 1;
+  let end = lines.length - keep.tail;
+  while (end < lines.length - 1 && isBlank(lines[end]!)) end += 1;
   return {
-    head: lines.slice(0, keep.head).join("\n"),
-    hidden,
-    tail: lines.slice(-keep.tail).join("\n"),
+    head: lines.slice(0, start).join("\n"),
+    hidden: end - start,
+    tail: lines.slice(end).join("\n"),
   };
 }
 
@@ -80,4 +89,22 @@ export function stepLabel(
     default:
       return resolve(msg`Ran ${{ program }}`);
   }
+}
+
+const INPUT_LENGTH = 100;
+
+/** What a tool was called with, on one line, for tools whose label doesn't say. */
+export function stepInput(entry: TimelineWorkEntry): string | null {
+  const item = entry.structuredPayload;
+  if (item?.type !== "dynamic_tool" || toolGroupAction(entry) === "read") return null;
+  if (item.toolName && resolveT3McpToolPresentation(item.toolName)) return null;
+  if (typeof item.input !== "object" || item.input === null || Array.isArray(item.input)) {
+    return null;
+  }
+  const text = Object.entries(item.input)
+    .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
+    .join(", ")
+    .replace(/\s+/gu, " ");
+  if (!text) return null;
+  return text.length > INPUT_LENGTH ? `${text.slice(0, INPUT_LENGTH).trimEnd()}…` : text;
 }

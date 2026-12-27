@@ -15,11 +15,11 @@ import {
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { lazy, Suspense, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { use, useState, type ReactNode } from "react";
 import { useSyncLayout } from "@legendapp/list/react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
-import { observeResize } from "../../lib/observeResize";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { toolCallDiff } from "../../lib/toolCallDiff";
 import { cn } from "../../lib/utils";
@@ -29,13 +29,14 @@ import { useEnvironmentQuery } from "../../state/query";
 import { InlineButton } from "../ui/button";
 import { useCommandOutputStreaming } from "./CommandOutputPanel";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
+import { StepDiff } from "./DiffFence";
+import { stepDiffLines } from "./diffFence";
 import { outputExcerpt } from "./TimelineStepRow.logic";
 import { TimelineRowCtx, type TimelineWorkEntry } from "./timelineRowContext";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
-const InlineDiff = lazy(() => import("./InlineDiff"));
-
 const OUTPUT_LINES = { head: 2, tail: 3 };
+const DIFF_LINES = { normal: 14, everything: 400 };
 const stepBodyClassName = "ms-7.5 mb-1 min-w-0";
 const outputClassName =
   "font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal whitespace-pre-wrap wrap-anywhere select-text text-secondary-label";
@@ -84,7 +85,6 @@ function CommandStepOutput({
   onExpand: () => void;
 }) {
   const ctx = use(TimelineRowCtx);
-  const gt = useGT();
   const projected = entry.projectedItem;
   const running = entry.toolLifecycleStatus === "inProgress";
   const streams = useCommandOutputStreaming(ctx.activeThreadEnvironmentId);
@@ -118,17 +118,7 @@ function CommandStepOutput({
       <TerminalText text={head} />
       {hidden > 0 ? (
         <>
-          <div>
-            <InlineButton tone="muted" onClick={onExpand}>
-              {gt`${plural(
-                { count: hidden },
-                {
-                  one: part`Show ${{ count: hidden }} more line`,
-                  other: part`Show ${{ count: hidden }} more lines`,
-                },
-              )}`}
-            </InlineButton>
-          </div>
+          <ShowMoreLines count={hidden} onShow={onExpand} />
           <TerminalText text={tail} />
         </>
       ) : null}
@@ -136,69 +126,73 @@ function CommandStepOutput({
   );
 }
 
-/** Long content shows its start and opens in place. */
-function Clamped({ open, children }: { open: boolean; children: ReactNode }) {
-  const gt = useGT();
-  const box = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(open);
-  const [clipped, setClipped] = useState(false);
-  const syncLayout = useSyncLayout();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the content is cut off
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element || expanded) return;
-    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const content = element.firstElementChild;
-    return observeResize(content ? [element, content] : element, measure);
-  }, [expanded]);
+/** Opens or folds long content in place. */
+function MoreButton({
+  expanded,
+  children,
+  onToggle,
+}: {
+  expanded?: boolean;
+  children: ReactNode;
+  onToggle: () => void;
+}) {
+  const Icon = expanded ? ChevronUpIcon : ChevronDownIcon;
   return (
-    <>
-      <div
-        ref={box}
-        className={cn(
-          !expanded && "max-h-64 overflow-hidden",
-          !expanded && clipped && "mask-b-from-80% mask-b-to-100%",
-        )}
-      >
-        <div>{children}</div>
-      </div>
-      {clipped || (expanded && !open) ? (
-        <InlineButton
-          tone="muted"
-          className="mt-0.5"
-          aria-expanded={expanded}
-          onClick={() => {
-            setExpanded(!expanded);
-            syncLayout();
-          }}
-        >
-          {expanded ? gt`Show less` : gt`Show more`}
-        </InlineButton>
-      ) : null}
-    </>
+    <div className="py-0.5 font-sans text-xs">
+      <InlineButton aria-expanded={expanded} onClick={onToggle}>
+        <Icon className="size-3.5 shrink-0" />
+        {children}
+      </InlineButton>
+    </div>
+  );
+}
+
+function ShowMoreLines({ count, onShow }: { count: number; onShow: () => void }) {
+  const gt = useGT();
+  return (
+    <MoreButton expanded={false} onToggle={onShow}>
+      {gt`${plural(
+        { count },
+        {
+          one: part`Show ${{ count }} more line`,
+          other: part`Show ${{ count }} more lines`,
+        },
+      )}`}
+    </MoreButton>
   );
 }
 
 function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: OpenChatDetail }) {
   const { workspaceRoot } = use(TimelineRowCtx);
+  const gt = useGT();
   const m = useMessages();
+  const syncLayout = useSyncLayout();
   const item = useStepItem(entry);
+  const [showsAll, setShowsAll] = useState(false);
   if (item?.type !== "file_change") return null;
   const { patch } = toolCallDiff(item, workspaceRoot, m);
-  if (!patch?.trim()) return null;
+  const lines = patch ? stepDiffLines(patch) : null;
+  if (!lines) return null;
+  const limit = showsAll ? lines.length : DIFF_LINES[detail];
+  // Hiding a line or two costs the reader more than it saves.
+  const shown = lines.length > limit + 2 ? lines.slice(0, limit) : lines;
+  const toggle = () => {
+    setShowsAll(!showsAll);
+    syncLayout();
+  };
   return (
     <div className={stepBodyClassName} data-thread-find-ignore="">
-      <Clamped open={detail === "everything"}>
-        <div className="overflow-hidden rounded-md border border-border/60">
-          <Suspense fallback={<pre className={cn(outputClassName, "p-2")}>{patch}</pre>}>
-            <InlineDiff
-              patch={patch}
-              fallback={<pre className={cn(outputClassName, "p-2")}>{patch}</pre>}
-            />
-          </Suspense>
-        </div>
-      </Clamped>
+      <StepDiff
+        lines={shown}
+        fileName={item.changes?.[0]?.path ?? item.fileName}
+        // An edit recorded only as old and new text doesn't say where in the file it was.
+        numbered={item.diffStr !== undefined || item.oldStr === undefined}
+      />
+      {shown.length < lines.length ? (
+        <ShowMoreLines count={lines.length - shown.length} onShow={toggle} />
+      ) : showsAll ? (
+        <MoreButton expanded onToggle={toggle}>{gt`Show less`}</MoreButton>
+      ) : null}
     </div>
   );
 }
@@ -293,14 +287,66 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
   );
 }
 
-export function StepThought({ detail, children }: { detail: OpenChatDetail; children: ReactNode }) {
-  return <Clamped open={detail === "everything"}>{children}</Clamped>;
+// About how many characters of thinking fit on a line at the chat's full width.
+const THOUGHT_LINE_LENGTH = 95;
+const THOUGHT_LINES = 12;
+
+/** Long thinking shows its start and opens in place. */
+export function StepThought({
+  text,
+  open,
+  children,
+}: {
+  text: string;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const syncLayout = useSyncLayout();
+  const [expanded, setExpanded] = useState(false);
+  // Counted, because measuring each row as it mounts makes scrolling stutter.
+  const lineCount = text
+    .split("\n")
+    .reduce((count, line) => count + Math.max(1, Math.ceil(line.length / THOUGHT_LINE_LENGTH)), 0);
+  if (open || lineCount <= THOUGHT_LINES) return children;
+  return (
+    <>
+      <div className={cn(!expanded && "max-h-56 overflow-hidden mask-b-from-80% mask-b-to-100%")}>
+        {children}
+      </div>
+      <MoreButton
+        expanded={expanded}
+        onToggle={() => {
+          setExpanded(!expanded);
+          syncLayout();
+        }}
+      >
+        {expanded ? gt`Show less` : gt`Show more`}
+      </MoreButton>
+    </>
+  );
 }
 
 /** A step's line with what it acted on set in code, so verbs and targets read apart. */
-export function StepLabel({ label, target }: { label: string; target: string | null }) {
+export function StepLabel({
+  label,
+  target,
+  input,
+}: {
+  label: string;
+  target: string | null;
+  input: string | null;
+}) {
   const at = target ? label.indexOf(target) : -1;
-  if (!target || at === -1) return label;
+  if (!target || at === -1) {
+    return input === null ? (
+      label
+    ) : (
+      <>
+        {label} <span className="font-mono text-xs text-muted-foreground">{input}</span>
+      </>
+    );
+  }
   return (
     <>
       {label.slice(0, at)}

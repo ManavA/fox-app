@@ -1675,7 +1675,7 @@ export function ChatSettingsPanel() {
 
 const isChatDetail = Schema.is(ChatDetail);
 
-function ChatDetailRow() {
+export function ChatDetailRow() {
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
