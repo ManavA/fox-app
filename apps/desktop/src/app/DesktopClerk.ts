@@ -16,6 +16,7 @@ import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCal
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import { m } from "../i18n/messages.ts";
+import { pageUrlFromAppLink } from "@t3tools/shared/appLinks";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink } from "@t3tools/shared/remote";
@@ -108,15 +109,18 @@ const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
 );
 
 function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
-  return createClerkBridge({
+  const bridge = createClerkBridge({
     storage: storage({ path: tokenDirectory }),
     manageSingleInstanceLock: false,
     passkeys: true,
     renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
+      scheme: ElectronProtocol.getDesktopLinkScheme(isDevelopment),
       host: ElectronProtocol.DESKTOP_HOST,
     },
   });
+  // Electron passes only the last registration on to page processes, and the bridge names its own.
+  ElectronProtocol.registerDesktopSchemePrivilegesSync();
+  return bridge;
 }
 
 // Matches devSupervisedLaunchFlag in apps/desktop/scripts/dev-electron.mjs.
@@ -178,6 +182,14 @@ export const make = Effect.gen(function* () {
     event.preventDefault();
     handleOpenFile(file);
   });
+
+  // Earlier Fox builds registered T3 Code's scheme. This removes the entry only while it names this
+  // executable; Linux keeps its own list (DesktopLinuxUrlHandler) and macOS reads Info.plist.
+  if (environment.platform === "win32") {
+    yield* electronApp.removeAsDefaultProtocolClient(
+      ElectronProtocol.getDesktopScheme(environment.isDevelopment),
+    );
+  }
 
   yield* Effect.acquireRelease(
     Effect.try({
@@ -310,9 +322,10 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const resumeProviderAuth = (value: string | undefined) => {
-        const destination = providerAuthReturnUrl(value);
-        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
-        if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
+        const link = providerAuthReturnUrl(value);
+        const destination = link === undefined ? undefined : pageUrlFromAppLink(link);
+        const page = ElectronProtocol.getDesktopUrl(environment.isDevelopment);
+        if (!destination?.startsWith(page)) return false;
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
@@ -350,7 +363,7 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(file).href));
       };
       for (const file of pendingOpenFiles.splice(0)) handleOpenFile(file);
-      const appSchemePrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://`;
+      const appSchemePrefix = `${ElectronProtocol.getDesktopLinkScheme(environment.isDevelopment)}://`;
       let relaunchAfterQuit = false;
       handleSecondInstance = (argv, additionalData) => {
         // dev-electron.mjs tags its launches. One that lost the single-instance lock to a

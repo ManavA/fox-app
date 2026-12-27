@@ -4,7 +4,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -139,7 +138,7 @@ export function renderAppImageUrlHandler(input: {
 }): string {
   return [
     "#!/bin/sh",
-    "# Written by T3 Code: opens links in the AppImage without mounting it again.",
+    "# Written by Fox: opens links in the AppImage without mounting it again.",
     `app=${shellWord(input.appImagePath)}`,
     `exe=${shellWord(input.executablePath)}`,
     `pid=${input.pid}`,
@@ -164,6 +163,20 @@ export function renderAppImageUrlHandler(input: {
     "",
   ].join("\n");
 }
+
+/** Earlier Fox builds opened `t3code://` links and may still be the default for them. */
+export const withoutT3CodeLinkClaim = (mimeApps: string, desktopEntryName: string): string =>
+  mimeApps
+    .split("\n")
+    .flatMap((line) => {
+      const [key = "", value = ""] = line.split("=", 2);
+      if (!/^x-scheme-handler\/t3code(?:-dev)?$/u.test(key.trim())) return [line];
+      const entries = value.split(";").map((entry) => entry.trim());
+      if (!entries.includes(desktopEntryName)) return [line];
+      const kept = entries.filter((entry) => entry !== "" && entry !== desktopEntryName);
+      return kept.length === 0 ? [] : [`${key}=${kept.join(";")};`];
+    })
+    .join("\n");
 
 const APPIMAGE_NAME_VERSION = /\d+\.\d+\.\d+/u;
 
@@ -210,7 +223,7 @@ export const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const assets = yield* DesktopAssets.DesktopAssets;
 
-  const scheme = ElectronProtocol.getDesktopScheme(environment.isDevelopment);
+  const scheme = ElectronProtocol.getDesktopLinkScheme(environment.isDevelopment);
   const desktopEntryPath = environment.path.join(
     environment.linuxApplicationsDir,
     environment.linuxDesktopEntryName,
@@ -389,22 +402,24 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  /** The desktop entry that opens the scheme now, or "" when there is none or it cannot be read. */
-  const currentDefaultHandler = Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(
-        ChildProcess.make("xdg-mime", ["query", "default", `x-scheme-handler/${scheme}`], {
-          stdin: "ignore",
-          stderr: "ignore",
-          forceKillAfter: "1 second",
-        }),
-      );
-      const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
-      return output.trim();
-    }),
-  ).pipe(
-    Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() => ""),
+  const releaseT3CodeLinks = Effect.gen(function* () {
+    const mimeAppsPath = environment.path.join(environment.appDataDirectory, "mimeapps.list");
+    const content = yield* fileSystem
+      .readFileString(mimeAppsPath)
+      .pipe(Effect.orElseSucceed(() => ""));
+    const released = withoutT3CodeLinkClaim(content, environment.linuxDesktopEntryName);
+    if (released === content) return;
+    const target = yield* fileSystem
+      .realPath(mimeAppsPath)
+      .pipe(Effect.orElseSucceed(() => mimeAppsPath));
+    const staging = `${target}.${process.pid}.tmp`;
+    yield* fileSystem.writeFileString(staging, released);
+    yield* fileSystem.rename(staging, target);
+    yield* logInfo("gave t3code:// links back", { mimeAppsPath });
+  }).pipe(
+    Effect.catch((error) =>
+      logWarning("could not give t3code:// links back", { category: error._tag }),
+    ),
   );
 
   const setDefaultHandler = Effect.scoped(
@@ -474,12 +489,7 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-    // T3 Code uses the same scheme. Its links keep opening it when it is installed.
-    const current = yield* currentDefaultHandler;
-    if (current !== "" && current !== environment.linuxDesktopEntryName) {
-      yield* logInfo("left the URL scheme with its current handler", { scheme, current });
-      return;
-    }
+    yield* releaseT3CodeLinks;
     yield* setDefaultHandler;
     yield* logInfo("registered URL scheme handler", { scheme });
   }).pipe(

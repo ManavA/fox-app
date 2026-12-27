@@ -344,7 +344,7 @@ const decodeCost = Schema.decodeUnknownEffect(
 
 const testLayer = Layer.mergeAll(NodeServices.layer, TestConsole.layer);
 
-describe("t3 usage", () => {
+describe("fox-app usage", () => {
   it.effect("preserves domain errors and immediate RPC failure causes", () =>
     Effect.gen(function* () {
       for (const mode of ["empty", "failure"] as const) {
@@ -464,8 +464,7 @@ describe("t3 usage", () => {
       const baseDir = yield* fs.makeTempDirectoryScoped();
       const result = yield* Effect.result(runCli(["usage", "limits", "--base-dir", baseDir]));
       assert.equal(result._tag, "Failure");
-      if (result._tag === "Failure")
-        assert.include(String(result.failure), "running T3 Code server");
+      if (result._tag === "Failure") assert.include(String(result.failure), "running Fox server");
       assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata", "statev2.sqlite")));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

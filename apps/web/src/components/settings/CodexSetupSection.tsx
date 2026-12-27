@@ -30,6 +30,7 @@ import {
 } from "@t3tools/client-runtime/chatgpt-accounts";
 import { isProviderSignInActive, providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { providerVersionState } from "@t3tools/client-runtime/provider-update";
+import { externalPageUrl } from "@t3tools/shared/appLinks";
 import { codexAuthHandoffUrl } from "@t3tools/shared/codexAuthHandoff";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
@@ -215,7 +216,7 @@ function ManagedCodexSetup({
   const importProfile = useAtomCommand(serverEnvironment.chatGptImportProfile, options);
   const clientCallback = !handoff && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
-  const returnUrl = new URL(window.location.href);
+  const returnUrl = new URL(externalPageUrl(window.location.href));
   if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
   if (returnUrl.pathname === "/settings/providers")
     returnUrl.searchParams.set("instanceId", instanceId);
@@ -417,7 +418,7 @@ function ManagedCodexSetup({
     if (pendingRef.current) return;
     setTransferFailed(false);
     setRequestedMethodId(methodId);
-    const returnUrl = new URL(window.location.href);
+    const returnUrl = new URL(externalPageUrl(window.location.href));
     if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
     if (returnUrl.pathname === "/settings/providers")
       returnUrl.searchParams.set("instanceId", instanceId);
@@ -628,7 +629,7 @@ function ManagedCodexSetup({
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col items-start gap-3 text-xs leading-relaxed text-muted-foreground">
         <p>
-          <T>If sign-in doesn't return to T3 Code, paste the URL from the final localhost page.</T>
+          <T>If sign-in doesn't return to Fox, paste the URL from the final localhost page.</T>
         </p>
         <form
           className="flex w-full flex-col gap-2 sm:flex-row sm:items-center"
@@ -940,7 +941,7 @@ export function CodexManagedRuntimeFields({
     <>
       <ManagedPathRow
         title={gt`Command`}
-        description={gt`The copy of Codex that T3 Code installed.`}
+        description={gt`The copy of Codex that Fox installed.`}
         path={installation.data?.executablePath}
         missing={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
       />

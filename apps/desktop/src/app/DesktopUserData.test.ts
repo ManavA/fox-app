@@ -12,7 +12,7 @@ it.effect.each([
   { platform: "darwin", isDevelopment: false, name: "Fox" },
   { platform: "linux", isDevelopment: true, name: "fox-dev" },
 ] as const)(
-  "keeps its own profile beside T3 Code's on $platform (development $isDevelopment)",
+  "keeps its own profile beside Fox's on $platform (development $isDevelopment)",
   ({ isDevelopment, name }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -21,7 +21,7 @@ it.effect.each([
       const upstream = ["T3 Code (Alpha)", "T3 Code (Dev)", "t3code", "t3code-v2", "t3code-dev"];
       for (const profile of upstream) {
         yield* fs.makeDirectory(path.join(directory, profile));
-        yield* fs.writeFileString(path.join(directory, profile, "Local State"), "T3 Code's");
+        yield* fs.writeFileString(path.join(directory, profile, "Local State"), "Fox's");
       }
       assert.equal(
         yield* resolveUserDataPath({ appDataDirectory: directory, isDevelopment }),

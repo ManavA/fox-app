@@ -50,7 +50,7 @@ export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyR
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_STATE_DIR_OWNED;
 
   override get message(): string {
-    return `A T3 Code server already owns ${this.stateDir}. Stop that server, or use a separate T3 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
+    return `A Fox server already owns ${this.stateDir}. Stop that server, or use a separate T3 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
   }
 }
 
@@ -72,7 +72,7 @@ export class BootServiceUpdatingError extends Schema.TaggedError<BootServiceUpda
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_STATE_DIR_OWNED;
 
   override get message(): string {
-    return `The T3 Code background service for ${this.baseDir} is updating. Wait for the update to finish or roll back, then retry.`;
+    return `The Fox background service for ${this.baseDir} is updating. Wait for the update to finish or roll back, then retry.`;
   }
 }
 

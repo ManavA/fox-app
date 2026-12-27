@@ -16,6 +16,6 @@ export const FoxReleasesPublished = Context.Reference<boolean>(
 export const FOX_UPDATES_OFF =
   "Fox does not update itself yet. To get a newer version, install a newer Fox build.";
 export const FOX_SERVICE_OFF =
-  "Fox cannot install a background service yet, because Fox has no published releases. Run `t3 serve` or keep the Fox app open instead.";
+  "Fox cannot install a background service yet, because Fox has no published releases. Run `fox-app serve` or keep the Fox app open instead.";
 export const FOX_SSH_SETUP_OFF =
   "Fox cannot set up a server on another computer over SSH yet, because Fox has no published releases. Start Fox on that computer, then connect to it with a pairing link.";

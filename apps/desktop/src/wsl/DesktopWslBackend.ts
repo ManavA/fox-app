@@ -128,7 +128,7 @@ export const layer = Layer.effect(
             failure.kind === "incompatible-database" ? recordRefusal(failure.reason) : Effect.void,
           onStateDirOwned: () =>
             recordRefusal(
-              "Another T3 Code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it. To remove the older service, run `t3 service uninstall` in the distro and pass `--base-dir` with the service's T3 home.",
+              "Another Fox server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it. To remove the older service, run `fox-app service uninstall` in the distro and pass `--base-dir` with the service's T3 home.",
             ),
           onReady: () =>
             Ref.set(refusedInstanceRef, Option.none()).pipe(

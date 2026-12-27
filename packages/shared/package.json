@@ -193,6 +193,7 @@
     "./markdownScriptPunctuationAutolinks": "./src/markdownScriptPunctuationAutolinks.ts",
     "./fileLinks": "./src/fileLinks.ts",
     "./inlineSkills": "./src/inlineSkills.ts",
+    "./foxCommand": "./src/foxCommand.ts",
     "./foxHome": "./src/foxHome.ts",
     "./foxReleases": "./src/foxReleases.ts",
     "./foxMcpServer": "./src/foxMcpServer.ts",

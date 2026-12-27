@@ -175,8 +175,9 @@ function HostedPromptLinkLanding({
   const [lastChoice, setLastChoice] = useState(opener);
   const [rememberNextChoice, setRememberNextChoice] = useState(false);
   const remember = opener !== null || rememberNextChoice;
-  const deepLink = promptLinkDeepLink(appPath);
   const onPhone = /android|iphone|ipad/i.test(navigator.userAgent);
+  // The phone apps still open `t3code://`; only the desktop app has a scheme of its own.
+  const deepLink = promptLinkDeepLink(appPath, onPhone ? "t3code" : undefined);
   const autoOpenedRef = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redirects window.location to the app deep link once when the user chose to always open in the app

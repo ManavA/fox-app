@@ -935,7 +935,7 @@ export function EnvironmentProviderSettings({
         <CompactIdleThreadsRow />
         <SettingsRow
           {...searchableSetting("claude-fox-dev")}
-          description={gt`Load the bundled Fox Dev skills when Claude starts a session. Turning this on makes T3 Code start MCP servers with the session, not on demand.`}
+          description={gt`Load the bundled Fox Dev skills when Claude starts a session. Turning this on makes Fox start MCP servers with the session, not on demand.`}
           control={
             <Switch
               checked={settings.claudeFoxDevEnabled}
@@ -1105,7 +1105,7 @@ function ProviderInstanceEntry({
         effectiveEnabled: projectOverrideEffectiveEnabled,
         disabled: projectOverrideDisabled,
         denial: projectOverrideDenied
-          ? gt`This environment does not support this setting. Update T3 Code on it.`
+          ? gt`This environment does not support this setting. Update Fox on it.`
           : undefined,
         onChange: (next: boolean) => actions.writeProjectOverride(instanceId, next),
         onReset: () => actions.writeProjectOverride(instanceId, undefined),

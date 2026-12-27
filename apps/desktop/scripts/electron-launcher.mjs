@@ -17,8 +17,8 @@ const APP_DISPLAY_NAME = isDevelopment ? "Fox (Dev)" : "Fox (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.t3tools.t3code.dev.${devBundleIdSuffix || "local"}`
   : "com.t3tools.t3code";
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
-const LAUNCHER_VERSION = 23;
+const APP_PROTOCOL_SCHEMES = isDevelopment ? ["fox-app-dev"] : ["fox-app"];
+const LAUNCHER_VERSION = 24;
 const macIconPngPath = NodePath.join(repoRoot, "assets", "fox", "icon.png");
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher script has no Effect runtime.
 const hostPlatform = NodeOS.platform();

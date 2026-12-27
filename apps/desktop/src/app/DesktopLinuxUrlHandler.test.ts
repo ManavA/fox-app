@@ -25,6 +25,7 @@ interface RecordedRegistration {
 }
 
 const ICON_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const MIME_APPS_PATH = "/home/alice/.config/mimeapps.list";
 const HANDLER_PATH = "/home/alice/.local/share/fox-desktop/open-url";
 const CURRENT_HANDLER = DesktopLinuxUrlHandler.renderAppImageUrlHandler({
   appImagePath: "/home/alice/Applications/T3-Code.AppImage",
@@ -41,6 +42,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     displayName: "T3 Code (Alpha)",
     linuxDesktopEntryName: "fox-desktop.desktop",
     linuxApplicationsDir: "/home/alice/.local/share/applications",
+    appDataDirectory: "/home/alice/.config",
     desktopLauncherPath: Option.none(),
     appImagePath: Option.some("/home/alice/Applications/T3-Code.AppImage"),
     configuredT3Home: Option.none(),
@@ -48,7 +50,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     ...overrides,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
-const mockProcess = (exitCode: number, stalled = false, stdout = "") =>
+const mockProcess = (exitCode: number, stalled = false) =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: stalled ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
@@ -59,7 +61,7 @@ const mockProcess = (exitCode: number, stalled = false, stdout = "") =>
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
     stdin: Sink.drain,
-    stdout: Stream.make(new TextEncoder().encode(stdout)),
+    stdout: Stream.empty,
     stderr: Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -75,7 +77,7 @@ const layerHandler = (
     readonly updateDesktopDatabaseStalled?: boolean;
     readonly updateDesktopDatabaseStarted?: Deferred.Deferred<void>;
     readonly xdgMimeExitCode?: number;
-    readonly currentDefault?: string;
+    readonly mimeApps?: string;
     readonly writeError?: PlatformError.PlatformError;
     readonly existingEntry?: string;
     readonly existingHandler?: string;
@@ -127,7 +129,9 @@ const layerHandler = (
             Effect.succeed(
               path === HANDLER_PATH
                 ? (input.existingHandler ?? CURRENT_HANDLER)
-                : (input.existingEntry ?? ""),
+                : path === MIME_APPS_PATH
+                  ? (input.mimeApps ?? "")
+                  : (input.existingEntry ?? ""),
             ),
           symlink: (target, path) =>
             Effect.sync(() => {
@@ -174,7 +178,6 @@ const layerHandler = (
               exitCode,
               childProcess.command === "update-desktop-database" &&
                 input.updateDesktopDatabaseStalled === true,
-              childProcess.args[0] === "query" ? input.currentDefault : undefined,
             );
             return childProcess.command === "update-desktop-database" &&
               input.updateDesktopDatabaseStarted
@@ -217,7 +220,7 @@ describe("DesktopLinuxUrlHandler", () => {
       const previousEntry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
         displayName: "T3 Code (Beta)",
         execTarget: previous,
-        scheme: "t3code",
+        scheme: "fox-app",
       });
       assert.equal(
         DesktopLinuxUrlHandler.replacedVersionedAppImagePath({
@@ -244,34 +247,42 @@ describe("DesktopLinuxUrlHandler", () => {
           "/home/alice/.local/share/applications/fox-desktop.desktop",
         );
         assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
-        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/t3code;");
+        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/fox-app;");
         assert.deepEqual(recorded.commands, [
           {
             command: "update-desktop-database",
             args: ["/home/alice/.local/share/applications"],
           },
-          { command: "xdg-mime", args: ["query", "default", "x-scheme-handler/t3code"] },
           {
             command: "xdg-mime",
-            args: ["default", "fox-desktop.desktop", "x-scheme-handler/t3code"],
+            args: ["default", "fox-desktop.desktop", "x-scheme-handler/fox-app"],
           },
         ]);
       });
     },
   );
 
-  it.effect.each([
-    { currentDefault: "t3code.desktop\n", claims: false },
-    { currentDefault: "fox-desktop.desktop\n", claims: true },
-  ])("claims the scheme $claims when $currentDefault opens it", ({ currentDefault, claims }) => {
+  it.effect("gives back the t3code:// default an earlier Fox took, and nothing else", () => {
     const recorded = emptyRecording();
+    const list = (t3code: string) =>
+      [
+        "[Default Applications]",
+        "text/html=firefox.desktop",
+        ...(t3code === "" ? [] : [`x-scheme-handler/t3code=${t3code}`]),
+        "x-scheme-handler/http=fox-desktop.desktop",
+        "",
+      ].join("\n");
 
     return Effect.gen(function* () {
-      yield* runRegister(recorded, { currentDefault });
+      yield* runRegister(recorded, { mimeApps: list("fox-desktop.desktop;t3code.desktop;") });
+      yield* runRegister(recorded, { mimeApps: list("fox-desktop.desktop") });
+      yield* runRegister(recorded, { mimeApps: list("t3code.desktop") });
 
-      assert.equal(
-        recorded.commands.some(({ args }) => args[0] === "default"),
-        claims,
+      assert.deepEqual(
+        recorded.files
+          .filter(({ path }) => path.startsWith(MIME_APPS_PATH))
+          .map(({ content }) => content),
+        [list("t3code.desktop;"), list("")],
       );
     });
   });
@@ -311,7 +322,7 @@ describe("DesktopLinuxUrlHandler", () => {
         DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "T3 Code (Alpha)",
           execTarget: process.execPath,
-          scheme: "t3code",
+          scheme: "fox-app",
           iconPath: "/home/alice/.local/share/icons/fox-desktop.desktop.png",
         }),
       );
@@ -362,7 +373,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(
         desktopDatabaseFailed.commands.map(({ command }) => command),
-        ["update-desktop-database", "xdg-mime", "xdg-mime"],
+        ["update-desktop-database", "xdg-mime"],
       );
       assert.equal(xdgMimeFailed.files.length, 1);
       assert.deepEqual(writeFailed.commands, []);

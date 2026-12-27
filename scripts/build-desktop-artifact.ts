@@ -17,6 +17,7 @@ import {
 } from "@electron/asar";
 
 import { fromYaml } from "@t3tools/shared/schemaYaml";
+import { appLinkScheme } from "@t3tools/shared/appLinks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -3142,7 +3143,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Fox",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: [appLinkScheme()],
         },
         {
           name: "Web site URL",
@@ -3193,7 +3194,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Fox",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: [appLinkScheme()],
         },
       ],
       desktop: {

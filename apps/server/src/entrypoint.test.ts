@@ -104,7 +104,7 @@ describe("isEntrypoint", () => {
   });
 });
 
-describe("t3 CLI", () => {
+describe("fox-app CLI", () => {
   // regression: #62813
   it.skipIf(!isLinux)("doctor restarts the service when its terminal hangs up", () => {
     const dir = makeTempDir();
@@ -123,7 +123,7 @@ describe("t3 CLI", () => {
       NodeFS.writeFileSync(
         unitPath,
         renderBootServiceUnit({
-          program: ["/usr/bin/t3", "__service-launcher"],
+          program: ["/usr/bin/fox-app", "__service-launcher"],
           baseDir,
           logPath: NodePath.join(dir, "boot-service.log"),
           unitPath,

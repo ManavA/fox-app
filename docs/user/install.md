@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 Official upstream distributions include the [T3 Code desktop downloads](https://t3.codes/download), [GitHub releases](https://github.com/pingdotgg/t3code/releases), [iOS app](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android app](https://play.google.com/store/apps/details?id=com.t3tools.t3code), [hosted web app](https://app.t3.codes), and [npm package](https://www.npmjs.com/package/t3).
 
-> **Fox has no published releases yet.** The downloads, install scripts, package managers and app stores on this page install T3 Code, not Fox. To get Fox, follow the [README](../../README.md#install). The scripts in this repository stop with a message, and Fox's own `t3 update` and `t3 service install` do too.
+> **Fox has no published releases yet.** The downloads, install scripts, package managers and app stores on this page install T3 Code, not Fox. To get Fox, follow the [README](../../README.md#install). The scripts in this repository stop with a message, and Fox's own `fox-app update` and `fox-app service install` do too.
 
 ## Requirements
 
@@ -12,7 +12,7 @@ You need at least one installed, authenticated coding agent (provider) before st
 
 ## Command line
 
-Install the `t3` command to `~/.local/bin`:
+Install the `fox-app` command to `~/.local/bin`:
 
 ```bash
 # macOS / Linux
@@ -26,21 +26,21 @@ irm https://t3.codes/install.ps1 | iex
 
 Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
 
-| Task                          | Command                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
-| Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
-| Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `t3 uninstall`                                                          |
+| Task                          | Command                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| Start server and open web app | `fox-app` (or `fox-app ./my-project`)                                        |
+| Start server without browser  | `fox-app serve`                                                              |
+| Set up remote access          | `fox-app up` ([Remote access](./remote-access.md))                           |
+| Run in the background         | `fox-app service install` ([Background service](./background-service.md))    |
+| Update                        | `fox-app update`                                                             |
+| Reclaim database space        | `fox-app doctor` ([Details](./background-service.md#reclaim-database-space)) |
+| Uninstall                     | `fox-app uninstall`                                                          |
 
-If `t3` reports a server is already running, connect with `t3 pair` or pass a separate `--base-dir`. Run `t3 --help` for all commands.
+If `fox-app` reports a server is already running, connect with `fox-app pair` or pass a separate `--base-dir`. Run `fox-app --help` for all commands.
 
 ### Intel Macs
 
-There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
+There is no standalone `fox-app` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
 
 ```bash
 git clone https://github.com/pingdotgg/t3code
@@ -67,15 +67,15 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 - **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
-### The `t3` command
+### The `fox-app` command
 
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+The desktop app bundles `fox-app` and sets it up on first launch (manage anytime under **Settings → About → fox-app command**). Use **Add to PATH** if needed, then open a new terminal.
 
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
+- **Open a folder in the running desktop app**: Run `fox-app app` (or `fox-app app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 
 ### Windows Subsystem for Linux
 
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). T3 Code manages its own server runtime inside WSL automatically. With **WSL only** on, the `t3` command installs inside that distro, where it uses the same server and data as the app.
+Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). T3 Code manages its own server runtime inside WSL automatically. With **WSL only** on, the `fox-app` command installs inside that distro, where it uses the same server and data as the app.
 
 ## Mobile app
 
@@ -91,13 +91,15 @@ Fox and T3 Code can be installed side by side. Fox keeps its threads and setting
 To use an existing T3 Code folder on purpose, set `T3CODE_HOME` before you start Fox:
 
 ```bash
-T3CODE_HOME=~/.t3 t3 serve
+T3CODE_HOME=~/.t3 fox-app serve
 ```
 
 > **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own threads. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
 
-- **Links:** both apps open `t3code://` links. On Linux, Fox leaves them to T3 Code when T3 Code already opens them. A browser sign-in that returns through such a link then opens T3 Code.
-- **The `t3` command:** Fox leaves an existing `t3` command from T3 Code in place. Fox then has no command of its own on `PATH`.
+- **Links:** Fox opens `fox-app://` links and T3 Code opens `t3code://` links. A pairing link or browser sign-in started in Fox returns to Fox. An earlier Fox could open `t3code://` links too; on Linux and Windows, Fox gives them back when it starts.
+- **T3 Connect:** T3 Code's sign-in service returns GitHub and Google sign-in only to T3 Code. If your build uses that service, sign in to T3 Connect with email in the Fox desktop app, or connect devices with a pairing link.
+- **Commands:** Fox's command is `fox-app` and T3 Code's is `t3`. Fox never changes a `t3` that T3 Code installed. Earlier Fox builds called their own command `t3`; Fox adds `fox-app` next to it, and removes its old `t3` once it finds T3 Code on the computer. In terminals and agents inside Fox, both `fox-app` and `t3` run Fox.
+- **Window snapshots on GNOME and KDE:** both apps use the same helper, so removing it in one app also removes it for the other.
 - **Port:** both use port 3773 first, and take the next free port when it is in use.
 
 ## Providers
@@ -127,7 +129,7 @@ Open **Settings → Providers**, select the environment, and enable the provider
 If a working CLI times out during T3 Code's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
-T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serve
+T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app serve
 ```
 
 | Provider     | Environment variable                   |

@@ -180,7 +180,7 @@ describe("ServerUpdatesAction", () => {
 
   const mount = (batch = targets) => renderUpdate(<ServerUpdatesAction targets={batch} />);
 
-  it("offers no T3 Code command for a server that cannot update itself", async () => {
+  it("offers no Fox command for a server that cannot update itself", async () => {
     using _setup = setup();
     await using screen = await renderUpdate(
       <ServerUpdateAction
