@@ -21,6 +21,7 @@ const run = (
       {
         threadId: caller.id,
         title: caller.title,
+        instanceId: caller.modelSelection.instanceId,
         latestUserAuthoredMessageAt: caller.latestUserAuthoredMessageAt ?? null,
       },
       method,

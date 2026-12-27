@@ -31,6 +31,7 @@ export class DesktopComputerHost extends Context.Service<
 
 export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>(ports: {
   readonly show: (title: string, onStop: () => void) => Effect.Effect<void, E>;
+  readonly nameApp: (app: string) => void;
   readonly hide: () => void;
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval;
@@ -68,6 +69,10 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
       if (command.value.type === "hideIndicator") return yield* hide;
+      if (command.value.type === "nameApp") {
+        const { app } = command.value;
+        return yield* Effect.sync(() => ports.nameApp(app));
+      }
       if (command.value.type === "forgetApproval") return yield* ports.approval.forget;
       if (command.value.type === "checkApproval") {
         if (command.value.ask) return yield* ask;

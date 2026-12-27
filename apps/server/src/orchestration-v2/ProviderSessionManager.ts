@@ -915,6 +915,17 @@ export const layerWithOptions = (
         };
       };
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
+      /** Whether Fox's computer control works for this agent now, so its own has to stay off. */
+      const foxControlsComputer = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+        if (Option.isNone(computerControl) || !(yield* computerControl.value.available)) {
+          return false;
+        }
+        if (Option.isNone(serverSettings)) return true;
+        return yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => ComputerControl.isOfferedTo(settings, instanceId)),
+          Effect.orElseSucceed(() => false),
+        );
+      });
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
@@ -951,9 +962,7 @@ export const layerWithOptions = (
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),
             );
-            const controlsComputer = Option.isSome(computerControl)
-              ? yield* computerControl.value.available
-              : false;
+            const controlsComputer = yield* foxControlsComputer(providerInstanceId);
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -1093,15 +1102,15 @@ export const layerWithOptions = (
       ) {
         const session = yield* mcpSessions.read(threadId);
         if (session === undefined || Option.isNone(serverSettings)) return false;
-        const controlsComputer = Option.isSome(computerControl)
-          ? yield* computerControl.value.available
-          : false;
+        const controlsComputer = yield* foxControlsComputer(session.providerInstanceId);
         if ((session.controlsComputer ?? false) !== controlsComputer) {
           yield* mcpSessions.set({ ...session, controlsComputer });
         }
         const listed = yield* mcpSessions.listsComputerTools(threadId);
         const on = yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.enableComputerControl),
+          Effect.map((settings) =>
+            ComputerControl.isOfferedTo(settings, session.providerInstanceId),
+          ),
           Effect.orElseSucceed(() => listed),
         );
         if (listed === undefined || listed === on) return false;

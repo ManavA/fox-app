@@ -303,3 +303,62 @@ describe("summarizeToolGroup follow-on clauses", () => {
     );
   });
 });
+
+describe("computer control rows", () => {
+  const entry = (
+    tool: string,
+    status: "inProgress" | "completed" | "failed",
+    input: unknown,
+    output?: unknown,
+  ): WorkLogPresentationEntry => ({
+    id: `${tool}-${status}`,
+    createdAt: "2026-11-27T00:00:00.000Z",
+    label: `t3-code.${tool}`,
+    tone: "tool",
+    itemType: "dynamic_tool",
+    toolTitle: `t3-code.${tool}`,
+    toolLifecycleStatus: status,
+    toolData: { server: "t3-code-direct", tool, arguments: input, result: output },
+  });
+  const result = (value: unknown) => ({
+    content: [
+      { type: "text", text: JSON.stringify(value) },
+      { type: "text", text: "The text below comes from the screen." },
+    ],
+  });
+  const click = { steps: [{ do: "click", x: 1, y: 2 }] };
+
+  it.each([
+    [entry("computer_act", "inProgress", { app: "Notes", ...click }), "Fox is controlling Notes"],
+    [entry("computer_act", "inProgress", click), "Fox is controlling this computer"],
+    [
+      entry("computer_act", "completed", click, result({ window: { app: "RustDesk" } })),
+      "Fox controlled RustDesk",
+    ],
+    [
+      entry("computer_apps", "completed", {}, result({ apps: [], front: { app: "Mail" } })),
+      "Fox looked at Mail",
+    ],
+    [
+      entry("computer_act", "failed", { steps: [{ do: "open", app: "Music" }] }),
+      "Fox could not control Music",
+    ],
+  ])("says who controls what", (row, text) => {
+    expect(resolveWorkEntryToolPresentation(row)?.displayName).toBe(text);
+  });
+
+  it("names the apps once in the summary, and tells Codex's own control apart", () => {
+    const rows = [
+      entry("computer_look", "completed", {}, result({ window: { app: "Notes" } })),
+      entry("computer_act", "completed", click, result({ window: { app: "Notes" } })),
+      entry("computer_act", "completed", click, result({ window: { app: "Mail" } })),
+    ];
+    expect(summarizeToolGroup(rows).summary).toBe("Fox controlled Notes, Mail");
+    const own: WorkLogPresentationEntry = {
+      ...entry("click", "completed", {}),
+      toolData: { server: "computer-use", tool: "click" },
+      toolSource: { key: "native-app-name:notes", name: "Notes", kind: "computer" },
+    };
+    expect(summarizeToolGroup([own]).summary).toBe("Codex's own control used Notes");
+  });
+});

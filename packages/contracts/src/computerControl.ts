@@ -25,7 +25,13 @@ export const ComputerControlStatus = Schema.Struct({
   /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
   systemVersion: Schema.optionalKey(Schema.String),
   permissions: Schema.Array(ComputerPermission),
-  controller: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+  controller: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      app: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 export type ComputerControlStatus = typeof ComputerControlStatus.Type;
 
@@ -70,6 +76,8 @@ export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
 
 export const DesktopComputerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("showIndicator"), title: Schema.String }),
+  /** Names the app that is being controlled in the indicator. */
+  Schema.Struct({ type: Schema.Literal("nameApp"), app: Schema.String }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
   Schema.Struct({
     type: Schema.Literal("helpWithPermission"),

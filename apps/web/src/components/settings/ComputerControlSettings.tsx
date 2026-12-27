@@ -5,6 +5,7 @@ import type {
   ComputerPermissionHelp,
   ComputerPermissionId,
 } from "@t3tools/contracts/computerControl";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -18,12 +19,15 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { readComputerSetupInProgress, saveComputerSetupInProgress } from "./computerSetupProgress";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+
+const CODEX = ProviderDriverKind.make("codex");
 
 interface PermissionCopy {
   readonly title: string;
@@ -109,7 +113,7 @@ export function ComputerControlSettingsPanel() {
           {...searchableSetting("computer-control")}
           serverScoped
           settingKeys={["enableComputerControl"]}
-          description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Applies when an agent session next starts.`}
+          description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Chats that are already open get it with your next message.`}
           status={<ComputerControlAnswer asking={asking} answer={answer} />}
           control={
             <ScopedSwitch
@@ -172,6 +176,8 @@ function ComputerControlState({
     computerControlEnvironment.status({ environmentId, input: {} }),
   );
   const { refresh } = status;
+  const { ownComputerControl } = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
   const stop = useAtomCommand(computerControlEnvironment.stop);
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
   const canStop = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -191,6 +197,18 @@ function ComputerControlState({
       onProgress={isLocal ? (open) => saveComputerSetupInProgress(environmentId, open) : undefined}
       onRetry={refresh}
       onApprove={onApprove}
+      codexUsesOwn={ownComputerControl.includes(CODEX)}
+      onCodexUsesOwn={
+        canChange
+          ? (own) =>
+              updateSettings({
+                ownComputerControl: [
+                  ...ownComputerControl.filter((driver) => driver !== CODEX),
+                  ...(own ? [CODEX] : []),
+                ],
+              })
+          : null
+      }
       onStop={canStop ? () => void stop({ environmentId, input: {} }).then(refresh) : null}
       onHelp={
         canChange
@@ -214,6 +232,8 @@ export function ComputerControlStatusSections({
   onProgress,
   onRetry,
   onApprove,
+  codexUsesOwn,
+  onCodexUsesOwn,
   onStop,
   onHelp,
 }: {
@@ -227,6 +247,9 @@ export function ComputerControlStatusSections({
   onRetry: () => void;
   /** Null while the desktop app asks, or when this connection may not change settings. */
   onApprove: (() => void) | null;
+  codexUsesOwn: boolean;
+  /** Null when this connection may not change settings. */
+  onCodexUsesOwn: ((own: boolean) => void) | null;
   /** Null when this connection may not stop agents. */
   onStop: (() => void) | null;
   /** Null when this connection may not change settings. Resolves to what went wrong. */
@@ -287,7 +310,11 @@ export function ComputerControlStatusSections({
       {status.controller ? (
         <SettingsSection title={gt`Now`}>
           <SettingsRow
-            title={gt`An agent is controlling this computer`}
+            title={
+              status.controller.app === undefined
+                ? gt`Fox is controlling this computer`
+                : gt`Fox is controlling ${{ app: status.controller.app }}`
+            }
             description={status.controller.title}
             control={
               <Button
@@ -314,8 +341,27 @@ export function ComputerControlStatusSections({
       {status.platform === "darwin" ? (
         <SettingsSection title={gt`Agents with their own computer use`}>
           <SettingsRow
-            title={gt`Codex uses Fox's computer control`}
-            description={gt`In threads with Full access, Codex's own Computer Use plugins stay off while computer control is on here and has all its permissions, so that the Stop button always works. Your Codex settings do not change. In all other cases, Codex uses its own.`}
+            title={gt`Codex`}
+            description={
+              codexUsesOwn
+                ? gt`Codex uses its own computer control, and Fox does not offer its tools to Codex. Fox's Stop button does not stop it: press Stop in the chat instead.`
+                : gt`Codex uses Fox's computer control in threads with Full access, so Fox's Stop button always works. Codex's own stays off meanwhile. Your Codex settings do not change.`
+            }
+            control={
+              <Select
+                value={codexUsesOwn ? "own" : "fox"}
+                disabled={onCodexUsesOwn === null}
+                onValueChange={(value) => onCodexUsesOwn?.(value === "own")}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Computer control for Codex`}>
+                  <SelectValue>{codexUsesOwn ? gt`Codex's own` : "Fox"}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="fox">Fox</SelectItem>
+                  <SelectItem value="own">{gt`Codex's own`}</SelectItem>
+                </SelectPopup>
+              </Select>
+            }
           />
         </SettingsSection>
       ) : null}

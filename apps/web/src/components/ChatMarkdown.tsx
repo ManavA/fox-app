@@ -1668,12 +1668,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     if (href === COMPUTER_SETUP_LINK) {
       return (
-        <Link
-          to="/settings/computer-control"
-          search={environmentId ? { machine: environmentId } : {}}
+        <Button
+          size="sm"
+          className="my-1 no-underline"
+          render={
+            <Link
+              role="link"
+              to="/settings/computer-control"
+              search={environmentId ? { machine: environmentId } : {}}
+            />
+          }
         >
           {children}
-        </Link>
+        </Button>
       );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;

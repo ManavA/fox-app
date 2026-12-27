@@ -332,7 +332,7 @@ const withLinkLabel = (
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
 
-/** Each time computer control is turned on or off, which changes the tools an agent is offered. */
+/** Each time computer control is switched, for everyone or for one kind of agent. */
 const computerControlSwitched = (settings: ServerSettings.ServerSettingsService["Service"]) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -341,7 +341,7 @@ const computerControlSwitched = (settings: ServerSettings.ServerSettingsService[
       return Stream.concat(Stream.fromIterable(Option.toArray(current)), changes);
     }),
   ).pipe(
-    Stream.map((value) => value.enableComputerControl),
+    Stream.map((value) => `${value.enableComputerControl} ${value.ownComputerControl.join()}`),
     Stream.changes,
     Stream.drop(1),
   );
@@ -362,13 +362,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
-      computerControl: settings.enableComputerControl,
+      computerControl: (thread: McpInvocationContext.McpThreadCaller) =>
+        ComputerControl.isOfferedTo(settings, thread.providerInstanceId),
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
-      computerControl: false,
+      computerControl: () => false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -511,7 +512,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
-      computerControl,
+      computerControl: limited.thread !== undefined && computerControl(limited.thread),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),

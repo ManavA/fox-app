@@ -49,6 +49,13 @@ class ComputerIndicator {
     this.window = undefined;
   }
 
+  nameApp(app: string) {
+    const heading = JSON.stringify(m(msg`Fox is controlling ${{ app: app.slice(0, 60) }}`));
+    void this.window?.webContents
+      .executeJavaScript(`document.getElementById("heading").textContent = ${heading}; undefined`)
+      .catch(() => undefined);
+  }
+
   async show(threadTitle: string, onStop: () => void) {
     this.hide();
     // On Wayland, Electron reports success for shortcuts that never fire.
@@ -89,7 +96,7 @@ class ComputerIndicator {
     const html = renderHtml(indicatorTemplate, {
       locale: escapeHtml(getLocale()),
       title: INDICATOR_WINDOW_TITLE,
-      heading: escapeHtml(m(msg("An agent is controlling this computer"))),
+      heading: escapeHtml(m(msg("Fox is controlling this computer"))),
       thread: escapeHtml(threadTitle),
       details: escapeHtml(
         this.hasShortcut
@@ -191,6 +198,7 @@ export const layer = Layer.effect(
     return yield* DesktopComputerHost.makeWith({
       approval: yield* ComputerApproval.make(confirm),
       show: (title, onStop) => attempt(() => indicator.show(title, onStop)),
+      nameApp: (app) => indicator.nameApp(app),
       hide: () => indicator.hide(),
       helpWithPermission: (input) => {
         if (environment.platform === "darwin") return helpOnMac(input);

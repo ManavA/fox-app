@@ -7,6 +7,8 @@ import {
   type ComputerPermissionHelp,
   type ComputerPermissionId,
 } from "@t3tools/contracts/computerControl";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -20,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettingsService from "../serverSettings.ts";
 import * as ComputerHelper from "./ComputerHelper.ts";
 import * as DesktopComputerChannel from "./DesktopComputerChannel.ts";
 
@@ -32,9 +34,28 @@ const APPROVAL_WAIT = "5 seconds";
 export interface ComputerCaller {
   readonly threadId: ThreadId;
   readonly title: string;
+  readonly instanceId: ProviderInstanceId;
   /** Written by the user: a wake or another agent's message must not undo Stop. */
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
 }
+
+/** Whether Fox offers its computer control to this agent, which may use its own instead. */
+export const isOfferedTo = (
+  settings: Pick<
+    ServerSettings,
+    "enableComputerControl" | "ownComputerControl" | "providerInstances"
+  >,
+  instanceId: ProviderInstanceId,
+) =>
+  settings.enableComputerControl &&
+  !settings.ownComputerControl.includes(
+    settings.providerInstances[instanceId]?.driver ?? ProviderDriverKind.make(instanceId),
+  );
+
+const Target = Schema.Struct({ app: Schema.String });
+const decodeTarget = Schema.decodeUnknownOption(
+  Schema.Struct({ window: Schema.optionalKey(Target), front: Schema.optionalKey(Target) }),
+);
 
 const refuse = (code: string, message: string) => new ComputerControlError({ code, message });
 
@@ -81,13 +102,19 @@ export class ComputerControl extends Context.Service<
 export const make = Effect.gen(function* () {
   const helper = yield* ComputerHelper.ComputerHelper;
   const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const settings = yield* ServerSettingsService.ServerSettingsService;
   const platform = yield* HostProcess.Platform;
   const scope = yield* Effect.scope;
   const turn = yield* Semaphore.make(1);
 
   let holder:
-    | { readonly caller: ComputerCaller; calls: number; calledAt: number; ended: boolean }
+    | {
+        readonly caller: ComputerCaller;
+        calls: number;
+        calledAt: number;
+        ended: boolean;
+        app?: string;
+      }
     | undefined;
   let stoppedAt: number | undefined;
   let stops = 0;
@@ -203,6 +230,16 @@ export const make = Effect.gen(function* () {
         `Computer control is off. The user can turn it on in the Fox desktop app. ${SETUP}`,
       );
     }
+    const offered = yield* settings.getSettings.pipe(
+      Effect.map((value) => isOfferedTo(value, caller.instanceId)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!offered) {
+      return yield* refuse(
+        "own_control",
+        "The user chose your program's own computer control instead of Fox's in Settings. Use that one.",
+      );
+    }
     if (!desktop.available) {
       return yield* refuse(
         "no_desktop_app",
@@ -251,7 +288,11 @@ export const make = Effect.gen(function* () {
       controller:
         holder === undefined
           ? null
-          : { threadId: holder.caller.threadId, title: holder.caller.title },
+          : {
+              threadId: holder.caller.threadId,
+              title: holder.caller.title,
+              ...(holder.app === undefined ? {} : { app: holder.app }),
+            },
     } satisfies ComputerControlStatus;
   });
 
@@ -311,6 +352,13 @@ export const make = Effect.gen(function* () {
       return yield* Effect.suspend(() =>
         stops === before ? helper.call(method, params) : Effect.fail(stopped),
       ).pipe(
+        Effect.tap((result) => {
+          const target = Option.getOrUndefined(decodeTarget(result));
+          const app = (target?.window ?? target?.front)?.app;
+          if (app === undefined || holder !== session || session.app === app) return Effect.void;
+          session.app = app;
+          return desktop.send({ type: "nameApp", app });
+        }),
         Effect.mapError((error) =>
           error.missing === undefined
             ? error
