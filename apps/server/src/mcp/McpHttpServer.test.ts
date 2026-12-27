@@ -6,6 +6,7 @@ import { EnvironmentId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/
 import { DeviceId } from "@t3tools/contracts/device";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PreviewTabId } from "@t3tools/contracts/preview";
+import { PREVIEW_AUTOMATION_SERVER_OPERATIONS } from "@t3tools/contracts/previewAutomation";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -229,7 +230,11 @@ const serveSnapshots = (clientId: string, result: unknown) =>
     const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
     const connected = yield* Deferred.make<void>();
     const inputs: Array<unknown> = [];
-    const events = yield* broker.connect({ clientId, environmentId });
+    const events = yield* broker.connect({
+      clientId,
+      environmentId,
+      supportedOperations: [...PREVIEW_AUTOMATION_SERVER_OPERATIONS],
+    });
     yield* Stream.runForEach(events, (event) => {
       if (event.type === "connected") return Deferred.succeed(connected, undefined);
       inputs.push(event.request.input);
@@ -553,6 +558,28 @@ it.effect("checks each preview_act action against that action's own input", () =
 
       yield* callTool("preview_act", { action: "type", selector: "#name", text: "Ada" });
       expect(inputs.at(-2)).toEqual({ selector: "#name", text: "Ada" });
+
+      const seen = inputs.length;
+      const badStep = yield* callTool("preview_act", {
+        steps: [{ action: "click", locator: "text=Send" }, { action: "press" }],
+      });
+      expect(badStep.isError).toBe(true);
+      expect(JSON.stringify(badStep)).toContain("Step 2");
+      expect((yield* callTool("preview_act", {})).isError).toBe(true);
+      expect(inputs).toHaveLength(seen);
+
+      yield* callTool("preview_act", {
+        steps: [
+          { action: "click", locator: "text=Send", key: "Enter" },
+          { action: "press", key: "Enter" },
+        ],
+      });
+      expect(inputs[seen]).toEqual({
+        steps: [
+          { action: "click", input: { locator: "text=Send" } },
+          { action: "press", input: { key: "Enter" } },
+        ],
+      });
     }),
   ).pipe(Effect.provide(layerTest)),
 );

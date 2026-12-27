@@ -22,7 +22,7 @@ import type {
 } from "@t3tools/contracts/previewAutomation";
 import * as Function from "effect/Function";
 import * as Schema from "effect/Schema";
-import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
+import type { CDPSession, ConsoleMessage, Frame, Locator, Page, Request } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import { BrowserControlInterrupted } from "./SessionControl.ts";
@@ -120,7 +120,27 @@ const withActionabilityReason = (message: string, cause: Error) => {
 const DEFAULT_TIMEOUT_MS = 15_000;
 const TARGET_COUNT_MS = 250;
 
-const pageRefs = new WeakMap<Page, { generation: string; refs: Map<string, string> }>();
+/** An element an agent was told about. */
+interface KnownElement {
+  readonly native: string;
+  readonly role: string;
+  readonly name: string;
+  /** No other element in that tree had its role and name. */
+  readonly alone: boolean;
+  /** Inside a child frame. */
+  readonly framed: boolean;
+}
+
+interface PageRefs {
+  generation: string;
+  /** Refs in child frames expire on their own, so a late advert leaves the page's own refs alone. */
+  frameGeneration: string;
+  refs: Map<string, KnownElement>;
+  /** The tree the agent last read, one entry per line, to tell it what changed since. */
+  seen: ReadonlyArray<TreeEntry> | undefined;
+}
+
+const pageRefs = new WeakMap<Page, PageRefs>();
 // A compact runtime namespace prevents old refs from aliasing after a server restart.
 const refNamespace = NodeCrypto.randomUUID().slice(0, 8);
 let snapshotSequence = 0;
@@ -131,17 +151,28 @@ export const invalidateRefs = (page: Page) => {
   const state = pageRefs.get(page);
   if (state) {
     state.generation = nextRefGeneration();
+    state.frameGeneration = state.generation;
     state.refs.clear();
   }
+};
+
+const invalidateFrameRefs = (page: Page) => {
+  const state = pageRefs.get(page);
+  if (!state) return;
+  state.frameGeneration = nextRefGeneration();
+  for (const [ref, { framed }] of state.refs) if (framed) state.refs.delete(ref);
 };
 
 const refsFor = (page: Page) => {
   let state = pageRefs.get(page);
   if (!state) {
-    state = { generation: nextRefGeneration(), refs: new Map<string, string>() };
+    const generation = nextRefGeneration();
+    state = { generation, frameGeneration: generation, refs: new Map(), seen: undefined };
     pageRefs.set(page, state);
-    page.on("framenavigated", () => invalidateRefs(page));
-    page.on("framedetached", () => invalidateRefs(page));
+    const invalidate = (frame: Frame) =>
+      frame === page.mainFrame() ? invalidateRefs(page) : invalidateFrameRefs(page);
+    page.on("framenavigated", invalidate);
+    page.on("framedetached", invalidate);
   }
   return state;
 };
@@ -158,7 +189,7 @@ const targetLocator = (
   );
   if (/(?:^|>>)\s*\*?aria-ref\s*=/.test(engines)) {
     const ref = /^\s*aria-ref\s*=\s*(\S+)\s*$/.exec(selector)?.[1];
-    const nativeRef = ref === undefined ? undefined : pageRefs.get(page)?.refs.get(ref);
+    const nativeRef = ref === undefined ? undefined : pageRefs.get(page)?.refs.get(ref)?.native;
     if (nativeRef === undefined) {
       throw new ServerBrowserOperationError({
         tag: "PreviewAutomationInvalidSelectorError",
@@ -824,6 +855,137 @@ const renderingOf = async (input: SnapshotInput) => {
   };
 };
 
+interface TreeReading<A> {
+  readonly tree: string;
+  readonly mask: (text: string) => string;
+  readonly beside: A;
+}
+
+/** Reads the page's tree with password values hidden, and runs `beside` within the same check. */
+const readTree = async <A>(
+  page: Page,
+  cdp: CDPSession,
+  deadline: number,
+  options: {
+    readonly boxes: boolean;
+    readonly track: <B>(stage: SnapshotStage, operation: () => Promise<B>) => Promise<B>;
+    readonly beside: () => Promise<A>;
+  },
+): Promise<TreeReading<A>> => {
+  const { track } = options;
+  const { readers, read } = await track("frames", () => openReaders(page, cdp));
+  const before = await track("frames", () => read());
+  // Bracket the tree with value reads to detect changes; await tree completion before retrying failed captures.
+  const beside = options.beside();
+  void beside.catch(Function.constVoid);
+  // Leaves time for the second read; a frame that never loads holds the tree until then.
+  const tree = await track("accessibility tree", () =>
+    page.ariaSnapshot({
+      mode: "ai",
+      boxes: options.boxes,
+      timeout: Math.max(1, deadline - Date.now() - 2_000),
+    }),
+  );
+  const [after, viewportTree] = await Promise.all([
+    track("frames", () => read(before)),
+    options.boxes ? track("frames", () => withViewportBoxes(page, tree)) : tree,
+  ]);
+  // A value that changed meanwhile may be in the tree under neither reading.
+  if (after.some((values, i) => values && JSON.stringify(values) !== JSON.stringify(before[i])))
+    throw pageChanged();
+  const dotted = dottedPattern(after.flatMap((values) => values ?? []));
+  // Unread frames can expose values only if their content appears in the tree.
+  const unread = readers.flatMap((reader, i) => (after[i] ? [] : reader.frames));
+  const filled = /^\s*- iframe (?:\[active\] )?\[ref=(\S+?)\].*:$/gm;
+  for (const [, ref] of unread.length ? tree.matchAll(filled) : []) {
+    const iframe = await track("frames", () =>
+      page.locator(`aria-ref=${ref}`).elementHandle({ timeout: 2_000 }),
+    );
+    if (!iframe) throw pageChanged();
+    const frame = await track("frames", () => iframe.contentFrame());
+    void iframe.dispose().catch(Function.constVoid);
+    if (frame && unread.includes(frame)) throw frameUnanswered();
+  }
+  // Redacted before the cut, so a payload crossing it can't leave its start showing, and before
+  // masking, which could hide the `data:` scheme behind a password value's dots.
+  const redacted = withoutTreeDataPayloads(viewportTree);
+  return {
+    tree: dotted ? maskTree(redacted, dotted) : redacted,
+    mask: (text) => (dotted ? text.replace(dotted, MASKED_VALUE) : text),
+    beside: await beside,
+  };
+};
+
+interface TreeEntry {
+  readonly line: string;
+  readonly role: string;
+  readonly name: string;
+  readonly native: string | undefined;
+  readonly framed: boolean;
+  /** What the line says, without what moves on every read. */
+  readonly says: string;
+}
+
+const NATIVE_REF = /\[ref=((?:f\d+)?e\d+)\]/;
+/** Lines that only group others. */
+const GROUPING =
+  /^- '?(?:generic|list|listitem|group|paragraph|table|rowgroup|row|cell|text|none)'?:?$/;
+
+const entriesOf = (tree: string): ReadonlyArray<TreeEntry> => {
+  // Playwright prefixes refs per document, the page's own included, so only nesting tells a frame.
+  let frameIndent = Infinity;
+  return tree.split("\n").map((line) => {
+    const indent = line.search(/\S/);
+    if (indent <= frameIndent) frameIndent = Infinity;
+    const framed = indent > frameIndent;
+    if (!framed && /^\s*- iframe[ :]/.test(line)) frameIndent = indent;
+    const node = TREE_LINE.exec(line);
+    const [, role = "", name = "", attributes = "", rest = ""] = node ?? [];
+    const lasting = attributes.replaceAll(/ \[(?:ref|box|cursor)=[^\]]*\]| \[active\]/g, "");
+    return {
+      line,
+      role: role.replace(/^\s*- '?/, ""),
+      name: /^ "/.test(name) ? unquoted(name.trim()) : "",
+      native: NATIVE_REF.exec(attributes)?.[1],
+      framed,
+      says: node ? `${role.trimStart()}${name}${lasting}${rest}` : line.trim(),
+    };
+  });
+};
+
+const unquoted = (name: string) => {
+  try {
+    return String(JSON.parse(name));
+  } catch {
+    return "";
+  }
+};
+
+const refId = (state: PageRefs, native: string, framed: boolean) =>
+  `t3-${framed ? state.frameGeneration : state.generation}-${native}`;
+
+/** Puts the refs an agent can use into `text`, and forgets every element that is not in the tree. */
+const issueRefs = (
+  state: PageRefs,
+  text: string,
+  entries: ReadonlyArray<TreeEntry>,
+  frames: boolean,
+) => {
+  const same = Map.groupBy(entries, (entry) => `${entry.role} ${entry.name}`);
+  state.refs.clear();
+  const framedRefs = new Set<string>();
+  for (const { native, role, name, framed } of entries) {
+    if (native === undefined) continue;
+    if (framed) framedRefs.add(native);
+    if (framed && !frames) continue;
+    const alone = same.get(`${role} ${name}`)?.length === 1;
+    state.refs.set(refId(state, native, framed), { native, role, name, alone, framed });
+  }
+  return text.replaceAll(new RegExp(NATIVE_REF, "g"), (_match, native: string) => {
+    return `[ref=${refId(state, native, framedRefs.has(native))}]`;
+  });
+};
+
 const capture = async (
   input: SnapshotInput,
   deadline: number,
@@ -852,77 +1014,50 @@ const capture = async (
   const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / (viewport.width * renderScale));
   const state = refsFor(input.page);
   invalidateRefs(input.page);
-  const generation = state.generation;
-  const { readers, read } = await track("frames", () => openReaders(input.page, input.cdp));
-  const before = await track("frames", () => read());
-  // Bracket the tree with value reads to detect changes; await tree completion before retrying failed captures.
-  const pageAndScreenshot = Promise.all([
-    track(
-      "page state",
-      () =>
-        input.page.evaluate(SNAPSHOT_SCRIPT) as Promise<
-          Pick<PreviewAutomationSnapshot, "url" | "title" | "loading" | "visibleText">
-        >,
-    ),
-    // A cheap real frame still sizes the screenshot; computing it from metrics drifted from the PNG.
-    track("screenshot", () =>
-      metadataOnly
-        ? captureViewport(input.cdp, { format: "jpeg", quality: 10 }).then((data) => ({
-            data,
-            full: undefined,
-          }))
-        : captureViewport(input.cdp, { format: "png" }).then(async (full) =>
-            scale < 1
-              ? {
-                  data: await shrinkPng(input.cdp, full, scale),
-                  full: input.fullScreenshot ? full : undefined,
-                }
-              : { data: full, full: undefined },
-          ),
-    ),
-  ]);
-  void pageAndScreenshot.catch(Function.constVoid);
-  // Leaves time for the second read; a frame that never loads holds the tree until then.
-  const tree = await track("accessibility tree", () =>
-    input.page.ariaSnapshot({
-      mode: "ai",
-      boxes: true,
-      timeout: Math.max(1, deadline - Date.now() - 2_000),
-    }),
-  );
-  const [after, viewportTree] = await Promise.all([
-    track("frames", () => read(before)),
-    track("frames", () => withViewportBoxes(input.page, tree)),
-  ]);
-  // A value that changed meanwhile may be in the tree under neither reading.
-  if (after.some((values, i) => values && JSON.stringify(values) !== JSON.stringify(before[i])))
-    throw pageChanged();
-  const dotted = dottedPattern(after.flatMap((values) => values ?? []));
-  // Unread frames can expose values only if their content appears in the tree.
-  const unread = readers.flatMap((reader, i) => (after[i] ? [] : reader.frames));
-  const filled = /^\s*- iframe (?:\[active\] )?\[ref=(\S+?)\].*:$/gm;
-  for (const [, ref] of unread.length ? tree.matchAll(filled) : []) {
-    const iframe = await track("frames", () =>
-      input.page.locator(`aria-ref=${ref}`).elementHandle({ timeout: 2_000 }),
-    );
-    if (!iframe) throw pageChanged();
-    const frame = await track("frames", () => iframe.contentFrame());
-    void iframe.dispose().catch(Function.constVoid);
-    if (frame && unread.includes(frame)) throw frameUnanswered();
-  }
-  const [page, { full, data }] = await pageAndScreenshot;
+  const { generation, frameGeneration } = state;
+  const {
+    tree,
+    mask,
+    beside: [page, { full, data }],
+  } = await readTree(input.page, input.cdp, deadline, {
+    boxes: true,
+    track,
+    beside: () =>
+      Promise.all([
+        track(
+          "page state",
+          () =>
+            input.page.evaluate(SNAPSHOT_SCRIPT) as Promise<
+              Pick<PreviewAutomationSnapshot, "url" | "title" | "loading" | "visibleText">
+            >,
+        ),
+        // A cheap real frame still sizes the screenshot; computing it from metrics drifted from the PNG.
+        track("screenshot", () =>
+          metadataOnly
+            ? captureViewport(input.cdp, { format: "jpeg", quality: 10 }).then((data) => ({
+                data,
+                full: undefined,
+              }))
+            : captureViewport(input.cdp, { format: "png" }).then(async (full) =>
+                scale < 1
+                  ? {
+                      data: await shrinkPng(input.cdp, full, scale),
+                      full: input.fullScreenshot ? full : undefined,
+                    }
+                  : { data: full, full: undefined },
+              ),
+        ),
+      ]),
+  });
   if (state.generation !== generation) throw pageChanged();
-  const mask = (text: string) => (dotted ? text.replace(dotted, MASKED_VALUE) : text);
-  // Redacted before the cut, so a payload crossing it can't leave its start showing, and before
-  // masking, which could hide the `data:` scheme behind a password value's dots.
-  const redacted = withoutTreeDataPayloads(viewportTree);
-  const accessibilityTree = (dotted ? maskTree(redacted, dotted) : redacted)
-    .slice(0, MAX_VISIBLE_TEXT_LENGTH)
-    .replace(/\[ref=((?:f\d+)?e\d+)\]/g, (_match, nativeRef: string) => {
-      const ref = `t3-${generation}-${nativeRef}`;
-      state.refs.set(ref, nativeRef);
-      return `[ref=${ref}]`;
-    });
+  state.seen = entriesOf(tree);
+  // A frame that moved on meanwhile keeps its lines, but nothing in it can be acted on.
+  const accessibilityTree = issueRefs(
+    state,
+    tree.slice(0, MAX_VISIBLE_TEXT_LENGTH),
+    state.seen,
+    state.frameGeneration === frameGeneration,
+  );
   return {
     ...page,
     url: withoutDataPayload(page.url),
@@ -974,6 +1109,243 @@ export const snapshot = (input: SnapshotInput) =>
 
 export const snapshotMetadata = (input: SnapshotInput) =>
   runSnapshot(input, true) as Promise<PreviewAutomationSnapshotMetadata>;
+
+const CHANGES_TIMEOUT_MS = 5_000;
+const MAX_CHANGED_CHARACTERS = 4_000;
+const MAX_GONE_LINES = 5;
+
+const untracked = <A>(_stage: SnapshotStage, operation: () => Promise<A>) => operation();
+
+const readEntries = async (page: Page, cdp: CDPSession, timeoutMs: number) => {
+  const deadline = Date.now() + timeoutMs;
+  const state = refsFor(page);
+  const attempt = async () => {
+    const { generation, frameGeneration } = state;
+    const { tree } = await readTree(page, cdp, deadline, {
+      boxes: false,
+      track: untracked,
+      beside: async () => undefined,
+    });
+    if (state.generation !== generation) throw pageChanged();
+    const entries = entriesOf(tree);
+    issueRefs(state, "", entries, state.frameGeneration === frameGeneration);
+    state.seen = entries;
+    return entries;
+  };
+  return attempt().catch((cause: unknown) => {
+    if (Date.now() >= deadline) throw cause;
+    return attempt();
+  });
+};
+
+/** What the agent knew of the page before it acts: its elements, and its last reading of the tree. */
+export const rememberPage = async (page: Page, cdp: CDPSession) => {
+  const state = refsFor(page);
+  const known = new Map(state.refs);
+  return { known, seen: state.seen ?? (await readEntries(page, cdp, CHANGES_TIMEOUT_MS)) };
+};
+export type PageMemory = Awaited<ReturnType<typeof rememberPage>>;
+
+/** The parts of the page that are new or different since `memory`. Refs that still hold stay valid. */
+export const changesSince = async (
+  page: Page,
+  cdp: CDPSession,
+  memory: PageMemory,
+  newDocument: boolean,
+) => {
+  const entries = await readEntries(page, cdp, CHANGES_TIMEOUT_MS);
+  const state = refsFor(page);
+  const count = (lines: ReadonlyArray<TreeEntry>) => {
+    const counts = new Map<string, number>();
+    for (const { says } of lines) counts.set(says, (counts.get(says) ?? 0) + 1);
+    return counts;
+  };
+  const extra = (lines: ReadonlyArray<TreeEntry>, other: ReadonlyArray<TreeEntry>) => {
+    const counts = count(other);
+    return lines.filter(({ says }) => {
+      const left = counts.get(says) ?? 0;
+      if (left > 0) counts.set(says, left - 1);
+      return left === 0 && says !== "" && !GROUPING.test(says) && !says.startsWith("- /");
+    });
+  };
+  const changed: Array<string> = [];
+  const added = extra(entries, memory.seen);
+  let room = MAX_CHANGED_CHARACTERS;
+  for (const { native, says, framed } of added) {
+    const ref = native === undefined ? "" : refId(state, native, framed);
+    const line = says.slice(2, 300) + (state.refs.has(ref) ? ` [ref=${ref}]` : "");
+    if (line.length > room) break;
+    room -= line.length;
+    changed.push(line);
+  }
+  const gone = newDocument
+    ? []
+    : extra(memory.seen, entries)
+        .slice(0, MAX_GONE_LINES)
+        .map(({ says }) => says.slice(2, 100));
+  return {
+    changed,
+    ...(gone.length > 0 ? { gone } : {}),
+    ...(added.length > changed.length ? { moreChanges: added.length - changed.length } : {}),
+  };
+};
+
+const ARIA_REF = /^\s*aria-ref\s*=\s*(\S+)\s*$/;
+const FIND_AGAIN_MS = 5_000;
+
+const cannotFindAgain = (message: string) =>
+  new ServerBrowserOperationError({
+    tag: "PreviewAutomationInvalidSelectorError",
+    message: `${message} Take a fresh snapshot and use its locator.`,
+    detail: { staleRef: true },
+  });
+
+/**
+ * The locator for an element the agent saw before earlier steps changed the page. An element that is
+ * gone is looked for once more by its role and name, only when both named exactly one element then
+ * and do now.
+ */
+export const findAgain = async (
+  page: Page,
+  memory: PageMemory,
+  locator: string,
+  timeoutMs: number,
+): Promise<string> => {
+  const ref = ARIA_REF.exec(locator)?.[1];
+  if (ref === undefined) return locator;
+  const current = pageRefs.get(page)?.refs.get(ref);
+  if (current && (await page.locator(`aria-ref=${current.native}`).count()) > 0) return locator;
+  const known = memory.known.get(ref);
+  if (!known) return locator;
+  const called = `${known.role} ${JSON.stringify(known.name)}`;
+  if (known.name === "" || !/^[a-z]+$/.test(known.role) || known.framed)
+    throw cannotFindAgain(
+      `The page changed, and this ${known.role} ${known.framed ? "is in a frame" : "has no name"}, so it cannot be found again.`,
+    );
+  if (!known.alone)
+    throw cannotFindAgain(
+      `The page changed, and it had several of ${called}, so it is not clear which one is meant.`,
+    );
+  const selector = `role=${known.role}[name=${JSON.stringify(known.name)}s]`;
+  const again = page.locator(selector);
+  await again
+    .first()
+    .waitFor({ state: "attached", timeout: Math.min(FIND_AGAIN_MS, timeoutMs) })
+    .catch(() => {
+      throw cannotFindAgain(`The page changed and no longer has ${called}.`);
+    });
+  if ((await again.count()) > 1)
+    throw cannotFindAgain(`The page changed and now has several of ${called}.`);
+  return selector;
+};
+
+const THIN_PAGE_MS = 3_000;
+const SETTLE_MS = 1_500;
+const PROBE_MS = 50;
+
+/**
+ * Playwright's `request.frame()` throws for a request issued before its frame exists, and a throw
+ * from a page listener is uncaught, so such a request is not a main-frame navigation.
+ */
+export const isMainFrameNavigation = (
+  page: Page,
+  request: { isNavigationRequest(): boolean; frame(): unknown },
+) => {
+  try {
+    return request.isNavigationRequest() && request.frame() === page.mainFrame();
+  } catch {
+    return false;
+  }
+};
+
+/** Follows the requests that decide what a page shows, from when it is called. */
+export const watchRequests = (page: Page) => {
+  const pages = new Set<Request>();
+  const data = new Set<Request>();
+  const started = (request: Request) => {
+    if (isMainFrameNavigation(page, request)) pages.add(request);
+    else if (["xhr", "fetch"].includes(request.resourceType())) data.add(request);
+  };
+  const ended = (request: Request) => {
+    pages.delete(request);
+    data.delete(request);
+  };
+  page.on("request", started);
+  page.on("requestfinished", ended);
+  page.on("requestfailed", ended);
+  return {
+    navigating: () => pages.size > 0,
+    busy: () => pages.size + data.size > 0,
+    stop: () => {
+      page.off("request", started);
+      page.off("requestfinished", ended);
+      page.off("requestfailed", ended);
+    },
+  };
+};
+type RequestWatch = ReturnType<typeof watchRequests>;
+
+const PAGE_CONTENT_SCRIPT = `({
+  text: (document.body?.innerText ?? "").trim().length,
+  controls: document.querySelectorAll("a[href], button, input, select, textarea").length,
+  loaded: document.readyState === "complete",
+})`;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Waits until the page can be read, not until its last image and script. A page that shows next to
+ * nothing gets a little longer, because an app may still be drawing it.
+ */
+export const waitUntilReadable = async (page: Page, requests: RequestWatch, timeoutMs: number) => {
+  const deadline = Date.now() + timeoutMs;
+  while (requests.navigating() && Date.now() < deadline) await pause(PROBE_MS / 2);
+  await page.waitForLoadState("domcontentloaded", { timeout: Math.max(1, deadline - Date.now()) });
+  const patience = Math.min(deadline, Date.now() + THIN_PAGE_MS);
+  let before = "";
+  while (Date.now() < patience) {
+    const content = (await answered(
+      page.evaluate(PAGE_CONTENT_SCRIPT),
+      Math.max(1, patience - Date.now()),
+    )) as { text: number; controls: number; loaded: boolean } | undefined;
+    if (content && !(content.text < 200 && content.controls < 3)) return;
+    const now = JSON.stringify(content);
+    if (content?.loaded && !requests.busy() && now === before) return;
+    before = now;
+    await pause(PROBE_MS);
+  }
+};
+
+const QUIET_SCRIPT = `new Promise((resolve) => {
+  let timer;
+  const observer = new MutationObserver(() => wait());
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { observer.disconnect(); resolve(true); }, 80);
+  };
+  observer.observe(document, {
+    subtree: true, childList: true, characterData: true,
+    attributeFilter: ["class", "hidden", "open", "disabled", "aria-expanded", "aria-hidden"],
+  });
+  wait();
+})`;
+
+/** Lets an action's effect arrive. Returns false when the page was still busy at the limit. */
+export const settleAfterAction = async (page: Page, requests: RequestWatch, timeoutMs: number) => {
+  const deadline = Date.now() + timeoutMs;
+  const patience = Math.min(deadline, Date.now() + SETTLE_MS);
+  const limit = () => (requests.navigating() ? deadline : patience);
+  while (Date.now() < limit()) {
+    if (requests.busy()) {
+      await pause(PROBE_MS / 2);
+      continue;
+    }
+    const quiet = await answered(page.evaluate(QUIET_SCRIPT), Math.max(1, limit() - Date.now()));
+    if (quiet && !requests.busy()) return true;
+    if (!quiet) await pause(PROBE_MS);
+  }
+  return false;
+};
 
 /** Ends the wait when a dialog opens; `work` itself stays blocked until the dialog is answered. */
 export const orDialog = async <A, B>(

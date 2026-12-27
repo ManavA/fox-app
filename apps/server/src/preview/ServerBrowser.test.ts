@@ -10,6 +10,7 @@ import { it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PreviewTabId } from "@t3tools/contracts/preview";
 import type {
+  PreviewAutomationActResult,
   PreviewAutomationResizeResult,
   PreviewAutomationSnapshot,
   PreviewAutomationSnapshotMetadata,
@@ -30,7 +31,13 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Route,
+} from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -4470,4 +4477,187 @@ it.live(
         expect(JSON.stringify(failure)).toMatch(/recorder|encoder/i);
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+/** An agent's tab on a real Chromium page. Routes answer for http://steps.test. */
+const realAgentPage = (pages: Record<string, string | ((route: Route) => unknown)>) =>
+  Effect.gen(function* () {
+    const chromiumBrowser = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (launched) => Effect.promise(() => launched.close()),
+    );
+    const context = yield* Effect.promise(() => chromiumBrowser.newContext());
+    realContextOverride = context;
+    const { broker, tabId } = yield* ready;
+    const page = context.pages()[0]!;
+    yield* Effect.promise(() =>
+      context.route("http://steps.test/**", (route) => {
+        const body = pages[new URL(route.request().url()).pathname];
+        return typeof body === "string"
+          ? route.fulfill({ contentType: "text/html", body: `<!doctype html>${body}` })
+          : body?.(route);
+      }),
+    );
+    const invoke = <A>(
+      operation: "navigate" | "snapshot" | "act" | "click",
+      input: object,
+      timeoutMs?: number,
+    ) =>
+      broker.invoke<A>({
+        scope,
+        tabId,
+        operation,
+        input,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      });
+    const go = (path: string) =>
+      invoke<PreviewAutomationStatus>("navigate", { url: `http://steps.test${path}` });
+    const look = invoke<PreviewAutomationSnapshotMetadata>("snapshot", {
+      pixelsRequired: false,
+    }).pipe(Effect.map((snapshot) => String(snapshot.accessibilityTree)));
+    const refOf = (tree: string, text: string) =>
+      `aria-ref=${/\[ref=([^\]]+)\]/.exec(tree.split("\n").find((line) => line.includes(text))!)![1]}`;
+    const act = (
+      ...steps: ReadonlyArray<{ readonly action: "click" | "type"; readonly input: object }>
+    ) => invoke<PreviewAutomationActResult>("act", { steps });
+    return { page, invoke, go, look, refOf, act };
+  });
+
+it.live("steps run in one call and report only what changed, and known refs stay valid", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, invoke, go, look, refOf, act } = yield* realAgentPage({
+        "/": `<h1>Order</h1><p>Unchanged text</p><label>Name <input></label><p>To remove</p>
+          <button onclick="out.textContent = 'Saved ' + document.querySelector('input').value;
+            document.querySelectorAll('p')[1].remove()">Save</button><p id="out"></p>`,
+      });
+      yield* go("/");
+      const tree = yield* look;
+      const name = refOf(tree, 'textbox "Name"');
+      const result = yield* act(
+        { action: "type", input: { locator: name, text: "Ada" } },
+        { action: "click", input: { locator: refOf(tree, 'button "Save"') } },
+      );
+      expect(result).toMatchObject({ done: 2, of: 2, url: "http://steps.test/" });
+      expect(result.changed?.join("\n")).toContain("Saved Ada");
+      expect(result.changed?.join("\n")).toContain('textbox "Name"');
+      expect(result.changed?.join("\n")).not.toContain("Unchanged text");
+      expect(result.changed?.join("\n")).not.toContain("Order");
+      expect(result.gone?.join("\n")).toContain("To remove");
+      yield* invoke("click", { locator: name, clickCount: 3 });
+      expect(yield* Effect.promise(() => page.evaluate("document.activeElement.value"))).toBe(
+        "Ada",
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a step finds its element again after the page changes, or stops with the reason", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { go, look, refOf, act } = yield* realAgentPage({
+        "/one": `<a href="/two">Next</a><button>Edit</button><button>Edit</button><button>Only here</button>`,
+        "/two": `<a href="/three">Next</a><button>Edit</button>`,
+        "/three": `<h1>Third page</h1><button>Edit</button>`,
+      });
+      yield* go("/one");
+      const tree = yield* look;
+      const next = { action: "click" as const, input: { locator: refOf(tree, 'link "Next"') } };
+      const click = (text: string) => ({
+        action: "click" as const,
+        input: { locator: refOf(tree, text) },
+      });
+      const twice = yield* act(next, next, click('button "Edit"'), next);
+      expect(twice).toMatchObject({
+        done: 2,
+        of: 4,
+        failed: { step: 3, action: "click", message: expect.stringContaining("several of button") },
+        url: "http://steps.test/three",
+      });
+      expect(twice.changed?.join("\n")).toContain("Third page");
+
+      yield* go("/one");
+      const again = yield* look;
+      const gone = yield* act(
+        { action: "click", input: { locator: refOf(again, 'link "Next"') } },
+        { action: "click", input: { locator: refOf(again, 'button "Only here"') } },
+      );
+      expect(gone.failed).toMatchObject({
+        step: 2,
+        message: expect.stringContaining('no longer has button "Only here"'),
+      });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("steps stop at a dialog, name it, and keep the ones that are left undone", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, go, act } = yield* realAgentPage({
+        "/": `<button onclick="confirm('Sure?')">Ask</button><button onclick="document.title = 'pressed'">After</button>`,
+      });
+      yield* go("/");
+      const result = yield* act(
+        { action: "click", input: { locator: "text=Ask" } },
+        { action: "click", input: { locator: "text=After" } },
+      );
+      expect(result).toMatchObject({
+        done: 1,
+        failed: { step: 2, message: expect.stringContaining("preview_dialog") },
+        dialog: { type: "confirm", message: "Sure?" },
+      });
+      expect(page.isClosed()).toBe(false);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("navigate returns a readable page at once, and waits a little for one still drawn", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const text = "A paragraph to read. ".repeat(20);
+      const { invoke, go, look } = yield* realAgentPage({
+        "/advert": `<img src="/never"><p>${text}</p>`,
+        "/never": () => new Promise(() => {}),
+        "/app": `<div id="root">Loading</div><script>
+          onload = () => setTimeout(async () => {
+            root.textContent = await (await fetch("/data")).text();
+          });</script>`,
+        "/data": `Drawn. ${text}`,
+      });
+      // Waiting for the image would take this whole minute.
+      const status = yield* invoke<PreviewAutomationStatus>(
+        "navigate",
+        { url: "http://steps.test/advert", timeoutMs: 60_000 },
+        60_000,
+      );
+      expect(status.loading, "the image never arrives").toBe(true);
+      yield* go("/app");
+      expect(yield* look).toContain("Drawn.");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a frame that loads late leaves the refs of the page around it valid", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, invoke, go, look, refOf } = yield* realAgentPage({
+        "/": `<button onclick="this.textContent = 'Pressed'">Press</button><iframe srcdoc="<button>Inside</button>"></iframe>`,
+        "/advert": "<p>Advert</p>",
+      });
+      yield* go("/");
+      const tree = yield* look;
+      yield* Effect.promise(async () => {
+        const moved = page.waitForEvent("framenavigated");
+        await page.evaluate(`document.querySelector("iframe").removeAttribute("srcdoc");
+          document.querySelector("iframe").src = "/advert"`);
+        await moved;
+      });
+      yield* invoke("click", { locator: refOf(tree, 'button "Press"') });
+      expect(yield* Effect.promise(() => page.locator("button").textContent())).toBe("Pressed");
+      const stale = yield* invoke<void>("click", { locator: refOf(tree, 'button "Inside"') }).pipe(
+        Effect.flip,
+      );
+      expect(stale.message).toContain("stale");
+    }),
+  ).pipe(Effect.provide(layer)),
 );
