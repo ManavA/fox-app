@@ -282,6 +282,7 @@ import {
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
 import {
+  CONTEXT_VARIABLE,
   vendorFailureMessage,
   vendorKeyRejected,
   vendorModelProblem,
@@ -3185,7 +3186,7 @@ export function makeClaudeQueryOptions(input: {
             : {}),
           ...(compiledSelection.maxContextTokens === undefined
             ? {}
-            : { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(compiledSelection.maxContextTokens) }),
+            : { [CONTEXT_VARIABLE]: String(compiledSelection.maxContextTokens) }),
         };
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
@@ -7476,13 +7477,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           directories: runtimePolicy.workspace?.extraRoots ?? [],
         }),
         label: "Claude",
-        env:
-          selection.pinnedAlias === undefined
+        env: {
+          ...(selection.pinnedAlias === undefined
             ? {}
             : {
                 [`ANTHROPIC_DEFAULT_${selection.pinnedAlias.toUpperCase()}_MODEL`]:
                   selection.pinnedAlias,
-              },
+              }),
+          ...(selection.maxContextTokens === undefined
+            ? {}
+            : { [CONTEXT_VARIABLE]: String(selection.maxContextTokens) }),
+        },
         // The entrypoint of whatever started Fox would mark this session as a non-interactive one.
         unsetEnv: [...CLAUDE_HOST_SESSION_VARIABLES, "CLAUDE_CODE_ENTRYPOINT"],
       };

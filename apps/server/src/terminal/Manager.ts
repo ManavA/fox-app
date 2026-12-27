@@ -88,6 +88,11 @@ import {
   resolveCodexHomeLayout,
   withCodexSqliteHome,
 } from "../provider/Drivers/CodexHomeLayout.ts";
+import {
+  claudeRoutingNames,
+  CONTEXT_VARIABLE,
+  vendorClaudeEnvironment,
+} from "../provider/claudeVendor.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2227,6 +2232,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   }
 
   let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  const unset = (instance.environment ?? []).flatMap((variable) =>
+    typeof variable.value === "string" ? [] : [variable.name],
+  );
   let vendorCli = instance.driver === "antigravity";
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
@@ -2256,6 +2264,17 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     vendorCli = true;
     const config = decodeClaudeSettings(instance.config ?? {});
     if (Option.isSome(config)) {
+      const { vendor } = config.value;
+      if (vendor !== undefined) {
+        const contextWindow = input.env?.[CONTEXT_VARIABLE];
+        resolved = {
+          ...vendorClaudeEnvironment({ ...config.value, vendor }, resolved),
+          ...(contextWindow === undefined ? {} : { [CONTEXT_VARIABLE]: contextWindow }),
+        };
+        for (const name of claudeRoutingNames(yield* HostProcess.Environment)) {
+          if (resolved[name] === undefined) unset.push(name);
+        }
+      }
       resolved = yield* makeClaudeEnvironment(config.value, resolved).pipe(
         Effect.provideService(Path.Path, input.path),
       );
@@ -2280,9 +2299,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     env: Object.fromEntries(
       Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    unset: (instance.environment ?? []).flatMap((variable) =>
-      typeof variable.value === "string" ? [] : [variable.name],
-    ),
+    unset,
   } satisfies ProviderInstanceTerminalEnvironment;
 });
 

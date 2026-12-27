@@ -1343,6 +1343,29 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("gives a terminal the real window of a vendor's model", () =>
+    Effect.gen(function* () {
+      const nativeId = "0d7c3f0e-6f0a-4c59-9d7e-1c1f7b0a5e11";
+      const coder = { slug: "maker/coder", name: "Coder", contextWindowTokens: 131_072 };
+      const h = yield* makeClaudeHarness({
+        environment: yield* savedClaudeHome(nativeId),
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, vendor: "openrouter", vendorModels: [coder] },
+        modelCatalog: Effect.succeed(vendorModelCatalog("openrouter", [coder])),
+      });
+      const { env } = yield* h.adapter.terminalCommand!({
+        threadId: h.threadId,
+        providerThread: {
+          ...h.providerThread,
+          nativeConversationHeadRef: null,
+          nativeThreadRef: { ...h.providerThread.nativeThreadRef!, nativeId },
+        },
+        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: coder.slug },
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      assert.equal(env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "131072");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("sends a vendor no model the person never picked", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({

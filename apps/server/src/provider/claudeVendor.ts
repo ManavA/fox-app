@@ -13,6 +13,8 @@ import type { ClaudeCatalogModel, ClaudeModelCatalog } from "./ClaudeModelCatalo
 type VendorSettings = Pick<ClaudeSettings, "vendor" | "vendorModels">;
 
 const KEY_VARIABLE = "ANTHROPIC_AUTH_TOKEN";
+/** Set per chat, from its model. */
+export const CONTEXT_VARIABLE = "CLAUDE_CODE_MAX_CONTEXT_TOKENS";
 // Everything that names another endpoint, account or model.
 const ROUTING_VARIABLE = new RegExp(
   `^(?:ANTHROPIC_|CLAUDE_CODE_(?:${[
@@ -49,6 +51,10 @@ export function withoutClaudeRouting(environment: NodeJS.ProcessEnv): NodeJS.Pro
     Object.entries(environment).filter(([name]) => !ROUTING_VARIABLE.test(name)),
   );
 }
+
+/** The host's names that {@link withoutClaudeRouting} drops, for a process that inherits the rest. */
+export const claudeRoutingNames = (environment: NodeJS.ProcessEnv): ReadonlyArray<string> =>
+  Object.keys(environment).filter((name) => ROUTING_VARIABLE.test(name));
 
 /** DeepSeek lists no prices; Flash is its cheaper line. */
 function cheapestModel(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorModel>) {
