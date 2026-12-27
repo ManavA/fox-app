@@ -3,6 +3,8 @@ import {
   readInstanceCustomModels,
   withCustomModels,
 } from "@t3tools/client-runtime/custom-model-editor";
+import { useAtomValue } from "@effect/atom-react";
+import { isDshInstance, offersDsh } from "@t3tools/client-runtime/dsh";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   nextProviderEnvironmentWithFieldSecret,
@@ -55,6 +57,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -73,6 +76,7 @@ import {
   settleCustomModelSave,
 } from "./customModelSaves.logic";
 import { InlineCodeText } from "./InlineCodeText";
+import { DshDialog } from "./DshDialog";
 import { ModelVendorDialog } from "./ModelVendorDialog";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import {
@@ -285,6 +289,7 @@ export function ProviderInstanceDetail({
   const email = provider?.auth.email?.trim();
 
   const managedPolicy = useManagedPolicy(environmentId);
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const instanceLocks = managedInstanceLocks(managedPolicy, instance.driver, m);
   const enableDenial = managedProviderEnableDenial(managedPolicy, instance.driver);
   const removalDenial =
@@ -300,6 +305,8 @@ export function ProviderInstanceDetail({
   // Its key, models and endpoint are set together, so Claude's own account rows don't apply.
   const vendor = instanceModelVendor(instance);
   const [changingVendor, setChangingVendor] = useState(false);
+  const isDsh = isDshInstance(instance);
+  const [changingDshKey, setChangingDshKey] = useState(false);
   const readsUsage =
     vendor === undefined &&
     Object.values(PROVIDER_PRESENTATION).some(
@@ -326,6 +333,21 @@ export function ProviderInstanceDetail({
             variant="outline"
             disabled={readOnly}
             onClick={() => setChangingVendor(true)}
+          >
+            {gt({ context: "verb, changes a key or models" })`Change`}
+          </Button>
+        }
+      />
+    ) : isDsh && offersDsh(serverConfig, managedPolicy) ? (
+      <SettingsRow
+        title={gt`${{ provider: "DeepSeek" }} API key`}
+        description={<T>Chats in Fox use this key. Without one, they use the key stored in dsh.</T>}
+        control={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={readOnly}
+            onClick={() => setChangingDshKey(true)}
           >
             {gt({ context: "verb, changes a key or models" })`Change`}
           </Button>
@@ -768,6 +790,15 @@ export function ProviderInstanceDetail({
           provider={provider}
           projects={acpProjects}
           readOnly={readOnly}
+        />
+      ) : null}
+
+      {changingDshKey ? (
+        <DshDialog
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          onClose={() => setChangingDshKey(false)}
         />
       ) : null}
 

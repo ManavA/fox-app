@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
+import { instanceVendor, offersDsh } from "@t3tools/client-runtime/dsh";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { instanceModelVendor, offeredModelVendors } from "@t3tools/client-runtime/model-vendors";
+import { offeredModelVendors } from "@t3tools/client-runtime/model-vendors";
 import {
   acpManualProblems,
   defaultNewProviderName,
@@ -30,6 +31,7 @@ import {
   type ProviderInstanceEnvironmentVariable,
 } from "@t3tools/contracts/providerInstance";
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
+import { DSH_LABEL, DSH_VENDOR } from "@t3tools/shared/dsh";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
@@ -57,6 +59,7 @@ import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
+import { DshDialog } from "./DshDialog";
 import { ModelVendorDialog } from "./ModelVendorDialog";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -71,6 +74,7 @@ import { SettingsRow } from "./settingsLayout";
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+const DSH_TILE = ProviderDriverKind.make(DSH_VENDOR);
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
 const PROVIDER_OPTIONS = [
   ...NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured !== false),
@@ -159,7 +163,7 @@ function ProviderOptionGrid({
         >
           <ProviderInstanceIcon
             driverKind={option.driverKind}
-            vendor={isModelVendorId(option.driverKind) ? option.driverKind : undefined}
+            vendor={option.driverKind}
             displayName={option.label}
             iconClassName="size-4"
           />
@@ -317,12 +321,16 @@ export function AddProviderInstanceDialog({
   const vendorOptions = offeredModelVendors(serverConfig, managedPolicy).map(
     ({ id, label }): ProviderOption => ({ driverKind: ProviderDriverKind.make(id), label }),
   );
-  const tiles: ReadonlyArray<ProviderOption> = [...options, ...vendorOptions];
+  const tiles: ReadonlyArray<ProviderOption> = [
+    ...options,
+    ...vendorOptions,
+    ...(offersDsh(serverConfig, managedPolicy) ? [{ driverKind: DSH_TILE, label: DSH_LABEL }] : []),
+  ];
   const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
   const addedDrivers = new Set<string>(
     deriveProviderInstanceRows(settings, serverProviders).map(
       ({ driver, explicitInstance }) =>
-        (explicitInstance && instanceModelVendor(explicitInstance)) ?? driver,
+        (explicitInstance && instanceVendor(explicitInstance)) ?? driver,
     ),
   );
 
@@ -341,6 +349,7 @@ export function AddProviderInstanceDialog({
   const [codexAccount, setCodexAccount] = useState<"cli" | "chatgpt">("cli");
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
+  const [addingDsh, setAddingDsh] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -424,6 +433,10 @@ export function AddProviderInstanceDialog({
   };
 
   const openDetails = (next: Choice) => {
+    if (next.kind === "provider" && next.driver === DSH_TILE) {
+      setAddingDsh(true);
+      return;
+    }
     if (next.kind === "provider" && isModelVendorId(next.driver)) {
       setAddingVendor(next.driver);
       return;
@@ -532,6 +545,18 @@ export function AddProviderInstanceDialog({
         environmentId={environmentId}
         onClose={() => onOpenChange(false)}
         onAccountCreated={(id) => onCreated?.(id, CODEX_DRIVER_KIND)}
+      />
+    );
+  }
+
+  if (addingDsh) {
+    return (
+      <DshDialog
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        onClose={() => onOpenChange(false)}
+        onBack={() => setAddingDsh(false)}
+        onSaved={(id) => onCreated?.(id, ACP_DRIVER_KIND)}
       />
     );
   }

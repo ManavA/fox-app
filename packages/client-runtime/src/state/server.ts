@@ -2347,6 +2347,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:save-model-vendor",
       tag: WS_METHODS.serverSaveModelVendor,
     }),
+    checkDsh: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:check-dsh",
+      tag: WS_METHODS.serverCheckDsh,
+    }),
+    saveDsh: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-dsh",
+      tag: WS_METHODS.serverSaveDsh,
+    }),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

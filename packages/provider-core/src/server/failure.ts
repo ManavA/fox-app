@@ -249,13 +249,12 @@ function curatedCauseMessages(cause: unknown): {
               request.method === "session/resume" ||
               request.method === "session/fork")
           ) {
-            // The server name and diagnostic can contain private configuration.
-            // Recognize the failure without echoing either into the thread.
-            const details = stringField(request.data, "details");
-            if (details && /^MCP .+ initialize failed:/u.test(details)) {
+            // The diagnostic can contain private configuration, so only the server's name is shown.
+            const details = stringField(request.data, "details") ?? "";
+            const failed = /^(?:MCP (.+?) initialize failed:|mcp-client\(([^)]+)\))/u.exec(details);
+            if (failed !== null) {
               return {
-                known:
-                  "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+                known: `The MCP server "${failed[1] ?? failed[2]}" didn't start, so the agent couldn't open the chat. Fix it or turn it off in Settings → Tools, or in the agent's own settings if it isn't listed there. Then send the message again.`,
                 category: categoryMessage(),
               };
             }

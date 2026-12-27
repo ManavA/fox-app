@@ -41,6 +41,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckModelVendor]: AuthProvidersManageScope,
   [WS_METHODS.serverSaveModelVendor]: AuthProvidersManageScope,
+  [WS_METHODS.serverCheckDsh]: AuthProvidersManageScope,
+  [WS_METHODS.serverSaveDsh]: AuthProvidersManageScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsRunAction]: AuthSourceControlWriteScope,
   [WS_METHODS.pullRequestsUpdate]: AuthSourceControlWriteScope,

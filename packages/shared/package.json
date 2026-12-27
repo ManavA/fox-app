@@ -198,6 +198,7 @@
     "./foxHome": "./src/foxHome.ts",
     "./foxReleases": "./src/foxReleases.ts",
     "./foxMcpServer": "./src/foxMcpServer.ts",
+    "./dsh": "./src/dsh.ts",
     "./mcpApp": "./src/mcpApp.ts",
     "./atomicWrite": "./src/atomicWrite.ts",
     "./mcpResponsePayloads": "./src/mcpResponsePayloads.ts",

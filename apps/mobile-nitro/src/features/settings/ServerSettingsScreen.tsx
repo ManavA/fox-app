@@ -129,7 +129,9 @@ const RUNTIME_MODE_CHOICES: ReadonlyArray<Choice<RuntimeMode>> = [
   {
     value: "auto",
     title: msg("Auto"),
-    description: msg("Supported providers approve routine actions; others still ask."),
+    description: msg(
+      "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
+    ),
   },
   {
     value: "full-access",

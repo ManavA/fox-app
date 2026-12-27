@@ -1759,7 +1759,7 @@
   "8026905e4e0749c4": "Donne à chaque nouveau fil un checkout distinct.",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",
   "3f046b9e4db36b46": "Approuver automatiquement les modifications, demander avant les autres actions.",
-  "9fcf43f2644e7fe9": "Les fournisseurs compatibles approuvent les actions courantes ; les autres demandent toujours.",
+  "b743deaf26734dc8": "Les fournisseurs compatibles approuvent les actions courantes. Les agents ACP agissent sans demander ; les autres continuent de demander.",
   "6420d1b544e25bc0": "Autoriser les commandes et les modifications sans demander.",
   "7fc9b5db11995463": "Après le tour",
   "5289ecdc32c9f73d": "Affiche la réponse quand l’agent a terminé.",

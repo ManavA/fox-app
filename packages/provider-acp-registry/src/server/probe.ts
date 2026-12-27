@@ -16,19 +16,19 @@ import { AcpRegistrySettings } from "../settings.ts";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { DSH_LABEL, isDshConfig } from "@t3tools/shared/dsh";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { checkDshVersion, DSH_NO_KEY_MESSAGE, dshHasKey, prepareDshLaunch } from "./dshAcp.ts";
 import {
   findModelConfigOption,
   parseSessionModeState,
@@ -56,7 +56,6 @@ const PROBE_SESSION_DELETE_TIMEOUT = "5 seconds";
 const MODEL_DISCOVERY_BATCH_TIMEOUT = "30 seconds";
 // Large catalogs list well over a hundred models; batches let the picker fill in as they finish.
 const MODEL_DISCOVERY_BATCH_SIZE = 24;
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const boundedText = (value: string, maximumLength: number): string =>
   value.trim().slice(0, maximumLength);
@@ -412,6 +411,8 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly modelsFromModelSelect?: boolean;
+  /** Why chats may still fail although the agent started. */
+  readonly notice?: string;
 }
 
 export type AcpRegistryConfigurationProbe<Requirements = never> = (
@@ -477,36 +478,25 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
   },
 );
 
-const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekProbeHistory")(
-  function* (commandPath: string, spawn: AcpSessionRuntime.AcpSpawnInput) {
-    const executable = (commandPath || spawn.command).split(/[\\/]/u).at(-1) ?? "";
-    if (!/^dsh(?:\.cmd|\.exe)?$/iu.test(executable)) return spawn;
-
-    const argumentSeparator = spawn.args.indexOf("--");
-    const launcherArgs =
-      argumentSeparator === -1 ? spawn.args : spawn.args.slice(0, argumentSeparator);
-    const usesAcpProfile =
-      launcherArgs[0] === "acp" ||
-      launcherArgs.includes("--profile=acp") ||
-      launcherArgs.some((arg, index) => arg === "--profile" && launcherArgs[index + 1] === "acp");
-    if (!usesAcpProfile) return spawn;
-
-    // DeepSeek persists session/new before any prompt and does not advertise session/delete.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dsh-acp-probe-" });
-    const patchPath = path.join(directory, "probe.json");
-    const patch = yield* encodeJson([
-      { id: "session-persistence-jsonl", config: { root: path.join(directory, "sessions") } },
-      { id: "session-projection-cache", disabled: true },
-    ]);
-    yield* fs.writeFileString(patchPath, patch);
-    return {
-      ...spawn,
-      args: [...launcherArgs, "--patch", patchPath, ...spawn.args.slice(launcherArgs.length)],
-    };
-  },
-);
+const prepareManagementLaunch = (
+  settings: AcpRegistrySettings,
+  spawn: AcpSessionRuntime.AcpSpawnInput,
+  options: { readonly temporaryHistory: boolean; readonly launchDir: string },
+) =>
+  prepareDshLaunch(settings, spawn, {
+    ...options,
+    runtimeMode: "approval-required",
+    workspace: [],
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new AcpRegistryOperationError({
+          reason: "probe_failed",
+          message: `Could not prepare ${DSH_LABEL} to start.`,
+          cause,
+        }),
+    ),
+  );
 
 export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeConfiguration")(
   function* (input: AcpRegistryConfigurationProbeInput) {
@@ -523,21 +513,21 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     const resolved = yield* catalog
       .resolve(input.settings, input.cwd, input.environment)
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
+    const dshVersion = isDshConfig(input.settings)
+      ? yield* checkDshVersion(resolved.spawn, input.settings)
+      : undefined;
+    if (dshVersion !== undefined && dshVersion.status !== "ok") {
+      return yield* new AcpRegistryOperationError({
+        reason: "probe_failed",
+        message: dshVersion.message,
+      });
+    }
 
     const openSession = Effect.gen(function* () {
-      const spawn = yield* isolateDeepSeekProbeHistory(
-        input.settings.commandPath,
-        resolved.spawn,
-      ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new AcpRegistryOperationError({
-              reason: "probe_failed",
-              message: "Could not prepare temporary history for the DeepSeek Harness probe.",
-              cause,
-            }),
-        ),
-      );
+      const { spawn, confirm } = yield* prepareManagementLaunch(input.settings, resolved.spawn, {
+        temporaryHistory: true,
+        launchDir: catalog.launchDir,
+      });
       const authMethodsRef = yield* Ref.make<ReadonlyArray<AcpRegistryProbeAuthMethod>>([]);
       const authActionRef = yield* Ref.make<AcpRegistryUrlAuthAction | undefined>(undefined);
       const runtimeCoordinator = yield* Effect.serviceOption(
@@ -631,7 +621,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         }
         return Effect.void;
       });
-      const startResult = yield* Effect.result(runtime.start());
+      const startResult = yield* Effect.result(runtime.start().pipe(Effect.tap(confirm)));
       if (Result.isFailure(startResult)) {
         return yield* acpRegistryProbeFailure(
           startResult.failure,
@@ -694,20 +684,25 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     );
     return yield* Effect.gen(function* () {
       const session = yield* openSession;
+      const probe = acpRegistryProbeResult(
+        input.instanceId,
+        session.started,
+        session.resolved.agent?.icon ?? null,
+        {
+          command: session.resolved.spawn.command,
+          args: session.resolved.spawn.args,
+        },
+        session.liveConfiguration,
+      );
       const result = {
-        probe: acpRegistryProbeResult(
-          input.instanceId,
-          session.started,
-          session.resolved.agent?.icon ?? null,
-          {
-            command: session.resolved.spawn.command,
-            args: session.resolved.spawn.args,
-          },
-          session.liveConfiguration,
-        ),
+        probe: dshVersion === undefined ? probe : { ...probe, agentVersion: dshVersion.version },
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
+        ...(dshVersion !== undefined &&
+        !(yield* dshHasKey(input.environment ?? {}, yield* HostProcess.HomeDirectory))
+          ? { notice: DSH_NO_KEY_MESSAGE }
+          : {}),
       };
       const readResult = Ref.get(session.commandsRef).pipe(
         Effect.map((commands) => ({ ...result, ...commands })),
@@ -734,7 +729,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
 const MANAGEMENT_TIMEOUT = Duration.seconds(60);
 
 export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.makeManagementRuntime")(
-  function* (input: AcpRegistryManagementInput) {
+  function* (input: AcpRegistryManagementInput, options?: { readonly temporaryHistory: boolean }) {
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
     const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const runtimeCoordinator = yield* Effect.serviceOption(
@@ -743,9 +738,13 @@ export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.make
     const resolved = yield* catalog
       .resolve(input.settings, input.cwd, input.environment)
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
+    const { spawn, confirm } = yield* prepareManagementLaunch(input.settings, resolved.spawn, {
+      temporaryHistory: options?.temporaryHistory === true,
+      launchDir: catalog.launchDir,
+    });
     const runtimeContext = yield* Layer.build(
       AcpSessionRuntime.layer({
-        spawn: resolved.spawn,
+        spawn,
         cwd: input.cwd,
         clientCapabilities: {
           auth: { terminal: false },
@@ -791,7 +790,7 @@ export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.make
         return accepted ? ({ action: "accept" } as const) : ({ action: "decline" } as const);
       }),
     );
-    return runtime;
+    return { ...runtime, start: () => runtime.start().pipe(Effect.tap(confirm)) };
   },
 );
 

@@ -8,6 +8,7 @@ import type { CustomModelSetting } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { AcpRegistrySettings } from "../settings.ts";
+import { DSH_NOT_INSTALLED_MESSAGE, DSH_VENDOR, isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
@@ -31,6 +32,7 @@ import {
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { withDshInstanceKey } from "./dshAcp.ts";
 import type { AcpRegistryAdapterDriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -248,6 +250,7 @@ function acpRegistrySnapshotReadiness(
   inspection:
     | AcpRegistrySupport.AcpRegistryInspection
     | { readonly status: "failed"; readonly message: string },
+  settings: AcpRegistrySettings,
 ): Pick<ServerProvider, "installed" | "version" | "status" | "message"> {
   switch (inspection.status) {
     case "ready":
@@ -279,8 +282,9 @@ function acpRegistrySnapshotReadiness(
         installed: false,
         version: inspection.version,
         status: "error",
-        message:
-          inspection.distribution === "local"
+        message: isDshConfig(settings)
+          ? DSH_NOT_INSTALLED_MESSAGE
+          : inspection.distribution === "local"
             ? "Local ACP executable is not available on this environment's PATH."
             : `ACP executable '${inspection.runner}' is not available on this environment's PATH.`,
       };
@@ -330,6 +334,7 @@ function baseSnapshot(
   return {
     instanceId: input.instanceId,
     driver: DRIVER_KIND,
+    ...(isDshConfig(input.settings) ? { vendor: DSH_VENDOR } : {}),
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     ...(iconUrl ? { iconUrl } : {}),
@@ -494,7 +499,7 @@ export function buildCheckedAcpRegistrySnapshot(
     readonly probeError?: AcpRegistryOperationError;
   },
 ): ServerProvider {
-  const readiness = acpRegistrySnapshotReadiness(input.inspection);
+  const readiness = acpRegistrySnapshotReadiness(input.inspection, input.settings);
   const probeFailed = input.probeError !== undefined;
   const advertisedAuthMethod =
     input.probeError?.reason === "authentication_failed"
@@ -510,6 +515,7 @@ export function buildCheckedAcpRegistrySnapshot(
         ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. Fox will detect it on the next provider refresh.`
         : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
     : undefined;
+  const message = input.probe?.notice ?? readiness.message;
   return baseSnapshot({
     ...input,
     ...(input.inspection.status === "ready" && input.inspection.documentationUrl
@@ -521,7 +527,7 @@ export function buildCheckedAcpRegistrySnapshot(
         ? (input.probe?.probe.agentVersion ?? readiness.version)
         : readiness.version,
     // Failed discovery is a warning: an installed agent may still run real turns.
-    status: probeFailed ? "warning" : readiness.status,
+    status: probeFailed || input.probe?.notice !== undefined ? "warning" : readiness.status,
     auth: input.probe
       ? {
           // Discovery sessions and an empty auth-method list do not prove sign-in.
@@ -541,8 +547,8 @@ export function buildCheckedAcpRegistrySnapshot(
         : { status: "unknown" },
     ...(input.probeError
       ? { message: authenticationMessage ?? input.probeError.message }
-      : readiness.message
-        ? { message: readiness.message }
+      : message
+        ? { message }
         : {}),
   });
 }
@@ -704,9 +710,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       continuationKey: continuationIdentity.continuationKey,
     };
     const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
-    const processEnvironment = yield* mergeProviderInstanceEnvironment(
+    const processEnvironment = withDshInstanceKey(
+      config,
       environment,
-      hostEnvironment,
+      yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
     );
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
@@ -1260,12 +1267,17 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       effect: Effect.Effect<
         A,
         E,
-        AcpRegistrySupport.AcpRegistryCatalog | ChildProcessSpawner.ChildProcessSpawner
+        | AcpRegistrySupport.AcpRegistryCatalog
+        | ChildProcessSpawner.ChildProcessSpawner
+        | FileSystem.FileSystem
+        | Path.Path
       >,
     ): Effect.Effect<A, E> => {
       const provided = effect.pipe(
         Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
       );
       return Option.isSome(runtimeCoordinator)
         ? provided.pipe(
@@ -1465,6 +1477,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ),
             Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
             Effect.tap(() => confirmedAuthentication.set(false)),
             Effect.tap(() =>
               liveSnapshotSemaphore.withPermit(

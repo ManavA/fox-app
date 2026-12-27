@@ -44,6 +44,7 @@ const resolved: AcpRegistrySupport.ResolvedAcpRegistryAgent = {
   },
 };
 const catalog: AcpRegistrySupport.AcpRegistryCatalog["Service"] = {
+  launchDir: "/unused",
   inspect: () =>
     Effect.succeed({
       status: "ready",
