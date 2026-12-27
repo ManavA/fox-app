@@ -482,6 +482,7 @@ export function ThemeEditorPanel({
     sourceTheme && getThemeColorsForMode(sourceTheme, activeAppearance)
       ? sourceTheme.syntax
       : undefined;
+  const previewTerminalPalette = sourceTheme?.terminalPalette?.[activeAppearance];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the draft theme to the document while the editor is open
   useEffect(() => {
     if (!open) return;
@@ -490,8 +491,16 @@ export function ThemeEditorPanel({
       activeAppearance,
       previewSyntax,
       cssForSave,
+      previewTerminalPalette,
     );
-  }, [activeAppearance, colorsByAppearance, cssForSave, open, previewSyntax]);
+  }, [
+    activeAppearance,
+    colorsByAppearance,
+    cssForSave,
+    open,
+    previewSyntax,
+    previewTerminalPalette,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
@@ -827,6 +836,7 @@ export function ThemeEditorPanel({
         : colorsByAppearance;
 
       const seedSyntax = { [activeAppearance]: previewSyntax?.[activeAppearance] };
+      const seedTerminalPalette = { [activeAppearance]: previewTerminalPalette };
       let savedTheme: ThemeDefinition;
       let mergedAppearance: ThemeAppearance | null = null;
       let retiredTheme: ThemeDefinition | null = null;
@@ -862,6 +872,12 @@ export function ThemeEditorPanel({
                   editedModes.map((mode) => [mode, editingTheme.syntax?.[mode]]),
                 ),
               },
+              terminalPalette: {
+                ...mergeTarget.terminalPalette,
+                ...Object.fromEntries(
+                  editedModes.map((mode) => [mode, editingTheme.terminalPalette?.[mode]]),
+                ),
+              },
             },
             messages,
           ),
@@ -886,6 +902,7 @@ export function ThemeEditorPanel({
               ...(isAdvanced ? {} : { managed: true }),
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: editingTheme.syntax,
+              terminalPalette: editingTheme.terminalPalette,
             },
             messages,
           ),
@@ -914,6 +931,7 @@ export function ThemeEditorPanel({
               ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: { ...mergeTarget.syntax, ...seedSyntax },
+              terminalPalette: { ...mergeTarget.terminalPalette, ...seedTerminalPalette },
             },
             messages,
           ),
@@ -930,6 +948,7 @@ export function ThemeEditorPanel({
               ...(isAdvanced ? {} : { managed: true }),
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: seedSyntax,
+              terminalPalette: seedTerminalPalette,
             },
             messages,
           ),

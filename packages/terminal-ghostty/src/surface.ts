@@ -15,6 +15,7 @@ import {
   GhosttyTerminalCore,
   ghosttyColorsEqual,
   type GhosttyCell,
+  type GhosttyCursor,
   type GhosttyScrollbar,
   type GhosttySnapshot,
   type GhosttyTheme,
@@ -1005,6 +1006,13 @@ export class GhosttyTerminalSurface {
     this.theme = theme;
     this.core.setTheme(theme);
     this.forceFullRender = true;
+    this.requestRender();
+  }
+
+  setCursor(cursor: GhosttyCursor): void {
+    if (this.disposed) return;
+    this.core.setCursor(cursor);
+    this.cursorOn = true;
     this.requestRender();
   }
 

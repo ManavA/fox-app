@@ -17,6 +17,8 @@ import { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { terminalLookSource } from "@t3tools/shared/terminalLook";
+import { TerminalLook } from "@t3tools/contracts/terminalLook";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -36,6 +38,7 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import { readInstalledGhosttyLook, readPickedGhosttyLook } from "../../shell/TerminalLookFiles.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
@@ -759,7 +762,8 @@ export const pickThemeFiles = DesktopIpc.makeIpcMethod({
     const paths = yield* dialog.pickFiles({
       owner: yield* electronWindow.focusedMainOrFirst,
       defaultPath: defaultPath ? Option.some(extensionsDir) : Option.none(),
-      filters: [{ name: "JSON", extensions: ["json"] }],
+      // A Ghostty config has no file extension to filter by.
+      filters: [],
       multiple: true,
     });
     if (paths.length === 0) {
@@ -774,10 +778,21 @@ export const pickThemeFiles = DesktopIpc.makeIpcMethod({
           return { name, size, text: "" } satisfies PickedThemeFile;
         }
         const text = yield* fileSystem.readFileString(filePath);
-        return { name, size, text } satisfies PickedThemeFile;
+        if (terminalLookSource(name, text) !== "ghostty") {
+          return { name, size, text } satisfies PickedThemeFile;
+        }
+        const look = yield* readPickedGhosttyLook({ path: filePath, text });
+        return { name, size, text, look } satisfies PickedThemeFile;
       }).pipe(Effect.orElseSucceed((): PickedThemeFile => ({ name, size: 0, text: "" })));
     });
   }),
+});
+
+export const readGhosttyLook = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.READ_GHOSTTY_LOOK_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.NullOr(TerminalLook),
+  handler: () => readInstalledGhosttyLook,
 });
 
 export const checkSystemPermission = DesktopIpc.makeIpcMethod({

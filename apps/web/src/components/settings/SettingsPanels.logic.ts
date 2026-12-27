@@ -84,6 +84,8 @@ type TypographySettings = Pick<
   | "fontSizePrompt"
   | "fontSizeCode"
   | "fontSizeTerminal"
+  | "terminalCursorStyle"
+  | "terminalCursorBlink"
   | "codeTheme"
   | "fontSmoothing"
 >;
@@ -108,6 +110,10 @@ export function getChangedTypographySettingLabels(
     ...(settings.fontFamilyTerminal !== DEFAULT_UNIFIED_SETTINGS.fontFamilyTerminal ||
     settings.fontSizeTerminal !== DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal
       ? [resolve(msg("Terminal font"))]
+      : []),
+    ...(settings.terminalCursorStyle !== DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle ||
+    settings.terminalCursorBlink !== DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink
+      ? [resolve(msg("Terminal cursor"))]
       : []),
     ...(settings.codeTheme !== DEFAULT_UNIFIED_SETTINGS.codeTheme
       ? [resolve(msg("Code colors"))]

@@ -5346,6 +5346,7 @@
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
+  "633c65c9ec76f71a": "That file has no terminal colors.",
   "ad2f325760285323": ["Färgen för ”", ["role"], "” måste vara en literal CSS-färg, till exempel oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Temafärger måste vara objekt.",
   "dd60a46ac888eaea": ["”", ["role"], "” är inte en färgroll som stöds i teman."],

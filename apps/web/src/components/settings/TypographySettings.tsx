@@ -12,8 +12,9 @@ import {
   MIN_PROMPT_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
 } from "@t3tools/contracts/settings";
+import { TerminalCursorStyle } from "@t3tools/contracts/terminalLook";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
@@ -258,6 +259,72 @@ function FontSmoothingRow() {
   );
 }
 
+const CURSOR_STYLE_NAMES: Record<TerminalCursorStyle, string | Msg> = {
+  block: msg({ context: "terminal cursor shape" })`Block`,
+  bar: msg({ context: "terminal cursor shape" })`Bar`,
+  underline: msg({ context: "terminal cursor shape" })`Underline`,
+};
+const isCursorStyle = Schema.is(TerminalCursorStyle);
+
+function TerminalCursorRow() {
+  const gt = useGT();
+  const m = useMessages();
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { terminalCursorStyle, terminalCursorBlink } = settings;
+  return (
+    <SettingsRow
+      {...searchableSetting("terminal-cursor")}
+      description={gt`Its shape until a program picks its own.`}
+      resetAction={
+        terminalCursorStyle !== DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle ||
+        terminalCursorBlink !== DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset terminal cursor to default`}
+            onClick={() =>
+              updateSettings({
+                terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
+                terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <T context="terminal cursor">Blink</T>
+            <Switch
+              checked={terminalCursorBlink}
+              onCheckedChange={(checked) =>
+                updateSettings({ terminalCursorBlink: Boolean(checked) })
+              }
+            />
+          </label>
+          <Select
+            value={terminalCursorStyle}
+            onValueChange={(value) => {
+              if (isCursorStyle(value)) updateSettings({ terminalCursorStyle: value });
+            }}
+          >
+            <SelectTrigger size="sm" className="w-32" aria-label={gt`Terminal cursor shape`}>
+              <SelectValue>{m(CURSOR_STYLE_NAMES[terminalCursorStyle])}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {TerminalCursorStyle.literals.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {m(CURSOR_STYLE_NAMES[value])}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+      }
+    />
+  );
+}
+
 const CODE_THEME_NAMES: Record<CodeTheme, string> = {
   fox: "Fox",
   github: "GitHub",
@@ -423,6 +490,7 @@ export function TypographySection() {
   return (
     <SettingsSection id="typography" title={gt`Typography`}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+      <TerminalCursorRow />
       <CodeThemeRow />
       <WordWrapRow />
       <AdvancedSettings

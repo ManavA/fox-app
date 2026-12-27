@@ -16,6 +16,7 @@ import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { DesktopComputerSetup, DesktopComputerSetupAction } from "./computerControl.ts";
 import type { EditorId } from "./editor.ts";
+import { TerminalLook } from "./terminalLook.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
 import type {
@@ -558,12 +559,15 @@ export interface PickedThemeFile {
   name: string;
   size: number;
   text: string;
+  /** Set for a Ghostty config, read together with the files and themes it names. */
+  look?: TerminalLook;
 }
 
 export const PickedThemeFileSchema = Schema.Struct({
   name: Schema.String,
   size: Schema.Number,
   text: Schema.String,
+  look: Schema.optionalKey(TerminalLook),
 });
 
 export interface DesktopWslDistro {
@@ -1258,6 +1262,8 @@ export interface DesktopBridge {
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
+  /** The look of the Ghostty on this computer, or null when it has no config file. */
+  readGhosttyLook?: () => Promise<TerminalLook | null>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
   showContextMenu: <T extends string>(
     items: readonly ContextMenuItem<T>[],

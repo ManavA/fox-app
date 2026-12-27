@@ -803,6 +803,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       fontSizePrompt: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
       fontSizeCode: DEFAULT_UNIFIED_SETTINGS.fontSizeCode,
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
+      terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
+      terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,

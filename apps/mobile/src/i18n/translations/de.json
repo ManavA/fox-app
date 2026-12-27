@@ -5718,6 +5718,7 @@
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
+  "633c65c9ec76f71a": "That file has no terminal colors.",
   "ad2f325760285323": ["Die Farbe für „", ["role"], "“ muss eine literale CSS-Farbe sein, etwa oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Design-Farben müssen Objekte sein.",
   "dd60a46ac888eaea": ["„", ["role"], "“ ist keine unterstützte Design-Farbrolle."],

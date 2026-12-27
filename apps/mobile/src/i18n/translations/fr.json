@@ -5602,6 +5602,7 @@
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
+  "633c65c9ec76f71a": "That file has no terminal colors.",
   "ad2f325760285323": ["La couleur de « ", ["role"], " » doit être une couleur CSS littérale, comme oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Les couleurs du thème doivent être des objets.",
   "dd60a46ac888eaea": ["« ", ["role"], " » n’est pas un rôle de couleur de thème pris en charge."],

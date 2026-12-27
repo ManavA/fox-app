@@ -105,6 +105,12 @@ function parseVsCodeColor(value: unknown): VsCodeRgba | null {
   };
 }
 
+/** A hex or `color()` value as opaque `#rrggbb`, with wide-gamut channels clipped to sRGB. */
+export function vsCodeColorToHex(value: string): string | null {
+  const color = parseVsCodeColor(value);
+  return color ? toHex(color) : null;
+}
+
 function toHex(color: VsCodeRgb): string {
   const channel = (value: number) =>
     Math.max(0, Math.min(255, Math.round(value)))
@@ -225,6 +231,22 @@ function parseTokenColors(
   if (Object.keys(syntax).length === 0) return undefined;
   // Unscoped code takes the editor's text color, as it does in VS Code.
   return foreground ? { ...syntax, foreground: { color: foreground } } : syntax;
+}
+
+const VSCODE_ANSI_COLORS = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"];
+
+/** The theme's ANSI colors, or nothing unless it names all sixteen. */
+function parseAnsiColors(
+  colors: Record<string, unknown>,
+  terminal: VsCodeRgb,
+): ReadonlyArray<string> | undefined {
+  const palette = ["", "Bright"].flatMap((prefix) =>
+    VSCODE_ANSI_COLORS.flatMap((name) => {
+      const color = parseVsCodeColor(colors[`terminal.ansi${prefix}${name}`]);
+      return color ? [flattenOver(color, terminal)] : [];
+    }),
+  );
+  return palette.length === 16 ? palette : undefined;
 }
 
 export function isVsCodeThemeFile(value: unknown): boolean {
@@ -512,6 +534,7 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
     canvas,
     solidOver(canvas, "editor.foreground", "foreground"),
   );
+  const terminalPalette = parseAnsiColors(colors, terminal);
   return parseThemeFile(
     {
       version: THEME_FILE_VERSION,
@@ -520,6 +543,7 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
       appearance,
       colors: { ...derived, ...overrides },
       ...(syntax ? { syntax: { [appearance]: syntax } } : {}),
+      ...(terminalPalette ? { terminalPalette: { [appearance]: terminalPalette } } : {}),
     },
     resolve,
   );
@@ -596,6 +620,7 @@ export function pairVsCodeThemes(
             variants: { dark: dark.colors },
             css: light.css ?? dark.css,
             syntax: { ...light.syntax, ...dark.syntax },
+            terminalPalette: { ...light.terminalPalette, ...dark.terminalPalette },
           }),
         });
         continue;

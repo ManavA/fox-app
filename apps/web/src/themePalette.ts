@@ -38,6 +38,7 @@ import {
   parseThemeCollection,
   parseThemeFile as parseSharedThemeFile,
   parseThemeSyntax,
+  parseThemeTerminalPalette,
   renameTheme as renameSharedTheme,
   THEME_FILE_VERSION,
   type ThemeFile,
@@ -57,6 +58,7 @@ import {
   type ThemeColors,
   type ThemeDefinition,
   type ThemeSyntax,
+  type ThemeTerminalPalette,
   type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
 import {
@@ -233,6 +235,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (value.variants !== undefined && variants === null) return null;
   const collection = parseThemeCollection(value.collection);
   const syntax = parseThemeSyntax(value.syntax);
+  const terminalPalette = parseThemeTerminalPalette(value.terminalPalette);
 
   return {
     id: value.id,
@@ -241,6 +244,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
     colors,
     ...(variants ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(terminalPalette ? { terminalPalette } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(isThemeCss(value.css) && value.css.length > 0 ? { css: value.css } : {}),
@@ -824,12 +828,20 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     ...(canonicalTheme.managed ? { managed: true } : {}),
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
     ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),
+    ...(canonicalTheme.terminalPalette ? { terminalPalette: canonicalTheme.terminalPalette } : {}),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
 export function getThemeColorVariable(role: ThemeColorRole): string {
   return APP_THEME_VARIABLES[role];
+}
+
+export const TERMINAL_PALETTE_VARIABLE = "--terminal-ansi-palette";
+
+function applyTerminalPalette(root: HTMLElement, palette: ThemeTerminalPalette | undefined): void {
+  if (palette) root.style.setProperty(TERMINAL_PALETTE_VARIABLE, palette.join(" "));
+  else root.style.removeProperty(TERMINAL_PALETTE_VARIABLE);
 }
 
 export const THEME_PREVIEW_ID = "__preview";
@@ -840,6 +852,7 @@ export function applyThemeColorPreview(
   appearance: ThemeAppearance,
   syntax: ThemeDefinition["syntax"],
   css?: string,
+  terminalPalette?: ThemeTerminalPalette,
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -850,6 +863,7 @@ export function applyThemeColorPreview(
   for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
+  applyTerminalPalette(root, terminalPalette);
   applyContextChipVariables(root, colors);
   applyThemeCss(css);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
@@ -877,11 +891,13 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
+    applyTerminalPalette(root, palette.terminalPalette?.[mode]);
     applyContextChipVariables(root, colors);
     return;
   }
 
   delete root.dataset.themeId;
+  applyTerminalPalette(root, undefined);
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }

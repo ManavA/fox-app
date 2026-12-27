@@ -112,6 +112,7 @@ import {
   focusTerminalViewport,
   registerTerminalFocusTarget,
 } from "../lib/terminalFocus";
+import { TERMINAL_PALETTE_VARIABLE } from "../themePalette";
 import {
   resolveTerminalFontPreference,
   resolveTerminalFontSizePreference,
@@ -397,6 +398,10 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
     "--terminal-selection-background",
     isDark ? "rgba(180, 203, 255, 0.25)" : "rgba(37, 63, 99, 0.2)",
   );
+  const themePalette = rootThemeStyles
+    .getPropertyValue(TERMINAL_PALETTE_VARIABLE)
+    .trim()
+    .split(/\s+/);
   return {
     background: parseTerminalColor(
       terminalBackground,
@@ -410,7 +415,10 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette:
+      themePalette.length === 16
+        ? themePalette.map(hexToGhosttyColor)
+        : TERMINAL_PALETTES[isDark ? "dark" : "light"],
     selectionBackground: terminalSelection,
   };
 }
@@ -682,6 +690,9 @@ function TerminalSessionViewport({
       terminal: settings.fontSizeTerminal,
     }),
   );
+  const cursorStyle = useClientSettings((settings) => settings.terminalCursorStyle);
+  const cursorBlink = useClientSettings((settings) => settings.terminalCursorBlink);
+  const readCursor = useEffectEvent(() => ({ style: cursorStyle, blink: cursorBlink }));
   const terminalFontRef = useRef({ family: terminalFontFamily, size: terminalFontSize });
   // Keyed by the launch (see TerminalViewport), so the atom is fixed for this surface.
   const terminalSessionAtom = attachedTerminalSessionAtom(environmentId, {
@@ -784,6 +795,11 @@ function TerminalSessionViewport({
     void terminalRef.current?.setFont(terminalFontOptions(terminalFontFamily, terminalFontSize));
   }, [terminalFontFamily, terminalFontSize]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies cursor setting changes to the live Ghostty terminal surface
+  useEffect(() => {
+    terminalRef.current?.setCursor({ style: cursorStyle, blink: cursorBlink });
+  }, [cursorStyle, cursorBlink]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates the Ghostty terminal in the mount node and subscribes it to the terminal session
   useEffect(() => {
     const mount = containerRef.current;
@@ -827,6 +843,7 @@ function TerminalSessionViewport({
       terminal.setVisible(visibleRef.current);
       // Re-read theme changes during WASM loading, before the observer was installed.
       terminal.setTheme(terminalThemeFromApp(mount));
+      terminal.setCursor(readCursor());
       setupTerminal = terminal;
       terminalRef.current = terminal;
       terminal.input.setAttribute("data-workspace-focus-default", "");

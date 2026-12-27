@@ -21,6 +21,7 @@ const TERMINAL_OPT = {
   colorCursor: 14,
   colorPalette: 15,
   selection: 22,
+  defaultCursorStyle: 23,
   defaultCursorBlink: 24,
   scrollbackMaxBytes: 28,
   mode: 35,
@@ -139,6 +140,15 @@ export interface GhosttyTheme {
   readonly palette?: readonly GhosttyColor[];
   readonly selectionBackground?: string;
 }
+
+/** The cursor to draw until a program picks its own. */
+export interface GhosttyCursor {
+  readonly style: "block" | "bar" | "underline";
+  readonly blink: boolean;
+}
+
+const CURSOR_STYLE = { bar: 0, block: 1, underline: 2 } as const;
+const DEFAULT_CURSOR: GhosttyCursor = { style: "block", blink: true };
 
 export interface GhosttyCell {
   readonly text: string;
@@ -377,6 +387,7 @@ export class GhosttyTerminalCore {
   // Shared unstyled ASCII and blank cells by codepoint, valid for the current rowColors.
   private plainCells: GhosttyCell[] = [];
   private readonly cellReader: CellReader;
+  private cursor = DEFAULT_CURSOR;
   private disposed = false;
 
   private constructor(runtime: GhosttyRuntime) {
@@ -417,6 +428,7 @@ export class GhosttyTerminalCore {
     theme: GhosttyTheme,
     onPtyData: (data: string) => void,
   ): void {
+    this.scratch = this.runtime.alloc(SCRATCH_BYTES);
     this.terminalSlot = this.runtime.allocOpaque();
     this.assertSuccess(
       "ghostty_terminal_new",
@@ -439,7 +451,7 @@ export class GhosttyTerminalCore {
     );
     this.runtime.free(scrollback, USIZE_BYTES);
     this.assertSuccess("ghostty_terminal_set(scrollback)", scrollbackResult);
-    this.applyDefaultCursorBlink();
+    this.applyDefaultCursor();
     this.ptyWriter = onPtyData;
     this.ptyWriterId = this.runtime.attachPtyWriter(this.terminal, onPtyData);
 
@@ -487,7 +499,6 @@ export class GhosttyTerminalCore {
     );
     this.mouseEvent = this.runtime.readPointer(this.mouseEventSlot);
 
-    this.scratch = this.runtime.alloc(SCRATCH_BYTES);
     this.pointStorage = this.runtime.alloc(this.runtime.layout("GhosttyPoint").size);
     this.codepointBuffer = this.runtime.alloc(CODEPOINT_BUFFER_BYTES);
     this.style = this.runtime.alloc(this.runtime.layout("GhosttyStyle").size);
@@ -559,7 +570,7 @@ export class GhosttyTerminalCore {
     this.ensureActive();
     this.runtime.call("ghostty_terminal_reset", this.terminal);
     // RIS restores the built-in steady cursor; reapply the embedder default before replay.
-    this.applyDefaultCursorBlink();
+    this.applyDefaultCursor();
     this.rows = [];
     if (data.length === 0) return;
     const writer = this.ptyWriter;
@@ -591,17 +602,28 @@ export class GhosttyTerminalCore {
     );
   }
 
-  // Sets blink on startup and DECSCUSR reset; explicit DECSCUSR or DEC mode 12 still wins.
-  private applyDefaultCursorBlink(): void {
-    const blink = this.runtime.alloc(1);
-    this.runtime.bytes(blink, 1)[0] = 1;
+  // Sets the cursor on startup and DECSCUSR reset; explicit DECSCUSR or DEC mode 12 still wins.
+  private applyDefaultCursor(): void {
+    this.runtime.view(this.scratch, 4).setUint32(0, CURSOR_STYLE[this.cursor.style], true);
+    this.runtime.call(
+      "ghostty_terminal_set",
+      this.terminal,
+      TERMINAL_OPT.defaultCursorStyle,
+      this.scratch,
+    );
+    this.runtime.bytes(this.scratch, 1)[0] = this.cursor.blink ? 1 : 0;
     this.runtime.call(
       "ghostty_terminal_set",
       this.terminal,
       TERMINAL_OPT.defaultCursorBlink,
-      blink,
+      this.scratch,
     );
-    this.runtime.free(blink, 1);
+  }
+
+  setCursor(cursor: GhosttyCursor): void {
+    this.ensureActive();
+    this.cursor = cursor;
+    this.applyDefaultCursor();
   }
 
   setTheme(theme: GhosttyTheme): void {

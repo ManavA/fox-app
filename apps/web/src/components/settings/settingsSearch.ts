@@ -501,6 +501,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography family size monospace output")],
   },
   {
+    id: "terminal-cursor",
+    title: msg("Terminal cursor"),
+    to: "/settings/appearance",
+    searchTerms: [msg("caret block bar underline blink")],
+  },
+  {
     id: "separate-fonts",
     title: msg("Separate fonts"),
     to: "/settings/appearance",

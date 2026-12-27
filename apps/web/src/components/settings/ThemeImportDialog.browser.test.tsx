@@ -2,15 +2,22 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { __resetClientSettingsPersistenceForTests } from "../../hooks/useSettings";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  getClientSettings,
+} from "../../hooks/useSettings";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getCustomThemes,
   installCustomTheme,
   invalidateCustomThemes,
+  TERMINAL_PALETTE_VARIABLE,
   themeColorToHex,
 } from "../../themePalette";
 import { parseVsCodeThemeFile } from "@t3tools/shared/vscodeThemeImport";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { readGhosttyLook } from "@t3tools/shared/terminalLook";
 import { ThemeImportDialog } from "./ThemeImportDialog";
 
 const searchOpenVsxThemes = vi.hoisted(() => vi.fn());
@@ -57,6 +64,7 @@ describe("ThemeImportDialog JSONC imports", () => {
         onOpenChange={() => {}}
         onImported={() => true}
         onImportedMany={() => {}}
+        onLookApplied={() => {}}
       />,
     );
     const json = themeJsonc("JSONC Night", "#002b36");
@@ -117,6 +125,7 @@ describe("ThemeImportDialog batch imports", () => {
           onOpenChange={onOpenChange}
           onImported={() => true}
           onImportedMany={() => {}}
+          onLookApplied={() => {}}
         />,
       );
       await userEvent.upload(
@@ -136,4 +145,55 @@ describe("ThemeImportDialog batch imports", () => {
       if (!alreadyInstalled) expect(getCustomThemes()[0]!.variants?.dark).toBeDefined();
     },
   );
+});
+
+describe("ThemeImportDialog terminal looks", () => {
+  it("offers this computer's Ghostty look and applies its colors, font and cursor", async () => {
+    using _themes = isolateThemes();
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const look = await readGhosttyLook([
+      {
+        path: "config",
+        text: [
+          "background = #1a1b26",
+          "foreground = #c0caf5",
+          "palette = 1=#f7768e",
+          "font-family = JetBrains Mono",
+          "font-size = 15",
+          "cursor-style = bar",
+          "keybind = ctrl+a=select_all",
+        ].join("\n"),
+      },
+    ]);
+    vi.stubGlobal("desktopBridge", {
+      readGhosttyLook: async () => look,
+      getClientSettings: async () => DEFAULT_CLIENT_SETTINGS,
+      setClientSettings: async () => {},
+    });
+    const onLookApplied = vi.fn();
+    await using _screen = await render(
+      <ThemeImportDialog
+        open
+        onOpenChange={() => {}}
+        onImported={() => true}
+        onImportedMany={() => {}}
+        onLookApplied={onLookApplied}
+      />,
+    );
+    await expect.element(page.getByText("keybind", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Use my Ghostty look" }).click();
+    await vi.waitFor(() => expect(onLookApplied).toHaveBeenCalled());
+
+    const [theme] = getCustomThemes();
+    expect(themeColorToHex(theme!.colors.terminalBackground)).toBe("#1a1b26");
+    expect(
+      document.documentElement.style.getPropertyValue(TERMINAL_PALETTE_VARIABLE).split(" ")[1],
+    ).toBe("#f7768e");
+    expect(getClientSettings()).toMatchObject({
+      fontFamilyTerminal: "JetBrains Mono",
+      fontSizeTerminal: 15,
+      terminalCursorStyle: "bar",
+    });
+    vi.unstubAllGlobals();
+  });
 });
