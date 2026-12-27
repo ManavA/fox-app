@@ -13,6 +13,7 @@ import {
   PenLineIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
+  ZapIcon,
 } from "lucide-react";
 
 export const runtimeModeConfig: Record<
@@ -43,6 +44,13 @@ export const runtimeModeConfig: Record<
     icon: ShieldOffIcon,
   },
 };
+
+/** What a chat shows instead of its own mode while Super agent mode is on. */
+export const resolveSuperAgentOption = (resolve: MessageResolver) => ({
+  label: resolve(msg("Super agent mode")),
+  description: resolve(msg("All permissions for every agent, in all threads.")),
+  icon: ZapIcon,
+});
 
 export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
 

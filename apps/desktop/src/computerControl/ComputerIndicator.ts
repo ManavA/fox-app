@@ -172,7 +172,11 @@ export const layer = Layer.effect(
         type: "warning",
         message: m(msg("Turn on Super agent mode?")),
         detail: [
-          m(msg("Every agent, in every thread and project, will do this without asking you:")),
+          m(
+            msg(
+              "Every agent, in every thread and project, will do this without asking you, even where the agent's own settings say to ask:",
+            ),
+          ),
           `\u2022 ${m(msg("Run commands, and read, change and delete any of your files"))}`,
           `\u2022 ${m(msg("Use every app on this computer, also password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to"))}`,
           `\u2022 ${m(msg("Sign in, buy, send and delete things in your name"))}`,

@@ -230,6 +230,8 @@ type OptionsState = {
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModes: ReadonlyArray<{ readonly mode: RuntimeMode; readonly label: string }>;
+  /** The environment gives every thread all permissions, whatever this thread's own mode. */
+  readonly superAgent: boolean;
   readonly currentModelLabel: string | null;
   readonly showModelSubtitle: boolean;
 };
@@ -588,7 +590,13 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
     node: (
       <OptionMenuRow
         label={runtimeTitle}
-        value={runtimeLabel === undefined ? state.runtimeMode : m(runtimeLabel)}
+        value={
+          state.superAgent
+            ? m(msg("Super agent mode"))
+            : runtimeLabel === undefined
+              ? state.runtimeMode
+              : m(runtimeLabel)
+        }
         items={state.runtimeModes.map((choice) => ({
           id: choice.mode,
           title: m(choice.label),
@@ -880,10 +888,12 @@ function ModelPickerContent() {
   const showProviderOnRow = searching || rail === "favorites";
   const currentInVisibleRail =
     current !== null && visible.some((option) => option.key === current.key);
+  const superAgent = config?.superAgent?.on === true;
   const optionsSignature = [
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
     runtimeMode,
+    superAgent ? "1" : "0",
     runtimeModes.map((choice) => choice.mode).join(","),
     descriptors
       .map((item) => `${item.id}=${String(getProviderOptionCurrentValue(item, selection) ?? "")}`)
@@ -897,6 +907,7 @@ function ModelPickerContent() {
     selection,
     runtimeMode,
     runtimeModes,
+    superAgent,
     currentModelLabel: current?.shortName ?? selection?.model ?? null,
     showModelSubtitle: !currentInVisibleRail,
   };
