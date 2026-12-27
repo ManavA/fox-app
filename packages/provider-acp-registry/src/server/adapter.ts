@@ -7,7 +7,13 @@ import {
   rewriteDevinSkillMentions,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
-import { dshPromptFailure, normalizeDshSessionUpdate, prepareDshLaunch } from "./dshAcp.ts";
+import {
+  dshPermissionDisposition,
+  dshPromptFailure,
+  normalizeDshSessionUpdate,
+  prepareDshLaunch,
+  withDshInstanceKey,
+} from "./dshAcp.ts";
 import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
@@ -178,7 +184,7 @@ function makeAcpRegistryRuntime(
       const resolved = yield* catalog
         .resolve(options.settings, input.cwd, options.environment)
         .pipe(Effect.mapError(spawnError));
-      const spawn = yield* prepareDshLaunch(options.settings, resolved.spawn, {
+      const { spawn, confirm } = yield* prepareDshLaunch(options.settings, resolved.spawn, {
         runtimeMode: input.runtimePolicy.runtimeMode,
         temporaryHistory: false,
       }).pipe(Effect.provide(files), Effect.mapError(spawnError));
@@ -199,9 +205,10 @@ function makeAcpRegistryRuntime(
           ),
         }),
       );
-      return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+      const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
+      return { ...runtime, start: () => runtime.start().pipe(Effect.tap(confirm)) };
     });
 }
 
@@ -299,6 +306,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(isDsh
       ? {
           normalizeSessionUpdate: normalizeDshSessionUpdate,
+          permissionDisposition: dshPermissionDisposition,
           // dsh ignores a cancel that arrives before the prompt it is meant for.
           cancelAfterPromptStarts: { isStart: () => true, bound: "1 second" },
         }
@@ -504,7 +512,11 @@ export const AcpRegistryAdapterDriver: ProviderAdapterDriver<
       return yield* makeAcpRegistryAdapter({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
-        environment: yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        environment: withDshInstanceKey(
+          input.config,
+          input.environment,
+          yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        ),
         selfInvocation,
         continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
         nativeLogging: (threadId) =>

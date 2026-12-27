@@ -14,18 +14,29 @@ T3 Code negotiates ACP v2 preview when supported and falls back to ACP v1 automa
 dsh is DeepSeek's own agent. To use DeepSeek models in Claude Code instead, choose [**DeepSeek**](./providers-claude.md#openrouter-and-deepseek).
 
 1. Open **Settings → Providers → Add provider** and choose **DeepSeek Harness (dsh)**. On the Welcome page it is under **Add more agents**.
-2. If dsh isn't installed, choose **Install**. Fox opens a terminal with `npm install -g @deepseek-ai/dsh` typed in, and runs it only after you press Enter. dsh needs Node.js 24.22.3 or newer, but not version 25, and about 1 GB of space.
+2. If dsh isn't installed, choose **Install**. Fox opens a terminal with `npm install -g @deepseek-ai/dsh` typed in, and runs it only after you press Enter. dsh needs Node.js 24.22.3 or newer, but not version 25, and about 1.2 GB of space, part of it for npm's download cache.
 3. Paste your DeepSeek key and choose **Add**. Fox checks the key first. If dsh already has a key, you can leave this empty.
 
-To change the key, open dsh in **Settings → Providers** and choose **Change** next to **DeepSeek API key**. A dsh you added earlier as a local command keeps working, and Fox sets that one up instead of adding another.
+To change the key, open dsh in **Settings → Providers** and choose **Change** next to **DeepSeek API key**. If you added dsh earlier as a local command, Fox sets that one up instead of adding another. Its old chats open too, and now follow the permission mode you choose in Fox.
 
-- A key saved in dsh itself is used before the one in Fox.
-- **Supervised** lets dsh read files but not change them. dsh asks when it needs to write. Commands that only read, network requests and MCP tools, including FoxDB and Fox's own, run without asking.
-- **Auto-accept edits** and **Auto** let dsh change files in the project without asking. **Full access** never asks.
+- Chats in Fox use the key you entered in Fox. Without one, they use the key stored in dsh. Fox never changes that one.
+- **Supervised** asks before every command, file change, web request and MCP tool. Reading and searching files, FoxDB and looking up Fox's own tools don't ask.
+- **Auto-accept edits** lets dsh change files in the project and use Fox's own tools without asking. It asks before everything else, including every command and any change outside the project. **Auto** does the same, because dsh has no automatic review that Fox can use.
+- **Full access** never asks.
+- An approved command can reach the network, because dsh's sandbox limits only which files it can change.
+- dsh's subagents can't ask you. Outside **Full access**, what would need your approval is refused for them.
 - dsh's models read text only, so they can't see screenshots from the browser or computer control.
-- dsh opens no chat while one of your MCP servers fails to start. Turn that server off in **Settings → Tools**.
+- dsh opens no chat while one of your MCP servers fails to start. The message names the server and can take a minute to appear; turn it off in **Settings → Tools**.
 - Fox's checks and titles don't show up in dsh's own history. Your chats do.
 - You can use the phone app to chat with dsh, but add it on the computer or in the browser.
+
+### Install dsh on another drive
+
+1. Run this yourself in a terminal, with your drive's path: `npm install -g @deepseek-ai/dsh --prefix "/Volumes/Drive/dsh" --cache "/Volumes/Drive/npm-cache"`.
+2. In Fox, choose **Settings → Providers → Add provider → Set up manually → Run a local command**. Enter `/Volumes/Drive/dsh/bin/dsh` as the command and `acp` as its argument.
+3. Open the new provider and choose **Change** next to **DeepSeek API key**.
+
+On Windows the command is `dsh.cmd` in the folder you gave as the prefix. dsh keeps its chats and settings in `.dsh` in your home folder. To move those too, set `DSH_HOME` in the provider's **Environment variables**. While the drive isn't connected, dsh can't start. On a Mac, use a drive formatted as APFS or Mac OS Extended; npm needs links that exFAT doesn't have.
 
 ## Installation and updates
 
@@ -54,7 +65,7 @@ Registry agents enforce their own sandbox and approval rules (switchable via the
 
 - **Supervised**: Shows approval requests in chat.
 - **Auto-accept edits**: Auto-approves edits inside the thread's folders; asks for everything else.
-- **Auto** and **Full access**: Approves automatically.
+- **Auto** and **Full access**: Approves automatically, risky actions included. DeepSeek Harness (dsh) still asks in **Auto**.
 
 File reads and searches never wait for approval. Devin runs commands in T3 Code terminals; other agents run their own terminals and report output/exit status.
 

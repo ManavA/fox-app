@@ -27,7 +27,9 @@ export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
   {
     mode: "auto",
     label: msg("Auto"),
-    description: msg("Supported providers approve routine actions; others still ask."),
+    description: msg(
+      "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
+    ),
   },
   {
     mode: "full-access",

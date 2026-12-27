@@ -1759,7 +1759,7 @@
   "8026905e4e0749c4": "Give each new thread a separate checkout.",
   "112aa42155af0019": "Ask before commands and file changes.",
   "3f046b9e4db36b46": "Auto-approve edits, ask before other actions.",
-  "9fcf43f2644e7fe9": "Supported providers approve routine actions; others still ask.",
+  "b743deaf26734dc8": "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "7fc9b5db11995463": "After the turn",
   "5289ecdc32c9f73d": "Show the answer when the agent finishes.",

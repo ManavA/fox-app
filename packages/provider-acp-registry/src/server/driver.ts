@@ -32,6 +32,7 @@ import {
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { withDshInstanceKey } from "./dshAcp.ts";
 import type { AcpRegistryAdapterDriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -709,9 +710,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       continuationKey: continuationIdentity.continuationKey,
     };
     const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
-    const processEnvironment = yield* mergeProviderInstanceEnvironment(
+    const processEnvironment = withDshInstanceKey(
+      config,
       environment,
-      hostEnvironment,
+      yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
     );
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,

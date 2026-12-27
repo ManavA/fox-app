@@ -341,7 +341,7 @@ export function ProviderInstanceDetail({
     ) : isDsh && offersDsh(serverConfig, managedPolicy) ? (
       <SettingsRow
         title={gt`${{ provider: "DeepSeek" }} API key`}
-        description={<T>dsh uses this key for its models.</T>}
+        description={<T>Chats in Fox use this key. Without one, they use the key stored in dsh.</T>}
         control={
           <Button
             size="xs"

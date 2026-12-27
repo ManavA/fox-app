@@ -1,5 +1,11 @@
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ProviderInstanceEnvironment } from "@t3tools/contracts/providerInstance";
 import type { AcpSpawnInput } from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import {
+  acpPermissionDisposition,
+  type AcpPermissionDisposition,
+} from "@t3tools/provider-acp/server/clientPolicy";
+import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   parseCliVersionResult,
@@ -24,13 +30,31 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import type { AcpRegistrySettings } from "../settings.ts";
+import { DSH_PERMISSIONS_PLUGIN } from "./dshPermissionsPlugin.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 const SETTINGS_PATH = `Settings → Providers → ${DSH_LABEL}`;
 
-/** dsh edits files and runs commands in the project unasked unless its sandbox is read-only. */
-const PERMISSION_MODES: Readonly<Record<RuntimeMode, string>> = {
+/** Carries a key entered in Fox, because dsh uses its own stored key before DEEPSEEK_API_KEY. */
+const FOX_KEY_VARIABLE = "FOX_DEEPSEEK_API_KEY";
+
+/** Marks a key from the provider's own settings, so that it wins over the one dsh has stored. */
+export function withDshInstanceKey(
+  settings: AcpRegistrySettings,
+  instanceEnvironment: ProviderInstanceEnvironment | undefined,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const key = environment[DSH_KEY_VARIABLE];
+  return isDshConfig(settings) &&
+    key?.trim() &&
+    instanceEnvironment?.some(({ name }) => name.toUpperCase() === DSH_KEY_VARIABLE)
+    ? { ...environment, [FOX_KEY_VARIABLE]: key }
+    : environment;
+}
+
+/** dsh's file sandbox until Fox's plugin has loaded. */
+const LAUNCH_SANDBOX: Readonly<Record<RuntimeMode, string>> = {
   "approval-required": "read-only",
   "auto-accept-edits": "workspace-write",
   auto: "workspace-write",
@@ -39,7 +63,8 @@ const PERMISSION_MODES: Readonly<Record<RuntimeMode, string>> = {
 
 /**
  * What a dsh launch needs on top of its settings; other agents' launches are returned as they are.
- * The patch file lives as long as the scope.
+ * The files live as long as the scope. Run `confirm` once a session is open: dsh starts even when
+ * a plugin fails to load, and would then run commands unasked.
  */
 export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
   settings: AcpRegistrySettings,
@@ -50,16 +75,30 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
     readonly temporaryHistory: boolean;
   },
 ) {
-  if (!isDshConfig(settings)) return spawn;
+  if (!isDshConfig(settings)) return { spawn, confirm: Effect.void };
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dsh-acp-" });
   const patchPath = path.join(directory, "fox.json");
+  const pluginPath = path.join(directory, "fox-permissions.mjs");
+  const ready = path.join(directory, "ready");
+  yield* fs.writeFileString(pluginPath, DSH_PERMISSIONS_PLUGIN);
   yield* fs.writeFileString(
     patchPath,
     yield* encodeJson([
       // This plugin writes the first mode into the session, so a later change would be ignored.
       { id: "permission", disabled: true },
+      {
+        insert: [
+          { id: "fox-permissions", name: pluginPath, config: { mode: options.runtimeMode, ready } },
+        ],
+      },
+      ...(spawn.env?.[FOX_KEY_VARIABLE] === undefined
+        ? []
+        : ["llm-deepseek", "web-search-deepseek"].map((id) => ({
+            id,
+            config: { apiKeyEnv: FOX_KEY_VARIABLE },
+          }))),
       ...(options.temporaryHistory
         ? [
             { id: "session-persistence-jsonl", config: { root: path.join(directory, "sessions") } },
@@ -72,16 +111,37 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
   const profileEnd =
     spawn.args.length - settings.commandArgs.length + dshAcpProfileEnd(settings.commandArgs);
   return {
-    ...spawn,
-    args: [
-      ...spawn.args.slice(0, profileEnd),
-      "--patch",
-      patchPath,
-      ...spawn.args.slice(profileEnd),
-    ],
-    env: { ...spawn.env, DSH_PERMISSION_MODE: PERMISSION_MODES[options.runtimeMode] },
+    spawn: {
+      ...spawn,
+      args: [
+        ...spawn.args.slice(0, profileEnd),
+        "--patch",
+        patchPath,
+        ...spawn.args.slice(profileEnd),
+      ],
+      env: { ...spawn.env, DSH_PERMISSION_MODE: LAUNCH_SANDBOX[options.runtimeMode] },
+    },
+    confirm: fs.exists(ready).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap((loaded) =>
+        loaded
+          ? Effect.void
+          : Effect.fail(EffectAcpErrors.AcpRequestError.internalError(PLUGIN_NOT_LOADED)),
+      ),
+    ),
   };
 });
+
+const PLUGIN_NOT_LOADED = `Fox can't control what this ${DSH_LABEL} version may do, so it didn't start the chat. Update dsh with: ${DSH_INSTALL_COMMAND}`;
+
+/** dsh asks only about what it won't do alone, so the person answers in every mode but Full access. */
+export function dshPermissionDisposition(
+  policy: ProviderAdapterRuntimePolicy,
+  request: EffectAcpSchema.RequestPermissionRequest,
+): AcpPermissionDisposition {
+  const shared = acpPermissionDisposition(policy, request);
+  return policy.runtimeMode === "full-access" || shared === "deny" ? shared : "ask";
+}
 
 const TOOL_KINDS: Readonly<Record<string, EffectAcpSchema.ToolKind>> = {
   read: "read",
@@ -117,7 +177,7 @@ const FAILURES = [
   },
   {
     pattern: /authentication[ _](?:fails|failed|error)|invalid api key|request failed \(40[13]\)/iu,
-    message: `DeepSeek didn't accept the key. Open ${SETTINGS_PATH} and enter a new one. A key saved in dsh itself is used before the one in Fox.`,
+    message: `DeepSeek didn't accept the key. Open ${SETTINGS_PATH} and enter a new one.`,
   },
   {
     pattern: /requires DeepSeek Harness \S+ or later/iu,

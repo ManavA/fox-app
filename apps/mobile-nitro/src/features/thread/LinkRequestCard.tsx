@@ -87,7 +87,9 @@ export const LINK_ACCESS_CHOICES: ReadonlyArray<{
   {
     access: "auto",
     label: msg("Auto"),
-    description: msg("Supported providers approve routine actions; others still ask."),
+    description: msg(
+      "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
+    ),
   },
   {
     access: "full-access",

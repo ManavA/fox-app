@@ -1759,7 +1759,7 @@
   "8026905e4e0749c4": "Ge varje ny tråd en egen utcheckning.",
   "112aa42155af0019": "Fråga före kommandon och filändringar.",
   "3f046b9e4db36b46": "Godkänn ändringar automatiskt, fråga före andra åtgärder.",
-  "9fcf43f2644e7fe9": "Leverantörer som stöder det godkänner rutinåtgärder; andra frågar fortfarande.",
+  "b743deaf26734dc8": "Leverantörer som stöder det godkänner rutinåtgärder. ACP-agenter kör utan att fråga, andra frågar fortfarande.",
   "6420d1b544e25bc0": "Tillåt kommandon och ändringar utan att fråga.",
   "7fc9b5db11995463": "Efter omgången",
   "5289ecdc32c9f73d": "Visa svaret när agenten är klar.",
