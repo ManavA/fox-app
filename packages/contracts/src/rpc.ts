@@ -158,6 +158,7 @@ import {
   WebChatFindResult,
   WebChatImportInput,
   WebChatImportResult,
+  ImportDiskFullError,
 } from "./agentSessions.ts";
 import {
   AssetAccessError,
@@ -2144,6 +2145,7 @@ const WsAgentSessionsImportPeriodRpc = Rpc.make(WS_METHODS.agentSessionsImportPe
     AgentSessionImportProjectChangedError,
     AgentSessionImportProjectNotFoundError,
     AgentSessionScanError,
+    ImportDiskFullError,
     EnvironmentAuthorizationError,
   ]),
   stream: true,
@@ -2161,6 +2163,7 @@ const WsWebChatsImportRpc = Rpc.make(WS_METHODS.webChatsImport, {
   error: Schema.Union([
     AgentSessionImportProjectNotFoundError,
     AgentSessionScanError,
+    ImportDiskFullError,
     EnvironmentAuthorizationError,
   ]),
 });

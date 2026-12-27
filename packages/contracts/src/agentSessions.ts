@@ -40,6 +40,18 @@ export const AgentSessionScanInput = Schema.Struct({
 });
 export type AgentSessionScanInput = typeof AgentSessionScanInput.Type;
 
+/** An import leaves this much of the disk free. */
+export const IMPORT_FREE_SPACE_RESERVE_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * About how much the database grows. Each text is kept in two events and two rows, and its search
+ * index is three times its size. The events are deleted after a day.
+ */
+export const estimateImportBytes = (input: {
+  readonly textBytes: number;
+  readonly messageCount: number;
+}) => Math.ceil(input.textBytes * 12 + input.messageCount * 4096);
+
 export const AgentSessionProjectGit = Schema.Struct({
   remoteKey: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -55,6 +67,8 @@ export const AgentSessionProjectCandidate = Schema.Struct({
   lastActiveAt: Schema.NullOr(IsoDateTime),
   alreadyImported: Schema.Boolean,
   git: Schema.optionalKey(Schema.NullOr(AgentSessionProjectGit)),
+  /** Scans of a period: roughly the disk space the chats take once imported. */
+  estimatedBytes: Schema.optional(NonNegativeInt),
 });
 export type AgentSessionProjectCandidate = typeof AgentSessionProjectCandidate.Type;
 
@@ -62,6 +76,8 @@ export const AgentSessionScanResult = Schema.Struct({
   candidates: Schema.Array(AgentSessionProjectCandidate),
   scannedAt: IsoDateTime,
   truncated: Schema.optional(Schema.Boolean),
+  /** Scans of a period: free space where imported chats are stored, or null when unknown. */
+  freeBytes: Schema.optional(Schema.NullOr(NonNegativeInt)),
 });
 export type AgentSessionScanResult = typeof AgentSessionScanResult.Type;
 
@@ -126,6 +142,8 @@ export type WebChatFindInput = typeof WebChatFindInput.Type;
 
 /** The chats that are already threads here, and their projects. */
 export const WebChatFindResult = Schema.Struct({
+  /** Free space where imported chats are stored, or null when unknown. */
+  freeBytes: Schema.NullOr(NonNegativeInt),
   chats: Schema.Array(
     Schema.Struct({ ...WebChatRef.fields, threadId: ThreadId, projectId: ProjectId }),
   ),
@@ -167,6 +185,15 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
 ) {
   override get message(): string {
     return `Project '${this.projectId}' changed directories. Scan for projects again before importing history.`;
+  }
+}
+
+export class ImportDiskFullError extends Schema.TaggedError<ImportDiskFullError>()(
+  "ImportDiskFullError",
+  { freeBytes: NonNegativeInt },
+) {
+  override get message(): string {
+    return "The disk is almost full, so the import stopped.";
   }
 }
 

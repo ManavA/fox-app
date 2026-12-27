@@ -44,6 +44,10 @@ If you edited a message on the website, only the branch you last had open is imp
 
 Left out: images, files, voice recordings, the agent's reasoning and its tool activity. Text that was transcribed from voice is kept. In chats with more than 1,000 messages, Fox keeps the first request and the newest messages.
 
+## Disk space
+
+Fox keeps each message several times so that chats open and search quickly, so imported chats take about 15 times the size of their text. About a third of that is freed after a day. Before a large import, Fox shows roughly how much space it needs. It stops while 1 GB is still free and keeps the chats it has imported.
+
 ## Continue an imported chat
 
 Open the chat and send a message. The agent receives the earlier messages as background. For a very long chat it receives only the most recent part, but you still see the whole imported chat.

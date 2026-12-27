@@ -7,6 +7,9 @@ import {
   type AgentSessionImportProgress,
   type AgentSessionImportResult,
   type AgentSessionPeriodImportInput,
+  estimateImportBytes,
+  IMPORT_FREE_SPACE_RESERVE_BYTES,
+  ImportDiskFullError,
   type WebChat,
   type WebChatFindInput,
   type WebChatFindResult,
@@ -46,7 +49,9 @@ import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenanc
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { freeBytesForImports } from "./importSpace.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -247,6 +252,20 @@ const make = Effect.gen(function* () {
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
+
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+
+  const readFreeBytes = freeBytesForImports(stateDir);
+  const requireSpaceFor = Effect.fnUntraced(function* (
+    messages: ReadonlyArray<{ readonly text: string }>,
+  ) {
+    const freeBytes = yield* readFreeBytes;
+    const textBytes = messages.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
+    const neededBytes = estimateImportBytes({ textBytes, messageCount: messages.length });
+    if (freeBytes !== null && freeBytes < neededBytes + IMPORT_FREE_SPACE_RESERVE_BYTES) {
+      return yield* new ImportDiskFullError({ freeBytes });
+    }
+  });
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -465,6 +484,9 @@ const make = Effect.gen(function* () {
 
     yield* Stream.runForEach(outcomes, (outcome) =>
       Effect.gen(function* () {
+        if (period !== undefined && outcome._tag === "Importable") {
+          yield* requireSpaceFor(outcome.thread.messages);
+        }
         if (outcome._tag === "Skipped") {
           skip(outcome.reason);
           return;
@@ -671,7 +693,11 @@ const make = Effect.gen(function* () {
     return { importedCount, skippedCount } satisfies AgentSessionImportResult;
   });
 
-  const importRecentAgentThreads = (input: AgentSessionImportInput) => runImport(input);
+  const importRecentAgentThreads = (input: AgentSessionImportInput) =>
+    runImport(input).pipe(
+      // Only a period import checks the space.
+      Effect.catchTags({ ImportDiskFullError: Effect.die }),
+    );
 
   /** Imports a whole period, however many sessions it holds. Interrupting it keeps what is done. */
   const importPeriod = ({ days, includeArchived, ...input }: AgentSessionPeriodImportInput) =>
@@ -698,6 +724,7 @@ const make = Effect.gen(function* () {
     input: WebChatImportInput,
   ) {
     const project = yield* requireProject(input.projectId);
+    yield* requireSpaceFor(input.chats.flatMap((chat) => chat.messages));
     const settings = yield* readProjectSettings(project);
     const runtimeMode = withinCeiling(settings.defaultRuntimeMode);
     const modelSelection = input.modelSelection ??
@@ -741,6 +768,7 @@ const make = Effect.gen(function* () {
         ),
       );
     return {
+      freeBytes: yield* readFreeBytes,
       chats: input.chats.flatMap(({ source, id }) => {
         const threadId = webChatThreadId({ source, id });
         const thread = threads[threadId];

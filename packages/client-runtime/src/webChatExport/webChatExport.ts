@@ -6,6 +6,7 @@ import { readJsonElements } from "./jsonElements.ts";
 import { parseExportElement } from "./parse.ts";
 import { listZipEntries, readBlob, readZipEntry, type ZipEntry } from "./zipEntries.ts";
 
+const encoder = new TextEncoder();
 const YIELD_AFTER_MS = 30;
 const MAX_CHATS = 200_000;
 // The names both vendors use: one file, numbered files, or a folder with one file per project.
@@ -20,6 +21,7 @@ export interface WebChatSummary {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly messageCount: number;
+  readonly textBytes: number;
   readonly projectKey: string | null;
   readonly location: { readonly part: number; readonly index: number };
 }
@@ -128,6 +130,10 @@ export async function readWebChatExport(
         createdAt: chat.createdAt,
         updatedAt: chat.updatedAt,
         messageCount: chat.messages.length + chat.omittedMessageCount,
+        textBytes: chat.messages.reduce(
+          (sum, message) => sum + encoder.encode(message.text).length,
+          0,
+        ),
         projectKey: projectId,
         location: { part, index },
       });

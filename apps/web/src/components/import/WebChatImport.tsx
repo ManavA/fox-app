@@ -1,5 +1,4 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   readWebChatExport,
   type WebChatExport,
@@ -12,7 +11,7 @@ import {
   importWebChats,
   type WebChatImportTotals,
 } from "@t3tools/client-runtime/web-chat-export/import";
-import { WEB_CHATS_PER_LOOKUP } from "@t3tools/contracts/agentSessions";
+import { estimateImportBytes, WEB_CHATS_PER_LOOKUP } from "@t3tools/contracts/agentSessions";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -35,7 +34,14 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
-import { commandValue, ImportOutcomeText, ImportProgressBar, isAbortError } from "./importParts";
+import {
+  commandValue,
+  ImportOutcomeText,
+  ImportProgressBar,
+  ImportSpaceNote,
+  isAbortError,
+  useImportErrorText,
+} from "./importParts";
 
 const CHATGPT_EXPORT_HELP =
   "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data";
@@ -49,6 +55,7 @@ const chatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 interface OpenedExport {
   readonly source: WebChatExport;
   readonly existing: ReadonlyMap<string, ProjectId>;
+  readonly freeBytes: number | null;
 }
 
 type Step =
@@ -83,6 +90,7 @@ export function WebChatImport({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const importErrorText = useImportErrorText();
   const findChats = useAtomCommand(webChatsFind, { reportFailure: false });
   const sendChats = useAtomCommand(webChatsImport, { reportFailure: false });
   const createProject = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
@@ -98,7 +106,7 @@ export function WebChatImport({
   const errorText = (cause: unknown) =>
     isExportError(cause)
       ? webChatExportErrorText(cause.code, m)
-      : (thrownErrorMessage(cause, m) ?? gt`Something went wrong. Try again.`);
+      : (importErrorText(cause) ?? gt`Something went wrong. Try again.`);
   const begin = () => {
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -107,6 +115,7 @@ export function WebChatImport({
 
   const findExisting = async (source: WebChatExport, signal: AbortSignal) => {
     const existing = new Map<string, ProjectId>();
+    let freeBytes: number | null = null;
     for (let start = 0; start < source.chats.length; start += WEB_CHATS_PER_LOOKUP) {
       const chats = source.chats.slice(start, start + WEB_CHATS_PER_LOOKUP).map((chat) => ({
         source: chat.source,
@@ -114,8 +123,9 @@ export function WebChatImport({
       }));
       const found = commandValue(await findChats({ environmentId, input: { chats } }, { signal }));
       for (const chat of found.chats) existing.set(`${chat.source}:${chat.id}`, chat.projectId);
+      freeBytes = found.freeBytes;
     }
-    return existing;
+    return { existing, freeBytes };
   };
 
   const open = async (files: ReadonlyArray<File>) => {
@@ -128,8 +138,8 @@ export function WebChatImport({
         signal,
         onProgress: (chatCount) => setStep({ type: "reading", chatCount }),
       });
-      const existing = await findExisting(source, signal);
-      setStep({ type: "pick", opened: { source, existing } });
+      const found = await findExisting(source, signal);
+      setStep({ type: "pick", opened: { source, ...found } });
     } catch (cause) {
       if (!isAbortError(cause)) setError(errorText(cause));
       setStep({ type: "choose" });
@@ -198,8 +208,8 @@ export function WebChatImport({
     const signal = begin();
     setStep({ type: "reading", chatCount: opened.source.chats.length });
     try {
-      const existing = await findExisting(opened.source, signal);
-      setStep({ type: "pick", opened: { ...opened, existing } });
+      const found = await findExisting(opened.source, signal);
+      setStep({ type: "pick", opened: { ...opened, ...found } });
     } catch (cause) {
       if (!isAbortError(cause)) setError(errorText(cause));
       setStep({ type: "choose" });
@@ -440,7 +450,7 @@ function ChatRow({
 
 function PickChats({
   environmentId,
-  opened: { source, existing },
+  opened: { source, existing, freeBytes },
   onBack,
   onImport,
 }: {
@@ -471,6 +481,11 @@ function PickChats({
     return words.every((word) => title.includes(word));
   });
   const allShownPicked = shown.length > 0 && shown.every(({ key }) => picked.has(key));
+  const neededBytes = source.chats.reduce(
+    (sum, chat) =>
+      picked.has(chat.key) && !existing.has(chat.key) ? sum + estimateImportBytes(chat) : sum,
+    0,
+  );
   const toggle = (keys: ReadonlyArray<string>, checked: boolean) => {
     const next = new Set(picked);
     for (const key of keys) {
@@ -602,6 +617,7 @@ function PickChats({
             <T>Keep chats that were in a ChatGPT or Claude project in a project of their own</T>
           </label>
         ) : null}
+        <ImportSpaceNote neededBytes={neededBytes} freeBytes={freeBytes} />
       </DialogPanel>
       <DialogFooter>
         <Button variant="ghost" onClick={onBack}>

@@ -1,7 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { AgentSessionSource, WebChat } from "@t3tools/contracts/agentSessions";
+import {
+  type AgentSessionImportProgress,
+  type AgentSessionSource,
+  IMPORT_FREE_SPACE_RESERVE_BYTES,
+  type WebChat,
+} from "@t3tools/contracts/agentSessions";
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
 import { EventId, ProjectId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -24,6 +29,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -374,6 +380,7 @@ const makeImporter = Effect.fn(function* (
           layerAdapterRegistry,
           sinkLayer,
           settings,
+          layerConfig,
           Layer.succeed(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
           Layer.succeed(
             ProjectionMaintenance.ProjectionMaintenanceV2,
@@ -1273,7 +1280,7 @@ it.effect("imports a web chat once with its title and dates, open to any agent",
         "Imported from ChatGPT. Images, files and voice were left out. The original is unchanged.",
     });
 
-    expect(yield* importer.findWebChats({ chats })).toEqual({
+    expect(yield* importer.findWebChats({ chats })).toMatchObject({
       chats: [{ source: "chatgpt", id: "chat-1", threadId, projectId }],
     });
 
@@ -1319,6 +1326,42 @@ it.effect("adds the messages a newer export holds and moves the chat to its new 
       "And rye?",
     ]);
     expect(DateTime.formatIso(thread.updatedAt)).toBe(updatedAt);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("stops an import before the disk is full and keeps what is done", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sessions = ["one", "two"].map((id) => candidate(CODEX_MODEL_SELECTION, id));
+    const importer = yield* makeImporter(sessions);
+    const reserve = IMPORT_FREE_SPACE_RESERVE_BYTES;
+    const free = [reserve * 2, reserve];
+    const diskWith = (read: () => number) =>
+      Effect.provideService(FreeDiskBytes, () => Effect.sync(read));
+
+    const progress: Array<AgentSessionImportProgress> = [];
+    const failure = yield* importer.importPeriod.pipe(
+      Stream.runForEach((value) => Effect.sync(() => progress.push(value))),
+      Effect.flip,
+      diskWith(() => free.shift() ?? 0),
+    );
+    expect(failure).toMatchObject({ _tag: "ImportDiskFullError", freeBytes: reserve });
+    expect(progress.at(-1)).toMatchObject({ total: 2, done: 1, importedCount: 1 });
+
+    const chats = [webChat()];
+    expect(
+      yield* importer.importWebChats({ projectId, chats }).pipe(
+        Effect.flip,
+        diskWith(() => reserve),
+      ),
+    ).toMatchObject({ _tag: "ImportDiskFullError" });
+    expect(yield* importer.findWebChats({ chats }).pipe(diskWith(() => reserve))).toEqual({
+      chats: [],
+      freeBytes: reserve,
+    });
+    expect(Option.isNone(yield* Effect.option(projections.getThread(importId(sessions[1]!))))).toBe(
+      true,
+    );
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

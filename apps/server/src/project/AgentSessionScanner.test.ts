@@ -1209,6 +1209,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           const period = { days: null, includeArchived };
           const { candidates } = yield* scanner.scanPeriod(period);
           expect(candidates).toHaveLength(count);
+          for (const { estimatedBytes } of candidates) expect(estimatedBytes).toBeGreaterThan(0);
           const outcomes = yield* scanner
             .recentThreads(workspace, [], { period, onTotal: () => Effect.void })
             .pipe(Stream.runCollect);

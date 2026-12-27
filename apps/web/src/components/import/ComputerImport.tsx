@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { AgentSessionPeriodDays } from "@t3tools/contracts/agentSessions";
 import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
@@ -26,7 +25,15 @@ import {
   ImportCandidateList,
   useImportSourcesLabel,
 } from "./ImportCandidateList";
-import { commandValue, ImportOutcomeText, ImportProgressBar, isAbortError } from "./importParts";
+import {
+  commandValue,
+  ImportOutcomeText,
+  ImportProgressBar,
+  ImportSpaceNote,
+  isAbortError,
+  isDiskFullError,
+  useImportErrorText,
+} from "./importParts";
 
 const PERIODS: ReadonlyArray<{
   readonly value: string;
@@ -66,6 +73,7 @@ export function ComputerImport({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const importErrorText = useImportErrorText();
   const [period, setPeriod] = useState(PERIODS[0]!);
   const [includeArchived, setIncludeArchived] = useState(false);
   const {
@@ -141,9 +149,10 @@ export function ComputerImport({
     let importedCount = 0;
     let skippedCount = 0;
     let error: string | null = null;
+    let isDiskFull = false;
     const failedProjects: Array<string> = [];
     for (const [projectIndex, candidate] of selected.entries()) {
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted || isDiskFull) break;
       const base = {
         projectTitle: candidate.title,
         projectIndex,
@@ -159,7 +168,8 @@ export function ComputerImport({
       } catch (cause) {
         if (!isAbortError(cause)) {
           failedProjects.push(candidate.title);
-          error = thrownErrorMessage(cause, m) ?? error;
+          error = importErrorText(cause) ?? error;
+          isDiskFull = isDiskFullError(cause);
         }
       }
       importedCount += project.importedCount;
@@ -312,6 +322,13 @@ export function ComputerImport({
                 />
               </fieldset>
             )}
+            <ImportSpaceNote
+              neededBytes={selected.reduce(
+                (sum, { estimatedBytes }) => sum + (estimatedBytes ?? 0),
+                0,
+              )}
+              freeBytes={scan.data?.freeBytes}
+            />
             {scan.data?.truncated ? (
               <p role="status" className="text-xs text-muted-foreground">
                 <T>There was too much to look through, so some chats may be missing.</T>

@@ -3,7 +3,21 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { part, plural, T, useGT } from "gt-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  IMPORT_FREE_SPACE_RESERVE_BYTES,
+  ImportDiskFullError,
+} from "@t3tools/contracts/agentSessions";
+import * as Schema from "effect/Schema";
+import { part, plural, T, useGT, useMessages } from "gt-react";
+
+import { formatBytes } from "../../lib/formatBytes";
+import { Alert } from "../ui/alert";
+
+/** Below this, the space an import takes is not worth a line of text. */
+const NOTABLE_IMPORT_BYTES = 100 * 1024 * 1024;
+
+export const isDiskFullError = Schema.is(ImportDiskFullError);
 
 /** The value of a command, or its failure thrown; a stopped command throws an AbortError. */
 export function commandValue<A, E>(result: AtomCommandResult<A, E>): A {
@@ -14,6 +28,42 @@ export function commandValue<A, E>(result: AtomCommandResult<A, E>): A {
 
 export const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
+
+export function useImportErrorText() {
+  const gt = useGT();
+  const m = useMessages();
+  return (cause: unknown) =>
+    isDiskFullError(cause)
+      ? gt`The disk is almost full, so Fox stopped. Free up some space first.`
+      : thrownErrorMessage(cause, m);
+}
+
+/** Says how much space a large import takes, and warns when the disk may not have it. */
+export function ImportSpaceNote({
+  neededBytes,
+  freeBytes,
+}: {
+  readonly neededBytes: number;
+  readonly freeBytes: number | null | undefined;
+}) {
+  const gt = useGT();
+  if (
+    neededBytes > 0 &&
+    freeBytes != null &&
+    freeBytes < neededBytes + IMPORT_FREE_SPACE_RESERVE_BYTES
+  ) {
+    return (
+      <Alert variant="warning">
+        {gt`This may not fit on the disk: it needs about ${{ needed: formatBytes(neededBytes) }}, and ${{ free: formatBytes(freeBytes) }} is free. Fox stops while 1 GB is still free and keeps the chats it has imported.`}
+      </Alert>
+    );
+  }
+  return neededBytes < NOTABLE_IMPORT_BYTES ? null : (
+    <p className="text-xs text-muted-foreground">
+      {gt`Needs about ${{ needed: formatBytes(neededBytes) }} of disk space.`}
+    </p>
+  );
+}
 
 export function ImportProgressBar({ label, value }: { label: string; value: number }) {
   const percent = Math.round(Math.min(Math.max(value, 0), 1) * 100);

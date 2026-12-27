@@ -9,6 +9,7 @@ import {
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
+  estimateImportBytes,
 } from "@t3tools/contracts/agentSessions";
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
@@ -54,6 +55,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { freeBytesForImports } from "./importSpace.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
 import {
   createTranscriptJsonReader,
@@ -119,6 +121,9 @@ const RECENT_THREAD_WINDOW_MS = 30 * DAY_MS;
 // Screenshot-heavy transcripts can reach GiB; select fields while streaming to avoid allocating payloads.
 const MAX_IMPORTED_TRANSCRIPT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORTED_MESSAGES = 200;
+// Tool output and metadata fill most of a transcript; these guesses only feed the space estimate.
+const ESTIMATED_TEXT_SHARE = 0.25;
+const ESTIMATED_MESSAGE_BYTES = 2_000;
 const MAX_IMPORT_HISTORY_BYTES = 32 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORT_TRANSCRIPTS = 100;
@@ -365,6 +370,7 @@ interface RawCandidate {
     readonly filePath: string;
     readonly mtimeMs: number | null;
     readonly projectRoots?: ReadonlyArray<string> | undefined;
+    readonly identity: TranscriptIdentity;
   }>;
 }
 
@@ -2522,6 +2528,16 @@ export const make = Effect.gen(function* () {
     return collected;
   });
 
+  const readFreeBytes = freeBytesForImports(serverConfig.stateDir);
+
+  const estimateTranscriptImportBytes = ({ size }: TranscriptIdentity) => {
+    const messageCount = Math.min(
+      MAX_IMPORTED_MESSAGES,
+      Math.ceil((size * ESTIMATED_TEXT_SHARE) / ESTIMATED_MESSAGE_BYTES),
+    );
+    return estimateImportBytes({ textBytes: messageCount * ESTIMATED_MESSAGE_BYTES, messageCount });
+  };
+
   const scanWithin = Effect.fn("AgentSessionScanner.scan")(function* (period?: AgentSessionPeriod) {
     const { projects: importedProjects, roots: explicitRoots } = yield* listProjects();
     const { candidates: raw, truncated } = yield* collectAndCache(period);
@@ -2532,6 +2548,7 @@ export const make = Effect.gen(function* () {
         path: string;
         sources: Array<AgentSessionSource>;
         threadCount: number;
+        estimatedBytes: number;
         lastActiveAtMs: number | null;
         git: AgentSessionProjectGit | null;
       }
@@ -2550,12 +2567,17 @@ export const make = Effect.gen(function* () {
       const project = directoryProjects.get(path.resolve(expanded));
       if (project === undefined || project === null) continue;
 
+      const estimatedBytes = candidate.transcripts.reduce(
+        (sum, { identity }) => sum + estimateTranscriptImportBytes(identity),
+        0,
+      );
       const existing = merged.get(project.key);
       if (!existing) {
         merged.set(project.key, {
           path: project.path,
           sources: [candidate.source],
           threadCount: candidate.threadCount,
+          estimatedBytes,
           lastActiveAtMs: candidate.lastActiveAtMs,
           git: project.git,
         });
@@ -2566,6 +2588,7 @@ export const make = Effect.gen(function* () {
         existing.sources.push(candidate.source);
       }
       existing.threadCount += candidate.threadCount;
+      existing.estimatedBytes += estimatedBytes;
       existing.lastActiveAtMs =
         existing.lastActiveAtMs === null || candidate.lastActiveAtMs === null
           ? (existing.lastActiveAtMs ?? candidate.lastActiveAtMs)
@@ -2603,6 +2626,7 @@ export const make = Effect.gen(function* () {
             : DateTime.formatIso(DateTime.makeUnsafe(entry.lastActiveAtMs)),
         alreadyImported: importedProject !== undefined,
         git: entry.git,
+        ...(period === undefined ? {} : { estimatedBytes: entry.estimatedBytes }),
       });
     }
 
@@ -2613,9 +2637,11 @@ export const make = Effect.gen(function* () {
       return right.lastActiveAt.localeCompare(left.lastActiveAt);
     });
 
+    const freeBytes = period === undefined ? undefined : yield* readFreeBytes;
     return {
       candidates,
       scannedAt: DateTime.formatIso(yield* DateTime.now),
+      ...(freeBytes === undefined ? {} : { freeBytes }),
       ...(truncated ? { truncated: true } : {}),
     };
   });
