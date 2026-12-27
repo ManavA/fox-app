@@ -110,15 +110,23 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     // A vendor bills per request, so it writes only with the one model its catalog marks for that.
-    const vendorWriter = (provider: ServerProvider | undefined): ModelSelection | undefined => {
-      const model = provider?.models.find(
-        (entry) => !entry.isCustom && entry.supportsTextGeneration !== false,
-      );
+    const vendorWriter = (
+      provider: ServerProvider | undefined,
+      wanted?: string,
+    ): ModelSelection | undefined => {
+      const writers =
+        provider?.models.filter(
+          (entry) => !entry.isCustom && entry.supportsTextGeneration !== false,
+        ) ?? [];
+      const model =
+        writers.find((entry) => entry.slug === wanted) ??
+        writers.find((entry) => entry.isDefault) ??
+        writers[0];
       return provider?.vendor !== undefined && model !== undefined
         ? { instanceId: provider.instanceId, model: model.slug }
         : undefined;
     };
-    selection = vendorWriter(selected) ?? selection;
+    selection = vendorWriter(selected, selection.model) ?? selection;
     const selectedDisabled = selected?.enabled === false;
     // A review guide reaches a text generator or non-investigating agent only through a fallback.
     const cannotInvestigate =

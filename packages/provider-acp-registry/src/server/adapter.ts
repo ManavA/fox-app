@@ -7,6 +7,7 @@ import {
   rewriteDevinSkillMentions,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
+import { dshPromptFailure, normalizeDshSessionUpdate, prepareDshLaunch } from "./dshAcp.ts";
 import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
@@ -24,9 +25,11 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import type { AcpRegistrySettings } from "../settings.ts";
+import { isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -156,6 +159,7 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
 function makeAcpRegistryRuntime(
   options: AcpRegistryAdapterOptions,
   catalog: AcpRegistrySupport.AcpRegistryCatalog["Service"],
+  files: Context.Context<FileSystem.FileSystem | Path.Path>,
 ) {
   return (
     input: AcpAdapterRuntimeInput,
@@ -166,27 +170,28 @@ function makeAcpRegistryRuntime(
   > =>
     Effect.gen(function* () {
       const { processEnvironment, ...runtimeInput } = input;
+      const spawnError = (cause: unknown) =>
+        new EffectAcpErrors.AcpSpawnError({
+          command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
+          cause,
+        });
       const resolved = yield* catalog
         .resolve(options.settings, input.cwd, options.environment)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new EffectAcpErrors.AcpSpawnError({
-                command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
-                cause,
-              }),
-          ),
-        );
+        .pipe(Effect.mapError(spawnError));
+      const spawn = yield* prepareDshLaunch(options.settings, resolved.spawn, {
+        runtimeMode: input.runtimePolicy.runtimeMode,
+        temporaryHistory: false,
+      }).pipe(Effect.provide(files), Effect.mapError(spawnError));
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
           clientCapabilities: { ...runtimeInput.clientCapabilities, plan: {} },
           spawn:
             processEnvironment === undefined
-              ? resolved.spawn
+              ? spawn
               : {
-                  ...resolved.spawn,
-                  env: { ...resolved.spawn.env, ...processEnvironment },
+                  ...spawn,
+                  env: { ...spawn.env, ...processEnvironment },
                 },
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
           customModels: readCustomModelEntries(options.settings.customModels).map(
@@ -251,6 +256,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       /^(?:factory-)?droid(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
+  const isDsh = isDshConfig(options.settings);
   const isVibe =
     registryAgentId === "mistral-vibe" ||
     (options.settings.source === "local" &&
@@ -290,7 +296,15 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     // Claude Code has native ToolSearch; Copilot uses dynamic tools/list_changed; other ACP agents defer via tool_search/tool_call.
     ...(isClaude ? {} : { deferMcpTools: "proxy" as const }),
     ...(isAntigravityCli ? { wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true } : {}),
+    ...(isDsh
+      ? {
+          normalizeSessionUpdate: normalizeDshSessionUpdate,
+          // dsh ignores a cancel that arrives before the prompt it is meant for.
+          cancelAfterPromptStarts: { isStart: () => true, bound: "1 second" },
+        }
+      : {}),
     promptFailure: (cause) =>
+      (isDsh ? dshPromptFailure(cause) : undefined) ??
       acpRegistryPromptFailure(isVibe ? "mistral-vibe" : registryAgentId, cause),
     ...(isDroid
       ? { extractElicitationForm: extractDroidElicitationForm }
@@ -358,7 +372,13 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
           alwaysSetModel: true,
         }),
     mcpOverHttp: useHttpMcpServers,
-    makeRuntime: options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog),
+    makeRuntime:
+      options.makeRuntime ??
+      makeAcpRegistryRuntime(
+        runtimeOptions,
+        catalog,
+        yield* Effect.context<FileSystem.FileSystem | Path.Path>(),
+      ),
     ...(runtimeCoordinator === undefined
       ? {}
       : {

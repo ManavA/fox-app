@@ -1,6 +1,7 @@
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -26,10 +27,14 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const run: TextGenerationOperations.Runner = Effect.fn("AcpRegistryTextGeneration.run")(
     function* (request) {
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-acp-text-" });
-      const runtime = yield* makeAcpRegistryManagementRuntime({ ...input, cwd });
+      const runtime = yield* makeAcpRegistryManagementRuntime(
+        { ...input, cwd },
+        { temporaryHistory: true },
+      );
       // ACP replaces and clears messages by ID, so each message keeps its own text.
       const messages = yield* Ref.make(new Map<string, string>());
       const setMessage = (messageId: string, next: (text: string) => string) =>
@@ -121,6 +126,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
         Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
       ),
   );
   return TextGenerationOperations.fromRunner(
