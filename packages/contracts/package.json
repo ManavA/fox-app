@@ -30,6 +30,7 @@
     "./desktopBrowser": "./src/desktopBrowser.ts",
     "./computerControl": "./src/computerControl.ts",
     "./phoneAlerts": "./src/phoneAlerts.ts",
+    "./savedSkills": "./src/savedSkills.ts",
     "./device": "./src/device.ts",
     "./editor": "./src/editor.ts",
     "./environment": "./src/environment.ts",

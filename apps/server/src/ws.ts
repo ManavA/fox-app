@@ -302,6 +302,7 @@ import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
+import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -3528,6 +3529,7 @@ const layerWsRpc = (
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
         const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
+        const savedSkills = yield* SavedSkills.SavedSkills;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
@@ -5215,6 +5217,10 @@ const layerWsRpc = (
               phoneAlerts.status(currentSession.sessionId),
             ),
           [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(id),
+          [WS_METHODS.savedSkillsList]: () => savedSkills.list,
+          [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
+          [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
+          [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
           [WS_METHODS.computerControlStatus]: () => computerControl.status,
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),

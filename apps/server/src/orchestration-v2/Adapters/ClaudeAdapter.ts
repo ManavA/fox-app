@@ -3056,7 +3056,8 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
-  readonly foxDevPluginPath?: string;
+  /** Plugins that Fox hands over for this session. */
+  readonly foxPlugins?: ReadonlyArray<string>;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
@@ -3114,7 +3115,7 @@ export function makeClaudeQueryOptions(input: {
   }
   const pluginDirectories = [
     ...claudeLaunchArgPluginDirectories(input.settings?.launchArgs),
-    ...(input.foxDevPluginPath === undefined ? [] : [input.foxDevPluginPath]),
+    ...(input.foxPlugins ?? []),
   ];
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
@@ -4716,11 +4717,11 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
-  foxDevPluginPath?: string,
+  foxPlugins?: ReadonlyArray<string>,
 ): string {
   return JSON.stringify({
     workspace,
-    foxDevPluginPath,
+    foxPlugins,
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -16769,7 +16770,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          const foxDevPath = mcpSession?.foxSkills?.plugin;
+          const foxPlugins = McpProviderSession.skillPlugins(mcpSession);
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );
@@ -16777,7 +16778,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
-            foxDevPath,
+            foxPlugins,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -16788,7 +16789,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             },
             undefined,
-            foxDevPath,
+            // A newly saved skill waits for the next process.
+            McpProviderSession.skillPlugins(mcpSession && { foxSkills: mcpSession.foxSkills }),
           );
           // A changed folder list or a renewed token alone must not end background work, including a
           // finished task whose notification has not arrived yet; a later process picks them up.
@@ -17044,7 +17046,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             mcpOverrides.sdkSettings,
           );
           const queryOptions = makeClaudeQueryOptions({
-            ...(foxDevPath === undefined ? {} : { foxDevPluginPath: foxDevPath }),
+            foxPlugins,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,

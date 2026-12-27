@@ -69,19 +69,19 @@ describe("startOpenCodeServerProcess", () => {
   );
 });
 
-describe("withOpenCodeSkillFolder", () => {
+describe("withOpenCodeSkillFolders", () => {
   const configOf = (content?: string) =>
-    OpenCodeRuntime.withOpenCodeSkillFolder(
+    OpenCodeRuntime.withOpenCodeSkillFolders(
       { PATH: "/bin", ...(content === undefined ? {} : { OPENCODE_CONFIG_CONTENT: content }) },
-      "/fox/skills",
+      ["/fox/skills", "/saved/skills"],
     ).OPENCODE_CONFIG_CONTENT;
 
-  it("adds the folder and keeps the person's own config", () => {
-    expect(configOf("{}")).toBe('{"skills":{"paths":["/fox/skills"]}}');
+  it("adds the folders and keeps the person's own config", () => {
+    expect(configOf("{}")).toBe('{"skills":{"paths":["/fox/skills","/saved/skills"]}}');
     const own = configOf('{"theme":"dark","skills":{"paths":["/mine"],"urls":["u"]}}');
     expect(JSON.parse(own!)).toEqual({
       theme: "dark",
-      skills: { paths: ["/mine", "/fox/skills"], urls: ["u"] },
+      skills: { paths: ["/mine", "/fox/skills", "/saved/skills"], urls: ["u"] },
     });
   });
 

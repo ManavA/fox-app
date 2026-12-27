@@ -5,6 +5,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { dshInstanceConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -15,6 +16,7 @@ import * as ServerConfig from "../config.ts";
 import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
+import { writeSavedSkill } from "../savedSkills/savedSkillFiles.ts";
 import * as FoxAgents from "./FoxAgents.ts";
 
 const id = ProviderInstanceId.make;
@@ -74,7 +76,7 @@ esac
         ...options.settings,
       }),
     ),
-    Layer.provide(ServerConfig.layerTest(root, path.join(root, "state"))),
+    Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "state"))),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(layerHost),
     Layer.provideMerge(NodeServices.layer),
@@ -83,6 +85,7 @@ esac
   const agents = yield* Effect.provide(FoxAgents.FoxAgents, context);
   return {
     agents,
+    stateDir: Context.get(context, ServerConfig.ServerConfig).stateDir,
     home,
     project,
     session: (instance: string) =>
@@ -97,6 +100,25 @@ const run = <A, E>(
 
 const listed = (rows: ReadonlyArray<{ readonly instanceId: string }>, instance: string) =>
   rows.find((row) => row.instanceId === instance);
+
+it.live("hands over saved skills, also with Fox's own skills off", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, stateDir } = yield* setup({ settings: { claudeFoxDevEnabled: false } });
+      expect((yield* session("codex")).savedSkills).toEqual([]);
+      const skill = { name: "one", description: "Use when.", instructions: "Do." };
+      yield* writeSavedSkill(stateDir, null, skill);
+      yield* writeSavedSkill(stateDir, projectId, skill);
+      yield* writeSavedSkill(stateDir, ProjectId.make("other"), skill);
+      const { skills, savedSkills } = yield* session("codex");
+      expect(skills).toBeUndefined();
+      expect(savedSkills).toEqual([
+        `${stateDir}/saved-skills/projects/project`,
+        `${stateDir}/saved-skills/all`,
+      ]);
+    }),
+  ),
+);
 
 it.live("gives every agent fox-db, and Fox skills to those that can take them", () =>
   run(
@@ -219,7 +241,11 @@ it.live("keeps Fox skills out beside another pack until the person chooses them"
       expect((yield* chosen.session("codex")).skills).toBeUndefined();
 
       const off = yield* setup({ settings: { claudeFoxDevEnabled: false, foxdbForAgents: false } });
-      expect(yield* off.session("dsh")).toEqual({ server: undefined, skills: undefined });
+      expect(yield* off.session("dsh")).toEqual({
+        server: undefined,
+        skills: undefined,
+        savedSkills: [],
+      });
       expect(listed(yield* off.agents.list, "dsh")).toMatchObject({ foxdb: "off", skills: "off" });
     }),
   ),

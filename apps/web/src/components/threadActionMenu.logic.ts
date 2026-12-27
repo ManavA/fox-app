@@ -1,6 +1,10 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import {
+  type EnvironmentThreadShell,
+  threadRuntimeCanArchive,
+} from "@t3tools/client-runtime/state/models";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 
@@ -25,6 +29,7 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "save-as-skill"
   | "mark-unread"
   | "organize"
   | "hand-off"
@@ -128,6 +133,7 @@ export interface ThreadActionMenuState {
   readonly isRunning: boolean;
   /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
   readonly hasCompletedRun: boolean;
+  readonly canSaveAsSkill?: boolean;
   readonly supports: {
     readonly settlement: boolean;
     readonly autoSettleOptOut: boolean;
@@ -202,6 +208,10 @@ export function canMarkLatestRunUnread(
   );
 }
 
+/** A chat describes its work once an answer is there and nothing is running. */
+export const canSaveAsSkill = (thread: Pick<EnvironmentThreadShell, "latestRun" | "runtime">) =>
+  thread.latestRun?.completedAt != null && threadRuntimeCanArchive(thread.runtime);
+
 export function isThreadTriageAction(action: string): boolean {
   return (
     action === "settle" ||
@@ -266,6 +276,7 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   pin: "thread.pin",
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
+  "save-as-skill": "thread.saveAsSkill",
 };
 
 function withShortcutDetails(
@@ -488,6 +499,9 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
+      ...(state.canSaveAsSkill
+        ? [{ id: "save-as-skill" as const, label: resolve(msg("Save as skill…")) }]
+        : []),
       ...submenuOrSingle(
         {
           id: "organize",
@@ -626,6 +640,15 @@ export function buildThreadActionMenuItems(
               : resolve(msg("Regenerate title")),
             icon: "refresh-cw",
             disabled: state.isRegeneratingTitle,
+          },
+        ]
+      : []),
+    ...(state.canSaveAsSkill
+      ? [
+          {
+            id: "save-as-skill" as const,
+            label: resolve(msg("Save as skill…")),
+            icon: "graduation-cap",
           },
         ]
       : []),

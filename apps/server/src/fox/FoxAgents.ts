@@ -34,6 +34,7 @@ import * as Foxdb from "../project/Foxdb.ts";
 import { type NativeFox, readNativeFox, takesFoxSkills } from "../provider/nativeFox.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
+import { savedSkillFolders } from "../savedSkills/savedSkillFiles.ts";
 import { writeFoxSkills } from "./foxSkills.ts";
 
 export interface FoxAgentSession {
@@ -45,6 +46,8 @@ export interface FoxAgentSession {
 export interface FoxForSession {
   readonly server: ResolvedMcpServer | undefined;
   readonly skills: FoxSkillFolders | undefined;
+  /** Skills the person saved, which no switch for Fox's own skills turns off. */
+  readonly savedSkills: ReadonlyArray<string>;
 }
 
 export class FoxAgents extends Context.Service<
@@ -66,7 +69,7 @@ export class FoxAgents extends Context.Service<
   }
 >()("t3/fox/FoxAgents") {}
 
-const NOTHING: FoxForSession = { server: undefined, skills: undefined };
+const NOTHING: FoxForSession = { server: undefined, skills: undefined, savedSkills: [] };
 const RETRY_AFTER_MS = 60_000;
 const PROMPT_MAX_CHARS = 8_000;
 
@@ -281,6 +284,9 @@ const make = Effect.gen(function* () {
               }
             : undefined,
         skills: agent.skills === "fox" ? yield* skillFolders : undefined,
+        savedSkills: yield* savedSkillFolders(stateDir, input.projectId).pipe(
+          Effect.provide(files),
+        ),
       };
     },
     Effect.catchCause((cause) =>

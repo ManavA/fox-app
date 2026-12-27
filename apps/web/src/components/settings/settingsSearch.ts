@@ -899,6 +899,13 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [msg("fox-dev plugin workflow skills superpowers Claude Codex dsh OpenCode")],
   },
+  {
+    id: "saved-skills",
+    title: msg("Saved skills"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("save as skill chat repeat instructions edit remove my skills")],
+  },
 
   {
     id: "compact-idle-threads",

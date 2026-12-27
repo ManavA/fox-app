@@ -227,6 +227,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generatePrContent(input),
         v2: v2.generatePrContent(input),
       }),
+    generateSkillDraft: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateSkillDraft(input),
+        v2: v2.generateSkillDraft(input),
+      }),
     generateBranchName: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateBranchName(input),

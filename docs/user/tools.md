@@ -142,6 +142,38 @@ are on for new users, and Fox never writes to an agent's own configuration. Chan
 - **Matching code** comes with one-line questions such as "who calls parsePrice?" or "where do we send
   the invoice?".
 
+## Save a chat as a skill
+
+A skill tells agents how to do a kind of work again: when to use it, the steps that worked, how to check
+the result, and what to avoid.
+
+1. When the work in a chat is done, open the chat's menu and choose **Save as skill…**. It is also in the
+   command palette, and you can give it a shortcut (`thread.saveAsSkill`).
+2. The chat's own agent reads the chat and writes a draft, on the same account and model as the chat.
+   No other provider sees it.
+3. Read and change the draft. Fox removes keys, email addresses and phone numbers it recognizes, but it
+   cannot recognize every name or password.
+4. Choose this project or all projects, and press **Save skill**. Until then nothing is saved.
+
+New chats find the skill by its description. A chat that is already open can miss it until its agent
+restarts.
+
+| Agent                  | How to call it yourself                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| Claude Code            | `/saved:name`, or `/saved-project:name` for one project    |
+| Codex                  | `$saved:name`, or `$saved-project:name` for one project    |
+| DeepSeek Harness (dsh) | `/name`                                                    |
+| OpenCode 1             | Ask for it by name                                         |
+| OpenCode 2, others     | Not available, because Fox cannot give these agents skills |
+
+- **A name that is already saved** shows what would change. Fox replaces the skill only when you press
+  **Replace it**. It leaves an agent's own skills alone and asks for another name.
+- **Edit or remove** skills in **Settings → Providers → Fox in your agents → Saved skills**. A removed
+  skill goes to the trash of the computer that runs Fox.
+- **The files** are in `saved-skills` in Fox's data folder, not in your project or an agent's
+  configuration, so agents outside Fox do not see them. To share one with your team, copy its folder to
+  `.agents/skills` or `.claude/skills` in the project.
+
 ## Skills
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's

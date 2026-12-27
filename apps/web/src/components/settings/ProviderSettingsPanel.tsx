@@ -1,6 +1,7 @@
 import { backgroundActivityOverrideSettings } from "@t3tools/client-runtime/provider-advanced";
 import { isProviderUpdateActive } from "@t3tools/client-runtime/provider-update";
 import { FoxAgentSettings } from "./FoxAgents";
+import { SavedSkills } from "./SavedSkills";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
@@ -937,6 +938,7 @@ export function EnvironmentProviderSettings({
       </SettingsSection>
       <SettingsSection id="fox-agents" title={gt`Fox in your agents`}>
         <FoxAgentSettings environmentId={environmentId} readOnly={readOnly} />
+        <SavedSkills environmentId={environmentId} readOnly={readOnly} />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

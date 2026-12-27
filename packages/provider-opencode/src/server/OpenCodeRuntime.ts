@@ -86,12 +86,12 @@ const SkillConfig = Schema.fromJsonString(
 const decodeSkillConfig = Schema.decodeUnknownOption(SkillConfig);
 const encodeSkillConfig = Schema.encodeSync(SkillConfig);
 
-/** Adds a skill folder to the config OpenCode is started with. One Fox can't read stays as it is. */
-export function withOpenCodeSkillFolder(
+/** Adds skill folders to the config OpenCode is started with. One Fox can't read stays as it is. */
+export function withOpenCodeSkillFolders(
   environment: NodeJS.ProcessEnv,
-  folder: string | undefined,
+  folders: ReadonlyArray<string>,
 ): NodeJS.ProcessEnv {
-  if (folder === undefined) return environment;
+  if (folders.length === 0) return environment;
   const config = Option.getOrUndefined(
     decodeSkillConfig(resolveOpenCodeConfigContent(environment)),
   );
@@ -100,7 +100,7 @@ export function withOpenCodeSkillFolder(
     ...environment,
     OPENCODE_CONFIG_CONTENT: encodeSkillConfig({
       ...config,
-      skills: { ...config.skills, paths: [...(config.skills?.paths ?? []), folder] },
+      skills: { ...config.skills, paths: [...(config.skills?.paths ?? []), ...folders] },
     }),
   };
 }
