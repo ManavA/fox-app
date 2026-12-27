@@ -1,0 +1,126 @@
+import {
+  type DesktopComputerEvent,
+  SuperAgentError,
+  type SuperAgentStatus,
+} from "@t3tools/contracts/computerControl";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
+import * as ServerSettings from "../serverSettings.ts";
+
+const READ_WAIT = "5 seconds";
+
+export interface SuperAgentModeShape {
+  readonly active: Effect.Effect<boolean>;
+  readonly status: Effect.Effect<SuperAgentStatus>;
+  /** The current value, then each change. */
+  readonly values: Stream.Stream<boolean>;
+  /** Asks the person in the desktop app. Only that app's own client may call this. */
+  readonly turnOn: Effect.Effect<SuperAgentStatus, SuperAgentError>;
+  readonly turnOff: Effect.Effect<SuperAgentStatus>;
+}
+
+/**
+ * Whether the person gave every agent full access without questions. It lies over the saved modes
+ * and settings and changes none of them. Only the desktop app's encrypted approval turns it on, so
+ * no agent can do it through a file, a tool or a request. Off wherever nothing provides it.
+ */
+export const SuperAgentMode = Context.Reference<SuperAgentModeShape>(
+  "t3/superAgent/SuperAgentMode",
+  {
+    defaultValue: () => {
+      const status = Effect.succeed<SuperAgentStatus>({
+        availability: "no-desktop-app",
+        on: false,
+      });
+      return {
+        active: Effect.succeed(false),
+        status,
+        values: Stream.succeed(false),
+        turnOn: status,
+        turnOff: status,
+      };
+    },
+  },
+);
+
+export const isActive = Effect.flatMap(SuperAgentMode, (mode) => mode.active);
+
+export const make = Effect.gen(function* () {
+  const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;
+  const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+  const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
+  const managed = maxRuntimeMode !== undefined && maxRuntimeMode !== "full-access";
+  const availability = !desktop.available
+    ? ("no-desktop-app" as const)
+    : managed
+      ? ("managed" as const)
+      : ("ready" as const);
+  const state = yield* SubscriptionRef.make(false);
+  const known = yield* Deferred.make<void>();
+
+  if (availability === "ready") {
+    const events = yield* PubSub.subscribe(desktop.events);
+    yield* Effect.gen(function* () {
+      while (true) {
+        const event: DesktopComputerEvent = yield* PubSub.take(events);
+        if (event.type !== "superAgent") continue;
+        yield* SubscriptionRef.set(state, event.on);
+        yield* Deferred.succeed(known, undefined);
+      }
+    }).pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* desktop.send({ type: "checkSuperAgent", ask: false });
+    yield* Effect.sleep(READ_WAIT).pipe(
+      Effect.andThen(Deferred.succeed(known, undefined)),
+      Effect.forkScoped,
+    );
+  } else {
+    yield* Deferred.succeed(known, undefined);
+  }
+
+  const active = Effect.andThen(Deferred.await(known), SubscriptionRef.get(state));
+  const status = Effect.map(active, (on): SuperAgentStatus => ({ availability, on }));
+
+  return {
+    active,
+    status,
+    values: Stream.unwrap(
+      Effect.as(Deferred.await(known), Stream.changes(SubscriptionRef.changes(state))),
+    ),
+    turnOn: Effect.gen(function* () {
+      if (availability === "managed") {
+        return yield* new SuperAgentError({
+          message: `${managedPolicy?.organization ?? "Your organization"} does not allow Full access, so Super agent mode is not available.`,
+        });
+      }
+      if (availability === "ready" && !(yield* active)) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const events = yield* PubSub.subscribe(desktop.events);
+            yield* desktop.send({ type: "checkSuperAgent", ask: true });
+            while (true) {
+              const event = yield* PubSub.take(events);
+              if (event.type !== "superAgent" || !event.asked) continue;
+              yield* SubscriptionRef.set(state, event.on);
+              return;
+            }
+          }),
+        );
+      }
+      return yield* status;
+    }),
+    turnOff: Effect.gen(function* () {
+      yield* SubscriptionRef.set(state, false);
+      if (availability === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
+      return yield* status;
+    }),
+  } satisfies SuperAgentModeShape;
+});
+
+export const layer = Layer.effect(SuperAgentMode, make);

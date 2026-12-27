@@ -56,7 +56,7 @@ class ComputerIndicator {
       .catch(() => undefined);
   }
 
-  async show(threadTitle: string, onStop: () => void) {
+  async show(threadTitle: string, onStop: () => void, superAgent: boolean) {
     this.hide();
     // On Wayland, Electron reports success for shortcuts that never fire.
     this.hasShortcut =
@@ -67,7 +67,7 @@ class ComputerIndicator {
       x: Math.round(area.x + (area.width - WIDTH) / 2),
       y: area.y + 8,
       width: WIDTH,
-      height: HEIGHT,
+      height: superAgent ? HEIGHT + 20 : HEIGHT,
       show: false,
       frame: false,
       resizable: false,
@@ -98,6 +98,7 @@ class ComputerIndicator {
       title: INDICATOR_WINDOW_TITLE,
       heading: escapeHtml(m(msg("Fox is controlling this computer"))),
       thread: escapeHtml(threadTitle),
+      mode: superAgent ? escapeHtml(m(msg("Super agent mode is on"))) : "",
       details: escapeHtml(
         this.hasShortcut
           ? m(msg("To stop it, click Stop or press Ctrl+Shift+Esc."))
@@ -132,19 +133,20 @@ export const layer = Layer.effect(
     const dialog = yield* ElectronDialog.ElectronDialog;
     const windows = yield* ElectronWindow.ElectronWindow;
 
-    const confirm = Effect.gen(function* () {
+    const confirm = Effect.fnUntraced(function* (question: {
+      readonly type: "question" | "warning";
+      readonly message: string;
+      readonly detail: string;
+      readonly yes: string;
+    }) {
       const window = yield* windows.currentMainOrFirst;
       if (Option.isSome(window)) yield* windows.reveal(window.value);
       const { response } = yield* dialog.showMessageBox(
         {
-          type: "question",
-          message: m(msg("Let agents control this computer?")),
-          detail: m(
-            msg(
-              "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
-            ),
-          ),
-          buttons: [m(msg("Turn on computer control")), m(msg("Cancel"))],
+          type: question.type,
+          message: question.message,
+          detail: question.detail,
+          buttons: [question.yes, m(msg("Cancel"))],
           defaultId: 1,
           cancelId: 1,
         },
@@ -152,6 +154,46 @@ export const layer = Layer.effect(
       );
       return response === 0;
     });
+    // Suspended, so each question is in the language of the moment it is asked.
+    const confirmComputerControl = Effect.suspend(() =>
+      confirm({
+        type: "question",
+        message: m(msg("Let agents control this computer?")),
+        detail: m(
+          msg(
+            "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
+          ),
+        ),
+        yes: m(msg("Turn on computer control")),
+      }),
+    );
+    const confirmSuperAgent = Effect.suspend(() =>
+      confirm({
+        type: "warning",
+        message: m(msg("Turn on Super agent mode?")),
+        detail: [
+          m(msg("Every agent, in every thread and project, will do this without asking you:")),
+          `\u2022 ${m(msg("Run commands, and read, change and delete any of your files"))}`,
+          `\u2022 ${m(msg("Use every app on this computer, also password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to"))}`,
+          `\u2022 ${m(msg("Sign in, buy, send and delete things in your name"))}`,
+          "",
+          m(
+            msg(
+              "Agents make mistakes, and text on a web page or in a file can mislead them into doing any of this.",
+            ),
+          ),
+          "",
+          m(
+            msg(
+              "Fox does not keep what they type into apps. The agents' own programs, such as Claude Code and Codex, still keep it in their history files, passwords too.",
+            ),
+          ),
+          "",
+          m(msg("It stays on until you turn it off. Agents cannot use Fox's own windows.")),
+        ].join("\n"),
+        yes: m(msg("Turn on Super agent mode")),
+      }),
+    );
 
     const openMacPage = Effect.fn("desktop.computerHost.openMacPage")(function* (
       permission: MacPermission,
@@ -196,8 +238,9 @@ export const layer = Layer.effect(
     });
 
     return yield* DesktopComputerHost.makeWith({
-      approval: yield* ComputerApproval.make(confirm),
-      show: (title, onStop) => attempt(() => indicator.show(title, onStop)),
+      approval: yield* ComputerApproval.make("computer-control", confirmComputerControl),
+      superAgent: yield* ComputerApproval.make("super-agent", confirmSuperAgent),
+      show: (title, onStop, superAgent) => attempt(() => indicator.show(title, onStop, superAgent)),
       nameApp: (app) => indicator.nameApp(app),
       hide: () => indicator.hide(),
       helpWithPermission: (input) => {

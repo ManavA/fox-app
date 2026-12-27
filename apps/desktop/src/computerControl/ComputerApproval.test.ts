@@ -51,8 +51,14 @@ const inFolder = <A, E, R>(use: (folder: string) => Effect.Effect<A, E, R>) =>
     return yield* use(yield* files.makeTempDirectoryScoped());
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-const start = (folder: string, options: { click: boolean; keyring: string }) =>
-  ComputerApproval.make(Effect.succeed(options.click)).pipe(Effect.provide(layer(folder, options)));
+const start = (
+  folder: string,
+  options: { click: boolean; keyring: string },
+  name: "computer-control" | "super-agent" = "computer-control",
+) =>
+  ComputerApproval.make(name, Effect.succeed(options.click)).pipe(
+    Effect.provide(layer(folder, options)),
+  );
 
 it.effect("remembers a yes across starts until it is turned off", () =>
   inFolder((folder) =>
@@ -66,6 +72,25 @@ it.effect("remembers a yes across starts until it is turned off", () =>
       yield* second.forget;
       expect(yield* second.read).toBe(false);
       expect(yield* (yield* start(folder, yes)).read).toBe(false);
+    }),
+  ),
+);
+
+it.effect("does not take a yes to computer control as a yes to Super agent mode", () =>
+  inFolder((folder) =>
+    Effect.gen(function* () {
+      const yes = { click: true, keyring: "kwallet6" };
+      yield* (yield* start(folder, yes)).ask;
+      const environment = yield* DesktopEnvironment.DesktopEnvironment.pipe(
+        Effect.provide(layer(folder, yes)),
+      );
+      const files = yield* FileSystem.FileSystem;
+      const file = (name: string) => `${environment.stateDir}/${name}-approval.bin`;
+      yield* files.copyFile(file("computer-control"), file("super-agent"));
+      const superAgent = yield* start(folder, yes, "super-agent");
+      expect(yield* superAgent.read).toBe(false);
+      expect(yield* superAgent.ask).toBe(true);
+      expect(yield* (yield* start(folder, yes, "super-agent")).read).toBe(true);
     }),
   ),
 );
