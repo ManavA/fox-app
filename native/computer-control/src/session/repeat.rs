@@ -1,7 +1,7 @@
 //! Repeats one step, so that a long list or a remote desktop needs one call and not one per page.
 use super::*;
 
-const MOST: u32 = 100;
+const MOST: u32 = 200;
 /// Some agents give up on a tool after a minute.
 const LONGEST: Duration = Duration::from_secs(40);
 /// How long a page may take to show what a repetition did, such as over a network.
@@ -15,6 +15,8 @@ pub(super) struct Repeats {
     spent: Duration,
     passed: Vec<Row>,
     known: HashSet<Row>,
+    /// A scroll went further than one page.
+    pub skipped: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -37,6 +39,17 @@ impl View {
                 (None, None) => true,
                 _ => false,
             }
+    }
+
+    fn has(&self, text: &str) -> bool {
+        self.rows.iter().any(|row| row.text == text)
+    }
+
+    /// The last row that `before` did not have.
+    fn newest(&self, before: &Self) -> Option<String> {
+        let mut rows = self.rows.iter().rev();
+        rows.find(|row| !before.has(&row.text))
+            .map(|row| row.text.clone())
     }
 
     fn shows(&self, text: &str) -> bool {
@@ -122,6 +135,7 @@ impl<B: Backend> Session<B> {
                 .filter(|(id, ..)| self.told.contains(id))
                 .map(|(_, words, _)| seen(words)),
         );
+        let mut newest: Option<String> = None;
         let mut before = self.view(&window)?;
         self.repeats.add(&before);
         if until.is_some_and(|text| before.shows(text)) {
@@ -140,6 +154,10 @@ impl<B: Backend> Session<B> {
                 return Ok(("end", "the last time changed nothing any more."));
             };
             self.repeats.add(&now);
+            if step.action == Do::Scroll {
+                self.repeats.skipped |= newest.is_some_and(|text| !now.has(&text));
+                newest = now.newest(&before);
+            }
             if until.is_some_and(|text| now.shows(text)) {
                 return Ok(("text", ""));
             }

@@ -31,7 +31,7 @@ const computerTool = <T extends Tool.Any>(tool: T): T =>
     .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutComputerControl) as T;
 
-export const ComputerAppsTool = computerTool(
+const ComputerAppsTool = computerTool(
   Tool.make("computer_apps", {
     ...shared,
     description:
@@ -44,7 +44,7 @@ export const ComputerAppsTool = computerTool(
     .annotate(Tool.Idempotent, true),
 );
 
-export const ComputerLookTool = computerTool(
+const ComputerLookTool = computerTool(
   Tool.make("computer_look", {
     ...shared,
     description:
@@ -57,7 +57,7 @@ export const ComputerLookTool = computerTool(
     .annotate(Tool.Idempotent, true),
 );
 
-export const ComputerActTool = computerTool(
+const ComputerActTool = computerTool(
   Tool.make("computer_act", {
     ...shared,
     description:

@@ -203,7 +203,8 @@ export const ComputerStep = Schema.Struct({
   timeout_ms: Schema.optional(Schema.Int),
   repeat: Schema.optional(
     Schema.Int.annotate({
-      description: "click, key, scroll: up to this often, until nothing changes. Returns all rows.",
+      description:
+        "click, key, scroll: up to this often, until nothing changes. Returns rows passed.",
     }),
   ),
   until: Schema.optional(Schema.String.annotate({ description: "Repeat until this text shows." })),

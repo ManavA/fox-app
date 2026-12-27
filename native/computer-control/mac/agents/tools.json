@@ -198,7 +198,7 @@
                 },
                 "repeat": {
                   "type": "integer",
-                  "description": "click, key, scroll: up to this often, until nothing changes. Returns all rows."
+                  "description": "click, key, scroll: up to this often, until nothing changes. Returns rows passed."
                 },
                 "until": {
                   "type": "string",

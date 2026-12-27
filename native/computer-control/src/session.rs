@@ -27,6 +27,8 @@ const LARGEST_PATCHES: usize = 4_784;
 const SMALL_EDGE: usize = 800;
 /// Points around a changed part.
 const MARGIN: f64 = 40.0;
+/// Twice what a line usually scrolls, so that half a page stays in view.
+const POINTS_PER_LINE: f64 = 40.0;
 const NO_PICTURE: &str = "The list shows this window, so no picture was sent. Ask with `picture` if only one can tell, such as a colour.";
 /// How long to wait for an app that never stops changing, such as one that plays a video.
 const RESTLESS: Duration = Duration::from_millis(250);
@@ -488,6 +490,11 @@ impl<B: Backend> Session<B> {
         let mut out = json!({ "done": done, "of": input.steps.len() });
         if !self.repeats.done.is_empty() {
             out["repeated"] = json!(self.repeats.done);
+            if self.repeats.skipped {
+                out["rows_skipped"] = json!(
+                    "It scrolled more than a page at a time. Leave `count` out to read every row."
+                );
+            }
         }
         if let Some((index, action, error)) = &failed {
             out["failed"] = json!({
@@ -1231,7 +1238,8 @@ impl<B: Backend> Session<B> {
                 } else {
                     window.rect.center()
                 };
-                let lines = step.count.unwrap_or(10).clamp(1, 1_000) as i32;
+                let lines = step.count.unwrap_or_else(|| self.lines(&window, step));
+                let lines = lines.clamp(1, 1_000) as i32;
                 let (right, down) = match step.direction.unwrap_or(Direction::Down) {
                     Direction::Up => (0, -lines),
                     Direction::Down => (0, lines),
@@ -1485,6 +1493,19 @@ impl<B: Backend> Session<B> {
                 center(&id, &element)
             }
         }
+    }
+
+    /// How far to scroll when the agent does not say. A repeated scroll skips no row.
+    fn lines(&self, window: &Window, step: &Step) -> u32 {
+        if step.repeat.is_none() && step.until.is_none() {
+            return 10;
+        }
+        let area = self
+            .acted
+            .as_ref()
+            .and_then(|id| self.known.get(id)?.1.rect);
+        let height = area.unwrap_or(window.rect).height.min(window.rect.height);
+        (height / POINTS_PER_LINE).clamp(1.0, 30.0) as u32
     }
 
     /// Scrolls an element into view and reads where it ended up.

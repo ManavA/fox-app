@@ -131,7 +131,7 @@ def checks(helper, results):
             "type": lambda: act(helper, {"do": "type", "on": "Passcode", "text": secret}),
             "set again": lambda: act(helper, {"do": "set", "on": field, "text": secret}),
             "key": lambda: act(helper, {"do": "key", "keys": "left"}),
-            "apps": lambda: helper.call("apps"),
+            "apps": lambda: helper.call("apps", app=APP),
         }
         leaked = [way for way, run in ways.items() if secret in json.dumps(run())]
         # The query itself is repeated in the answer, so only a match counts.

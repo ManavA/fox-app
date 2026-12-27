@@ -1313,7 +1313,7 @@ fn scrolling_a_picture_reads_what_comes_by() {
         world.drawn = vec![words(1)];
     });
     session.look(&LookInput::default()).unwrap();
-    let step = json!({"steps": [{"do": "scroll", "repeat": 9}]});
+    let step = json!({"steps": [{"do": "scroll", "repeat": 9, "count": 10}]});
     let log = {
         act(&mut session, json!({"steps": [{"do": "scroll"}]}));
         world.borrow().log[0].clone()
@@ -1336,6 +1336,35 @@ fn scrolling_a_picture_reads_what_comes_by() {
         "{changes}"
     );
     assert!(changes.contains("seen \"Mail 4\""), "{changes}");
+    // Each page had other mail than the one before, so some may lie between them.
+    assert!(out["rows_skipped"].is_string());
+}
+
+#[test]
+fn a_repeated_scroll_keeps_part_of_the_page_in_view() {
+    let rows = |first: usize| {
+        let mut page = page(first);
+        page.children.push(labelled("rows-area", "scroll"));
+        page
+    };
+    let (mut session, world) = setup(|world| {
+        world.trees.insert("main".into(), rows(1));
+    });
+    session.look(&LookInput::default()).unwrap();
+    for first in [3, 5] {
+        world.borrow_mut().reactions.push((
+            "Scroll { at: Point { x: 60.0, y: 60.0 }, right: 0, down: 2 }".into(),
+            Box::new(move |world| {
+                world.trees.insert("main".into(), rows(first));
+            }),
+        ));
+    }
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "scroll", "on": "scroll \"Rows\"", "repeat": 9}]}),
+    );
+    assert_eq!(out["repeated"][0]["times"], 3, "{:?}", world.borrow().log);
+    assert!(out.get("rows_skipped").is_none());
 }
 
 #[test]
