@@ -1,7 +1,7 @@
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
@@ -75,6 +75,19 @@ async function dispatchEscape(input: { element(): Element }) {
 }
 
 describe("TypographySection", () => {
+  it("sets the code colors and puts them back", async () => {
+    using _storage = setup(null);
+    await using screen = await render(<TypographySection />);
+    await screen.getByRole("combobox", { name: "Code colors" }).click();
+    await page.getByRole("option", { name: "GitHub" }).click();
+    await expect
+      .element(screen.getByRole("combobox", { name: "Code colors" }))
+      .toHaveTextContent("GitHub");
+    expect(state.settings?.codeTheme).toBe("github");
+    await screen.getByRole("button", { name: "Reset code colors to default" }).click();
+    expect(state.settings?.codeTheme).toBe("fox");
+  });
+
   it("trims whitespace from font family input before saving", async () => {
     using _storage = setup(null);
     await using screen = await render(<TypographySection />);
