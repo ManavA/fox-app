@@ -203,6 +203,13 @@ const readOpenCodeNativeFox = Effect.fn("readOpenCodeNativeFox")(function* (inpu
 export const takesFoxSkills = (instance: ProviderInstanceConfig) =>
   ["claudeAgent", "codex", "opencode"].includes(instance.driver) || isDshConfig(instance.config);
 
+/** Whether the agent runs on a server that Fox did not start, which gets nothing from Fox. */
+export const usesOwnServer = ({ driver, config }: ProviderInstanceConfig) =>
+  driver === "opencode" &&
+  isRecord(config) &&
+  typeof config.serverUrl === "string" &&
+  config.serverUrl.trim() !== "";
+
 export const readNativeFox = Effect.fn("readNativeFox")(function* (
   input: NativeFoxInput & { readonly instance: ProviderInstanceConfig },
 ) {

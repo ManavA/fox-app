@@ -15,6 +15,8 @@ it("says what each agent gets and why not", async () => {
         { instanceId: id("dsh"), name: "dsh", foxdb: "fox", skills: "fox" },
         { instanceId: id("codex"), name: "Codex", foxdb: "broken", skills: "own" },
         { instanceId: id("cursor"), name: "Cursor", foxdb: "own", skills: "unsupported" },
+        { instanceId: id("opencode"), name: "OpenCode", foxdb: "external", skills: "external" },
+        { instanceId: id("grok"), name: "Grok", foxdb: "away", skills: "fox" },
       ]}
     />,
   );
@@ -22,6 +24,14 @@ it("says what each agent gets and why not", async () => {
   await expect.element(line("dsh").getByText("Fox skills: on", { exact: true })).toBeVisible();
   await expect.element(line("Codex").getByText(/because it does not answer/)).toBeVisible();
   await expect.element(line("Cursor").getByText(/Fox cannot give this agent skills/)).toBeVisible();
+  await expect
+    .element(
+      line("OpenCode")
+        .getByText(/on your own OpenCode server/)
+        .nth(1),
+    )
+    .toBeVisible();
+  await expect.element(line("Grok").getByText(/because its folder is missing/)).toBeVisible();
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
 });
 
