@@ -10,6 +10,7 @@ mod refuse;
 mod roles;
 mod session;
 mod settle;
+mod timing;
 mod tree;
 
 #[cfg(target_os = "linux")]

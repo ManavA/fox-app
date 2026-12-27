@@ -143,6 +143,40 @@ pub fn same(before: &Frame, after: &Frame) -> bool {
     changed <= before.width * before.height / 5_000
 }
 
+/// Pixels that count as a change. A check mark has a few dozen.
+const FEWEST: usize = 8;
+
+/// The part of `after` that differs from `before`, on the screen. `None` when nothing does.
+pub fn changed(before: &Frame, after: &Frame) -> Option<Rect> {
+    if (before.width, before.height) != (after.width, after.height) {
+        return Some(after.rect);
+    }
+    let mut count = 0;
+    let (mut left, mut top, mut right, mut bottom) = (after.width, after.height, 0, 0);
+    let pixels = before.rgba.as_chunks::<4>().0.iter();
+    for (index, (a, b)) in pixels.zip(after.rgba.as_chunks::<4>().0).enumerate() {
+        if a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 24) {
+            count += 1;
+            let (x, y) = (index % after.width, index / after.width);
+            left = left.min(x);
+            right = right.max(x + 1);
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    if count < FEWEST {
+        return None;
+    }
+    let across = after.rect.width / after.width as f64;
+    let down = after.rect.height / after.height as f64;
+    Some(Rect {
+        x: after.rect.x + left as f64 * across,
+        y: after.rect.y + top as f64 * down,
+        width: (right - left) as f64 * across,
+        height: (bottom - top) as f64 * down,
+    })
+}
+
 pub fn encode(frame: &Frame) -> Result<Vec<u8>> {
     let rgb: Vec<u8> = frame
         .rgba
@@ -171,6 +205,38 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_part_of_a_picture_that_changed() {
+        let rect = Rect {
+            x: 100.0,
+            y: 50.0,
+            width: 200.0,
+            height: 100.0,
+        };
+        let before = Frame {
+            width: 400,
+            height: 200,
+            rgba: vec![0; 400 * 200 * 4],
+            rect,
+        };
+        let mut after = before.clone();
+        assert_eq!(changed(&before, &after), None);
+        for y in 40..60 {
+            for x in 100..140 {
+                after.rgba[(y * 400 + x) * 4] = 255;
+            }
+        }
+        assert_eq!(
+            changed(&before, &after),
+            Some(Rect {
+                x: 150.0,
+                y: 70.0,
+                width: 20.0,
+                height: 10.0
+            })
+        );
+    }
 
     /// A window at (100, 50) sized 400x200 points on a display with two pixels to a point.
     fn retina() -> Frame {

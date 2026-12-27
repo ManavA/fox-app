@@ -25,7 +25,7 @@ export interface FoxCheckoutLook {
   readonly thread: { readonly id: ThreadId; readonly title: string } | null;
 }
 
-export function FoxCheckoutDot({ slot }: { readonly slot: number }) {
+function FoxCheckoutDot({ slot }: { readonly slot: number }) {
   return (
     <span
       aria-hidden

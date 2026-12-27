@@ -265,12 +265,12 @@ impl Backend for Linux {
         Ok(tree)
     }
 
-    fn capture_window(&mut self, window: &Window) -> Result<Frame> {
+    fn capture_window(&mut self, window: &Window, _full: bool) -> Result<Frame> {
         let rect = self.placed(&window.key)?.window.rect;
         capture::take("window", &window.key, rect)
     }
 
-    fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame> {
+    fn capture_display(&mut self, display: usize, own_pids: &[i32], _full: bool) -> Result<Frame> {
         let kwin = self.kwin()?;
         let screens = kwin.screens()?;
         let (name, rect) = screens

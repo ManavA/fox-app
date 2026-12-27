@@ -165,7 +165,7 @@ export function renderAppImageUrlHandler(input: {
 }
 
 /** Earlier Fox builds opened `t3code://` links and may still be the default for them. */
-export const withoutT3CodeLinkClaim = (mimeApps: string, desktopEntryName: string): string =>
+const withoutT3CodeLinkClaim = (mimeApps: string, desktopEntryName: string): string =>
   mimeApps
     .split("\n")
     .flatMap((line) => {

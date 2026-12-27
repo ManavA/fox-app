@@ -5,6 +5,7 @@ use crate::keys;
 use crate::model::{Ability, App, Point, Rect, Result, Via, Window, fail};
 use crate::refuse::{self, Own};
 use crate::settle::Settle;
+use crate::timing;
 use crate::tree::{self, Compact, Element, Ids, Line};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -14,12 +15,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+mod repeat;
+
 pub const MAX_STEPS: usize = 50;
 const MAX_EDGE: usize = 1_280;
 const LARGEST_EDGE: usize = 2_560;
 /// What every current vision model takes without shrinking, and what the newer ones take.
 const MAX_PATCHES: usize = 1_568;
 const LARGEST_PATCHES: usize = 4_784;
+/// For a picture that only answers one question. `region` shows a part of it in full detail.
+const SMALL_EDGE: usize = 800;
+/// Points around a changed part.
+const MARGIN: f64 = 40.0;
+/// Twice what a line usually scrolls, so that half a page stays in view.
+const POINTS_PER_LINE: f64 = 40.0;
+const NO_PICTURE: &str = "The list shows this window, so no picture was sent. Ask with `picture` if only one can tell, such as a colour.";
+/// How long to wait for an app that never stops changing, such as one that plays a video.
+const RESTLESS: Duration = Duration::from_millis(250);
 const MAX_SEEN: usize = 150;
 /// How long an app that reports nothing may take to repaint.
 const REPAINT: Duration = Duration::from_millis(300);
@@ -34,7 +46,7 @@ const NOT_READABLE: &str = "This window hides most of what it shows from other a
 const FIND_LIMIT: Duration = Duration::from_secs(5);
 const OPEN_LIMIT: Duration = Duration::from_secs(15);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-const SETTLE_LIMIT: Duration = Duration::from_secs(3);
+const SETTLE_LIMIT: Duration = Duration::from_millis(1_500);
 /// How often a wait notices that the user pressed Stop.
 const TICK: Duration = Duration::from_millis(50);
 
@@ -60,8 +72,10 @@ pub struct LookInput {
     pub window: Option<String>,
     #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
-    /// Left out: only for a window whose elements say too little.
-    pub screenshot: Option<bool>,
+    /// What only a picture can tell. Left out, a picture comes only with a window whose elements
+    /// say too little; `none` keeps that away too.
+    #[serde(default, deserialize_with = "filled")]
+    pub picture: Option<String>,
     pub region: Option<Rect>,
     pub max_edge: Option<usize>,
     #[serde(default, deserialize_with = "filled")]
@@ -78,8 +92,9 @@ pub struct ActInput {
     #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
     pub steps: Vec<Step>,
-    /// As for `look`, and then only when the picture changed.
-    pub screenshot: Option<bool>,
+    /// As for `look`, and then only the part that changed.
+    #[serde(default, deserialize_with = "filled")]
+    pub picture: Option<String>,
     pub max_edge: Option<usize>,
 }
 
@@ -139,6 +154,10 @@ pub struct Step {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub foreground: bool,
+    /// Do it up to this many times, until nothing changes.
+    pub repeat: Option<u32>,
+    #[serde(default, deserialize_with = "filled")]
+    pub until: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,8 +205,28 @@ pub struct Session<B: Backend> {
     current: Option<Target>,
     /// The app the last step acted on, to find its next window when one closes.
     last_pid: Option<i32>,
+    /// The elements this batch names by id, as the agent knew them when it wrote the batch.
+    meant: HashMap<String, Element<B::Handle>>,
+    repeats: repeat::Repeats,
+    /// The app of every window that got an id.
+    owners: HashMap<String, i32>,
+    /// Apps that did not stop changing within the limit.
+    restless: HashSet<i32>,
+    /// The element the last step used.
+    acted: Option<String>,
+    /// Windows whose first answer said why there is no picture.
+    explained: HashSet<String>,
+    /// The last capture, while nothing can have changed since.
+    latest: Option<(String, Frame)>,
+    /// The picture of each window that `texts` was read from.
+    scanned: HashMap<String, Frame>,
     /// The current step typed into a password field.
     typed_secret: bool,
+}
+
+/// What an agent wants a picture for, `None` without a wish, `Some(false)` for never.
+fn wants(picture: Option<&str>) -> Option<bool> {
+    picture.map(|reason| !reason.trim().eq_ignore_ascii_case("none"))
 }
 
 impl<B: Backend> Session<B> {
@@ -208,6 +247,14 @@ impl<B: Backend> Session<B> {
             deaf: HashSet::new(),
             current: None,
             last_pid: None,
+            meant: HashMap::new(),
+            repeats: repeat::Repeats::default(),
+            owners: HashMap::new(),
+            restless: HashSet::new(),
+            acted: None,
+            explained: HashSet::new(),
+            latest: None,
+            scanned: HashMap::new(),
             typed_secret: false,
         }
     }
@@ -236,17 +283,24 @@ impl<B: Backend> Session<B> {
         self.pictures.clear();
         self.texts.clear();
         self.told.clear();
+        self.owners.clear();
+        self.restless.clear();
+        self.explained.clear();
+        self.latest = None;
+        self.scanned.clear();
         self.current = None;
         self.last_pid = None;
     }
 
     pub fn list(&mut self, input: &ListInput) -> Result<Value> {
+        self.latest = None;
         self.stopped()?;
         let windows = self.backend.windows()?;
         let displays = self.backend.displays()?;
         let mut apps: Vec<(i32, Value, Vec<Value>)> = Vec::new();
         for window in &windows {
             let id = self.window_ids.id(&window.key);
+            self.owners.insert(window.key.clone(), window.app.pid);
             let mut entry = json!({ "id": id, "title": tree::clip(&window.title, 120) });
             if window.focused {
                 entry["focused"] = json!(true);
@@ -292,6 +346,8 @@ impl<B: Backend> Session<B> {
             let mut text = compact.text();
             if compact.poor {
                 self.picture_poor(&window, None, &mut out, &mut text);
+            } else {
+                self.explain(&window, &mut out);
             }
             self.note(&window, &mut out);
             out["front"]["screen_text"] = json!(text);
@@ -320,6 +376,7 @@ impl<B: Backend> Session<B> {
     }
 
     pub fn look(&mut self, input: &LookInput) -> Result<Value> {
+        self.latest = None;
         self.stopped()?;
         let target = self.target(input.window.as_deref(), input.app.as_deref())?;
         self.current = Some(target.clone());
@@ -362,8 +419,11 @@ impl<B: Backend> Session<B> {
                         poor = compact.poor;
                         compact.text()
                     };
-                    if poor && input.region.is_none() && input.screenshot != Some(true) {
-                        self.picture_poor(&window, input.screenshot, &mut out, &mut text);
+                    let wish = wants(input.picture.as_deref());
+                    if poor && input.region.is_none() && wish != Some(true) {
+                        self.picture_poor(&window, wish, &mut out, &mut text);
+                    } else if !poor && wish.is_none() && input.region.is_none() {
+                        self.explain(&window, &mut out);
                     } else if poor {
                         self.add_seen_text(&window, &mut out, &mut text);
                     }
@@ -372,16 +432,17 @@ impl<B: Backend> Session<B> {
                 self.note(&window, &mut out);
             }
         }
-        if input.screenshot == Some(true)
-            || input.region.is_some()
-            || matches!(target, Target::Screen(_))
-        {
-            out["screenshot"] = self.shoot(&target, input.region, input.max_edge)?;
+        let wish = wants(input.picture.as_deref()) == Some(true);
+        if wish || input.region.is_some() || matches!(target, Target::Screen(_)) {
+            let small = wish && input.region.is_none() && out.get("note").is_none();
+            let edge = input.max_edge.or(small.then_some(SMALL_EDGE));
+            out["screenshot"] = self.shoot(&target, input.region, edge)?;
         }
         Ok(out)
     }
 
     pub fn act(&mut self, input: &ActInput) -> Result<Value> {
+        self.latest = None;
         if input.steps.is_empty() || input.steps.len() > MAX_STEPS {
             return Err(fail("invalid", format!("Pass 1 to {MAX_STEPS} steps.")));
         }
@@ -394,6 +455,24 @@ impl<B: Backend> Session<B> {
             }
             self.current = Some(target);
         }
+        // The picture before the steps shows afterwards which part changed.
+        if wants(input.picture.as_deref()) == Some(true)
+            && let Some(target @ Target::Window(key)) = &self.current.clone()
+            && !self.pictures.contains_key(key)
+            && let Ok(window) = self.window(key)
+            && refuse::check(&window.app, &self.own).is_ok()
+            && let Ok(frame) = self.grab(target, false)
+        {
+            self.keep(key, &frame);
+        }
+        self.acted = None;
+        self.repeats = repeat::Repeats::default();
+        self.meant = input
+            .steps
+            .iter()
+            .filter_map(|step| step.at.on.as_deref())
+            .filter_map(|id| Some((id.to_owned(), self.known.get(id)?.1.clone())))
+            .collect();
         let mut used = BTreeSet::new();
         let mut done = 0;
         let mut failed = None;
@@ -404,7 +483,9 @@ impl<B: Backend> Session<B> {
             let focused = self.focused_window(self.last_pid);
             let started = Instant::now();
             let front = self.backend.front_app();
-            let result = self.stopped().and_then(|()| self.step(step, &mut used));
+            let result = self
+                .stopped()
+                .and_then(|()| self.step_or_repeat(index + 1, step, &mut used));
             if let Err(error) = result {
                 failed = Some((index, step.action, error));
                 break;
@@ -434,6 +515,14 @@ impl<B: Backend> Session<B> {
             }
         }
         let mut out = json!({ "done": done, "of": input.steps.len() });
+        if !self.repeats.done.is_empty() {
+            out["repeated"] = json!(self.repeats.done);
+            if self.repeats.skipped {
+                out["rows_skipped"] = json!(
+                    "It scrolled more than a page at a time. Leave `count` out to read every row."
+                );
+            }
+        }
         if !secret.is_empty() {
             out["typed_into_a_password_field"] = json!(secret);
         }
@@ -469,7 +558,7 @@ impl<B: Backend> Session<B> {
         };
         let mut acted = input.steps.iter().take(done);
         let acted = acted.any(|step| step.action != Do::Wait);
-        let mut pictured = input.screenshot != Some(true);
+        let mut pictured = wants(input.picture.as_deref()) != Some(true);
         match &target {
             Target::Window(key) => match self.window(key) {
                 Ok(window) if refuse::check(&window.app, &self.own).is_err() => return Ok(out),
@@ -492,6 +581,13 @@ impl<B: Backend> Session<B> {
                                     nothing_changed(&used)
                                 })
                             });
+                            if !compact.poor && input.picture.is_none() {
+                                self.explain(&window, &mut out);
+                            }
+                            if let Some(line) = self.now_reads(&compact, &out) {
+                                let changes = out["changes"].as_str().unwrap_or_default();
+                                out["changes"] = json!(format!("{changes}\n{line}"));
+                            }
                         }
                         Err(error) => out["changes"] = json!(error.message),
                     }
@@ -506,13 +602,42 @@ impl<B: Backend> Session<B> {
                 out["window"] = json!({ "id": format!("screen{}", index + 1) });
             }
         }
+        let key = match &target {
+            Target::Window(key) => Some(key.as_str()),
+            Target::Screen(_) => None,
+        };
+        let changes = out["changes"].as_str().unwrap_or_default();
+        if let Some(changes) = self.add_passed(key, changes) {
+            out["changes"] = json!(changes);
+        }
         if !pictured {
-            match self.shoot(&target, None, input.max_edge) {
-                Ok(shot) => out["screenshot"] = shot,
+            match self.shoot_changed(&target, input.max_edge) {
+                Ok(Some(shot)) => out["screenshot"] = shot,
+                Ok(None) => {
+                    out["no_picture"] = json!("The window looks the same as before the steps.");
+                }
                 Err(error) => out["screenshot_failed"] = json!(error.message),
             }
         }
         Ok(out)
+    }
+
+    /// The control that was used last, when the changes do not name it: that it stayed as it was
+    /// is an answer too.
+    fn now_reads(&self, compact: &Compact<B::Handle>, out: &Value) -> Option<String> {
+        let id = self.acted.as_deref()?;
+        let line = compact.lines.iter().find(|line| line.id == id)?;
+        let changes = out["changes"].as_str()?;
+        let named = changes
+            .lines()
+            .any(|change| change.split_whitespace().any(|word| word == id));
+        (!named).then(|| format!("= {id} {}", line.text))
+    }
+
+    fn explain(&mut self, window: &Window, out: &mut Value) {
+        if self.explained.insert(window.key.clone()) {
+            out["no_picture"] = json!(NO_PICTURE);
+        }
     }
 
     /// Reads a window after a step. Some buttons act only a moment after they are pressed, so a
@@ -541,6 +666,7 @@ impl<B: Backend> Session<B> {
 
     /// Waits up to `limit` for a change, and notices Stop within a tick.
     fn wait(&mut self, limit: Duration) -> Result<bool> {
+        self.latest = None;
         let start = Instant::now();
         loop {
             self.stopped()?;
@@ -555,12 +681,26 @@ impl<B: Backend> Session<B> {
     }
 
     fn settle(&mut self, settle: Settle) -> bool {
+        let _span = timing::span("settle");
+        let restless = self.last_pid.filter(|pid| self.restless.contains(pid));
+        let settle = Settle {
+            limit: restless.map_or(settle.limit, |_| settle.limit.min(RESTLESS)),
+            ..settle
+        };
         let start = Instant::now();
         let mut last = None;
         loop {
             let left = settle.due(last).saturating_sub(start.elapsed());
             if left.is_zero() {
-                return settle.settled(last);
+                let settled = settle.settled(last);
+                if let Some(pid) = self.last_pid {
+                    if settled {
+                        self.restless.remove(&pid);
+                    } else {
+                        self.restless.insert(pid);
+                    }
+                }
+                return settled;
             }
             match self.wait(left) {
                 Ok(true) => last = Some(start.elapsed()),
@@ -571,6 +711,7 @@ impl<B: Backend> Session<B> {
     }
 
     fn describe(&mut self, window: &Window) -> Value {
+        self.owners.insert(window.key.clone(), window.app.pid);
         let mut out = json!({
             "id": self.window_ids.id(&window.key),
             "app": window.app.name,
@@ -612,11 +753,11 @@ impl<B: Backend> Session<B> {
     fn picture_poor(
         &mut self,
         window: &Window,
-        screenshot: Option<bool>,
+        wish: Option<bool>,
         out: &mut Value,
         text: &mut String,
     ) {
-        if screenshot != Some(false) {
+        if wish != Some(false) {
             let target = Target::Window(window.key.clone());
             match self.shoot(&target, None, None) {
                 Ok(shot) => out["screenshot"] = shot,
@@ -641,14 +782,24 @@ impl<B: Backend> Session<B> {
     }
 
     /// Reads the text in a window's picture. Empty where this system cannot.
-    fn scan(&mut self, window: &Window) {
-        let before = self.texts.remove(&window.key).unwrap_or_default();
+    fn scan(&mut self, window: &Window) -> Option<Frame> {
         if self.stopped().is_err() {
-            return;
+            self.texts.remove(&window.key);
+            return None;
         }
-        let Ok(frame) = self.backend.capture_window(window) else {
-            return;
+        let Ok(frame) = self.grab(&Target::Window(window.key.clone()), false) else {
+            self.texts.remove(&window.key);
+            return None;
         };
+        // Reading takes longer than everything else, and the same picture has the same text.
+        let known = self.scanned.get(&window.key).is_some_and(|known| {
+            (known.width, known.height, known.rect) == (frame.width, frame.height, frame.rect)
+                && known.rgba == frame.rgba
+        });
+        if known && self.texts.contains_key(&window.key) {
+            return Some(frame);
+        }
+        let before = self.texts.remove(&window.key).unwrap_or_default();
         let mut texts = self.backend.read_text(&frame);
         texts.truncate(MAX_SEEN);
         let now: Vec<(String, Rect)> = texts
@@ -674,6 +825,8 @@ impl<B: Backend> Session<B> {
         });
         let texts = texts.collect();
         self.texts.insert(window.key.clone(), texts);
+        self.scanned.insert(window.key.clone(), frame.clone());
+        Some(frame)
     }
 
     /// Reads the window's picture again and says where a text is now, by id or by its exact words.
@@ -723,14 +876,20 @@ impl<B: Backend> Session<B> {
     ) -> String {
         let target = Target::Window(window.key.clone());
         let before = self.pictures.get(&window.key).cloned();
-        let mut shot = self.shoot(&target, None, input.max_edge);
+        let mut frame = self.grab(&target, false);
+        if let Ok(frame) = &frame {
+            self.keep(&window.key, frame);
+        }
         let mut unchanged = self.looks_like(window, before.as_ref());
         if unchanged && elements.is_none() && !used.is_empty() {
             let _ = self.wait(REPAINT);
             if self.stopped().is_err() {
                 return String::new();
             }
-            shot = self.shoot(&target, None, input.max_edge);
+            frame = self.grab(&target, false);
+            if let Ok(frame) = &frame {
+                self.keep(&window.key, frame);
+            }
             unchanged = self.looks_like(window, before.as_ref());
         }
         let unmoved = unchanged && elements.is_none();
@@ -741,10 +900,19 @@ impl<B: Backend> Session<B> {
                 self.deaf.remove(&window.key);
             }
         }
-        let wanted = input.screenshot == Some(true)
-            || (input.screenshot.is_none() && !(unchanged && before.is_some()));
-        match shot {
-            Ok(shot) if wanted => out["screenshot"] = shot,
+        let wanted =
+            wants(input.picture.as_deref()) != Some(false) && !(unchanged && before.is_some());
+        match frame {
+            Ok(frame) if wanted => {
+                let area = match before.as_ref().zip(self.pictures.get(&window.key)) {
+                    Some((before, now)) => image::changed(before, now).unwrap_or(frame.rect),
+                    None => frame.rect,
+                };
+                match self.part(&target, area, frame, input.max_edge) {
+                    Ok(shot) => out["screenshot"] = shot,
+                    Err(error) => out["screenshot_failed"] = json!(error.message),
+                }
+            }
             Ok(_) => {}
             Err(error) => out["screenshot_failed"] = json!(error.message),
         }
@@ -810,6 +978,15 @@ impl<B: Backend> Session<B> {
                 }
                 return Ok(Target::Screen(index));
             }
+            let owner = self.owners.iter().find_map(|(key, pid)| {
+                (self.window_ids.known(key).as_deref() == Some(id)).then(|| (key.clone(), *pid))
+            });
+            if let Some((key, pid)) = owner
+                && let Ok(windows) = self.backend.app_windows(pid)
+                && windows.iter().any(|window| window.key == key)
+            {
+                return Ok(Target::Window(key));
+            }
             for window in self.backend.windows()? {
                 if self.window_ids.id(&window.key) == id {
                     return Ok(Target::Window(window.key));
@@ -820,9 +997,9 @@ impl<B: Backend> Session<B> {
                 format!("There is no window \"{id}\". List the windows again."),
             ));
         }
-        let windows = self.backend.windows()?;
         if let Some(app) = app {
-            let window = pick(windows.iter().filter(|window| is_app(window, app)));
+            let windows = self.backend.windows_where(&|known| is_app(known, app))?;
+            let window = pick(windows.iter());
             return window
                 .map(|window| Target::Window(window.key.clone()))
                 .ok_or_else(|| {
@@ -832,6 +1009,14 @@ impl<B: Backend> Session<B> {
                     )
                 });
         }
+        if let Some(Target::Window(key)) = &self.current
+            && let Some(pid) = self.owners.get(key)
+            && let Ok(windows) = self.backend.app_windows(*pid)
+            && windows.iter().any(|window| window.key == *key)
+        {
+            return Ok(Target::Window(key.clone()));
+        }
+        let windows = self.backend.windows()?;
         match &self.current {
             Some(Target::Window(key)) if windows.iter().any(|window| window.key == *key) => {
                 return Ok(Target::Window(key.clone()));
@@ -881,17 +1066,86 @@ impl<B: Backend> Session<B> {
         let area = region
             .map(|region| self.shot(target)?.region(region))
             .transpose()?;
-        let frame = match target {
-            Target::Window(key) => {
-                let window = self.window(key)?;
-                self.backend.capture_window(&window)?
-            }
-            Target::Screen(index) => self.backend.capture_display(*index, &self.own.pids)?,
-        };
+        let frame = self.grab(target, area.is_some())?;
+        if let Target::Window(key) = target
+            && area.is_none()
+        {
+            self.keep(key, &frame);
+        }
         let frame = match area {
             Some(area) => image::crop(&frame, area)?,
             None => frame,
         };
+        self.send(target, frame, max_edge)
+    }
+
+    fn grab(&mut self, target: &Target, full: bool) -> Result<Frame> {
+        match target {
+            Target::Window(key) => {
+                if !full
+                    && let Some((known, frame)) = &self.latest
+                    && known == key
+                {
+                    return Ok(frame.clone());
+                }
+                let window = self.window(key)?;
+                let frame = self.backend.capture_window(&window, full)?;
+                if !full {
+                    self.latest = Some((key.clone(), frame.clone()));
+                }
+                Ok(frame)
+            }
+            Target::Screen(index) => self.backend.capture_display(*index, &self.own.pids, full),
+        }
+    }
+
+    /// Remembers what a window looks like, to find what the next steps change.
+    fn keep(&mut self, key: &str, frame: &Frame) {
+        let _span = timing::span("shrink");
+        let small = image::shrink(frame.clone(), MAX_EDGE, MAX_PATCHES);
+        self.pictures.insert(key.to_owned(), small);
+    }
+
+    /// The part of a window that the steps changed. `None` when it looks the same.
+    fn shoot_changed(&mut self, target: &Target, max_edge: Option<usize>) -> Result<Option<Value>> {
+        let Target::Window(key) = target else {
+            return self.shoot(target, None, max_edge).map(Some);
+        };
+        let before = self.pictures.get(key).cloned();
+        let frame = self.grab(target, false)?;
+        self.keep(key, &frame);
+        let area = match before.as_ref().zip(self.pictures.get(key)) {
+            Some((before, now)) => image::changed(before, now),
+            None => Some(frame.rect),
+        };
+        area.map(|area| self.part(target, area, frame, max_edge))
+            .transpose()
+    }
+
+    fn part(
+        &mut self,
+        target: &Target,
+        area: Rect,
+        frame: Frame,
+        max_edge: Option<usize>,
+    ) -> Result<Value> {
+        let whole = frame.rect;
+        // A little of what is around tells the agent where it is.
+        let area = Rect {
+            x: area.x - MARGIN,
+            y: area.y - MARGIN,
+            width: area.width + 2.0 * MARGIN,
+            height: area.height + 2.0 * MARGIN,
+        };
+        if area.width * area.height >= 0.6 * whole.width * whole.height {
+            return self.send(target, frame, max_edge);
+        }
+        let frame = image::crop(&frame, area)?;
+        self.send(target, frame, max_edge.or(Some(SMALL_EDGE)))
+    }
+
+    fn send(&mut self, target: &Target, frame: Frame, max_edge: Option<usize>) -> Result<Value> {
+        let _span = timing::span("encode");
         let edge = max_edge.unwrap_or(MAX_EDGE).clamp(64, LARGEST_EDGE);
         let patches = if max_edge.is_some_and(|edge| edge > MAX_EDGE) {
             LARGEST_PATCHES
@@ -914,11 +1168,6 @@ impl<B: Backend> Session<B> {
             "height": frame.height,
             "data": base64::engine::general_purpose::STANDARD.encode(png),
         });
-        if let Target::Window(key) = target
-            && region.is_none()
-        {
-            self.pictures.insert(key.clone(), frame);
-        }
         Ok(shot)
     }
 
@@ -926,7 +1175,7 @@ impl<B: Backend> Session<B> {
         self.shots.get(&target.key()).ok_or_else(|| {
             fail(
                 "invalid",
-                "x and y are positions in the last screenshot of this window. Look with screenshot first.",
+                "x and y are positions in the last picture of this window. Look with `picture` first.",
             )
         })
     }
@@ -960,6 +1209,8 @@ impl<B: Backend> Session<B> {
     }
 
     fn step(&mut self, step: &Step, used: &mut BTreeSet<&'static str>) -> Result<()> {
+        self.latest = None;
+        self.acted = None;
         if step.action == Do::Open {
             let app = require(step.app.as_deref(), "app", "open")?;
             return self.open(app);
@@ -1033,7 +1284,8 @@ impl<B: Backend> Session<B> {
                 } else {
                     window.rect.center()
                 };
-                let lines = step.count.unwrap_or(10).clamp(1, 1_000) as i32;
+                let lines = step.count.unwrap_or_else(|| self.lines(&window, step));
+                let lines = lines.clamp(1, 1_000) as i32;
                 let (right, down) = match step.direction.unwrap_or(Direction::Down) {
                     Direction::Up => (0, -lines),
                     Direction::Down => (0, lines),
@@ -1079,8 +1331,8 @@ impl<B: Backend> Session<B> {
     }
 
     fn open(&mut self, app: &str) -> Result<()> {
-        let running = self.backend.windows()?;
-        if let Some(window) = running.iter().find(|window| is_app(window, app)) {
+        let running = self.backend.windows_where(&|known| is_app(known, app))?;
+        if let Some(window) = running.first() {
             refuse::check_act(&window.app, &self.own)?;
         }
         // The name alone must be enough to refuse, before anything starts.
@@ -1098,8 +1350,8 @@ impl<B: Backend> Session<B> {
         self.backend.open(app)?;
         let start = Instant::now();
         loop {
-            let windows = self.backend.windows()?;
-            if let Some(window) = pick(windows.iter().filter(|window| is_app(window, app))) {
+            let windows = self.backend.windows_where(&|known| is_app(known, app))?;
+            if let Some(window) = pick(windows.iter()) {
                 refuse::check_act(&window.app, &self.own)?;
                 self.last_pid = Some(window.app.pid);
                 self.current = Some(Target::Window(window.key.clone()));
@@ -1194,6 +1446,12 @@ impl<B: Backend> Session<B> {
                     format!("{on} is in another window. Pass that window's id."),
                 ));
             }
+            let element = if matches!(action, Do::Scroll | Do::Drag) {
+                element
+            } else {
+                self.still_meant(window, on, element)?
+            };
+            self.acted = Some(on.to_owned());
             return Ok(Spot::Element(on.to_owned(), element));
         }
         if is_text_id(on.trim())
@@ -1209,6 +1467,7 @@ impl<B: Backend> Session<B> {
             match named(&all, on, action) {
                 Named::One(id) => {
                     let element = all.elements[&id].clone();
+                    self.acted = Some(id.clone());
                     return Ok(Spot::Element(id, element));
                 }
                 Named::Many(lines) => {
@@ -1242,6 +1501,36 @@ impl<B: Backend> Session<B> {
         }
     }
 
+    /// Reads an element again right before a step uses it. Apps reuse a button for something else,
+    /// and the agent chose it by what it said.
+    fn still_meant(
+        &mut self,
+        window: &Window,
+        id: &str,
+        element: Element<B::Handle>,
+    ) -> Result<Element<B::Handle>> {
+        let root = self.backend.tree(window)?;
+        let mut all = tree::all(&root, &mut self.elements);
+        // One that is gone is looked up by its name when the step fails.
+        let Some(now) = all.elements.remove(id) else {
+            return Ok(element);
+        };
+        let meant = self.meant.get(id).unwrap_or(&element);
+        if now.role != meant.role || now.name != meant.name || now.secure != meant.secure {
+            return Err(fail(
+                "changed",
+                format!(
+                    "{id} is now {} \"{}\", not {} \"{}\", so nothing was done with it. Repeat the step if you still want it.",
+                    now.role,
+                    tree::clip(&now.name, 120),
+                    meant.role,
+                    tree::clip(&meant.name, 120),
+                ),
+            ));
+        }
+        Ok(now)
+    }
+
     fn spot_point(&mut self, target: &Target, window: &Window, step: &Step) -> Result<Point> {
         match self.spot(target, window, &step.at, step.action, find_limit(step))? {
             Spot::Point(point) => Ok(point),
@@ -1250,6 +1539,19 @@ impl<B: Backend> Session<B> {
                 center(&id, &element)
             }
         }
+    }
+
+    /// How far to scroll when the agent does not say. A repeated scroll skips no row.
+    fn lines(&self, window: &Window, step: &Step) -> u32 {
+        if step.repeat.is_none() && step.until.is_none() {
+            return 10;
+        }
+        let area = self
+            .acted
+            .as_ref()
+            .and_then(|id| self.known.get(id)?.1.rect);
+        let height = area.unwrap_or(window.rect).height.min(window.rect.height);
+        (height / POINTS_PER_LINE).clamp(1.0, 30.0) as u32
     }
 
     /// Scrolls an element into view and reads where it ended up.
@@ -1272,6 +1574,7 @@ impl<B: Backend> Session<B> {
         self.learn(window, &all);
         all.elements
             .get(id)
+            .filter(|now| now.role == element.role && now.name == element.name)
             .cloned()
             .ok_or_else(|| gone(id, &element))
     }
@@ -1607,7 +1910,7 @@ fn note(used: &mut BTreeSet<&'static str>, via: Via) {
 
 fn nothing_changed(used: &BTreeSet<&'static str>) -> String {
     if used.contains("background") {
-        "Nothing changed in the elements, so it is not known whether the app reacted. Check with a screenshot. If the step had no effect, repeat it with foreground.".to_owned()
+        "Nothing changed in the elements, so it is not known whether the app reacted. If you expected something, wait for its text, or repeat the step with foreground.".to_owned()
     } else {
         "Nothing changed in the elements.".to_owned()
     }
@@ -1709,12 +2012,12 @@ fn is_beside(one: &Rect, other: &Rect) -> bool {
     gap <= 2.0 * one.height.max(other.height)
 }
 
-fn is_app(window: &Window, name: &str) -> bool {
+fn is_app(app: &App, name: &str) -> bool {
     let matches = |value: &str| value.eq_ignore_ascii_case(name);
-    matches(&window.app.name)
-        || matches(&window.app.id)
-        || matches(window.app.id.trim_end_matches(".desktop"))
-        || window.app.id.rsplit('.').next().is_some_and(matches)
+    matches(&app.name)
+        || matches(&app.id)
+        || matches(app.id.trim_end_matches(".desktop"))
+        || app.id.rsplit('.').next().is_some_and(matches)
 }
 
 /// The window the user would call the current one.

@@ -66,6 +66,19 @@ scp mac/drive.py $MAC:fox-computer-test/
 
 `bridge.py` offers the definitions in `tools.json`, which a server test keeps equal to Fox's own, and sends the models nothing but the test window. No configuration is changed.
 
-## 6. Remove it
+## 6. Compare Fox with Claude Code's own computer use (optional)
+
+```sh
+scp mac/tasks.py $MAC:fox-computer-test/
+```
+
+A person at the Mac then runs, in Terminal in `~/fox-computer-test`:
+
+1. `python3 tasks.py fox`, with a new Claude chat in Fox for each of the three prompts.
+2. `python3 tasks.py claude-code`, with `claude` in a second Terminal window for each prompt. Computer use must be turned on there with `/mcp`. It works in the foreground, so leave the pointer alone.
+
+Use the same model and effort in both. The clock includes the time the model thinks. Claude Code's number of calls is in its own output.
+
+## 7. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.

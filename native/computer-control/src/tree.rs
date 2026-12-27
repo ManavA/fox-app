@@ -40,6 +40,11 @@ impl<H: Eq + Hash + Clone> Ids<H> {
         format!("{}{number}", self.prefix)
     }
 
+    pub fn known(&self, handle: &H) -> Option<String> {
+        let number = self.by_handle.get(handle)?;
+        Some(format!("{}{number}", self.prefix))
+    }
+
     /// Drops every element. Their numbers stay used.
     pub fn forget(&mut self) {
         self.by_handle.clear();

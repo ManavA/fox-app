@@ -12,5 +12,3 @@ export class WebChatExportError extends Schema.TaggedError<WebChatExportError>()
     return `The chat export could not be read: ${this.code}.`;
   }
 }
-
-export const isWebChatExportError = Schema.is(WebChatExportError);

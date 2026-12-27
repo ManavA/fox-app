@@ -134,7 +134,8 @@ fn node(element: &Element, read: &Read, origin: Option<(f64, f64)>) -> RawNode<E
     if click_index(role, &read.actions).is_some() && role != "field" {
         abilities.push(Ability::Press);
     }
-    if editable || (role == "slider" && read.has(VALUE)) {
+    // Chromium calls its fields editable but takes no text for them, so those are typed into.
+    if read.has(EDITABLE) || (read.has(VALUE) && (editable || role == "slider")) {
         abilities.push(Ability::Set);
     }
     if read.is(state::FOCUSABLE) {
@@ -772,6 +773,19 @@ mod tests {
         assert_eq!(click_index("menuitem", &names(&["Show Menu"])), Some(0));
         assert_eq!(click_index("button", &names(&["Show Menu"])), None);
         assert_eq!(menu_index(&names(&["Press", "ShowMenu"])), Some(1));
+    }
+
+    #[test]
+    fn sets_only_what_the_app_takes() {
+        let with = |role: u32, interface: Option<&str>| {
+            let mut field = read(role, &[], &[state::EDITABLE, state::FOCUSABLE]);
+            field.interfaces.extend(interface.map(str::to_owned));
+            plain(&field).abilities
+        };
+        assert_eq!(with(79, None), [Ability::Focus]);
+        for interface in [EDITABLE, VALUE] {
+            assert_eq!(with(79, Some(interface)), [Ability::Set, Ability::Focus]);
+        }
     }
 
     #[test]

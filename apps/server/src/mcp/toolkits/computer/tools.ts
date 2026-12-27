@@ -31,7 +31,7 @@ const computerTool = <T extends Tool.Any>(tool: T): T =>
     .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutComputerControl) as T;
 
-export const ComputerAppsTool = computerTool(
+const ComputerAppsTool = computerTool(
   Tool.make("computer_apps", {
     ...shared,
     description:
@@ -44,7 +44,7 @@ export const ComputerAppsTool = computerTool(
     .annotate(Tool.Idempotent, true),
 );
 
-export const ComputerLookTool = computerTool(
+const ComputerLookTool = computerTool(
   Tool.make("computer_look", {
     ...shared,
     description:
@@ -57,11 +57,11 @@ export const ComputerLookTool = computerTool(
     .annotate(Tool.Idempotent, true),
 );
 
-export const ComputerActTool = computerTool(
+const ComputerActTool = computerTool(
   Tool.make("computer_act", {
     ...shared,
     description:
-      "Run steps on the user's computer and return what changed, so no look is needed after it. Send every step you are sure of in one call, and end with a `wait` step for the text you expect, so that this call also checks the result. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
+      "Run steps on the user's computer and return what changed as text. No look or picture is needed after it. Send every step you are sure of in one call and end with a `wait` step for the text you expect. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
     parameters: ComputerActInput,
   })
     .annotate(Tool.Title, "Control the computer")

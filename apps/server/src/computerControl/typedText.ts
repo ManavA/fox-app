@@ -2,7 +2,7 @@ const HIDDEN = "[not recorded]";
 const MAX_DEPTH = 24;
 
 /** Where a typed text starts in a call that cannot be read as JSON. Its quotes may be escaped. */
-const TYPED = /(\\*")(?:text|keys)\1\s*:\s*\1/g;
+const TYPED = /(\\*")(?:text|keys|until)\1\s*:\s*\1/g;
 
 /** The end of a JSON string whose own quote is written with `escapes` backslashes before it. */
 const endOfString = (text: string, from: number, escapes: number) => {
@@ -69,6 +69,15 @@ const hide = (value: unknown, depth: number): unknown => {
   return kept ?? value;
 };
 
+const MAX_PRESSED = 200;
+const pressed = (step: Readonly<Record<string, unknown>>) => {
+  const times = [step.count, step.repeat].reduce<number>(
+    (all, next) => all * (typeof next === "number" && next > 1 ? Math.floor(next) : 1),
+    1,
+  );
+  return Math.min(times, MAX_PRESSED);
+};
+
 /** What a call typed: its texts, and keys pressed one after the other as one text. */
 const typedIn = (steps: ReadonlyArray<unknown>, found: Set<string>) => {
   let run = "";
@@ -80,7 +89,11 @@ const typedIn = (steps: ReadonlyArray<unknown>, found: Set<string>) => {
     if (isStep(step) && step.do === "key" && hidden !== step && typeof step.keys === "string") {
       if (step.keys === HIDDEN) continue;
       const key = [...step.keys].at(-1) ?? "";
-      run += step.keys.length > key.length ? key.toUpperCase() : key;
+      const typed = step.keys.length > key.length ? key.toUpperCase() : key;
+      const times = pressed(step);
+      // It may have stopped earlier, so one press counts too.
+      if (times > 1) add(run + typed);
+      run += typed.repeat(times);
       continue;
     }
     add(run);
@@ -205,6 +218,16 @@ const FIXED = new Set([
 ]);
 const PROSE = new Set(["note", "message", "changes", "text", "error"]);
 
+/** The text a repeated step stops at may be one that was typed. */
+const withoutUntil = (typed: Typed, steps: ReadonlyArray<unknown>, depth: number) => {
+  const kept = steps.map((step) => {
+    if (!isStep(step) || typeof step.until !== "string") return step;
+    const until = typed.shown.includes(flat(step.until)) ? HIDDEN : scrub(typed, step.until, depth);
+    return until === step.until ? step : { ...step, until };
+  });
+  return kept.some((step, index) => step !== steps[index]) ? kept : steps;
+};
+
 const scrub = (typed: Typed, value: unknown, depth: number, key = ""): unknown => {
   if (typeof value === "string") {
     if (FIXED.has(key)) return value;
@@ -232,8 +255,10 @@ const scrub = (typed: Typed, value: unknown, depth: number, key = ""): unknown =
   if (prototype !== Object.prototype && prototype !== null) return value;
   let kept: Record<string, unknown> | undefined;
   for (const [name, entry] of Object.entries(value)) {
-    if (name === "steps" && Array.isArray(entry) && entry.some(isStep)) continue;
-    const next = scrub(typed, entry, depth + 1, name);
+    const next =
+      name === "steps" && Array.isArray(entry) && entry.some(isStep)
+        ? withoutUntil(typed, entry, depth + 1)
+        : scrub(typed, entry, depth + 1, name);
     if (next !== entry) kept = { ...(kept ?? value), [name]: next };
   }
   return kept ?? value;
