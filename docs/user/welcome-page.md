@@ -1,9 +1,19 @@
 # Welcome page
 
-The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
+The Welcome page sets up Fox in a few short steps on a fresh local installation. You can skip every step. Only a ready agent matters for chatting.
+
+1. **Welcome**: Start setup or skip it.
+2. **Look**: Light or dark, theme, code colors, and how much of the agent's work a chat shows. Each choice changes Fox right away.
+3. **Agents**: Install and sign in to an agent.
+4. **Your Mac**: Let agents use your apps. Only in the desktop app on a Mac.
+5. **Your work**: Import projects and chats, and index a project with FoxDB.
+6. **Phone**: Connect the mobile app. Only when T3 Connect is available.
+7. **Ready**: See what is set up and what you skipped, with a button back to each step, and a few of your keyboard shortcuts.
+
+**Back**, **Skip this step** and **Continue** are always at the bottom. Click the progress bar at the top to jump to a step. On the keyboard, **Enter** presses the main button, **Escape** skips the step, and the left and right arrows move between steps, or between choices inside a group. If you close or restart Fox, setup opens at the same step.
 
 - On a fresh desktop install, it first offers an optional sign-in to T3 Connect. Signing in opens T3 Connect setup, where you choose what to share. **Skip for now** goes straight to agent setup, and you can sign in later from the bottom of the Settings sidebar.
-- Reopen it anytime from **Settings → About → Welcome page → Open**.
+- Reopen it anytime: open the command palette and choose **Open setup** (searching for "tour" or "import" finds it too), or use **Settings → About → Welcome page → Open**.
 - To import more projects later, or chats from the ChatGPT and Claude websites, see [Import projects and chats](./import-chats.md).
 - Hosted `app.t3.codes` skips this page and prompts you to sign in to T3 Connect and run `fox-app connect` on your computer instead.
 
@@ -25,17 +35,23 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 - **Desktop CLI**: Click **Add to PATH** if the `fox-app` command isn't yet on your shell `PATH`.
 - **From a chat**: When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
-Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
+Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 
-## Your Mac or computer
+## Your Mac
 
-In the desktop app, **Set up** leads you through the permissions that let agents use your apps, one at a time. It is optional, and you find it again in **Settings → Computer control**. See [Computer control](./computer-control.md).
+In the desktop app on a Mac, this step lists each permission and shows when it is allowed. **Set up** leads you through the permissions that let agents use your apps, one at a time, then brings you back. It is optional, and you find it again, also on Linux, in **Settings → Computer control**. See [Computer control](./computer-control.md).
 
 ## Phone
 
-Select **Set up** to scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.
+Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.
 
-## Projects and conversation import
+## Your work
+
+Press **Find my projects** to look through your agent history. Nothing is read before that. **Import** brings in the checked projects and moves on to the next step. If you quit during an import, setup opens here again with the same projects checked. This part needs a ready agent.
+
+Under **FoxDB**, enter a project folder and press **Open and index**.
+
+### What is found
 
 T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions).
 

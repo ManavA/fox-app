@@ -4,7 +4,7 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 ## Turn it on
 
-1. On the computer that agents will use, press **Set up** next to **Your Mac** (**Computer** on Linux) on the [Welcome page](./welcome-page.md). Later, use **Settings → Computer control → Set up**.
+1. On the computer that agents will use, press **Set up** in the **Your Mac** step of the [Welcome page](./welcome-page.md). On Linux, or later, use **Settings → Computer control → Set up**.
 2. Go through the steps. Fox shows one thing at a time: what it is for, one button, and on macOS a drawing of what to press. Each step turns green by itself once it is allowed, and the next one opens. Only you can answer the system's questions.
 3. At the end, press **Run the test**. Fox opens a small window of its own, reads its title and touches nothing else.
 4. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
