@@ -11,6 +11,31 @@ use objc2_foundation::{NSArray, NSDictionary};
 use objc2_vision::{
     VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
 };
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// The accurate reader can take 20 seconds to load in each new process, and on some Macs it then
+/// fails from its second picture on. So the fast one reads until the accurate one has proved itself.
+static ACCURATE: AtomicU8 = AtomicU8::new(UNTRIED);
+const UNTRIED: u8 = 0;
+const LOADING: u8 = 1;
+const READY: u8 = 2;
+const BROKEN: u8 = 3;
+
+fn load_accurate(frame: Frame) {
+    std::thread::spawn(move || {
+        let read = || {
+            let image = image(&frame)?;
+            recognize(&frame, &image, VNRequestTextRecognitionLevel::Accurate)
+        };
+        let state = match (read(), read()) {
+            // Without text in the picture, only half of the reader is loaded.
+            (Some(first), Some(_)) if first.is_empty() => UNTRIED,
+            (Some(_), Some(_)) => READY,
+            _ => BROKEN,
+        };
+        ACCURATE.store(state, Ordering::Release);
+    });
+}
 
 fn image(frame: &Frame) -> Option<CFRetained<CGImage>> {
     let mut rgba = frame.rgba.clone();
@@ -35,10 +60,21 @@ pub fn read(frame: &Frame) -> Vec<(String, Rect)> {
     let Some(image) = image(frame) else {
         return Vec::new();
     };
-    // The accurate reader loads a model, which can fail where the plain one still works.
-    let mut lines = recognize(frame, &image, VNRequestTextRecognitionLevel::Accurate)
+    let accurate = if ACCURATE.load(Ordering::Acquire) == READY {
+        recognize(frame, &image, VNRequestTextRecognitionLevel::Accurate)
+    } else {
+        None
+    };
+    let mut lines = accurate
         .or_else(|| recognize(frame, &image, VNRequestTextRecognitionLevel::Fast))
         .unwrap_or_default();
+    if !lines.is_empty()
+        && ACCURATE
+            .compare_exchange(UNTRIED, LOADING, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    {
+        load_accurate(frame.clone());
+    }
     lines.sort_by(|(_, a), (_, b)| a.y.total_cmp(&b.y));
     lines
 }
