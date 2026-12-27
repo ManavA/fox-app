@@ -520,7 +520,11 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     }
 
     const openSession = Effect.gen(function* () {
-      const spawn = yield* prepareManagementLaunch(input.settings, resolved.spawn, true);
+      const { spawn, confirm } = yield* prepareManagementLaunch(
+        input.settings,
+        resolved.spawn,
+        true,
+      );
       const authMethodsRef = yield* Ref.make<ReadonlyArray<AcpRegistryProbeAuthMethod>>([]);
       const authActionRef = yield* Ref.make<AcpRegistryUrlAuthAction | undefined>(undefined);
       const runtimeCoordinator = yield* Effect.serviceOption(
@@ -614,7 +618,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         }
         return Effect.void;
       });
-      const startResult = yield* Effect.result(runtime.start());
+      const startResult = yield* Effect.result(runtime.start().pipe(Effect.tap(confirm)));
       if (Result.isFailure(startResult)) {
         return yield* acpRegistryProbeFailure(
           startResult.failure,
@@ -731,13 +735,14 @@ export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.make
     const resolved = yield* catalog
       .resolve(input.settings, input.cwd, input.environment)
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
+    const { spawn, confirm } = yield* prepareManagementLaunch(
+      input.settings,
+      resolved.spawn,
+      options?.temporaryHistory === true,
+    );
     const runtimeContext = yield* Layer.build(
       AcpSessionRuntime.layer({
-        spawn: yield* prepareManagementLaunch(
-          input.settings,
-          resolved.spawn,
-          options?.temporaryHistory === true,
-        ),
+        spawn,
         cwd: input.cwd,
         clientCapabilities: {
           auth: { terminal: false },
@@ -783,7 +788,7 @@ export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.make
         return accepted ? ({ action: "accept" } as const) : ({ action: "decline" } as const);
       }),
     );
-    return runtime;
+    return { ...runtime, start: () => runtime.start().pipe(Effect.tap(confirm)) };
   },
 );
 

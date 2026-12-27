@@ -135,7 +135,7 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
   );
 });
 
-it("explains ACP sign-in and MCP startup failures without exposing agent details", () => {
+it("explains ACP sign-in and names the MCP server that failed, without the agent's details", () => {
   const providerSessionId = ProviderSessionId.make("provider-session:private-id");
   const sessionOpenFailure = (code: number, details?: string, method = "session/new") => ({
     _tag: "ProviderSessionOpenError",
@@ -158,13 +158,14 @@ it("explains ACP sign-in and MCP startup failures without exposing agent details
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603, "fetch failed")));
-  const details = "MCP private-name initialize failed: HTTP 401: private details";
+  const mcpFailure = `The MCP server "my-server" didn't start, so the agent couldn't open the chat. Fix it or turn it off in Settings → Tools, or in the agent's own settings if it isn't listed there. Then send the message again.`;
+  const details = "MCP my-server initialize failed: HTTP 401: private details";
   for (const method of ["session/new", "session/load", "session/resume", "session/fork"]) {
     assert.equal(
       makeProviderFailure({
         cause: Cause.fail(sessionOpenFailure(-32603, details, method)),
       }).message,
-      "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+      mcpFailure,
     );
   }
   assert.isUndefined(
@@ -174,10 +175,10 @@ it("explains ACP sign-in and MCP startup failures without exposing agent details
     knownProviderFailureMessage(
       sessionOpenFailure(
         -32603,
-        "mcp-client(private-name): initial connection or tool synchronization failed",
+        "mcp-client(my-server): initial connection or tool synchronization failed",
       ),
     ),
-    "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+    mcpFailure,
   );
 });
 

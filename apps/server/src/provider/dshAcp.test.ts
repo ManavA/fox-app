@@ -8,6 +8,7 @@ import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestra
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { withDshInstanceKey } from "@t3tools/provider-acp-registry/server/dshAcp";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import {
   listAcpRegistrySessions,
@@ -58,6 +59,17 @@ const installDsh = Effect.fn("installDsh")(function* (environment: NodeJS.Proces
   const host = yield* HostProcess.Environment;
   return {
     cwd,
+    storeKey: (key: string) =>
+      fs
+        .makeDirectory(path.join(root, "home"), { recursive: true })
+        .pipe(
+          Effect.andThen(
+            fs.writeFileString(
+              path.join(root, "home", ".credentials.yaml"),
+              `version: 1\nrefs:\n  DEEPSEEK_API_KEY: ${key}\n`,
+            ),
+          ),
+        ),
     environment: {
       ...host,
       PATH: `${root}:${host.PATH ?? ""}`,
@@ -173,6 +185,63 @@ describe("DeepSeek Harness (dsh)", () => {
       yield* turn.respond({ requestId: request.id, decision: "decline" });
       yield* turn.awaitTerminal();
       assert.isFalse(yield* dsh.exists("second.txt"));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live.each([
+    { mode: "approval-required", prompt: "please run git-push", asks: true },
+    { mode: "auto-accept-edits", prompt: "please run git-push", asks: true },
+    { mode: "auto", prompt: "please run git-push", asks: true },
+    { mode: "full-access", prompt: "please run git-push", asks: false },
+    { mode: "auto-accept-edits", prompt: "please write notes.txt", asks: false },
+    { mode: "auto-accept-edits", prompt: "please write ../outside.txt", asks: true },
+    { mode: "auto", prompt: "please write ../outside.txt", asks: true },
+    { mode: "full-access", prompt: "please write ../outside.txt", asks: false },
+  ] as const)("$mode, $prompt: asks the person is $asks", ({ mode, prompt, asks }) =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh();
+      const thread = yield* (yield* openThread(dsh, mode)).ensureThread();
+      const turn = yield* thread.startTurn(prompt);
+      if (asks) {
+        const request = yield* turn.awaitRequest((entry) => entry.status === "pending");
+        yield* turn.respond({ requestId: request.id, decision: "decline" });
+      }
+      yield* turn.awaitTerminal();
+      assert.deepEqual(
+        (yield* dsh.logged("tool")).map((entry) => entry.allowed),
+        [!asks],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("starts no chat when dsh didn't load what makes it ask", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DSH_MOCK_NO_PLUGINS: "1" });
+      const exit = yield* openThread(dsh, "approval-required").pipe(
+        Effect.flatMap((harness) => harness.ensureThread()),
+        Effect.flatMap((thread) => thread.turn("please run git-push")),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(exit));
+      assert.include(String(exit), "can't control what this DeepSeek Harness (dsh) version may do");
+      assert.deepEqual(yield* dsh.logged("prompt"), []);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("uses the key entered in Fox when dsh has stored another one", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh();
+      yield* dsh.storeKey("wrong");
+      const environment = withDshInstanceKey(
+        settings,
+        [{ name: "DEEPSEEK_API_KEY", value: "good", sensitive: true }],
+        dsh.environment,
+      );
+      const thread = yield* (yield* openThread(
+        { ...dsh, environment },
+        "full-access",
+      )).ensureThread();
+      assert.equal((yield* thread.turn("hello")).terminal.status, "completed");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

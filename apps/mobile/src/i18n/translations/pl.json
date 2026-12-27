@@ -1759,7 +1759,7 @@
   "8026905e4e0749c4": "Daj każdemu nowemu wątkowi osobny checkout.",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",
   "3f046b9e4db36b46": "Automatycznie zatwierdzaj edycje, pytaj przed innymi działaniami.",
-  "9fcf43f2644e7fe9": "Obsługiwani dostawcy zatwierdzają rutynowe działania; pozostali nadal pytają.",
+  "b743deaf26734dc8": "Obsługiwani dostawcy zatwierdzają rutynowe działania. Agenci ACP działają bez pytania; pozostali nadal pytają.",
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez promptów.",
   "7fc9b5db11995463": "Po turze",
   "5289ecdc32c9f73d": "Pokaż odpowiedź, gdy agent skończy.",

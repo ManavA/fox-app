@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a standalone fake process, run as the `dsh` command
 /**
  * Stands in for DeepSeek Harness's ACP profile, from its published source (0.3.0-rc.5): the
- * launcher's flags, DSH_HOME history, DSH_PERMISSION_MODE, one prompt at a time, resume without
- * load, one-shot approvals that name only the tool call. A prompt's first word picks what it does.
+ * launcher's flags, DSH_HOME history, DSH_PERMISSION_MODE, plugins inserted by a patch, a stored key
+ * before the environment's, one prompt at a time, resume without load, one-shot approvals that
+ * name only the tool call. A prompt's first word picks what it does.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -13,8 +14,8 @@ type Json = Record<string, any>;
 interface Session {
   readonly id: string;
   readonly cwd: string;
-  /** Written by the permission plugin when a session starts, and read before the environment. */
-  readonly pinnedMode?: string;
+  /** Written into the log by permission plugins, and read before the environment. */
+  readonly pinned: { "sandbox/mode"?: string; "approval/policy"?: string };
   model: string;
   effort: string;
 }
@@ -39,7 +40,12 @@ const history: string =
   row("session-persistence-jsonl")?.config?.root ?? NodePath.join(home, "sessions");
 const pins = row("permission")?.disabled !== true;
 const launchMode = process.env.DSH_PERMISSION_MODE ?? "workspace-write";
-const key = process.env.DEEPSEEK_API_KEY;
+const storedKeys = NodePath.join(home, ".credentials.yaml");
+const keyName: string = row("llm-deepseek")?.config?.apiKeyEnv ?? "DEEPSEEK_API_KEY";
+const key =
+  (NodeFS.existsSync(storedKeys)
+    ? new RegExp(`^  ${keyName}: (.+)$`, "mu").exec(NodeFS.readFileSync(storedKeys, "utf8"))?.[1]
+    : undefined) ?? process.env[keyName];
 
 const note = (event: string, detail: Json = {}) => {
   if (process.env.DSH_MOCK_LOG) {
@@ -102,6 +108,37 @@ const save = (session: Session) => {
   NodeFS.writeFileSync(file(session.id), JSON.stringify(session));
 };
 
+type Next = () => Promise<Json>;
+const listeners: Record<string, Array<(...args: Array<any>) => any>> = {};
+const pluginContext = {
+  approval: { overrideOf: (session: Json) => session.log["approval/policy"] },
+  sandboxPolicy: { overrideOf: (session: Json) => session.log["sandbox/mode"] },
+  on: (event: string, listener: (...args: Array<any>) => any) =>
+    (listeners[event] ??= []).push(listener),
+};
+const plugins = (async () => {
+  // Like dsh, which starts without a plugin that fails to load.
+  if (process.env.DSH_MOCK_NO_PLUGINS) return;
+  for (const { name, config } of rows.flatMap((entry) => entry.insert ?? [])) {
+    (await import(name)).apply(pluginContext, config);
+  }
+})();
+const announce = async (session: Session) => {
+  await plugins;
+  const log: Json = session.pinned;
+  const agentSession = {
+    header: {},
+    log,
+    append: (type: string, data: Json) => {
+      log[type] = data.mode ?? data.policy;
+    },
+  };
+  for (const listener of listeners["agent/created"] ?? []) {
+    await listener({ agent: { session: agentSession } });
+  }
+  save(session);
+};
+
 async function tool(
   session: Session,
   name: string,
@@ -110,7 +147,7 @@ async function tool(
   run: () => void,
 ) {
   const toolCallId = NodeCrypto.randomUUID();
-  const mode = session.pinnedMode ?? launchMode;
+  const mode = session.pinned["sandbox/mode"] ?? launchMode;
   update(session.id, {
     sessionUpdate: "tool_call",
     toolCallId,
@@ -121,7 +158,12 @@ async function tool(
   });
   const levels = ["read-only", "workspace-write", "danger-full-access"];
   let allowed = levels.indexOf(mode) >= levels.indexOf(needsMode);
-  if (!allowed) {
+  const gate = (listeners["tools/pre-execute"] ?? []).reduceRight<Next>(
+    (next, listener) => () => listener({ name, arguments: input }, next),
+    async () => ({ kind: "allow" }),
+  );
+  const hookAsks = (await gate()).kind === "ask";
+  if (hookAsks || (!allowed && input.sandbox_permissions !== undefined)) {
     const id = NodeCrypto.randomUUID();
     const answer = new Promise<Json>((resolve) => asked.set(id, resolve));
     send({
@@ -157,17 +199,24 @@ async function answer(session: Session, text: string): Promise<void> {
   if (key === "wrong") {
     throw internal("turn failed: Authentication Fails, Your api key: ****rong is invalid");
   }
-  const [, command, target] = /\b(write|remember|title)\b ?(\S*)/u.exec(text) ?? [];
+  const [, command, target] = /\b(write|run|title)\b ?(\S*)/u.exec(text) ?? [];
   if (command === "write") {
     const path = NodePath.resolve(session.cwd, target!);
     const inside = !NodePath.relative(session.cwd, path).startsWith("..");
     await tool(
       session,
       "write",
-      { file_path: path, content: "x" },
+      {
+        file_path: path,
+        content: "x",
+        ...(inside ? {} : { sandbox_permissions: "danger-full-access", justification: "asked to" }),
+      },
       inside ? "workspace-write" : "danger-full-access",
       () => NodeFS.writeFileSync(path, "x"),
     );
+  }
+  if (command === "run") {
+    await tool(session, "bash", { command: target }, "read-only", () => note("ran", { target }));
   }
   say(session.id, command === "title" ? '{"title":"A short title"}' : `${session.model} finished`);
   update(session.id, { sessionUpdate: "usage_update", used: 1200, size: 128000 });
@@ -184,26 +233,27 @@ const methods: Record<string, (params: Json) => unknown> = {
     },
     authMethods: [],
   }),
-  "session/new": (params) => {
+  "session/new": async (params) => {
     if (params.additionalDirectories?.length) throw invalid("additionalDirectories");
     const session: Session = {
       id: NodeCrypto.randomUUID(),
       cwd: params.cwd,
-      ...(pins ? { pinnedMode: launchMode } : {}),
+      pinned: pins ? { "sandbox/mode": launchMode } : {},
       model: model("deepseek-v4-flash"),
       effort: "",
     };
     live.set(session.id, session);
-    save(session);
+    await announce(session);
     note("new", { servers: params.mcpServers });
     return { sessionId: session.id, configOptions: configOptions(session) };
   },
-  "session/resume": (params) => {
+  "session/resume": async (params) => {
     if (live.has(params.sessionId)) throw invalid("session is already active");
     if (!NodeFS.existsSync(file(params.sessionId))) throw invalid("unknown session");
     const session: Session = JSON.parse(NodeFS.readFileSync(file(params.sessionId), "utf8"));
     if (session.cwd !== params.cwd) throw invalid("cwd does not match");
     live.set(session.id, session);
+    await announce(session);
     note("resume", { servers: params.mcpServers });
     return { configOptions: configOptions(session) };
   },
