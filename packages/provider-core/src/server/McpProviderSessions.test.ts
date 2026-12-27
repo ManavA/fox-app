@@ -376,4 +376,28 @@ describe("McpProviderSessions approval requests", () => {
       assert.isUndefined(yield* sessions.takeApprovalRequest(threadId, asked));
     }).pipe(Effect.provide(McpProviderSessions.layer)),
   );
+
+  it.effect("computer control of the agent's own ends with its session, and later news too", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const [first, second] = [
+        makeSession("provider-session-1"),
+        makeSession("provider-session-2"),
+      ];
+      const own = sessions.usesOwnComputerControl(threadId);
+      yield* sessions.set(first);
+      yield* sessions.setOwnComputerControl(first, true);
+      yield* sessions.recordComputerTools(threadId, false);
+      yield* sessions.set({ ...first, browserToolsAvailable: true });
+      assert.isTrue(yield* own);
+      yield* sessions.set(second);
+      assert.isFalse(yield* own);
+      assert.isUndefined(yield* sessions.listsComputerTools(threadId));
+      yield* sessions.setOwnComputerControl(first, true);
+      assert.isFalse(yield* own);
+      yield* sessions.setOwnComputerControl(second, true);
+      yield* sessions.setOwnComputerControl(first, false);
+      assert.isTrue(yield* own);
+    }).pipe(Effect.provide(McpProviderSessions.layer)),
+  );
 });
