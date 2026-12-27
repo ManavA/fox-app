@@ -74,6 +74,8 @@ To change the key or the models later, open the provider in **Settings → Provi
 - Claude Code must be installed on the computer that runs the chat. If it is missing, the provider's page offers to install it.
 - The key is stored with your other provider keys and sent only to OpenRouter or DeepSeek. Keys and endpoints in your environment, your Claude settings or a project's Claude settings are ignored for these providers, and your own Claude provider never sees this key.
 - Each provider has its own Claude config folder, so skills and plugins from `~/.claude` don't load there. A project's `.claude/skills` do.
+- They need Claude Code 2.1.222 or newer. Fox starts nothing on an older one and asks you to update.
+- Fox writes titles, branch names and commit messages with your other providers. It uses OpenRouter or DeepSeek for this only when you choose one in Settings, or for a chat that runs on one when no other provider can. It then uses the cheapest model you picked. Suggested next messages are off for these chats, because each one would cost you a request.
 - Claude Code also does small jobs of its own, such as naming things. With OpenRouter these use the cheapest model you picked. With DeepSeek these and subagents use DeepSeek Flash.
 - Prices and sizes are the ones listed when you last saved. Choose **Change**, then **Save**, to read them again. Your bill is on the vendor's site.
 - OpenRouter says Claude Code is only guaranteed to work with Anthropic's own models there. If a model stops early or misuses tools, try another one.
