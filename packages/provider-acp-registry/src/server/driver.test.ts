@@ -53,6 +53,7 @@ function catalogWithInspection(
   inspection: AcpRegistrySupport.AcpRegistryInspection,
 ): AcpRegistrySupport.AcpRegistryCatalog["Service"] {
   return {
+    launchDir: "/unused",
     search: () => Effect.die("unused search"),
     prepare: () => Effect.die("unused prepare"),
     refreshIndex: () => Effect.succeed(false),

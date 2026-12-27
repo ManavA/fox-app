@@ -187,6 +187,8 @@ function makeAcpRegistryRuntime(
       const { spawn, confirm } = yield* prepareDshLaunch(options.settings, resolved.spawn, {
         runtimeMode: input.runtimePolicy.runtimeMode,
         temporaryHistory: false,
+        workspace: [input.cwd, ...(input.extraRoots ?? [])],
+        launchDir: catalog.launchDir,
       }).pipe(Effect.provide(files), Effect.mapError(spawnError));
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({

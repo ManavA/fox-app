@@ -481,9 +481,13 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
 const prepareManagementLaunch = (
   settings: AcpRegistrySettings,
   spawn: AcpSessionRuntime.AcpSpawnInput,
-  temporaryHistory: boolean,
+  options: { readonly temporaryHistory: boolean; readonly launchDir: string },
 ) =>
-  prepareDshLaunch(settings, spawn, { runtimeMode: "approval-required", temporaryHistory }).pipe(
+  prepareDshLaunch(settings, spawn, {
+    ...options,
+    runtimeMode: "approval-required",
+    workspace: [],
+  }).pipe(
     Effect.mapError(
       (cause) =>
         new AcpRegistryOperationError({
@@ -520,11 +524,10 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     }
 
     const openSession = Effect.gen(function* () {
-      const { spawn, confirm } = yield* prepareManagementLaunch(
-        input.settings,
-        resolved.spawn,
-        true,
-      );
+      const { spawn, confirm } = yield* prepareManagementLaunch(input.settings, resolved.spawn, {
+        temporaryHistory: true,
+        launchDir: catalog.launchDir,
+      });
       const authMethodsRef = yield* Ref.make<ReadonlyArray<AcpRegistryProbeAuthMethod>>([]);
       const authActionRef = yield* Ref.make<AcpRegistryUrlAuthAction | undefined>(undefined);
       const runtimeCoordinator = yield* Effect.serviceOption(
@@ -735,11 +738,10 @@ export const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.make
     const resolved = yield* catalog
       .resolve(input.settings, input.cwd, input.environment)
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
-    const { spawn, confirm } = yield* prepareManagementLaunch(
-      input.settings,
-      resolved.spawn,
-      options?.temporaryHistory === true,
-    );
+    const { spawn, confirm } = yield* prepareManagementLaunch(input.settings, resolved.spawn, {
+      temporaryHistory: options?.temporaryHistory === true,
+      launchDir: catalog.launchDir,
+    });
     const runtimeContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         spawn,

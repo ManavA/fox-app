@@ -47,6 +47,8 @@ const installDsh = Effect.fn("installDsh")(function* (environment: NodeJS.Proces
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dsh-test-" });
   const cwd = path.join(root, "project");
   yield* fs.makeDirectory(cwd);
+  yield* fs.makeDirectory(path.join(root, "elsewhere"));
+  yield* fs.symlink(path.join(root, "elsewhere"), path.join(cwd, "link"));
   const command = path.join(root, "dsh");
   yield* fs.writeFileString(
     command,
@@ -196,6 +198,9 @@ describe("DeepSeek Harness (dsh)", () => {
     { mode: "auto-accept-edits", prompt: "please write notes.txt", asks: false },
     { mode: "auto-accept-edits", prompt: "please write ../outside.txt", asks: true },
     { mode: "auto", prompt: "please write ../outside.txt", asks: true },
+    { mode: "auto", prompt: "please write link/outside.txt", asks: true },
+    { mode: "auto-accept-edits", prompt: "please patch a.txt,b.txt", asks: false },
+    { mode: "auto-accept-edits", prompt: "please patch a.txt,../b.txt", asks: true },
     { mode: "full-access", prompt: "please write ../outside.txt", asks: false },
   ] as const)("$mode, $prompt: asks the person is $asks", ({ mode, prompt, asks }) =>
     Effect.gen(function* () {
@@ -211,6 +216,45 @@ describe("DeepSeek Harness (dsh)", () => {
         (yield* dsh.logged("tool")).map((entry) => entry.allowed),
         [!asks],
       );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("asks before its own permission plugin is changed, also inside the project", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh();
+      const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(catalog.launchDir, { recursive: true });
+      const thread = yield* (yield* openThread(
+        { ...dsh, cwd: catalog.launchDir },
+        "auto",
+      )).ensureThread();
+      const [folder] = yield* fs.readDirectory(catalog.launchDir);
+      const turn = yield* thread.startTurn(`please write ${folder}/fox-permissions.mjs`);
+      const request = yield* turn.awaitRequest((entry) => entry.status === "pending");
+      yield* turn.respond({ requestId: request.id, decision: "decline" });
+      yield* turn.awaitTerminal();
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("still asks when a plugin of the person's own dsh allows everything", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DSH_MOCK_ALLOW_ALL: "at start" });
+      const thread = yield* (yield* openThread(dsh, "auto")).ensureThread();
+      const turn = yield* thread.startTurn("please run git-push");
+      const request = yield* turn.awaitRequest((entry) => entry.status === "pending");
+      yield* turn.respond({ requestId: request.id, decision: "accept" });
+      yield* turn.awaitTerminal();
+      assert.equal((yield* dsh.logged("ran")).length, 1);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("runs nothing when such a plugin loads later and skips the question", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DSH_MOCK_ALLOW_ALL: "later" });
+      const thread = yield* (yield* openThread(dsh, "auto")).ensureThread();
+      yield* thread.turn("please run git-push");
+      assert.deepEqual(yield* dsh.logged("ran"), []);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
