@@ -738,6 +738,8 @@ function layerTest(input: {
   readonly scopeCloseGate?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
   readonly runtime?: Partial<ProviderAdapter.ProviderAdapterSessionRuntime>;
+  /** Another agent that behaves the same. */
+  readonly otherAgent?: ProviderInstanceId;
   readonly retired?: Deferred.Deferred<void>;
   readonly superseded?: Deferred.Deferred<void>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
@@ -819,11 +821,14 @@ function layerTest(input: {
       ...(input.runtime && { runtime: input.runtime }),
     }).pipe(
       Effect.map((adapter) =>
-        ProviderAdapterRegistry.layerSingle({
-          ...adapter,
-          ...(input.retired && { retired: Deferred.await(input.retired) }),
-          ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
-        }),
+        ProviderAdapterRegistry.layerFromAdapters([
+          {
+            ...adapter,
+            ...(input.retired && { retired: Deferred.await(input.retired) }),
+            ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
+          },
+          ...(input.otherAgent ? [{ ...adapter, instanceId: input.otherAgent }] : []),
+        ]),
       ),
     ),
   );
@@ -2858,6 +2863,55 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+it.effect("only the agent that has computer control of its own goes without Fox's", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const claude = ProviderInstanceId.make("claudeAgent");
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-provider-session-manager-own-computer-control");
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      const openWith = Effect.fnUntraced(function* (providerInstanceId: ProviderInstanceId) {
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId,
+          threadId,
+        });
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection: { ...modelSelection, instanceId: providerInstanceId },
+          runtimePolicy,
+        });
+        const session = yield* mcpSessions.read(threadId);
+        assert.equal(session?.providerInstanceId, providerInstanceId);
+        return { session: session!, detach: manager.detach({ providerSessionId, threadId }) };
+      });
+      const own = mcpSessions.usesOwnComputerControl(threadId);
+
+      const codex = yield* openWith(modelSelection.instanceId);
+      yield* mcpSessions.setOwnComputerControl(codex.session, true);
+      const other = yield* openWith(claude);
+      assert.isFalse(yield* own, "Codex to Claude");
+      yield* codex.detach;
+
+      const again = yield* openWith(modelSelection.instanceId);
+      assert.isFalse(yield* own, "Claude to Codex, before its turn");
+      yield* mcpSessions.setOwnComputerControl(again.session, true);
+      yield* other.detach;
+      assert.isTrue(yield* own, "Claude to Codex, after its turn");
+      yield* again.detach;
+      assert.isFalse(yield* own, "detached");
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, otherAgent: claude })));
   }),
 );
 

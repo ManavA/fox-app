@@ -117,9 +117,13 @@ export class McpProviderSessions extends Context.Service<
     readonly listsComputerTools: (threadId: ThreadId) => Effect.Effect<boolean | undefined>;
     /**
      * Notes that the agent has computer control of its own loaded in a thread where Fox's would
-     * work too. Fox's is not offered there meanwhile, so only one of them can act.
+     * work too. Fox's is not offered there meanwhile, so only one of them can act. The note ends
+     * with the provider session it was made for.
      */
-    readonly setOwnComputerControl: (threadId: ThreadId, loaded: boolean) => Effect.Effect<void>;
+    readonly setOwnComputerControl: (
+      session: Pick<McpProviderSessionConfig, "threadId" | "providerSessionId">,
+      loaded: boolean,
+    ) => Effect.Effect<void>;
     readonly usesOwnComputerControl: (threadId: ThreadId) => Effect.Effect<boolean>;
     /** Threads whose note changed. */
     readonly ownComputerControlChanges: Stream.Stream<ThreadId>;
@@ -354,8 +358,14 @@ const make = Effect.gen(function* () {
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const computerTools = new Map<ThreadId, boolean>();
-  const ownComputerControl = new Set<ThreadId>();
+  const ownComputerControl = new Map<ThreadId, string>();
   const ownComputerControlChanges = yield* PubSub.unbounded<ThreadId>();
+  const forgetOwnComputerControl = (threadId: ThreadId) =>
+    Effect.suspend(() =>
+      ownComputerControl.delete(threadId)
+        ? PubSub.publish(ownComputerControlChanges, threadId)
+        : Effect.void,
+    );
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {
     const next = new Map(kept);
     next.delete(threadId);
@@ -453,14 +463,15 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    set: Effect.fn("McpProviderSessions.set")(function (config) {
-      return Ref.update(store, (current) => {
+    set: Effect.fn("McpProviderSessions.set")(function* (config) {
+      yield* Ref.update(store, (current) => {
         const replaced =
           current.sessions.get(config.threadId)?.providerSessionId !== config.providerSessionId;
         const sessions = new Map(current.sessions).set(config.threadId, config);
         if (!replaced) {
           return { ...current, sessions };
         }
+        computerTools.delete(config.threadId);
         return {
           sessions,
           htmlRenders: withoutThread(current.htmlRenders, config.threadId),
@@ -468,6 +479,10 @@ const make = Effect.gen(function* () {
           approvalRequests: withoutThread(current.approvalRequests, config.threadId),
         };
       });
+      const noted = ownComputerControl.get(config.threadId);
+      if (noted !== undefined && noted !== config.providerSessionId) {
+        yield* forgetOwnComputerControl(config.threadId);
+      }
     }),
     read: Effect.fn("McpProviderSessions.read")(function (threadId) {
       return Ref.get(store).pipe(Effect.map((current) => current.sessions.get(threadId)));
@@ -492,14 +507,18 @@ const make = Effect.gen(function* () {
     listsComputerTools: Effect.fn("McpProviderSessions.listsComputerTools")(function (threadId) {
       return Effect.succeed(computerTools.get(threadId));
     }),
-    setOwnComputerControl: Effect.fn("McpProviderSessions.setOwnComputerControl")(
-      function* (threadId, loaded) {
-        if (ownComputerControl.has(threadId) === loaded) return;
-        if (loaded) ownComputerControl.add(threadId);
-        else ownComputerControl.delete(threadId);
-        yield* PubSub.publish(ownComputerControlChanges, threadId);
-      },
-    ),
+    setOwnComputerControl: Effect.fn("McpProviderSessions.setOwnComputerControl")(function* (
+      { threadId, providerSessionId },
+      loaded,
+    ) {
+      const noted = ownComputerControl.get(threadId) === providerSessionId;
+      if (noted === loaded) return;
+      if (!loaded) return yield* forgetOwnComputerControl(threadId);
+      const { sessions } = yield* Ref.get(store);
+      if (sessions.get(threadId)?.providerSessionId !== providerSessionId) return;
+      ownComputerControl.set(threadId, providerSessionId);
+      yield* PubSub.publish(ownComputerControlChanges, threadId);
+    }),
     usesOwnComputerControl: Effect.fn("McpProviderSessions.usesOwnComputerControl")(
       function (threadId) {
         return Effect.succeed(ownComputerControl.has(threadId));

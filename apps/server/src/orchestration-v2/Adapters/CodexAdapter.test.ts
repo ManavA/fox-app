@@ -60,6 +60,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { PROMPT_SUGGESTION_INSTRUCTION } from "@t3tools/provider-core/server/promptSuggestion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
 
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
@@ -78,6 +79,24 @@ import {
   type FakeCodexClientOptions,
 } from "./CodexFakeClient.ts";
 
+const bundledPlugins = (enabled: boolean) => ({
+  marketplaces: [
+    {
+      name: "openai-bundled",
+      plugins: [
+        {
+          id: "computer-use@openai-bundled",
+          name: "computer-use",
+          installed: true,
+          enabled,
+          authPolicy: "ON_USE",
+          installPolicy: "AVAILABLE",
+          source: { type: "local", path: "/plugins/computer-use" },
+        },
+      ],
+    },
+  ],
+});
 const layerAdapterTest = Layer.merge(AdapterHarness.testLayer(), ServerSettings.layerTest());
 const isProviderAdapterEventStreamError = Schema.is(
   ProviderAdapter.ProviderAdapterEventStreamError,
@@ -2136,7 +2155,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                     data: background ? [{ processId: "4242" }] : [],
                     nextCursor: null,
                   })
-                : fallback(),
+                : method === "plugin/installed"
+                  ? Effect.succeed(bundledPlugins(true))
+                  : fallback(),
           },
         });
         const reloads = () =>
@@ -2167,7 +2188,65 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         assert.deepEqual(reloads(), [false, undefined]);
         // Codex still has its own, so Fox's is not offered yet.
         assert.isTrue(yield* own);
-      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerAdapterTest),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+      ),
+  );
+
+  it.effect.each([
+    { where: "on a Mac with its plugin", platform: "darwin", plugins: bundledPlugins(true) },
+    { where: "on Linux", platform: "linux", plugins: bundledPlugins(true), without: true },
+    {
+      where: "with its plugin turned off",
+      platform: "darwin",
+      plugins: bundledPlugins(false),
+      without: true,
+    },
+    {
+      where: "without its plugin",
+      platform: "darwin",
+      plugins: { marketplaces: [] },
+      without: true,
+    },
+    { where: "when Codex cannot say", platform: "darwin", plugins: undefined, without: true },
+  ] as const)("Codex $where: Fox's tools give way only to a control that is loaded", (row) =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-computer-own");
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("local"),
+        threadId,
+        providerSessionId: "provider-session-computer-own",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer token",
+        browserToolsAvailable: true,
+        // A permission is missing.
+        controlsComputer: false,
+      });
+      const { thread } = yield* openCodexHarness({
+        scenario: "computer-own",
+        runtimePolicy: { runtimeMode: "full-access" },
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            controller.completeTurn({ threadId, turnId, status: "completed" }),
+          onRequest: (method, _params, _controller, fallback) => {
+            if (method !== "plugin/installed") return fallback();
+            return row.plugins === undefined
+              ? Effect.fail(CodexError.CodexAppServerRequestError.methodNotFound(method))
+              : Effect.succeed(row.plugins);
+          },
+        },
+      });
+      yield* thread.turn("Open the calculator.");
+      assert.equal(yield* sessions.usesOwnComputerControl(threadId), !("without" in row));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(HostProcess.Platform, row.platform),
+    ),
   );
 
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>

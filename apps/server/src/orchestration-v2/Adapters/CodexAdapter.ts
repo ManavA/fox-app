@@ -2094,6 +2094,15 @@ const CODEX_COMPUTER_USE_OFF = {
   "plugins.unified-computer-use@openai-bundled.enabled": false,
 } as const;
 
+/** Codex controls the computer only on a Mac, with one of those plugins. */
+const hasCodexComputerUse = ({ marketplaces }: CodexSchema.V2PluginInstalledResponse) =>
+  marketplaces.some(({ plugins }) =>
+    plugins.some(
+      ({ id, installed, enabled }) =>
+        installed && enabled && `plugins.${id}.enabled` in CODEX_COMPUTER_USE_OFF,
+    ),
+  );
+
 const turnsCodexComputerUseOff = (
   mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
   runtimeMode: RuntimeMode | undefined,
@@ -3058,6 +3067,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         );
         /** Completed by thread/closed after this connection unsubscribes from the native thread. */
         const threadClosings = new Map<string, Deferred.Deferred<void>>();
+        const onMac = (yield* HostProcess.Platform) === "darwin";
         // Codex keeps a loaded thread's config overrides across an in-place thread/resume, and
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
@@ -9562,7 +9572,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
-            const fullAccess = turnInput.runtimePolicy.runtimeMode === "full-access";
+            const noteOwnComputerControl = Effect.fnUntraced(function* (pluginsOn: boolean) {
+              if (mcpSession === undefined) return;
+              const loaded =
+                onMac &&
+                pluginsOn &&
+                turnInput.runtimePolicy.runtimeMode === "full-access" &&
+                (yield* client.request("plugin/installed", {}).pipe(
+                  Effect.map(hasCodexComputerUse),
+                  Effect.timeout("2 seconds"),
+                  Effect.catch(() =>
+                    Effect.logDebug("Codex plugin list failed.").pipe(Effect.as(false)),
+                  ),
+                ));
+              yield* mcpSessions.setOwnComputerControl(mcpSession, loaded);
+            });
             // Reloading without the server list would lose the user's disabled MCP overrides.
             if (
               pinned !== undefined &&
@@ -9580,10 +9604,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
               // Before the reload, which fetches the tool list.
-              yield* mcpSessions.setOwnComputerControl(
-                turnInput.threadId,
-                fullAccess &&
-                  !turnsCodexComputerUseOff(mcpSession, turnInput.runtimePolicy.runtimeMode),
+              yield* noteOwnComputerControl(
+                !turnsCodexComputerUseOff(mcpSession, turnInput.runtimePolicy.runtimeMode),
               );
               yield* resumeNativeThread(threadId, mcpServerNames, {
                 excludeTurns: true,
@@ -9603,10 +9625,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
-            yield* mcpSessions.setOwnComputerControl(
-              turnInput.threadId,
-              fullAccess && loadedConfig.get(threadId)?.computerUseOff === false,
-            );
+            yield* noteOwnComputerControl(loadedConfig.get(threadId)?.computerUseOff === false);
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,

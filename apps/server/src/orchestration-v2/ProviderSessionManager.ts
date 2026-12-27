@@ -4678,9 +4678,16 @@ export const layerWithOptions = (
               result: Option.Option<{ readonly mcpCredentialId: string | undefined }>,
             ) => {
               const credential = Option.getOrUndefined(result)?.mcpCredentialId;
-              return Option.isSome(mcpGateway) && credential !== undefined
-                ? mcpGateway.value.revokeCredential(credential)
-                : Effect.void;
+              if (credential === undefined) return Effect.void;
+              return Effect.andThen(
+                mcpSessions.setOwnComputerControl(
+                  { threadId: input.threadId, providerSessionId: credential },
+                  false,
+                ),
+                Option.isSome(mcpGateway)
+                  ? mcpGateway.value.revokeCredential(credential)
+                  : Effect.void,
+              );
             };
             const detachResult = yield* Ref.modify(sessions, (current) => {
               const entry = current.get(key);

@@ -563,13 +563,15 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
         providerInstanceId: ProviderInstanceId.make(provider),
         capabilities: new Set(["orchestration"]),
       });
+    const firstSession = (yield* issue(first, "claudeAgent")).config;
     const claude = ClaudeAdapter.claudeMcpQueryOverrides({
-      mcpSession: (yield* issue(first, "claudeAgent")).config,
+      mcpSession: firstSession,
       readOnlySandbox: false,
     }).mcpServers?.["t3-code"];
+    const secondSession = (yield* issue(second, "codex")).config;
     const codexConfig = CodexAdapter.codexThreadRuntimeParams({
       threadId: second,
-      mcpSession: (yield* issue(second, "codex")).config,
+      mcpSession: secondSession,
       backgroundCompaction: false,
       lateBackgroundCompaction: false,
       mcpToolRefresh: false,
@@ -646,7 +648,9 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
 
     // Codex keeps its own until it is reloaded, so Fox's is offered only after that.
     const sessions = yield* McpProviderSessions.McpProviderSessions;
-    yield* sessions.setOwnComputerControl(second, true);
+    yield* sessions.set(firstSession);
+    yield* sessions.set(secondSession);
+    yield* sessions.setOwnComputerControl(secondSession, true);
     expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");
     const reopened = yield* http.get("/mcp", {
       headers: { accept: "text/event-stream", ...codexServer.http_headers },
@@ -658,8 +662,8 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
       Effect.forkChild({ startImmediately: true }),
     );
     yield* Effect.sleep("50 millis").pipe(TestClock.withLive);
-    yield* sessions.setOwnComputerControl(first, true);
-    yield* sessions.setOwnComputerControl(second, false);
+    yield* sessions.setOwnComputerControl(firstSession, true);
+    yield* sessions.setOwnComputerControl(secondSession, false);
     expect(yield* request(codexServer.http_headers, "tools/list", {})).toContain("computer_act");
     // The stream ends with the credential, so nothing listens on after the session.
     yield* registry.revokeThread(second);
