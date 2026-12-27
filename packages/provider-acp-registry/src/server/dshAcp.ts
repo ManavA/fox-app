@@ -79,7 +79,7 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
     /** Outside the temporary folders, where dsh's sandbox lets any chat change files. */
     readonly launchDir: string;
     /** Skills for this session on top of the ones dsh finds itself. */
-    readonly skillFolder?: string | undefined;
+    readonly skillFolders?: ReadonlyArray<string>;
   },
 ) {
   if (!isDshConfig(settings)) return { spawn, confirm: Effect.void };
@@ -106,7 +106,7 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
             name: pluginPath,
             config: { mode: options.runtimeMode, ready, workspace: options.workspace },
           },
-          ...(options.skillFolder === undefined
+          ...(!options.skillFolders?.length
             ? []
             : [
                 {
@@ -115,7 +115,7 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
                   config: {
                     providerName: "fox",
                     includeDefaultRoots: false,
-                    customSkillDirs: [options.skillFolder],
+                    customSkillDirs: options.skillFolders,
                     watch: false,
                   },
                 },

@@ -2008,7 +2008,9 @@ export function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       // Without descriptions the model cannot tell when a skill fits.
-      ...(mcpSession?.foxSkills === undefined ? {} : { "features.omit_skill_descriptions": false }),
+      ...(McpProviderSession.skillPlugins(mcpSession).length === 0
+        ? {}
+        : { "features.omit_skill_descriptions": false }),
       // T3's tools refuse a thread without Full access, which then keeps Codex's own.
       ...(turnsCodexComputerUseOff(
         mcpSession,
@@ -2938,9 +2940,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         );
         let skillRoots: ReadonlyArray<string> = [];
         /** One list for the whole process, so its threads share it. Codex before 0.176 has none. */
-        const offerFoxSkills = Effect.fnUntraced(function* (folder: string | undefined) {
-          if (folder === undefined || skillRoots.includes(folder)) return;
-          skillRoots = [folder];
+        const offerFoxSkills = Effect.fnUntraced(function* (folders: ReadonlyArray<string>) {
+          const added = folders.filter((folder) => !skillRoots.includes(folder));
+          if (added.length === 0) return;
+          skillRoots = [...skillRoots, ...added];
           yield* ensureInitialized.pipe(
             Effect.andThen(client.request("skills/extraRoots/set", { extraRoots: skillRoots })),
             Effect.timeout("5 seconds"),
@@ -2955,7 +2958,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           if (threadId === null) return undefined;
           const session = yield* mcpSessions.read(threadId);
-          yield* offerFoxSkills(session?.foxSkills && `${session.foxSkills.plugin}/skills`);
+          yield* offerFoxSkills(
+            McpProviderSession.skillPlugins(session).map((plugin) => `${plugin}/skills`),
+          );
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>

@@ -1,4 +1,5 @@
 import type { PhoneAlertAddress, PhoneAlertPhone } from "@t3tools/contracts/phoneAlerts";
+import type { SavedSkill, SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
@@ -234,4 +235,46 @@ it("sets up a phone: names what is missing, then shows the phone and its test tu
   await expect
     .element(setup.getByText("Works. The test message arrived."), { timeout: 10_000 })
     .toBeVisible();
+});
+
+it("saves a chat as a skill only after the draft was read, and shows what it replaces", async () => {
+  const old = { name: "release-notes", description: "Use when releasing.", instructions: "Old." };
+  let saved: ReadonlyArray<SavedSkill> = [{ projectId: null, ...old }];
+  let drafts = 0;
+  using _draft = answerRpc("savedSkills.draft", () =>
+    Effect.sync(() => {
+      drafts++;
+      return { ...old, instructions: "New steps." };
+    }),
+  );
+  using _list = answerRpc("savedSkills.list", () => Effect.sync(() => saved));
+  using _save = answerRpc("savedSkills.save", (input) =>
+    Effect.sync(() => {
+      const { projectId, skill, replaces } = input as SavedSkillSaveInput;
+      if (replaces === null) return { _tag: "Exists", current: saved[0] };
+      saved = [{ projectId, ...skill }];
+      return { _tag: "Saved" };
+    }),
+  );
+  const { app } = await openSearchApp();
+  await using _app = app;
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await page.getByRole("dialog").getByRole("combobox").fill("save as skill");
+  await page.getByRole("option", { name: /Save as skill/ }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Save as skill" });
+  const instructions = dialog.getByRole("textbox", { name: "Instructions" });
+  await expect.element(instructions).toHaveValue("New steps.");
+  await userEvent.fill(instructions, "New steps, corrected.");
+  await dialog.getByRole("radio", { name: "In all projects" }).click();
+  await dialog.getByRole("button", { name: "Save skill" }).click();
+
+  const change = dialog.getByRole("group", { name: "Changes to the saved skill" });
+  await expect.element(change.getByText("- Old.")).toBeVisible();
+  await expect.element(change.getByText("+ New steps, corrected.")).toBeVisible();
+  expect(saved[0]?.instructions).toBe("Old.");
+  await dialog.getByRole("button", { name: "Replace it" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(saved).toEqual([{ projectId: null, ...old, instructions: "New steps, corrected." }]);
+  expect(drafts).toBe(1);
 });

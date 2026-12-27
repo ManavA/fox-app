@@ -7,7 +7,10 @@ import {
   type Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  type McpProviderSessionConfig,
+  skillPlugins,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -167,8 +170,8 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
       (options.managedSettings && hasPolicy(options.managedSettings)) ||
       options.strictMcpConfig ||
       options.settingSources !== undefined ||
-      // Fox's own plugin holds only skills.
-      options.plugins?.some(({ path }) => path !== session.foxSkills?.plugin) ||
+      // Fox's own plugins hold only skills.
+      options.plugins?.some(({ path }) => !skillPlugins(session).includes(path)) ||
       // Launch flags arrive separately from the SDK options, including valueless flags.
       [
         "strict-mcp-config",

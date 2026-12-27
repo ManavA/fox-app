@@ -728,11 +728,12 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       };
       const options = ClaudeAdapter.makeClaudeQueryOptions({
         ...input,
-        foxDevPluginPath: "/bundled/fox-dev",
+        foxPlugins: ["/bundled/fox-dev", "/saved/all"],
       });
       assert.deepEqual(options.plugins, [
         { type: "local", path: "./user-plugin" },
         { type: "local", path: "/bundled/fox-dev" },
+        { type: "local", path: "/saved/all" },
       ]);
       assert.deepEqual(ClaudeAdapter.makeClaudeQueryOptions(input).plugins, [
         { type: "local", path: "./user-plugin" },

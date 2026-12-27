@@ -13,6 +13,7 @@ import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQ
 import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
+import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1064,7 +1065,9 @@ const layerPhoneAlerts = Layer.effectDiscard(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerRuntimeDependencies = layerPhoneAlerts.pipe(
+const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+
+const layerRuntimeDependencies = Layer.merge(layerPhoneAlerts, layerSavedSkills).pipe(
   Layer.provideMerge(layerFoxProjectQueries),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),

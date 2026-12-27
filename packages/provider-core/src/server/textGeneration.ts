@@ -130,7 +130,27 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface SkillDraftGenerationInput {
+  cwd: string;
+  /** What was asked, done and answered in the chat, oldest first. */
+  conversation: string;
+  /** Skills that are saved already, one `name: description` per line. */
+  savedSkills: string;
+  modelSelection: ModelSelection;
+}
+
+export interface SkillDraftGenerationResult {
+  name: string;
+  description: string;
+  /** Empty when the chat holds nothing worth repeating. */
+  instructions: string;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateSkillDraft: (
+    input: SkillDraftGenerationInput,
+  ) => Effect.Effect<SkillDraftGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

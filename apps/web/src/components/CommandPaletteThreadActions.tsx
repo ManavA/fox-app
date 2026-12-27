@@ -9,6 +9,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   GitBranchIcon,
+  GraduationCapIcon,
   HashIcon,
   type LucideIcon,
   ListTreeIcon,
@@ -46,6 +47,7 @@ const ICONS: Record<string, LucideIcon> = {
   folder: FolderIcon,
   "folder-plus": FolderPlusIcon,
   "git-branch": GitBranchIcon,
+  "graduation-cap": GraduationCapIcon,
   hash: HashIcon,
   "mail-open": MailOpenIcon,
   "message-square": MessageSquareIcon,
@@ -69,6 +71,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  "save-as-skill": ["skill", "repeat", "learn", "remember"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 

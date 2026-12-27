@@ -305,11 +305,11 @@ describe("DeepSeek Harness (dsh)", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const launchDir = yield* fs.makeTempDirectoryScoped();
-      const patch = Effect.fnUntraced(function* (skillFolder?: string) {
+      const patch = Effect.fnUntraced(function* (...skillFolders: ReadonlyArray<string>) {
         const { spawn } = yield* prepareDshLaunch(
           settings,
           { command: "dsh", args: settings.commandArgs },
-          { runtimeMode: "auto", temporaryHistory: false, workspace: [], launchDir, skillFolder },
+          { runtimeMode: "auto", temporaryHistory: false, workspace: [], launchDir, skillFolders },
         );
         return yield* fs.readFileString(spawn.args[spawn.args.indexOf("--patch") + 1]!);
       });

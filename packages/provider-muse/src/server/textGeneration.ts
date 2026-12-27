@@ -33,6 +33,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildSkillDraftPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
@@ -398,9 +399,19 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateSkillDraft: ProviderTextGeneration["generateSkillDraft"] = Effect.fn(
+    "MuseTextGeneration.generateSkillDraft",
+  )(function* (input) {
+    return yield* runMuseJson({
+      operation: "generateSkillDraft",
+      ...buildSkillDraftPrompt(input),
+      modelSelection: input.modelSelection,
+    });
+  });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
+    generateSkillDraft,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

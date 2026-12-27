@@ -75,6 +75,16 @@ const redactAll = (text: string, patterns: ReadonlyArray<RegExp>) => {
   return result + text.slice(at);
 };
 
+const ASSIGNED_SECRET =
+  /(?<=\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY)["']?\s*[=:]\s*["'\x60]?)(?![<$\s])[^\s"'\x60]{6,}/giu;
+const PHONE = /(?<![\w.])\+\d(?:[ ()-]{0,2}\d){7,14}\b/gu;
+// `git@host:owner/repo` is an address of code.
+const PERSON_EMAIL = new RegExp(String.raw`(?!git@)\b${EMAIL.source}`, "gu");
+
+/** Removes keys, passwords, email addresses and phone numbers, and leaves paths and URLs. */
+export const scrubPersonalText = (text: string) =>
+  redactAll(text, [TOKEN_PREFIX, JWT, CREDENTIAL_URL, ASSIGNED_SECRET, PERSON_EMAIL, PHONE]);
+
 /**
  * Removes anything shaped like a secret, email address, or URL with credentials,
  * values the server knows are private to this caller, then file paths, and caps

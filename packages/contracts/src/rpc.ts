@@ -420,6 +420,15 @@ import {
   PhoneAlertTurnOnResult,
 } from "./phoneAlerts.ts";
 import {
+  SavedSkill,
+  SavedSkillDraft,
+  SavedSkillDraftInput,
+  SavedSkillError,
+  SavedSkillRemoveInput,
+  SavedSkillSaveInput,
+  SavedSkillSaveResult,
+} from "./savedSkills.ts";
+import {
   ComputerControlError,
   ComputerControlStatus,
   ComputerControlTestResult,
@@ -717,6 +726,10 @@ export const WS_METHODS = {
   phoneAlertsRemove: "phoneAlerts.remove",
   phoneAlertsSetOptions: "phoneAlerts.setOptions",
   phoneAlertsTest: "phoneAlerts.test",
+  savedSkillsList: "savedSkills.list",
+  savedSkillsDraft: "savedSkills.draft",
+  savedSkillsSave: "savedSkills.save",
+  savedSkillsRemove: "savedSkills.remove",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -2672,6 +2685,30 @@ const WsPhoneAlertsTestRpc = Rpc.make(WS_METHODS.phoneAlertsTest, {
   error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
 });
 
+const WsSavedSkillsListRpc = Rpc.make(WS_METHODS.savedSkillsList, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(SavedSkill),
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+/** Has the chat's own agent write a skill from the chat. Saves nothing. */
+const WsSavedSkillsDraftRpc = Rpc.make(WS_METHODS.savedSkillsDraft, {
+  payload: SavedSkillDraftInput,
+  success: SavedSkillDraft,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedSkillsSaveRpc = Rpc.make(WS_METHODS.savedSkillsSave, {
+  payload: SavedSkillSaveInput,
+  success: SavedSkillSaveResult,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
+  payload: SavedSkillRemoveInput,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
 /** Asks the person in the desktop app; refused for every client but that app itself. */
 const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
   payload: Schema.Struct({}),
@@ -3456,6 +3493,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsPhoneAlertsRemoveRpc,
   WsPhoneAlertsSetOptionsRpc,
   WsPhoneAlertsTestRpc,
+  WsSavedSkillsListRpc,
+  WsSavedSkillsDraftRpc,
+  WsSavedSkillsSaveRpc,
+  WsSavedSkillsRemoveRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,

@@ -14,6 +14,7 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildSkillDraftPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -247,7 +248,19 @@ export function fromRunner(
     });
   });
 
+  const generateSkillDraft: ProviderTextGeneration["generateSkillDraft"] = Effect.fn(
+    `${name}.generateSkillDraft`,
+  )(function* (input) {
+    return yield* run({
+      operation: "generateSkillDraft",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildSkillDraftPrompt(input),
+    });
+  });
+
   return {
+    generateSkillDraft,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

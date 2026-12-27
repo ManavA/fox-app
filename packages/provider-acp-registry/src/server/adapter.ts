@@ -176,7 +176,7 @@ function makeAcpRegistryRuntime(
     ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
   > =>
     Effect.gen(function* () {
-      const { processEnvironment, foxSkills, ...runtimeInput } = input;
+      const { processEnvironment, skillFolders, ...runtimeInput } = input;
       const spawnError = (cause: unknown) =>
         new EffectAcpErrors.AcpSpawnError({
           command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
@@ -190,7 +190,7 @@ function makeAcpRegistryRuntime(
         temporaryHistory: false,
         workspace: [input.cwd, ...(input.extraRoots ?? [])],
         launchDir: catalog.launchDir,
-        skillFolder: foxSkills?.plain,
+        ...(skillFolders === undefined ? {} : { skillFolders }),
       }).pipe(Effect.provide(files), Effect.mapError(spawnError));
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({

@@ -944,6 +944,7 @@ export const layerWithOptions = (
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
               foxSkills: fox?.skills,
+              savedSkills: fox?.savedSkills,
               foxdb: fox?.server !== undefined,
               ...gatewayHooks(threadId, configured.fingerprint),
               tools: yield* routeThroughGateway(session, tools),
@@ -995,7 +996,11 @@ export const layerWithOptions = (
             const fox =
               thread === undefined ? undefined : yield* foxForThread(thread, providerInstanceId);
             const configured = withFox(listed, fox);
-            const foxParts = { foxSkills: fox?.skills, foxdb: fox?.server !== undefined };
+            const foxParts = {
+              foxSkills: fox?.skills,
+              savedSkills: fox?.savedSkills,
+              foxdb: fox?.server !== undefined,
+            };
             const routedFingerprint = mcpGatewayEnabled ? configured.fingerprint : undefined;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([

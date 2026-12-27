@@ -1312,12 +1312,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const mcpSession = yield* mcpSessions.read(input.threadId);
-        const environment = OpenCodeRuntime.withOpenCodeSkillFolder(
+        const environment = OpenCodeRuntime.withOpenCodeSkillFolders(
           {
             ...options.environment,
             ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
           },
-          mcpSession?.foxSkills?.plain,
+          McpProviderSession.plainSkillFolders(mcpSession),
         );
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,
