@@ -1011,6 +1011,51 @@ fn text_that_appears_twice_is_clicked_by_id_only_while_nothing_moved() {
 }
 
 #[test]
+fn text_that_appears_twice_keeps_its_id_while_a_clock_changes() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![
+            drawn("12:00:00 PM", 70.0),
+            drawn("Open", 100.0),
+            drawn("Open", 200.0),
+            drawn("3 of 9 sent", 400.0),
+        ];
+    });
+    session.look(&LookInput::default()).unwrap();
+    for second in 1..4 {
+        world.borrow_mut().log.clear();
+        world.borrow_mut().drawn = vec![
+            drawn(&format!("12:00:0{second} PM"), 70.0),
+            drawn("Open", 101.0),
+            drawn("Open", 199.0),
+            drawn(&format!("{} of 9 sent", second + 3), 400.0),
+        ];
+        assert_eq!(click_on(&mut session, "t3")["done"], 1);
+        let log = world.borrow().log.join("");
+        assert!(log.contains("y: 209.0"), "{log}");
+    }
+}
+
+#[test]
+fn a_repeated_button_whose_row_is_another_one_is_not_clicked_by_its_old_id() {
+    let rows = |names: [&str; 2]| {
+        vec![
+            drawn(names[0], 100.0),
+            (String::from("Delete"), rect(300.0, 100.0, 80.0, 20.0)),
+            drawn(names[1], 200.0),
+            (String::from("Delete"), rect(300.0, 200.0, 80.0, 20.0)),
+        ]
+    };
+    // Scrolled by one row, sorted the other way, and turned to the next page.
+    for after in [["Bob", "Carol"], ["Bob", "Alice"], ["Carol", "Dave"]] {
+        let (mut session, world) = canvas(|world| world.drawn = rows(["Alice", "Bob"]));
+        session.look(&LookInput::default()).unwrap();
+        world.borrow_mut().drawn = rows(after);
+        assert_eq!(click_on(&mut session, "t4")["failed"]["code"], "stale");
+        assert!(world.borrow().log.is_empty());
+    }
+}
+
+#[test]
 fn each_step_of_a_list_reads_the_text_again() {
     let (mut session, world) = canvas(|world| {
         world.drawn = vec![drawn("Next", 100.0), drawn("Save", 300.0)];

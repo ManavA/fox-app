@@ -616,19 +616,8 @@ impl<B: Backend> Session<B> {
                 (tree::clip(&words, 120).replace('"', "'"), place)
             })
             .collect();
-        let still = same_texts(&before, &now);
         let texts = now.iter().map(|(words, place)| {
-            let mut same = before.iter().filter(|(_, text, _)| text == words);
-            // Of several equal texts one keeps its id only while nothing in the picture moved.
-            let kept = if still {
-                same.find(|(_, _, old)| is_near(old, place))
-            } else {
-                same.next().filter(|_| {
-                    same.next().is_none()
-                        && now.iter().filter(|(text, _)| text == words).count() == 1
-                })
-            };
-            let id = kept.map_or_else(
+            let id = same_text(&before, &now, words, place).map_or_else(
                 || {
                     self.last_text += 1;
                     format!("t{}", self.last_text)
@@ -1623,12 +1612,53 @@ fn is_near(one: &Rect, other: &Rect) -> bool {
     (one.x - other.x).abs() <= 8.0 && (one.y - other.y).abs() <= 8.0
 }
 
-fn same_texts(before: &[Seen], now: &[(String, Rect)]) -> bool {
-    before.len() == now.len()
-        && before.iter().all(|(_, words, place)| {
-            now.iter()
-                .any(|(text, now)| text == words && is_near(place, now))
-        })
+/// The text of the last reading that this one is. Of several equal texts it is the one in the same
+/// place, unless the texts around show that the picture moved or that the place has another row.
+fn same_text<'a>(
+    before: &'a [Seen],
+    now: &[(String, Rect)],
+    words: &str,
+    place: &Rect,
+) -> Option<&'a Seen> {
+    let old: Vec<&Seen> = before.iter().filter(|(_, text, _)| text == words).collect();
+    let new: Vec<&Rect> = places(now, words).collect();
+    if old.len() != new.len() {
+        return None;
+    }
+    if let [only] = old[..] {
+        return Some(only);
+    }
+    let mut near = old.into_iter().filter(|(_, _, old)| is_near(old, place));
+    let kept = near.next().filter(|_| near.next().is_none())?;
+    if new.iter().filter(|new| is_near(&kept.2, new)).count() != 1 {
+        return None;
+    }
+    let stays = before.iter().all(|(_, text, old)| {
+        let mut found = places(now, text).peekable();
+        let gone = found.peek().is_none();
+        found.any(|new| is_near(old, new)) || (gone && (is_time(text) || !is_beside(old, &kept.2)))
+    });
+    stays.then_some(kept)
+}
+
+fn places<'a>(texts: &'a [(String, Rect)], words: &'a str) -> impl Iterator<Item = &'a Rect> {
+    texts
+        .iter()
+        .filter(move |(text, _)| text == words)
+        .map(|(_, place)| place)
+}
+
+/// On the same line, or as close above or below as a label is.
+fn is_beside(one: &Rect, other: &Rect) -> bool {
+    let gap = (one.y - other.y - other.height).max(other.y - one.y - one.height);
+    gap <= 2.0 * one.height.max(other.height)
+}
+
+/// A clock changes without anything else being another row.
+fn is_time(words: &str) -> bool {
+    let words = words.to_lowercase();
+    let digits = words.trim_end_matches(['a', 'p', 'm', '.', ' ']);
+    digits.contains(':') && digits.chars().all(|c| c.is_ascii_digit() || c == ':')
 }
 
 fn is_app(window: &Window, name: &str) -> bool {
