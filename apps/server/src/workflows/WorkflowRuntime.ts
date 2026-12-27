@@ -38,6 +38,7 @@ import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
+import * as WorkflowPages from "./WorkflowPages.ts";
 import * as Workflows from "./Workflows.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the T3 home. */
@@ -1066,6 +1067,7 @@ export const layer = Layer.effectContext(
     const override = yield* definitionsOverride;
     const config = yield* ServerConfig.ServerConfig;
     const forge = Layer.succeed(WorkflowForge.WorkflowForge, yield* WorkflowForge.WorkflowForge);
+    const pages = Layer.succeed(WorkflowPages.WorkflowPages, yield* WorkflowPages.WorkflowPages);
     const sql = yield* SqlClient.SqlClient;
     const settings = yield* ServerSettings.ServerSettingsService;
     const where = Option.getOrElse(override, () => config.workflowsDir);
@@ -1077,7 +1079,11 @@ export const layer = Layer.effectContext(
           (engine) => (definitions) =>
             engine
               .layer(definitions)
-              .pipe(Layer.provide(WorkflowAgentThreads.layer), Layer.provide(forge)),
+              .pipe(
+                Layer.provide(WorkflowAgentThreads.layer),
+                Layer.provide(forge),
+                Layer.provide(pages),
+              ),
         ),
         where,
         sql`SELECT 1 FROM workflow_runs LIMIT 1`.pipe(

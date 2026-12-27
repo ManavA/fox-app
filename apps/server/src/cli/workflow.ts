@@ -106,6 +106,107 @@ const startCommand = Command.make("start", {
   ),
 );
 
+const watchCommand = Command.make("watch", {
+  ...projectLocationFlags,
+  url: Argument.String("url").pipe(Argument.withDescription("The page's web address.")),
+  below: Flag.Finite("below").pipe(
+    Flag.withDescription("Tell the person once the price in the part is below this number."),
+    Flag.optional,
+  ),
+  contains: Flag.String("contains").pipe(
+    Flag.withDescription('Tell them once the part says this, such as "In stock".'),
+    Flag.optional,
+  ),
+  part: Flag.String("part").pipe(
+    Flag.withDescription(
+      "CSS selector of the part to watch: the first match. Needed when the page shows several prices or changes a lot. Without it: the whole page.",
+    ),
+    Flag.optional,
+  ),
+  name: Flag.String("name").pipe(
+    Flag.withDescription("What to call it in the list."),
+    Flag.optional,
+  ),
+  every: Flag.Int("every").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 1_440 }))),
+    Flag.withDescription("Minutes between checks, 5 to 1440. Default 30."),
+    Flag.optional,
+  ),
+  tell: Flag.Literals("tell", ["once", "each"]).pipe(
+    Flag.withDescription(
+      "once: ask the person and wait for the answer. each: tell every new hit and go on by itself. Default: once with --below or --contains, else each.",
+    ),
+    Flag.optional,
+  ),
+  brief: Flag.String("then").pipe(
+    Flag.withDescription(
+      "What an agent does before the person is told. Only when they asked for that. Needs --project.",
+    ),
+    Flag.optional,
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withDescription("The folder or id of the project that agent works in."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    [
+      "Watch a web page and tell the person when it changes, starting no model until then.",
+      "Without --below or --contains, any change of the part's text counts, except dates, times and visitor counters.",
+      "It reads the page once at the start and prints what it found: say that price or text to the person, and choose another --part when it is the wrong one.",
+      "It uses no account, does not answer robot checks, and never buys or submits anything.",
+      "The person sees it on the Workflows page. List watches with `workflow list --tag watch`, end one with `workflow cancel <run>`.",
+    ].join(" "),
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      if (Option.isSome(flags.below) && Option.isSome(flags.contains)) {
+        return yield* new ThreadUsageError({ detail: "Pass --below or --contains, not both." });
+      }
+      if (Option.isSome(flags.brief) !== Option.isSome(flags.project)) {
+        return yield* new ThreadUsageError({ detail: "Pass --then and --project together." });
+      }
+      const protocol = URL.parse(flags.url)?.protocol;
+      if (protocol !== "https:" && protocol !== "http:") {
+        return yield* new ThreadUsageError({
+          detail: "The address starts with https:// or http://.",
+        });
+      }
+      const callingThread = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.workflow.watch")(function* (tools) {
+          const started = yield* tools.call(
+            "t3_workflow",
+            {
+              action: "watch",
+              ...(callingThread ? { threadId: callingThread } : {}),
+              input: {
+                url: flags.url,
+                rule: Option.isSome(flags.below)
+                  ? { below: flags.below.value }
+                  : Option.isSome(flags.contains)
+                    ? { contains: flags.contains.value }
+                    : { change: true },
+                ...(Option.isSome(flags.part) ? { part: flags.part.value } : {}),
+                ...(Option.isSome(flags.name) ? { name: flags.name.value } : {}),
+                ...(Option.isSome(flags.every) ? { everyMinutes: flags.every.value } : {}),
+                ...(Option.isSome(flags.tell) ? { tell: flags.tell.value } : {}),
+                ...(Option.isSome(flags.brief) && Option.isSome(flags.project)
+                  ? { task: { project: flags.project.value, brief: flags.brief.value } }
+                  : {}),
+              },
+            },
+            RunResult,
+          );
+          yield* printRun(started, flags.json);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const listCommand = Command.make("list", {
   ...projectLocationFlags,
   status: Flag.Literals("status", WorkflowRunStatus.literals).pipe(
@@ -509,6 +610,7 @@ export const workflowCommand = Command.make("workflow").pipe(
   Command.withDescription("Start, inspect and steer durable workflow runs on the running server."),
   Command.withSubcommands([
     startCommand,
+    watchCommand,
     listCommand,
     showCommand,
     resumeCommand,

@@ -10,6 +10,8 @@ import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import * as WorkflowOffers from "../../../workflows/WorkflowOffers.ts";
+import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -21,9 +23,24 @@ import { WorkflowToolkit } from "./tools.ts";
 const fullAccess = { sessionId: "session-1", label: "fox-app CLI", access: "full-access" } as const;
 const supervised = { sessionId: "session-2", label: "Bot", access: "approval-required" } as const;
 
+const emptyFolder = WorkflowRuntime.WorkflowDefinitions.of({
+  read: Effect.succeed({
+    directory: "/workflows",
+    single: false,
+    files: [],
+    problems: [],
+    revision: 0,
+    problem: null,
+  }),
+  save: () => Effect.succeed({ changed: true, problems: [] }),
+  remove: () => Effect.succeed({ changed: true, problems: [] }),
+});
+
 const handlersWith = (
   workflows: Partial<Workflows.Workflows["Service"]>,
   scope: Partial<McpInvocationContext.McpInvocationScope> = {},
+  definitions: Partial<WorkflowRuntime.WorkflowDefinitions["Service"]> = {},
+  offer: WorkflowOffers.WorkflowOffers["Service"]["offer"] = () => Effect.succeed(false),
 ) =>
   McpToolAccess.HandlersLayer.layer(WorkflowHandlers.layer).pipe(
     Layer.provideMerge(
@@ -39,6 +56,8 @@ const handlersWith = (
           issuedAt: 0,
           ...scope,
         }),
+        Layer.succeed(WorkflowRuntime.WorkflowDefinitions, { ...emptyFolder, ...definitions }),
+        Layer.succeed(WorkflowOffers.WorkflowOffers, { offer }),
         Layer.succeed(
           Workflows.Workflows,
           Workflows.Workflows.of({ ...Workflows.disabled, ...workflows }),
@@ -80,6 +99,7 @@ const call = (input: WorkflowCallInput) =>
 
 const changes: ReadonlyArray<WorkflowCallInput> = [
   { action: "start", workflow: "release", idempotencyKey: "trial" },
+  { action: "watch", input: { url: "https://example.com", rule: { change: true } } },
   { action: "signal", runId: "run-1", wait: "review", value: { choice: "yes" } },
   { action: "resume", runId: "run-1" },
   { action: "cancel", runId: "run-1" },
@@ -230,6 +250,10 @@ it.effect(
           McpHttpServer.toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer).pipe(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(NodeCrypto.layer),
+            Layer.provide(Layer.succeed(WorkflowRuntime.WorkflowDefinitions, emptyFolder)),
+            Layer.provide(
+              Layer.succeed(WorkflowOffers.WorkflowOffers, { offer: () => Effect.succeed(false) }),
+            ),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
               Layer.succeed(
@@ -268,4 +292,75 @@ it.effect("a paged list asks for one run more than its limit to say whether more
     expect(yield* listed({})).toEqual({ runs });
     expect(asked).toEqual([{ limit: 3 }, { limit: 4, before: "r0" }, {}]);
   }),
+);
+
+it.effect("the first watch adds the recipe, and a later one keeps the person's file", () =>
+  Effect.gen(function* () {
+    const saved: Array<string> = [];
+    const started: Array<unknown> = [];
+    const definitions = (workflows: ReadonlyArray<string>) => ({
+      read: Effect.succeed({
+        directory: "/workflows",
+        single: false,
+        files: [{ name: "mine.ts", source: "", workflows, problems: [] }],
+        problems: [],
+        revision: 1,
+        problem: null,
+      }),
+      save: (name: string) =>
+        Effect.sync(() => (saved.push(name), { changed: true, problems: [] })),
+    });
+    const workflows = {
+      start: (name: string, input: unknown) =>
+        Effect.sync(() => (started.push([name, input]), { runId: "run-1" })),
+      waitFor: () => Effect.succeed(makeRun("run-1")),
+      get: () => Effect.succeed(emptyRun),
+    };
+    const input = { url: "https://example.com", rule: { change: true } };
+    for (const defined of [["other@1"], ["other@1", "watch-page@1"]]) {
+      yield* call({ action: "watch", input }).pipe(
+        Effect.provide(handlersWith(workflows, {}, definitions(defined))),
+      );
+    }
+    expect(saved).toEqual(["watch-page.js"]);
+    expect(started).toEqual([
+      ["watch-page", input],
+      ["watch-page", input],
+    ]);
+  }),
+);
+
+it.effect(
+  "with workflows off, a chat's watch offers to turn them on; without a chat it says how",
+  () =>
+    Effect.gen(function* () {
+      const offered: Array<string> = [];
+      const watch = (threadId?: ThreadId) =>
+        call({
+          action: "watch",
+          input: { url: "https://example.com", rule: { change: true } },
+          ...(threadId === undefined ? {} : { threadId }),
+        }).pipe(
+          Effect.provide(
+            handlersWith(
+              Workflows.off,
+              {},
+              {
+                save: () =>
+                  Effect.succeed({ changed: false, problems: [{ message: Workflows.OFF }] }),
+              },
+              (id) =>
+                Effect.sync(() => {
+                  offered.push(id);
+                  return true;
+                }),
+            ),
+          ),
+        );
+      expect(yield* watch(ThreadId.make("chat"))).toMatchObject({
+        message: expect.stringContaining("a card in this chat"),
+      });
+      expect(yield* watch()).toMatchObject({ message: Workflows.OFF });
+      expect(offered).toEqual(["chat"]);
+    }),
 );

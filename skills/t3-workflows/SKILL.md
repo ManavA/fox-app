@@ -9,6 +9,8 @@ A workflow is a TypeScript function the T3 Code server runs durably on Effect v4
 
 Use a workflow for multi-stage work that must not be lost or repeated (triage → fix → verify, nightly reports, webhook reactions). For a single prompt on a timer, use a scheduled task instead.
 
+To watch a web page or a price, write no file: run `fox-app workflow watch <url>` (see `--help`). It checks without starting a model, and asks the person once something changed. Tell them the price or text its first check found. If workflows are off, it shows the person a card that turns them on; do what it says.
+
 ## Quick start
 
 Workflows are a Labs feature, off by default. If `fox-app workflow` says workflows are off, ask the user to turn them on in Settings → Labs → Workflows; do not edit their settings yourself.
@@ -62,9 +64,10 @@ property of `T3`: take what you use at the top of the file, as the quick start d
 
 - **Definitions & body**: `workflow`, `step`, `agent`, `ask`, `wait`, `sleep`, `title`, `stop`, `skip`, `invoke`, `within`
 - **Inside `step` / `onEnd` only**: `store`, `signal`, `signalAll`, `start`, `runs`, `cancel`
+- **Inside `step` / `onEnd` only, for web pages**: `readPage(url, { part?, timeout? })` reads the page, or the first match of the CSS selector `part`, without anyone's sign-ins. It gives `{ state, text, title, url, detail? }` and does not fail: `state` is `ok`, `gone`, `sign-in`, `robot-check`, `no-part` or `unreachable`
 - **Trackers & hosts**: `issues`, `pullRequests` (triggers, step calls, and `pullRequests.wait` in the body)
 - **Triggers**: `every`, `daily`, `webhook`
-- **Schemas**: `Tick`, `WebhookRequest`, `Issue`, `IssueDetail`, `PullRequest`, `PullRequestStanding`
+- **Schemas**: `PageReading`, `Tick`, `WebhookRequest`, `Issue`, `IssueDetail`, `PullRequest`, `PullRequestStanding`
 
 ### Effect v4 `Schema` cheatsheet
 

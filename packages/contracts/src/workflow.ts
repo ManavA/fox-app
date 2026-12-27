@@ -101,6 +101,17 @@ export const WorkflowStep = Schema.Struct({
 });
 export type WorkflowStep = typeof WorkflowStep.Type;
 
+/** A web page as a workflow step read it. Without `ok`, `state` says why there is no text to use. */
+export const PageReading = Schema.Struct({
+  state: Schema.Literals(["ok", "gone", "sign-in", "robot-check", "no-part", "unreachable"]),
+  detail: Schema.optionalKey(Schema.String),
+  /** Where the page ended up, which a redirect changes. */
+  url: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+});
+export type PageReading = typeof PageReading.Type;
+
 /** A question a run asked. Answer it with a signal to its run and name. */
 export const WorkflowQuestion = Schema.Struct({
   runId: Schema.String,

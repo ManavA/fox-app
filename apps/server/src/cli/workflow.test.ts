@@ -134,3 +134,23 @@ it.effect("list pages with --limit and --before, and says on stderr when more ru
     assert.include(first.errors, "More runs follow: pass --before run-1 for the next page.");
   }),
 );
+
+it.effect("watch sends the page, its part and one rule, and refuses two rules", () =>
+  Effect.gen(function* () {
+    const url = "https://shop.test/shoes";
+    const { calls } = yield* runCli(
+      ["watch", url, "--part", ".price", "--below", "49.5", "--every", "60", "--name", "Shoes"],
+      serving("waiting"),
+    );
+    assert.deepInclude(calls[0], {
+      action: "watch",
+      input: { url, name: "Shoes", part: ".price", rule: { below: 49.5 }, everyMinutes: 60 },
+    });
+    const both = yield* runCli(
+      ["watch", url, "--below", "5", "--contains", "In stock"],
+      serving("waiting"),
+    );
+    assert.deepStrictEqual(both.calls, []);
+    assert.isDefined(both.error);
+  }),
+);

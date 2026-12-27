@@ -111,6 +111,8 @@ export const MilestoneEvent = Schema.Union([
     /** The step that asks, which answering names. */
     step: TrimmedNonEmptyString,
     question: Schema.String,
+    /** The question's own kind, as its workflow names it. */
+    kind: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     ...MilestoneEnvelope.fields,

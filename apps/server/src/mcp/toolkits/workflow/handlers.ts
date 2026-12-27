@@ -2,6 +2,14 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
+import {
+  definesWatchPage,
+  WATCH_PAGE,
+  WATCH_PAGE_FILE,
+  watchPageSource,
+} from "../../../workflows/watchPage.ts";
+import * as WorkflowOffers from "../../../workflows/WorkflowOffers.ts";
+import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -14,6 +22,8 @@ const required = <A>(value: A | undefined, name: string) =>
     ? Effect.fail(invalid(`This action needs \`${name}\`.`))
     : Effect.succeed(value);
 const refused = (error: Workflows.WorkflowError) => invalid(error.message);
+const OFFERED =
+  "Workflows are off, so nothing is watched yet. The person now has a card in this chat that turns them on. Tell them the watch starts once they press it, and end your turn: you then get a message to go on, and run the same command again.";
 const isRead = (action: string): action is (typeof WORKFLOW_READ_ACTIONS)[number] =>
   (WORKFLOW_READ_ACTIONS as ReadonlyArray<string>).includes(action);
 
@@ -70,6 +80,36 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
             .start(name, input.input === undefined ? {} : input.input, { idempotencyKey })
             .pipe(Effect.mapError(refused));
           return yield* workflows.get(runId).pipe(Effect.mapError(refused));
+        }
+        if (input.action === "watch") {
+          const watch = yield* required(input.input, "input");
+          const offers = yield* WorkflowOffers.WorkflowOffers;
+          const refuse = (message: string) =>
+            message !== Workflows.OFF || input.threadId === undefined
+              ? Effect.fail(invalid(message))
+              : Effect.flatMap(offers.offer(input.threadId), (offered) =>
+                  Effect.fail(invalid(offered ? OFFERED : message)),
+                );
+          const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+          if (!definesWatchPage(yield* definitions.read)) {
+            const saved = yield* definitions.save(WATCH_PAGE_FILE, watchPageSource());
+            const problem = saved.problems[0];
+            if (problem !== undefined) return yield* refuse(problem.message);
+          }
+          const random = yield* SecureRandom.SecureRandom;
+          const { runId } = yield* workflows
+            .start(WATCH_PAGE, watch, {
+              idempotencyKey: input.idempotencyKey ?? (yield* random.uuidV4()),
+            })
+            .pipe(Effect.catch((error) => refuse(error.message)));
+          // The first read says whether the page and the part are right.
+          return yield* workflows
+            .waitFor(runId, (run) => run.status !== "running" || run.endedAt !== null)
+            .pipe(
+              Effect.timeoutOption("60 seconds"),
+              Effect.andThen(workflows.get(runId)),
+              Effect.mapError(refused),
+            );
         }
         if (input.action === "signal") {
           const value = yield* required(input.value, "value");

@@ -2425,6 +2425,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      /** The agent needs this feature, which is off: the notice turns it on and sends it on. */
+      turnOn: Schema.optional(Schema.Literal("workflows")),
     }),
     Schema.Struct({
       ...base,
