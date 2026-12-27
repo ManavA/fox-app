@@ -38,6 +38,7 @@ import {
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
+import { vendorModelDetail } from "@t3tools/client-runtime/model-vendors";
 import { matchesProviderSearch, rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   Combobox,
@@ -616,6 +617,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           continue;
         }
         seenKeys.add(key);
+        const notice = model.notice ?? vendorModelDetail(model, locale, messages);
         out.push({
           slug: model.slug,
           name: model.name,
@@ -623,7 +625,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
-          ...(model.notice ? { notice: model.notice } : {}),
+          ...(notice ? { notice } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
           driverKind: entry.driverKind,

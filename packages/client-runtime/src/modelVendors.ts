@@ -108,7 +108,15 @@ const dollars = (locale: string | undefined, value: number) =>
 
 /** How much a model can read and what it costs, as far as its vendor's list says. */
 export function vendorModelDetail(
-  { contextWindowTokens, inputPrice, outputPrice }: ModelVendorModel,
+  {
+    contextWindowTokens,
+    inputPrice,
+    outputPrice,
+  }: {
+    readonly contextWindowTokens?: number | undefined;
+    readonly inputPrice?: number | undefined;
+    readonly outputPrice?: number | undefined;
+  },
   locale: string | undefined,
   resolve: M = mSource,
 ): string {

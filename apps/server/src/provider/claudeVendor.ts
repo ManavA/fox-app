@@ -99,30 +99,8 @@ export function vendorClaudeEnvironment(
   };
 }
 
-const formatTokens = (tokens: number) =>
-  tokens >= LARGE_CONTEXT_TOKENS
-    ? `${Math.round(tokens / 100_000) / 10}M`
-    : `${Math.round(tokens / 1000)}K`;
-
-const formatPrice = (price: number) =>
-  `$${price >= 0.01 || price === 0 ? price.toFixed(2) : String(Number(price.toPrecision(2)))}`;
-
-/** What a model costs and how much it can read, for the row under its name. */
-export function vendorModelNotice(model: ModelVendorModel): string | undefined {
-  const { contextWindowTokens, inputPrice, outputPrice } = model;
-  const parts = [
-    contextWindowTokens === undefined ? undefined : `${formatTokens(contextWindowTokens)} context`,
-    inputPrice === undefined || outputPrice === undefined
-      ? undefined
-      : inputPrice === 0 && outputPrice === 0
-        ? "Free"
-        : `${formatPrice(inputPrice)} in, ${formatPrice(outputPrice)} out per million tokens`,
-  ].filter((part) => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join(" · ");
-}
-
 function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalogModel {
-  const notice = vendorModelNotice(model);
+  const { contextWindowTokens, inputPrice, outputPrice } = model;
   const efforts = (model.efforts ?? []).filter((effort) => effort in EFFORT_LABELS);
   // Claude Code asks for high when nothing is picked.
   const defaultEffort = [model.defaultEffort, "high"].find(
@@ -134,7 +112,9 @@ function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalo
       name: model.name,
       isCustom: false,
       ...(isDefault ? { isDefault } : {}),
-      ...(notice === undefined ? {} : { notice }),
+      ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+      ...(inputPrice === undefined ? {} : { inputPrice }),
+      ...(outputPrice === undefined ? {} : { outputPrice }),
       capabilities: {
         optionDescriptors:
           efforts.length === 0

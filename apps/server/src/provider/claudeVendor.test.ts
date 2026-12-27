@@ -5,7 +5,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
-import { vendorFailureMessage, vendorModelCatalog, vendorModelNotice } from "./claudeVendor.ts";
+import { vendorFailureMessage, vendorModelCatalog } from "./claudeVendor.ts";
 import { mergeClaudeProcessEnvironment } from "./Drivers/ClaudeHome.ts";
 
 const coder: ModelVendorModel = {
@@ -145,12 +145,12 @@ describe("vendor models", () => {
     ).toBe("low");
   });
 
-  it("describes size and price", () => {
-    expect(vendorModelNotice(coder)).toBe("131K context · $0.30 in, $1.20 out per million tokens");
-    expect(vendorModelNotice({ ...large, inputPrice: 0, outputPrice: 0 })).toBe(
-      "1M context · Free",
-    );
-    expect(vendorModelNotice({ slug: "a", name: "A" })).toBeUndefined();
+  it("passes on each model's size and price for clients to show", () => {
+    expect(catalog.models[0]?.model).toMatchObject({
+      contextWindowTokens: 131_072,
+      inputPrice: 0.3,
+      outputPrice: 1.2,
+    });
   });
 
   it("explains a refused key and an empty account in plain words", () => {

@@ -104,6 +104,11 @@ export const ServerProviderModel = Schema.Struct({
   isLegacy: Schema.optional(Schema.Boolean),
   /** What the provider wants users to know before they pick this model, in plain text. */
   notice: Schema.optional(TrimmedNonEmptyString),
+  /** Set where the model's vendor lists them, for clients to show. */
+  contextWindowTokens: Schema.optionalKey(Schema.Number),
+  /** US dollars per million tokens. */
+  inputPrice: Schema.optionalKey(Schema.Number),
+  outputPrice: Schema.optionalKey(Schema.Number),
   // False when the provider can run this model in sessions but not for
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),

@@ -1,9 +1,11 @@
-import { useGT } from "gt-react-native";
+import { vendorModelDetail } from "@t3tools/client-runtime/model-vendors";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 
@@ -30,6 +32,10 @@ export function ModelRowContent(
     },
 ) {
   const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const { notice: providerNotice, vendorDetail } = props.option;
+  const notice = providerNotice ?? (vendorDetail && vendorModelDetail(vendorDetail, locale, m));
   const badge = props.option.providerBadge;
   const disabled =
     props.option.isUnavailable === true || (props.option.isHidden === true && !props.selected);
@@ -48,7 +54,7 @@ export function ModelRowContent(
           props.option.label,
           props.showProvider ? props.option.providerLabel : null,
           props.option.subtitle,
-          props.option.notice,
+          notice,
         ]
           .filter(Boolean)
           .join(", ")}
@@ -128,9 +134,7 @@ export function ModelRowContent(
               {subtitle}
             </Text>
           ) : null}
-          {props.option.notice ? (
-            <Text className="text-xs text-foreground-muted">{props.option.notice}</Text>
-          ) : null}
+          {notice ? <Text className="text-xs text-foreground-muted">{notice}</Text> : null}
         </View>
         {props.trailingSelection}
       </Pressable>
