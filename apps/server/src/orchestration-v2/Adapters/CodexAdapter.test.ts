@@ -2196,21 +2196,27 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
   );
 
   it.effect.each([
-    { where: "on a Mac with its plugin", platform: "darwin", plugins: bundledPlugins(true) },
-    { where: "on Linux", platform: "linux", plugins: bundledPlugins(true), without: true },
+    {
+      where: "on a Mac with its plugin",
+      platform: "darwin",
+      plugins: bundledPlugins(true),
+      own: true,
+    },
+    { where: "on Linux", platform: "linux", plugins: bundledPlugins(true), own: false },
     {
       where: "with its plugin turned off",
       platform: "darwin",
       plugins: bundledPlugins(false),
-      without: true,
+      own: false,
     },
     {
       where: "without its plugin",
       platform: "darwin",
       plugins: { marketplaces: [] },
-      without: true,
+      own: false,
     },
-    { where: "when Codex cannot say", platform: "darwin", plugins: undefined, without: true },
+    { where: "that cannot say it", platform: "darwin", plugins: "fails", own: "unknown" },
+    { where: "that does not answer", platform: "darwin", plugins: "hangs", own: "unknown" },
   ] as const)("Codex $where: Fox's tools give way only to a control that is loaded", (row) =>
     Effect.gen(function* () {
       const sessions = yield* McpProviderSessions.McpProviderSessions;
@@ -2226,6 +2232,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         // A permission is missing.
         controlsComputer: false,
       });
+      let asked = 0;
       const { thread } = yield* openCodexHarness({
         scenario: "computer-own",
         runtimePolicy: { runtimeMode: "full-access" },
@@ -2234,14 +2241,23 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             controller.completeTurn({ threadId, turnId, status: "completed" }),
           onRequest: (method, _params, _controller, fallback) => {
             if (method !== "plugin/installed") return fallback();
-            return row.plugins === undefined
-              ? Effect.fail(CodexError.CodexAppServerRequestError.methodNotFound(method))
-              : Effect.succeed(row.plugins);
+            if (typeof row.plugins !== "string") return Effect.succeed(row.plugins);
+            if (++asked > 1) return Effect.succeed(bundledPlugins(false));
+            return row.plugins === "hangs"
+              ? Effect.never
+              : Effect.fail(CodexError.CodexAppServerRequestError.internalError("no list"));
           },
         },
       });
-      yield* thread.turn("Open the calculator.");
-      assert.equal(yield* sessions.usesOwnComputerControl(threadId), !("without" in row));
+      const turn = yield* Effect.forkChild(thread.turn("Open the calculator."), {
+        startImmediately: true,
+      });
+      if (row.plugins === "hangs") yield* TestClock.adjust("2 seconds");
+      yield* Fiber.join(turn);
+      assert.equal(yield* sessions.usesOwnComputerControl(threadId), row.own);
+      if (row.own !== "unknown") return;
+      yield* thread.turn("Try again.");
+      assert.isFalse(yield* sessions.usesOwnComputerControl(threadId));
     }).pipe(
       Effect.scoped,
       Effect.provide(layerAdapterTest),

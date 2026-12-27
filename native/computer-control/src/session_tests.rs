@@ -1045,12 +1045,22 @@ fn a_repeated_button_whose_row_is_another_one_is_not_clicked_by_its_old_id() {
             (String::from("Delete"), rect(300.0, 200.0, 80.0, 20.0)),
         ]
     };
-    // Scrolled by one row, sorted the other way, and turned to the next page.
-    for after in [["Bob", "Carol"], ["Bob", "Alice"], ["Carol", "Dave"]] {
-        let (mut session, world) = canvas(|world| world.drawn = rows(["Alice", "Bob"]));
+    // Scrolled by one row, sorted the other way, turned to the next page, and rows named by times.
+    for (before, after) in [
+        (["Alice", "Bob"], ["Bob", "Carol"]),
+        (["Alice", "Bob"], ["Bob", "Alice"]),
+        (["Alice", "Bob"], ["Carol", "Dave"]),
+        (["10:00", "11:00"], ["14:00", "15:00"]),
+        (["", ""], ["Alice", "Bob"]),
+    ] {
+        let (mut session, world) = canvas(|world| {
+            world.drawn = rows(before);
+            world.drawn.retain(|(words, _)| !words.is_empty());
+        });
         session.look(&LookInput::default()).unwrap();
         world.borrow_mut().drawn = rows(after);
-        assert_eq!(click_on(&mut session, "t4")["failed"]["code"], "stale");
+        let last = if before[0].is_empty() { "t2" } else { "t4" };
+        assert_eq!(click_on(&mut session, last)["failed"]["code"], "stale");
         assert!(world.borrow().log.is_empty());
     }
 }
