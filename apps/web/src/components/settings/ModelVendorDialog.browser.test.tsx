@@ -77,7 +77,7 @@ it("adds OpenRouter from a pasted key and a searched model", async () => {
   await expect.element(add).toBeDisabled();
   expect(page.getByRole("checkbox").elements()).toHaveLength(50);
   await userEvent.fill(page.getByRole("searchbox"), "model-59");
-  await expect.element(page.getByText(/262\.1K context · \$0\.30 in, \$1\.20 out/)).toBeVisible();
+  await expect.element(page.getByText(/262K context · \$0\.30 in, \$1\.20 out/)).toBeVisible();
   await page.getByRole("checkbox").click();
   await expect
     .element(page.getByText(/New chats start with Name of maker\/model-59/))
