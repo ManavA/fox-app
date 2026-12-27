@@ -1,3 +1,4 @@
+import { instanceVendor } from "@t3tools/client-runtime/dsh";
 import { type MessageResolver } from "../../i18n/messages";
 import {
   isProviderSwitchFixed,
@@ -84,7 +85,7 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
     <ProviderInstanceIcon
       driverKind={instance.driver}
       displayName={providerInstanceName(instance)}
-      vendor={readProviderConfigText(instance.config, "vendor") ?? undefined}
+      vendor={instanceVendor(instance)}
       accentColor={accentColor}
       acpRegistryAgentId={
         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)

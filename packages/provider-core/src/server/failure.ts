@@ -252,7 +252,7 @@ function curatedCauseMessages(cause: unknown): {
             // The server name and diagnostic can contain private configuration.
             // Recognize the failure without echoing either into the thread.
             const details = stringField(request.data, "details");
-            if (details && /^MCP .+ initialize failed:/u.test(details)) {
+            if (details && /^(?:MCP .+ initialize failed:|mcp-client\()/u.test(details)) {
               return {
                 known:
                   "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",

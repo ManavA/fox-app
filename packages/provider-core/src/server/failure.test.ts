@@ -170,6 +170,15 @@ it("explains ACP sign-in and MCP startup failures without exposing agent details
   assert.isUndefined(
     knownProviderFailureMessage(sessionOpenFailure(-32603, details, "session/prompt")),
   );
+  assert.equal(
+    knownProviderFailureMessage(
+      sessionOpenFailure(
+        -32603,
+        "mcp-client(private-name): initial connection or tool synchronization failed",
+      ),
+    ),
+    "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+  );
 });
 
 it("surfaces Codex managed requirements rejections for simple and compound policy variants", () => {

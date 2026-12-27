@@ -51,7 +51,7 @@ vi.mock(import("../../state/session"), async (original) => {
 });
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
-  const config = Atom.make({ modelVendors: true });
+  const config = Atom.make({ modelVendors: true, dshSetup: true });
   return {
     ...actual,
     serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => config) as never },
@@ -182,6 +182,22 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(document.querySelector("#add-provider-instance-id")).toBeNull();
     await click("Back");
     expect(document.querySelectorAll('[role="radio"]').length).toBeGreaterThan(2);
+  });
+
+  it("marks a dsh that was added by hand as added", async () => {
+    setup();
+    settingsHooks.read.mockReturnValue({
+      providerInstances: {
+        mine: {
+          driver: "acpRegistry",
+          config: { source: "local", commandPath: "dsh", commandArgs: ["--profile", "acp"] },
+        },
+      },
+    } as never);
+    await using _screen = await render(dialog());
+    const tiles = [...document.querySelectorAll('[role="radio"]')].map((tile) => tile.textContent);
+    expect(tiles).toContain("DeepSeek Harness (dsh)Added");
+    expect(tiles).toContain("DeepSeek");
   });
 
   // regression: #2813 the wizard advanced past an invalid instance id

@@ -62,7 +62,7 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 
 ## OpenRouter and DeepSeek
 
-Use other companies' models with your own key, billed by them as you go. They run in Claude Code, so tools, permission modes and Stop work as they do with Claude. Your Claude account is not used, and you don't need one.
+Use other companies' models with your own key, billed by them as you go. They run in Claude Code, so tools, permission modes and Stop work as they do with Claude. Your Claude account is not used, and you don't need one. For DeepSeek's own agent, see [DeepSeek Harness (dsh)](./providers-acp.md#deepseek-harness-dsh).
 
 1. Open **Settings → Providers → Add provider** and choose **OpenRouter** or **DeepSeek**. On the Welcome page, both are under **Add more agents**.
 2. Paste your key. For OpenRouter you can choose **Sign in with OpenRouter** instead. Fox checks the key and tells you if it is wrong or the account has no credit.

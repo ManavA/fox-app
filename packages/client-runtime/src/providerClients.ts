@@ -1,3 +1,4 @@
+import { DSH_VENDOR } from "@t3tools/shared/dsh";
 import { isProviderDriverKind, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
@@ -38,9 +39,23 @@ export const deepSeekIcon: ProviderIcon = {
   ],
 };
 
+// A prompt over DeepSeek's wave, drawn for Fox, so the agent isn't mistaken for the models.
+export const dshIcon: ProviderIcon = {
+  viewBox: "0 0 24 24",
+  fill: { light: "#3F5FE0", dark: "#8198FF" },
+  paths: [
+    { d: "M4 3.6L5.8 2L12.2 8L5.8 14L4 12.4L8.6 8Z" },
+    { d: "M12.5 11.6H20V14H12.5Z" },
+    {
+      d: "M2 17.2C4 15.6 6 15.6 8 17.2C10 18.8 12 18.8 14 17.2C16 15.6 18 15.6 20 17.2L22 18.4V21C20.4 21 19.2 20.4 18 19.6C17 18.9 16 18.9 15 19.6C12.4 21.6 9.6 21.6 7 19.6C6 18.9 5 18.9 4 19.6L2 20.8Z",
+    },
+  ],
+};
+
 const MODEL_VENDOR_ICONS: Readonly<Record<string, ProviderIcon>> = {
   openrouter: openRouterIcon,
   deepseek: deepSeekIcon,
+  [DSH_VENDOR]: dshIcon,
 };
 
 /** The mark of the company whose models an instance runs; undefined for a driver's own. */
