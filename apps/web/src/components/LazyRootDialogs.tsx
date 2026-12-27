@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { lazy, Suspense, useEffect } from "react";
 
+import { useImportDialogRequest } from "../importDialogStore";
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { DialogWindow } from "./DialogWindow";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
@@ -12,6 +13,10 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
   })),
+);
+
+const LazyImportDialog = lazy(() =>
+  import("./import/ImportDialog").then((module) => ({ default: module.ImportDialog })),
 );
 
 export function CustomSnoozeDialogHost() {
@@ -35,6 +40,16 @@ export function UseInAnotherAppDialogHost() {
   return (
     <Suspense fallback={null}>
       <LazyUseInAnotherAppDialog requested={request.environmentId} />
+    </Suspense>
+  );
+}
+
+export function ImportDialogHost() {
+  const request = useImportDialogRequest((state) => state.request);
+  if (request === null) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyImportDialog requested={request.environmentId} />
     </Suspense>
   );
 }

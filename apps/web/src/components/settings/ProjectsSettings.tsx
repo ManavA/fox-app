@@ -1,10 +1,10 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, FolderPlusIcon, LayersIcon, Trash2Icon } from "lucide-react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
+import { openImport } from "../../importDialogStore";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { PageEmptyState } from "../PageEmptyState";
@@ -142,19 +142,15 @@ function ImportProjectsSection() {
   const gt = useGT();
   const { environment } = useSettingsScope();
   if (!environment) return null;
-  const title = gt`Import projects and their threads`;
+  const title = gt`Import projects and chats`;
   return (
     <SettingsSection title={title} hideTitle>
       <SettingsRow
         title={title}
         description={<span dir={textDirection(environment.label)}>{environment.label}</span>}
         control={
-          <Button
-            size="sm"
-            variant="outline"
-            render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-          >
-            <T context="verb, opens a page">Open</T>
+          <Button size="sm" variant="outline" onClick={() => openImport(environment.environmentId)}>
+            <T context="button, opens the import dialog">Import</T>
           </Button>
         }
       />

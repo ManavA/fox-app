@@ -1,3 +1,4 @@
+import { openImport } from "../importDialogStore";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -73,6 +74,7 @@ import {
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
+  DownloadIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
@@ -1356,6 +1358,18 @@ function OpenCommandPaletteDialog(props: {
     void navigate({ to: "/settings/source-control" });
   };
 
+  const importItem = (environmentId: EnvironmentId | null): CommandPaletteActionItem => ({
+    kind: "action",
+    value: environmentId === null ? "action:import" : `action:add-project:${environmentId}:import`,
+    searchTerms: ["import", "chats", "history", "chatgpt", "codex", "claude", "openai", "export"],
+    title: gt({ context: "button, opens the import dialog" })`Import`,
+    description: gt`Projects and chats from Codex, Claude and ChatGPT`,
+    icon: <DownloadIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openImport(environmentId);
+    },
+  });
+
   const buildAddProjectSourceGroups = (
     environmentId: EnvironmentId,
     readinessBySource: AddProjectRemoteSourceReadiness,
@@ -1375,6 +1389,8 @@ function OpenCommandPaletteDialog(props: {
         },
       },
     ];
+
+    sourceItems.push(importItem(environmentId));
 
     if (newProjectsRootFor(environmentId) !== null) {
       sourceItems.unshift({
@@ -2037,6 +2053,7 @@ function OpenCommandPaletteDialog(props: {
     },
   };
   actionItems.push(addProjectAction);
+  actionItems.push(importItem(null));
 
   if (wslAddProjectEnvironmentOption) {
     actionItems.push({

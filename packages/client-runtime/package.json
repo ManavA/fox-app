@@ -31,6 +31,7 @@
     "./zip/error-messages": "./src/zip/zipErrorMessages.ts",
     "./zip/tree": "./src/zip/zipTree.ts",
     "./web-chat-export": "./src/webChatExport/webChatExport.ts",
+    "./web-chat-export/import": "./src/webChatExport/importWebChats.ts",
     "./web-chat-export/error": "./src/webChatExport/error.ts",
     "./web-chat-export/error-messages": "./src/webChatExport/errorMessages.ts",
     "./project-entry-path": "./src/projectEntryPath.ts",
