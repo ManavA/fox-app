@@ -673,7 +673,12 @@ impl<B: Backend> Session<B> {
             .map(|(id, words, _)| format!("+ {id} seen \"{words}\""));
         let mut lines: Vec<String> = elements.into_iter().chain(fresh).collect();
         if lines.is_empty() {
-            lines.push("The picture changed, the elements did not.".to_owned());
+            let text = if out.get("screenshot_failed").is_some() {
+                "The elements did not change. Without a picture Fox cannot tell whether anything else did."
+            } else {
+                "The picture changed, the elements did not."
+            };
+            lines.push(text.to_owned());
         }
         lines.join("\n")
     }

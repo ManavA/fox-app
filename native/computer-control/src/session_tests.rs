@@ -30,6 +30,7 @@ struct World {
     /// Text drawn in every picture, and the shade of its pixels.
     drawn: Vec<(String, Rect)>,
     shade: u8,
+    no_pictures: bool,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -91,6 +92,9 @@ impl Backend for Fake {
             .borrow_mut()
             .log_reads
             .push(format!("picture {}", window.key));
+        if self.0.borrow().no_pictures {
+            return Err(crate::model::missing(Permission::ScreenRecording, "Off."));
+        }
         let (width, height) = (1_600, 1_200);
         Ok(Frame {
             width,
@@ -905,4 +909,20 @@ fn an_ordinary_window_brings_no_picture() {
             .iter()
             .any(|read| read.starts_with("picture"))
     );
+}
+
+#[test]
+fn without_pictures_it_does_not_claim_to_have_seen_a_change() {
+    let (mut session, _) = setup(|world| {
+        world.no_pictures = true;
+        world.trees.get_mut("main").unwrap().children.clear();
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "key", "keys": "space"}]}),
+    );
+    assert_eq!(out["screenshot_failed"], "Off.");
+    let changes = out["changes"].as_str().unwrap();
+    assert!(changes.contains("cannot tell"), "{changes}");
 }
