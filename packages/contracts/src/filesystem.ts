@@ -27,6 +27,14 @@ export const FilesystemGetMetadataResult = Schema.Struct({
 });
 export type FilesystemGetMetadataResult = typeof FilesystemGetMetadataResult.Type;
 
+/** A folder that cannot be reached, usually because its drive is not attached. */
+export const DisconnectedFolder = Schema.Struct({
+  folder: Schema.String,
+  /** The missing drive. Null when the drive is unknown or attached. */
+  drive: Schema.NullOr(Schema.String),
+});
+export type DisconnectedFolder = typeof DisconnectedFolder.Type;
+
 export const FilesystemBrowseInput = Schema.Struct({
   partialPath: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH)),
   cwd: Schema.optional(NonBlankString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH))),

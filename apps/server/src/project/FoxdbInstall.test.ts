@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as TestClock from "effect/testing/TestClock";
 
 import { refreshPathFromLoginShell } from "../os-jank.ts";
@@ -120,6 +121,56 @@ it.layer(services)("FoxdbInstall", (it) => {
       expect(yield* at.active("--version")).toBe("fox 0.4.0");
       // Nothing but foxdb's own folder changed in the home directory.
       expect(yield* at.fs.readDirectory(at.path.join(at.root, "home"))).toEqual([".foxdb"]);
+    }),
+  );
+
+  it.effect("waits for the drive that foxdb's folder is on, then turns foxdb on", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({});
+      const target = at.path.join(at.root, "disk/foxdb");
+      yield* at.fs.makeDirectory(at.path.dirname(at.home), { recursive: true });
+      yield* at.fs.symlink(target, at.home);
+
+      const install = yield* at.prepare;
+      expect(yield* install.current).toEqual({
+        source: "none",
+        store: "shared",
+        version: null,
+        outdated: null,
+        missingFolder: { folder: target, drive: null },
+      });
+      yield* Effect.flip(install.update);
+      expect(yield* at.fs.exists(at.path.join(at.root, "disk"))).toBe(false);
+      expect(yield* at.fs.readLink(at.home)).toBe(target);
+
+      yield* at.fs.makeDirectory(target, { recursive: true });
+      expect(yield* install.current).toMatchObject({ source: "installed", version: "0.4.0" });
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
+
+      yield* at.fs.rename(at.path.join(at.root, "disk"), at.path.join(at.root, "unplugged"));
+      expect((yield* install.current).missingFolder).toEqual({ folder: target, drive: null });
+      yield* at.fs.rename(at.path.join(at.root, "unplugged"), at.path.join(at.root, "disk"));
+      expect(yield* install.current).toMatchObject({ source: "installed", version: "0.4.0" });
+    }),
+  );
+
+  it.effect("turns foxdb on when the drive comes back, without anyone asking", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({});
+      const target = at.path.join(at.root, "disk/foxdb");
+      yield* at.fs.makeDirectory(at.path.dirname(at.home), { recursive: true });
+      yield* at.fs.symlink(target, at.home);
+      yield* at.prepare;
+      yield* at.fs.makeDirectory(target, { recursive: true });
+
+      yield* TestClock.adjust("5 seconds");
+      yield* at.fs
+        .exists(at.path.join(target, "fox-app.json"))
+        .pipe(
+          Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("20 millis") }),
+          TestClock.withLive,
+          Effect.timeout("10 seconds"),
+        );
     }),
   );
 

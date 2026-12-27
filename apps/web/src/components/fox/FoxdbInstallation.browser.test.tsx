@@ -1,7 +1,7 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { FoxdbInstallText, FoxdbUpdateCard } from "./FoxdbInstallation";
+import { FoxdbInstallText, FoxdbMissingFolder, FoxdbUpdateCard } from "./FoxdbInstallation";
 
 it("says that the store is separate and updates the older foxdb with one button", async () => {
   await using screen = await render(
@@ -44,4 +44,20 @@ it("shows the install command only for a server without a bundled foxdb", async 
   await expect.element(bundled.getByText(/curl/)).not.toBeInTheDocument();
   await using remote = await render(<FoxdbInstallText bundled={false} />);
   await expect.element(remote.getByText(/curl/)).toBeVisible();
+});
+
+it("names the drive that turned foxdb off, and looks for it again", async () => {
+  const onCheck = vi.fn();
+  await using screen = await render(
+    <FoxdbMissingFolder
+      missing={{ folder: "/Volumes/My Disk/foxdb", drive: "My Disk" }}
+      onCheck={onCheck}
+    />,
+  );
+  await expect.element(screen.getByText(/drive “My Disk” is not connected/)).toBeVisible();
+  await expect.element(screen.getByText("/Volumes/My Disk/foxdb")).toBeVisible();
+  await screen.getByRole("button", { name: "Check again" }).click();
+  expect(onCheck).toHaveBeenCalledTimes(1);
+  // Nobody has to press the button.
+  await expect.poll(() => onCheck.mock.calls.length, { timeout: 8_000 }).toBeGreaterThan(1);
 });

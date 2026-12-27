@@ -1,8 +1,10 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Hashes large files as a stream.
 import * as NodeCrypto from "node:crypto";
 
+import type { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import type { FoxdbSelection } from "@t3tools/contracts/rpc";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
+import { findDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -538,8 +540,23 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     } satisfies FoxdbSelection;
   });
 
+  const missingFolder = findDisconnectedFolder(home).pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+  );
+  const off = (missing: DisconnectedFolder): FoxdbSelection => ({
+    source: "none",
+    store: "shared",
+    version: null,
+    outdated: null,
+    missingFolder: missing,
+  });
+
   yield* fs.makeDirectory(stateDir, { recursive: true });
-  const selection = yield* Ref.make<FoxdbSelection>(yield* select);
+  const missingAtStart = yield* missingFolder;
+  const selection = yield* Ref.make<FoxdbSelection>(
+    missingAtStart === undefined ? yield* select : off(missingAtStart),
+  );
   pinPath(env, active);
 
   const update = Effect.gen(function* () {
@@ -571,8 +588,40 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   );
 
   const permit = yield* Semaphore.make(1);
+  const selectAgain = permit.withPermits(1)(
+    Effect.gen(function* () {
+      if ((yield* Ref.get(selection)).missingFolder === undefined) return;
+      yield* Ref.set(selection, yield* select);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not set up the bundled foxdb.", cause).pipe(
+          Effect.andThen(unavailable.current),
+          Effect.flatMap((none) => Ref.set(selection, none)),
+        ),
+      ),
+    ),
+  );
+  /** Off while the drive that foxdb's folder is on is away, chosen again once it is back. */
+  const current = Effect.gen(function* () {
+    const latest = yield* Ref.get(selection);
+    // A separate store does not need that folder.
+    if (latest.store === "separate") return latest;
+    const missing = yield* missingFolder;
+    if (missing !== undefined) yield* Ref.set(selection, off(missing));
+    else if (latest.missingFolder !== undefined) yield* selectAgain;
+    return yield* Ref.get(selection);
+  });
+  if (missingAtStart !== undefined) {
+    yield* Effect.logWarning("foxdb is off: its folder is not connected.", missingAtStart);
+    // Agents use foxdb without anyone opening its settings page.
+    yield* current.pipe(
+      Effect.delay("5 seconds"),
+      Effect.repeat({ while: (latest) => latest.missingFolder !== undefined }),
+      Effect.forkDetach,
+    );
+  }
   return {
-    current: Ref.get(selection),
+    current,
     update: permit.withPermits(1)(update),
   } satisfies FoxdbInstallShape;
 });

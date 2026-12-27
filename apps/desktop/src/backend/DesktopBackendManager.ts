@@ -23,10 +23,12 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
   SERVER_EXIT_CODE_MANAGED_POLICY,
+  SERVER_EXIT_CODE_MISSING_FOLDER,
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
 } from "@t3tools/contracts/desktopBootstrap";
+import type { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import {
   DesktopTelemetryControlMessage,
@@ -37,6 +39,7 @@ import {
   databaseMigrationProgress,
   isRunningDatabaseMigrations,
 } from "@t3tools/shared/databaseMigrationLog";
+import { parseDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as NetService from "@t3tools/shared/Net";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
 import { manageTailscaleServe } from "@t3tools/tailscale";
@@ -267,7 +270,7 @@ export const PRIMARY_INSTANCE_ID: BackendInstanceId = BackendInstanceId(
 
 export interface BackendStartupFailure {
   readonly reason: string;
-  readonly kind: "generic" | "managed-policy" | "incompatible-database";
+  readonly kind: "generic" | "managed-policy" | "incompatible-database" | "missing-folder";
   /** Tail of the last run's stdout and stderr. */
   readonly output: string;
 }
@@ -346,6 +349,14 @@ const withActiveRun =
 
 const calculateRestartDelay = (attempt: number): Duration.Duration =>
   Duration.min(Duration.times(INITIAL_RESTART_DELAY, 2 ** attempt), MAX_RESTART_DELAY);
+
+const describeMissingFolder = (missing: DisconnectedFolder | undefined): string => {
+  if (missing === undefined) return m(msg("Fox cannot reach a folder where it keeps its files."));
+  const { drive, folder } = missing;
+  return drive === null
+    ? m(msg`Fox cannot reach a folder where it keeps its files: ${{ folder }}`)
+    : m(msg`The drive “${{ drive }}” is not connected. Fox keeps files on it, in ${{ folder }}`);
+};
 
 const closeRun = (
   run: ActiveBackendRun,
@@ -1314,9 +1325,14 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           reason,
           delayMs: Duration.toMillis(delay),
         });
-        // Retrying cannot fix a policy refusal, so say so at once; retries still pick up a fix.
+        // Retrying cannot fix a policy refusal or attach a drive, so say so at once; retries still pick up a fix.
         const managedPolicy = exitCode === SERVER_EXIT_CODE_MANAGED_POLICY;
-        if (managedPolicy || attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
+        if (exitCode === SERVER_EXIT_CODE_MISSING_FOLDER) {
+          yield* reportStartupFailure(
+            describeMissingFolder(parseDisconnectedFolder(yield* Ref.get(outputTail))),
+            "missing-folder",
+          );
+        } else if (managedPolicy || attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
           yield* reportStartupFailure(
             `The server could not start (${reason}).`,
             managedPolicy ? "managed-policy" : "generic",

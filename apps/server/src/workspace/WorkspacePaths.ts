@@ -6,6 +6,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { DisconnectedFolder } from "@t3tools/contracts/filesystem";
+import { findDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -14,9 +16,16 @@ export class WorkspaceRootNotExistsError extends Schema.TaggedError<WorkspaceRoo
   {
     workspaceRoot: Schema.String,
     normalizedWorkspaceRoot: Schema.String,
+    missing: Schema.optional(DisconnectedFolder),
   },
 ) {
   override get message(): string {
+    if (this.missing !== undefined) {
+      const { drive, folder } = this.missing;
+      return drive === null
+        ? `Fox cannot reach the folder ${folder}. If it is on an external drive, connect the drive and try again.`
+        : `The drive "${drive}" is not connected, so Fox cannot open ${this.normalizedWorkspaceRoot}. Connect it and try again.`;
+    }
     return `Workspace root does not exist: ${this.normalizedWorkspaceRoot}`;
   }
 }
@@ -142,6 +151,19 @@ const make = Effect.gen(function* () {
       normalizedWorkspaceRoot,
       "validate-existing",
     );
+    if (!workspaceStat) {
+      const missing = yield* findDisconnectedFolder(normalizedWorkspaceRoot).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+      if (missing !== undefined) {
+        return yield* new WorkspaceRootNotExistsError({
+          workspaceRoot,
+          normalizedWorkspaceRoot,
+          missing,
+        });
+      }
+    }
     if (!workspaceStat && options?.createIfMissing) {
       yield* fileSystem.makeDirectory(normalizedWorkspaceRoot, { recursive: true }).pipe(
         Effect.mapError(

@@ -123,6 +123,7 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
+  DisconnectedFolder,
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
   FilesystemBrowseInput,
@@ -1996,6 +1997,8 @@ export const FoxdbSelection = Schema.Struct({
   outdated: Schema.NullOr(Schema.String),
   /** The installed foxdb has this version number too, but is another build that the person may replace. */
   otherBuild: Schema.optionalKey(Schema.Boolean),
+  /** foxdb's folder is out of reach, so foxdb is off until it is back. */
+  missingFolder: Schema.optionalKey(DisconnectedFolder),
 });
 export type FoxdbSelection = typeof FoxdbSelection.Type;
 

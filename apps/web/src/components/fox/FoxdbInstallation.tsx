@@ -6,10 +6,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import type { FoxdbSelection } from "@t3tools/contracts/rpc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
@@ -23,9 +24,47 @@ const useFoxdbSelection = (environmentId: EnvironmentId) => {
   return { selection: status?.selection ?? null, refresh: useAtomRefresh(atom) };
 };
 
+/** The host's foxdb folder while its drive is away, and a way to look again. */
+export const useMissingFoxdbFolder = (environmentId: EnvironmentId) => {
+  const { selection, refresh } = useFoxdbSelection(environmentId);
+  return { missing: selection?.missingFolder ?? null, refresh };
+};
+
 /** How to get foxdb on a host: from the app that brings it, or with a command elsewhere. */
 export function FoxdbInstallHelp({ environmentId }: { readonly environmentId: EnvironmentId }) {
   return <FoxdbInstallText bundled={useFoxdbSelection(environmentId).selection !== null} />;
+}
+
+const MISSING_FOLDER_CHECK_MS = 5_000;
+
+/** Says that foxdb is off because its drive is away. It looks again by itself while it shows. */
+export function FoxdbMissingFolder({
+  missing,
+  onCheck,
+}: {
+  readonly missing: DisconnectedFolder;
+  readonly onCheck: () => void;
+}) {
+  const gt = useGT();
+  const check = useEffectEvent(onCheck);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a timer that asks the host about its drive while this notice shows
+  useEffect(() => {
+    const interval = window.setInterval(() => check(), MISSING_FOLDER_CHECK_MS);
+    return () => window.clearInterval(interval);
+  }, []);
+  return (
+    <div role="status" className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+      <p>
+        {missing.drive === null
+          ? gt`FoxDB is off because Fox cannot reach its folder. If the folder is on an external drive, connect the drive. FoxDB then turns on by itself.`
+          : gt`FoxDB is off because the drive “${{ drive: missing.drive }}” is not connected. Connect it, and FoxDB turns on by itself.`}
+      </p>
+      <code className="break-all text-xs">{missing.folder}</code>
+      <Button size="sm" variant="outline" onClick={onCheck}>
+        {gt`Check again`}
+      </Button>
+    </div>
+  );
 }
 
 export function FoxdbInstallText({ bundled }: { readonly bundled: boolean }) {

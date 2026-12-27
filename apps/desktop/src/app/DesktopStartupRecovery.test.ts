@@ -60,7 +60,7 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
       if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
-      yield* listen.pipe(
+      yield* listen(Effect.void).pipe(
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -139,7 +139,7 @@ it.effect(
         } as unknown as Electron.BrowserWindow;
         const offered = updateState({ status: "available", availableVersion: "0.1.4" });
         const state = yield* DesktopState.DesktopState;
-        yield* listen.pipe(
+        yield* listen(Effect.void).pipe(
           Effect.provide(
             Layer.mergeAll(
               Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -187,4 +187,90 @@ it.effect(
         expect(yield* Deferred.await(opened)).toBe("https://github.com/ManavA/fox-app/releases");
       }),
     ).pipe(Effect.provide(DesktopState.layer)),
+);
+
+it.effect("asks for the missing drive, tries again on request, and never offers an update", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const loaded = yield* Queue.unbounded<string>();
+      const retried = yield* Deferred.make<void>();
+      const checked = yield* Deferred.make<void>();
+      let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+      const recovery = {
+        isDestroyed: () => false,
+        loadURL: (url: string) => {
+          Queue.offerUnsafe(loaded, decodeURIComponent(url));
+          return Promise.resolve();
+        },
+        once: () => {},
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (_event: string, listener: typeof navigate) => {
+            navigate = listener;
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
+      const state = yield* DesktopState.DesktopState;
+      yield* listen(Deferred.succeed(retried, undefined)).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              appVersion: "0.1.3",
+              logDir: "/task/logs",
+            } as DesktopEnvironment.DesktopEnvironment["Service"]),
+            Layer.succeed(ElectronApp.ElectronApp, {
+              on: () => Effect.void,
+            } as unknown as ElectronApp.ElectronApp["Service"]),
+            Layer.succeed(
+              ElectronShell.ElectronShell,
+              {} as ElectronShell.ElectronShell["Service"],
+            ),
+            Layer.succeed(ElectronTheme.ElectronTheme, {
+              shouldUseDarkColors: Effect.succeed(false),
+            } as ElectronTheme.ElectronTheme["Service"]),
+            Layer.succeed(ElectronWindow.ElectronWindow, {
+              main: Effect.succeedNone,
+              create: () => Effect.succeed(recovery),
+              reveal: () => Effect.void,
+            } as unknown as ElectronWindow.ElectronWindow["Service"]),
+            Layer.succeed(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({
+                latest: updateState({ status: "available", availableVersion: "0.1.4" }),
+                changes: Stream.empty,
+              }),
+              check: () => Deferred.succeed(checked, undefined),
+            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+          ),
+        ),
+      );
+      const missing = {
+        _tag: "Failing",
+        reason: "The drive “My Disk” is not connected.",
+        kind: "missing-folder",
+        output: "",
+      } as const;
+      yield* SubscriptionRef.set(state.primaryBackendStartup, missing);
+      const html = yield* Queue.take(loaded);
+      expect(html).toContain("“My Disk” is not connected");
+      expect(html).toContain("Try again");
+      expect(html).toContain("Quit");
+      expect(html).not.toMatch(/releases|0\.1\.4|update/i);
+
+      navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/retry");
+      yield* Deferred.await(retried);
+      expect(yield* Queue.take(loaded)).toContain("Trying again…");
+      yield* SubscriptionRef.set(state.primaryBackendStartup, { ...missing });
+      expect(yield* Queue.take(loaded)).toBe(html);
+      expect(yield* Deferred.isDone(checked)).toBe(false);
+
+      // With the drive back, a crash is an ordinary failure again.
+      yield* SubscriptionRef.set(state.primaryBackendStartup, {
+        ...missing,
+        kind: "generic",
+        reason: "Server crashed",
+      });
+      expect(yield* Queue.take(loaded)).toContain("Update to 0.1.4");
+      yield* Deferred.await(checked);
+    }),
+  ).pipe(Effect.provide(DesktopState.layer)),
 );

@@ -39,6 +39,24 @@ it.layer(layerTest)("WorkspacePathsLive", (it) => {
       }),
     );
 
+    it.effect("says that a drive is not connected instead of making the folder", () =>
+      Effect.gen(function* () {
+        const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const link = path.join(yield* makeTempDir(), "code");
+        yield* fileSystem.symlink("/Volumes/No Such Disk/code", link);
+
+        for (const options of [undefined, { createIfMissing: true }]) {
+          const error = yield* Effect.flip(
+            workspacePaths.normalizeWorkspaceRoot(path.join(link, "app"), options),
+          );
+          expect(error._tag).toBe("WorkspaceRootNotExistsError");
+          expect(error.message).toContain('The drive "No Such Disk" is not connected');
+        }
+      }),
+    );
+
     it.effect("keeps trailing whitespace in a folder name", () =>
       Effect.gen(function* () {
         const workspacePaths = yield* WorkspacePaths.WorkspacePaths;

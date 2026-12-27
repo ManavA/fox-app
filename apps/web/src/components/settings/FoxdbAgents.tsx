@@ -12,7 +12,11 @@ import { useState } from "react";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
+import {
+  FoxdbMissingFolder,
+  FoxdbUpdateNotice,
+  useMissingFoxdbFolder,
+} from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 
@@ -71,7 +75,18 @@ function useAddControl(add: (() => Promise<AddOutcome>) | null) {
 
 /** Stands in for foxdb among the MCP servers while no server runs it. */
 export function FoxdbServer({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  return <FoxdbServerRow add={useAddFoxdb(environmentId)} />;
+  const add = useAddFoxdb(environmentId);
+  const { missing, refresh } = useMissingFoxdbFolder(environmentId);
+  return (
+    <>
+      <FoxdbServerRow add={add} />
+      {missing === null ? null : (
+        <div className="px-3 pb-3 sm:px-4">
+          <FoxdbMissingFolder missing={missing} onCheck={refresh} />
+        </div>
+      )}
+    </>
+  );
 }
 
 export function FoxdbServerRow({ add }: { readonly add: (() => Promise<AddOutcome>) | null }) {
@@ -90,8 +105,10 @@ export function FoxdbServerRow({ add }: { readonly add: (() => Promise<AddOutcom
 export function FoxdbAgents({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const { button, message } = useAddControl(useAddFoxdb(environmentId));
+  const { missing, refresh } = useMissingFoxdbFolder(environmentId);
   return (
     <div className="flex flex-col items-start gap-2 px-3 py-3 text-sm text-muted-foreground sm:px-4">
+      {missing === null ? null : <FoxdbMissingFolder missing={missing} onCheck={refresh} />}
       <FoxdbUpdateNotice environmentId={environmentId} />
       {button ?? <p>{gt`This device may not change agents, so it cannot add foxdb to them.`}</p>}
       {message}
