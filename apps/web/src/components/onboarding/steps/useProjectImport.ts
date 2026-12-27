@@ -46,7 +46,7 @@ export function useProjectImport({
     projectRef?: ScopedProjectRef,
     importWarning?: string,
     importedThreadCount?: number,
-  ) => Promise<boolean>;
+  ) => Promise<void>;
 }) {
   const writableEnvironments = useEnvironmentsWithScope(scans, AuthOrchestrationOperateScope);
   const gt = useGT();
@@ -125,9 +125,9 @@ export function useProjectImport({
     // Busy until setup is saved, so Start cannot run the import again meanwhile.
     setIsImporting(true);
     if (projectRef === undefined) {
-      void onDone(undefined, importWarningRef.current, importedThreadTotal()).then((completed) => {
-        if (!completed) setIsImporting(false);
-      });
+      void onDone(undefined, importWarningRef.current, importedThreadTotal()).then(() =>
+        setIsImporting(false),
+      );
       return;
     }
     holdPageRef.current = true;
@@ -144,8 +144,8 @@ export function useProjectImport({
           holdPageRef.current = false;
           return;
         }
-        const completed = await onDone(landing, importWarningRef.current, importedThreadTotal());
-        if (!completed) setIsImporting(false);
+        await onDone(landing, importWarningRef.current, importedThreadTotal());
+        setIsImporting(false);
       });
   };
 

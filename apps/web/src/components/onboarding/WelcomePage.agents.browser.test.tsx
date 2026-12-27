@@ -123,6 +123,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { createLocalApi } from "../../localApi";
+import { setupStepKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { WelcomePage } from "./WelcomePage";
 
@@ -298,6 +299,7 @@ function signInsStartWith(interactions: Record<string, Partial<ProviderAuthState
 }
 
 async function mountWelcome() {
+  localStorage.setItem(setupStepKey(primaryId), JSON.stringify("agents"));
   return render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <WelcomePage environmentId={primaryId} onDone={() => {}} />
@@ -336,12 +338,9 @@ it("starts with three closed rows, then installs every agent at once and opens t
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
+  expect(pageText()).toContain("This is the one step you need for chatting.");
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
-  // Projects wait for an agent.
-  expect(pageText()).toContain("Projects · after your first agent is ready");
-  expect(pageText()).not.toContain("Bring in your projects");
   expect(state.startProviderInstall).not.toHaveBeenCalled();
 
   await click("Set up all");
@@ -356,6 +355,12 @@ it("starts with three closed rows, then installs every agent at once and opens t
   });
   // Codex waits its turn, and its row still shows its install.
   expect(pageText()).toContain("Installing · 96 of 160 MB");
+  // Installs go on while another step is open.
+  await click("Skip this step");
+  expect(pageText()).toContain("Set up an agent first.");
+  await click("Go to agents");
+  expect(pageText()).toContain("Installing · 96 of 160 MB");
+  expect(state.cancelProviderInstall).not.toHaveBeenCalled();
   await click("Show command");
   expect(pageText()).toContain("curl -fsSL https://claude.ai/install.sh | bash");
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
@@ -405,10 +410,8 @@ it("signs in to Claude Code with a pasted code, opening claude.ai only when aske
       agent("antigravity", "Antigravity", notInstalled),
     ]);
   });
-  expect(pageText()).toContain("You're set. 1 agent ready.");
+  expect(pageText()).toContain("1 agent is ready.");
   expect(pageText()).toContain("Max plan");
-  // Projects open once an agent is ready.
-  expect(pageText()).toContain("Bring in your projects");
   expect(state.openExternal).toHaveBeenCalledOnce();
 });
 

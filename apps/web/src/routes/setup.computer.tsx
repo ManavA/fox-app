@@ -66,7 +66,7 @@ function ComputerSetupRoute() {
         void router.navigate({ href: `/new?prompt=${encodeURIComponent(prompt)}` })
       }
       onClose={() => {
-        if (from === "chat" && router.history.canGoBack()) return router.history.back();
+        if (from !== "settings" && router.history.canGoBack()) return router.history.back();
         void navigate(
           from === "welcome"
             ? { to: "/welcome", hash: `agents:${environmentId}`, replace: true }

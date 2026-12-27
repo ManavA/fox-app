@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
+import { SETUP_STEPS } from "./setupSteps.logic";
+
 /**
  * A computer's project choices on the Welcome page. They are stored until setup finishes, so a
  * visit to Settings or an app restart during setup keeps them.
@@ -18,3 +20,8 @@ export const StoredWelcomeImportSelection = Schema.NullOr(WelcomeImportSelection
 
 export const welcomeImportSelectionKey = (environmentId: EnvironmentId) =>
   `t3code:welcome-import-selection:${environmentId}`;
+
+/** The open step of a computer's setup, kept until setup ends so that a restart returns to it. */
+export const StoredSetupStep = Schema.NullOr(Schema.Literals(SETUP_STEPS));
+
+export const setupStepKey = (environmentId: EnvironmentId) => `t3code:setup-step:${environmentId}`;

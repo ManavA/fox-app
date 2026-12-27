@@ -1,89 +1,67 @@
 import { useAuth } from "@clerk/react";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, ChevronDownIcon, SmartphoneIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { MOBILE_APP_URL } from "../../../branding";
 import { useCloudLinkState } from "../../../cloud/cloudLinkState";
 import { retryClerkLoad, useClerkLoadFailed } from "../../clerk/clerkLoadFailure";
 import { useT3ConnectAuthPrompt } from "../../clerk/useT3ConnectAuthPrompt";
-import { RowIcon } from "../WelcomeAgentSetup";
 import { Button } from "../../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { QRCodeSvg } from "../../ui/qr-code";
-import { cn } from "../../../lib/utils";
-import { WelcomeSection } from "./WelcomeSection";
+import { SetupCard } from "./SetupCard";
 
-export function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** Getting the phone app, then signing in to the same account on both. */
+export function PhoneStep({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
   return (
-    <WelcomeSection title={gt`Phone`}>
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="flex min-h-10 items-center gap-3 py-1">
-          <RowIcon>
-            <SmartphoneIcon className="size-4" />
-          </RowIcon>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use T3 Code on your phone</T>
-          </span>
-          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
-            {open ? gt`Hide` : gt`Set up`}
-            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
-          </CollapsibleTrigger>
+    <SetupCard>
+      <div className="flex flex-wrap items-center gap-8 py-4">
+        <ol className="min-w-0 flex-1 basis-60 space-y-6">
+          <NumberedItem number={1}>
+            <p className="text-sm text-foreground">
+              <T>Scan with your phone to get the app.</T>
+            </p>
+          </NumberedItem>
+          <NumberedItem number={2}>
+            <PhoneConnectLink environmentId={environmentId} />
+          </NumberedItem>
+        </ol>
+        {/* One code for both stores: the link opens the store that matches the phone. */}
+        <div className="shrink-0 rounded-xl bg-white p-2">
+          <QRCodeSvg
+            value={MOBILE_APP_URL}
+            size={156}
+            level="M"
+            marginSize={2}
+            title={gt`T3 Code app for iPhone and Android`}
+          />
         </div>
-        <CollapsiblePanel>
-          <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
-            <ol className="min-w-0 flex-1 space-y-5">
-              <PhoneStep step={1}>
-                <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
-                </p>
-              </PhoneStep>
-              <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
-              </PhoneStep>
-            </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
-            <div className="shrink-0 rounded-lg bg-white p-1.5">
-              <QRCodeSvg
-                value={MOBILE_APP_URL}
-                size={124}
-                level="M"
-                marginSize={2}
-                title={gt`T3 Code app for iPhone and Android`}
-              />
-            </div>
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
-    </WelcomeSection>
+      </div>
+    </SetupCard>
   );
 }
 
-function PhoneStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
+function NumberedItem({
+  number,
+  children,
+}: {
+  readonly number: number;
+  readonly children: ReactNode;
+}) {
   return (
     <li className="flex gap-3">
-      <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{step}</span>
+      <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{number}</span>
       <div className="flex min-w-0 flex-col items-start gap-2">{children}</div>
     </li>
   );
 }
 
-function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** Whether the phone app can reach this computer through T3 Connect. */
+export function usePhoneLink(environmentId: EnvironmentId) {
   const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
-  const gt = useGT();
-  const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const linkState = useCloudLinkState(environmentId);
-  const refreshLinkState = useEffectEvent(linkState.refresh);
-  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
-  useEffect(() => {
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
   const link = linkState.data;
   // The phone reaches this computer through its tunnel; older servers leave that flag out.
   const shared =
@@ -94,6 +72,22 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     link.managedTunnelActive !== false;
   // The server checks the tunnel on its own; until it has, the result is unknown.
   const reachability = shared ? link.reachability?.status : undefined;
+  return { isLoaded, isSignedIn, linkState, shared, reachability };
+}
+
+function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const { isLoaded, isSignedIn, linkState, shared, reachability } = usePhoneLink(environmentId);
+  const gt = useGT();
+  const loadFailed = useClerkLoadFailed();
+  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  const refreshLinkState = useEffectEvent(linkState.refresh);
+  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
+  useEffect(() => {
+    const interval = window.setInterval(() => refreshLinkState(), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const link = linkState.data;
   const settingsLink = (label: string) => (
     <Button variant="outline" size="xs" render={<Link to="/settings/access" />}>
       {label}

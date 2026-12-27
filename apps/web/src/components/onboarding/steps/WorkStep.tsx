@@ -1,7 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { projectEnvironment } from "../../../state/projects";
+import { useEnvironmentScope } from "../../../state/session";
+import { FoxdbSetup } from "../FoxdbSetup";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { withProviderUsageAccess } from "@t3tools/contracts/providerInstance";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { ChevronDownIcon, DownloadIcon, FolderSearchIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, DownloadIcon, FolderSearchIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useState } from "react";
 import { APP_BASE_NAME } from "../../../branding";
@@ -17,14 +23,14 @@ import { cn } from "../../../lib/utils";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
 import type { useProjectImport } from "./useProjectImport";
 import { isImportSource, useWelcomeAgents } from "./useWelcomeAgents";
-import { WelcomeSection } from "./WelcomeSection";
+import { SetupCard } from "./SetupCard";
 
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
 
 /** The page itself offers only recent projects; the dialog has the rest. */
-export function MoreChatsRow({
+function MoreChatsRow({
   environmentId,
   disabled,
 }: {
@@ -32,7 +38,7 @@ export function MoreChatsRow({
   readonly disabled: boolean;
 }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 py-4 sm:ps-34">
+    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
       <RowIcon>
         <DownloadIcon className="size-4" />
       </RowIcon>
@@ -52,7 +58,7 @@ export function MoreChatsRow({
 }
 
 /** Asks before reading agent history: one click finds projects and can also allow usage stats. */
-export function FindProjectsSection({
+function FindProjectsSection({
   environmentId,
   disabled,
   onFind,
@@ -92,7 +98,7 @@ export function FindProjectsSection({
   };
   if (importSourceCount === 0) return null;
   return (
-    <WelcomeSection title={gt`Projects`}>
+    <SetupCard title={gt`Projects`}>
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
         <RowIcon>
           <FolderSearchIcon className="size-4" />
@@ -127,11 +133,11 @@ export function FindProjectsSection({
           </T>
         </span>
       </label>
-    </WelcomeSection>
+    </SetupCard>
   );
 }
 
-export function ProjectsSection({
+function ProjectsSection({
   environmentId,
   scan,
   projectImport,
@@ -161,13 +167,13 @@ export function ProjectsSection({
   if (scan === undefined) return null;
   if (scan.isPending && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt`Projects`}>
+      <SetupCard title={gt`Projects`}>
         <p className="text-sm leading-10 text-muted-foreground">
           <T>
             Looking for projects in your <Var>{importSourcesLabel}</Var> history…
           </T>
         </p>
-      </WelcomeSection>
+      </SetupCard>
     );
   }
   const retry = (
@@ -177,7 +183,7 @@ export function ProjectsSection({
   );
   if (scan.error !== null && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt`Projects`}>
+      <SetupCard title={gt`Projects`}>
         <div
           role="alert"
           className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
@@ -185,16 +191,16 @@ export function ProjectsSection({
           <span>{gt`Could not check projects. ${{ error: scan.error }}`}</span>
           {retry}
         </div>
-      </WelcomeSection>
+      </SetupCard>
     );
   }
   if (candidates.length === 0) {
     return scan.data?.truncated ? (
-      <WelcomeSection title={gt`Projects`}>
+      <SetupCard title={gt`Projects`}>
         <p className="text-xs leading-10 text-muted-foreground" role="status">
           {m(SCAN_LIMIT_MESSAGE)}
         </p>
-      </WelcomeSection>
+      </SetupCard>
     ) : null;
   }
 
@@ -209,7 +215,7 @@ export function ProjectsSection({
     selected.length < candidates.length &&
     !(selected.length === defaultKeys.length && defaultKeys.every((key) => selectedKeys.has(key)));
   return (
-    <WelcomeSection title={gt`Projects`}>
+    <SetupCard title={gt`Projects`}>
       <div className="flex min-h-10 items-center gap-3 py-1">
         <label className="flex min-w-0 flex-1 items-center gap-3">
           <RowIcon>
@@ -321,6 +327,96 @@ export function ProjectsSection({
       {visibleImportError ? (
         <p className="pt-1 pl-8 text-sm text-destructive">{m(visibleImportError)}</p>
       ) : null}
-    </WelcomeSection>
+    </SetupCard>
+  );
+}
+
+/** Projects and chats from agent history, older chats, and FoxDB for one project. */
+export function WorkStep({
+  environmentId,
+  importOnly,
+  agentReady,
+  scan,
+  scanRequested,
+  onScan,
+  projectImport,
+  isImporting,
+  isIndexing,
+  setIsIndexing,
+  onIndexed,
+  indexedProject,
+  onAgents,
+}: {
+  readonly environmentId: EnvironmentId;
+  /** Opened from Settings to import projects, and for nothing else. */
+  readonly importOnly: boolean;
+  readonly agentReady: boolean;
+  readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
+  readonly scanRequested: boolean;
+  readonly onScan: () => void;
+  readonly projectImport: ReturnType<typeof useProjectImport>;
+  readonly isImporting: boolean;
+  readonly isIndexing: boolean;
+  readonly setIsIndexing: (indexing: boolean) => void;
+  readonly onIndexed: (project: ScopedProjectRef) => void;
+  readonly indexedProject: string | null;
+  readonly onAgents: () => void;
+}) {
+  const gt = useGT();
+  const canRunFoxdb = useAtomValue(projectEnvironment.foxdbIndex.permissionAtom(environmentId));
+  const canOpenProject = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  return (
+    <>
+      {agentReady || importOnly ? (
+        <div id={`projects:${environmentId}`}>
+          {scanRequested ? (
+            <ProjectsSection
+              environmentId={environmentId}
+              scan={scan}
+              projectImport={projectImport}
+              isImporting={isImporting}
+              initiallyReviewing={importOnly}
+            />
+          ) : (
+            <FindProjectsSection
+              environmentId={environmentId}
+              disabled={isImporting}
+              onFind={onScan}
+            />
+          )}
+          {importOnly ? null : (
+            <MoreChatsRow environmentId={environmentId} disabled={isImporting} />
+          )}
+        </div>
+      ) : (
+        <SetupCard title={gt`Projects`}>
+          <div className="flex min-h-10 flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">
+              <T>Fox finds your projects in the history of your agents. Set up an agent first.</T>
+            </span>
+            <Button size="sm" variant="outline" onClick={onAgents}>
+              <T>Go to agents</T>
+            </Button>
+          </div>
+        </SetupCard>
+      )}
+      {importOnly || !canRunFoxdb || !canOpenProject ? null : (
+        <SetupCard title="FoxDB">
+          {indexedProject === null ? null : (
+            <p role="status" className="flex items-center gap-2 pb-3 text-sm font-medium">
+              <CheckIcon className="size-4 text-success-foreground" />
+              {gt`${{ project: indexedProject }} is indexed.`}
+            </p>
+          )}
+          <FoxdbSetup
+            environmentId={environmentId}
+            disabled={isImporting}
+            indexing={isIndexing}
+            setIndexing={setIsIndexing}
+            onIndexed={onIndexed}
+          />
+        </SetupCard>
+      )}
+    </>
   );
 }

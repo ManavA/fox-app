@@ -21,7 +21,7 @@ interface FoxdbSetupProps {
   readonly disabled: boolean;
   readonly indexing: boolean;
   readonly setIndexing: (indexing: boolean) => void;
-  readonly onOpen: (project: ScopedProjectRef) => Promise<boolean>;
+  readonly onIndexed: (project: ScopedProjectRef) => void;
 }
 
 export function FoxdbSetup({
@@ -29,7 +29,7 @@ export function FoxdbSetup({
   disabled,
   indexing,
   setIndexing,
-  onOpen,
+  onIndexed,
 }: FoxdbSetupProps) {
   const gt = useGT();
   const folderId = useId();
@@ -77,7 +77,7 @@ export function FoxdbSetup({
       setError(gt`Could not index this project. Check FoxDB on the project host and try again.`);
       return;
     }
-    await onOpen(ref);
+    onIndexed(ref);
   };
 
   const openProject = (event: FormEvent<HTMLFormElement>) => {
@@ -154,7 +154,12 @@ export function FoxdbSetup({
           onChange={(event) => setFolder(event.target.value)}
           disabled={disabled || indexing}
         />
-        <Button type="submit" size="sm" disabled={disabled || indexing || folder.trim() === ""}>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={disabled || indexing || folder.trim() === ""}
+        >
           {indexing ? <T>Indexing…</T> : <T>Open and index</T>}
         </Button>
       </div>

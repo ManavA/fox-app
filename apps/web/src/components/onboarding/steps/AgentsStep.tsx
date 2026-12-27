@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, PlusIcon, TerminalIcon } from "lucide-react";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../../hooks/useSettings";
 import { resolveOnboardingProviderLoginCommand } from "../../../onboarding/providerReadiness.logic";
@@ -61,7 +61,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/coll
 import { toastManager } from "../../ui/toast";
 import { cn } from "../../../lib/utils";
 import { isImportSource, useWelcomeAgents, type WelcomeServerConfig } from "./useWelcomeAgents";
-import { WelcomeSection } from "./WelcomeSection";
+import { SetupCard } from "./SetupCard";
 
 /**
  * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
@@ -78,52 +78,11 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
     : null;
 }
 
-/** A bright first sentence and a muted second one, as on the phone's Welcome. */
-function WelcomeHeadline({
-  readyCount,
-  label,
-  action,
-}: {
-  readonly readyCount: number;
-  // Another computer's name; the primary computer needs none.
-  readonly label: string | null;
-  // Sits at the end of the headline, such as Set up all.
-  readonly action: ReactNode;
-}) {
-  const gt = useGT();
-  const [bright, muted] =
-    readyCount > 0
-      ? [
-          gt`You're set.`,
-          gt`${plural(
-            { count: readyCount },
-            {
-              one: part`${{ count: readyCount }} agent ready.`,
-              other: part`${{ count: readyCount }} agents ready.`,
-            },
-          )}`,
-        ]
-      : [
-          label === null
-            ? gt`Set up your agents.`
-            : gt`Set up your agents on ${{ computer: label }}.`,
-          gt`Install, sign in, paste a code.`,
-        ];
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        {bright} <span className="text-muted-foreground">{muted}</span>
-      </h1>
-      {action}
-    </div>
-  );
-}
-
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
-/** The headline, with Set up all, and the agents: one guided agent open at a time. */
-export function AgentsSection({
+/** The agents, with Set up all: one guided agent open at a time. */
+export function AgentsStep({
   environmentId,
   label,
   isPrimary,
@@ -359,221 +318,215 @@ export function AgentsSection({
 
   return (
     <>
-      <WelcomeHeadline
-        readyCount={readyCount}
-        label={isPrimary ? null : label}
-        action={
-          toSetUp.length > 1 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
-              }
-              onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+      {toSetUp.length > 1 ? (
+        <div className="mb-3 flex justify-end">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
+            }
+            onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+          >
+            <T>Set up all</T>
+          </Button>
+        </div>
+      ) : null}
+      <SetupCard>
+        {guided.map((provider) => (
+          <SetupAgentRow
+            key={provider.instanceId}
+            environmentId={environmentId}
+            environmentLabel={label}
+            provider={provider}
+            settings={settings}
+            phase={stepOf(provider)}
+            open={openId === provider.instanceId}
+            waiting={
+              openId !== provider.instanceId &&
+              setup.queue.includes(provider.instanceId) &&
+              needsWork(provider.instanceId)
+            }
+            primary={readyCount === 0 && toSetUp[0] === provider && openId === null}
+            canSetUp={canSetUp}
+            terminalAvailable={
+              canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
+            }
+            platform={serverConfig?.environment.platform.os ?? "unknown"}
+            setup={setup}
+            onOpenTerminal={() => openTerminal(provider)}
+            settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
+          />
+        ))}
+        {unguided.map((provider) => (
+          <AgentRow
+            key={provider.instanceId}
+            provider={provider}
+            state={stateOf(provider)}
+            action={actionFor(provider)}
+          />
+        ))}
+        {checking && firstClass.length === 0 && found.length === 0 ? (
+          <p className="text-sm leading-10 text-muted-foreground">
+            <T>
+              Checking <Var>{label}</Var>…
+            </T>
+          </p>
+        ) : null}
+        {notes.map((note) => (
+          <p key={note} className="pl-8 text-xs text-muted-foreground">
+            {note}
+          </p>
+        ))}
+        <Collapsible open={showMore} onOpenChange={setMoreOpen}>
+          <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+            <RowIcon>
+              <PlusIcon className="size-4" />
+            </RowIcon>
+            <span
+              className={cn(
+                "text-sm group-hover:text-foreground",
+                listsAgents ? "text-muted-foreground" : "text-foreground",
+              )}
             >
-              <T>Set up all</T>
-            </Button>
-          ) : null
-        }
-      />
-      <div className="mt-10 border-t border-border/60">
-        <WelcomeSection title={gt`Agents`}>
-          {guided.map((provider) => (
-            <SetupAgentRow
-              key={provider.instanceId}
-              environmentId={environmentId}
-              environmentLabel={label}
-              provider={provider}
-              settings={settings}
-              phase={stepOf(provider)}
-              open={openId === provider.instanceId}
-              waiting={
-                openId !== provider.instanceId &&
-                setup.queue.includes(provider.instanceId) &&
-                needsWork(provider.instanceId)
-              }
-              primary={toSetUp[0] === provider && openId === null}
-              canSetUp={canSetUp}
-              terminalAvailable={
-                canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
-              }
-              platform={serverConfig?.environment.platform.os ?? "unknown"}
-              setup={setup}
-              onOpenTerminal={() => openTerminal(provider)}
-              settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
-            />
-          ))}
-          {unguided.map((provider) => (
-            <AgentRow
-              key={provider.instanceId}
-              provider={provider}
-              state={stateOf(provider)}
-              action={actionFor(provider)}
-            />
-          ))}
-          {checking && firstClass.length === 0 && found.length === 0 ? (
-            <p className="text-sm leading-10 text-muted-foreground">
-              <T>
-                Checking <Var>{label}</Var>…
-              </T>
-            </p>
-          ) : null}
-          {notes.map((note) => (
-            <p key={note} className="pl-8 text-xs text-muted-foreground">
-              {note}
-            </p>
-          ))}
-          <Collapsible open={showMore} onOpenChange={setMoreOpen}>
-            <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-              <RowIcon>
-                <PlusIcon className="size-4" />
-              </RowIcon>
-              <span
-                className={cn(
-                  "text-sm group-hover:text-foreground",
-                  listsAgents ? "text-muted-foreground" : "text-foreground",
-                )}
-              >
-                {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
-              </span>
-              {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
-              <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-                {available.map((provider) => (
-                  <AgentRow
-                    key={provider.instanceId}
-                    provider={provider}
-                    state={stateOf(provider)}
-                    compact
-                    action={actionFor(provider)}
-                  />
-                ))}
-                {vendors.map((vendor) => (
-                  <div key={vendor.id} className="flex min-h-9 items-center gap-3">
-                    <RowIcon>
-                      <ProviderInstanceIcon
-                        driverKind={CLAUDE_DRIVER_KIND}
-                        vendor={vendor.id}
-                        displayName={vendor.label}
-                        iconClassName="size-4"
-                      />
-                    </RowIcon>
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-foreground">{vendor.label}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        <T>Pay-as-you-go models, with your own key</T>
-                      </span>
-                    </div>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      aria-label={gt`Add ${{ provider: vendor.label }}`}
-                      disabled={!canManageProviders}
-                      onClick={() => setAddingVendor(vendor.id)}
-                    >
-                      {gt({ context: "verb, adds a provider" })`Add`}
-                    </Button>
-                  </div>
-                ))}
-                {dshOffered ? (
-                  <div className="flex min-h-9 items-center gap-3">
-                    <RowIcon>
-                      <ProviderInstanceIcon
-                        driverKind={ACP_REGISTRY_DRIVER_KIND}
-                        vendor={DSH_VENDOR}
-                        displayName={DSH_LABEL}
-                        iconClassName="size-4"
-                      />
-                    </RowIcon>
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-foreground">{DSH_LABEL}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        <T>DeepSeek's own agent, with your own key</T>
-                      </span>
-                    </div>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      aria-label={gt`Add ${{ provider: DSH_LABEL }}`}
-                      disabled={!canManageProviders}
-                      onClick={() => setAddingDsh(true)}
-                    >
-                      {gt({ context: "verb, adds a provider" })`Add`}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-              {acpAllowed ? (
-                <div className="flex min-h-9 items-center gap-3">
+              {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
+            </span>
+            {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
+            <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+              {available.map((provider) => (
+                <AgentRow
+                  key={provider.instanceId}
+                  provider={provider}
+                  state={stateOf(provider)}
+                  compact
+                  action={actionFor(provider)}
+                />
+              ))}
+              {vendors.map((vendor) => (
+                <div key={vendor.id} className="flex min-h-9 items-center gap-3">
                   <RowIcon>
-                    <ACPRegistryIcon className="size-4" />
+                    <ProviderInstanceIcon
+                      driverKind={CLAUDE_DRIVER_KIND}
+                      vendor={vendor.id}
+                      displayName={vendor.label}
+                      iconClassName="size-4"
+                    />
                   </RowIcon>
-                  <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-                    <T>More agents in the ACP Registry</T>
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-foreground">{vendor.label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      <T>Pay-as-you-go models, with your own key</T>
+                    </span>
+                  </div>
                   <Button
                     size="xs"
                     variant="outline"
+                    aria-label={gt`Add ${{ provider: vendor.label }}`}
                     disabled={!canManageProviders}
-                    onClick={() => setAddingProvider(true)}
+                    onClick={() => setAddingVendor(vendor.id)}
                   >
-                    <T>Browse</T>
+                    {gt({ context: "verb, adds a provider" })`Add`}
+                  </Button>
+                </div>
+              ))}
+              {dshOffered ? (
+                <div className="flex min-h-9 items-center gap-3">
+                  <RowIcon>
+                    <ProviderInstanceIcon
+                      driverKind={ACP_REGISTRY_DRIVER_KIND}
+                      vendor={DSH_VENDOR}
+                      displayName={DSH_LABEL}
+                      iconClassName="size-4"
+                    />
+                  </RowIcon>
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-foreground">{DSH_LABEL}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      <T>DeepSeek's own agent, with your own key</T>
+                    </span>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={gt`Add ${{ provider: DSH_LABEL }}`}
+                    disabled={!canManageProviders}
+                    onClick={() => setAddingDsh(true)}
+                  >
+                    {gt({ context: "verb, adds a provider" })`Add`}
                   </Button>
                 </div>
               ) : null}
-            </CollapsiblePanel>
-          </Collapsible>
-          {isPrimary ? <CliPathSetup /> : null}
-          {terminalSession !== null ? (
-            <AgentInstallTerminal
-              key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
-              session={terminalSession}
-              onCommandFinished={() =>
-                void refreshProviders({
-                  environmentId,
-                  input: { instanceId: terminalSession.providerInstanceId },
-                })
-              }
-              onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
-            />
-          ) : null}
-          {addingVendor ? (
-            <ModelVendorDialog
-              environmentId={environmentId}
-              environmentLabel={label}
-              vendor={addingVendor}
-              onClose={() => setAddingVendor(null)}
-              onSaved={() => void refreshProviders({ environmentId, input: {} })}
-            />
-          ) : null}
-          {addingDsh ? (
-            <DshDialog
-              environmentId={environmentId}
-              environmentLabel={label}
-              onClose={() => setAddingDsh(false)}
-              onSaved={() => void refreshProviders({ environmentId, input: {} })}
-            />
-          ) : null}
-          {addingProvider ? (
-            <AddProviderInstanceDialog
-              open
-              environmentId={environmentId}
-              environmentLabel={label}
-              showMoreProviders
-              onOpenChange={setAddingProvider}
-              offerChatGptAccount={false}
-              onCreated={(_instanceId, driver) => {
-                void refreshProviders({ environmentId, input: {} });
-                // A new Claude Code, Codex, or Pi instance can bring more history to import.
-                if (isImportSource(driver)) onImportSourceEnabled();
-              }}
-            />
-          ) : null}
-        </WelcomeSection>
-      </div>
+            </div>
+            {acpAllowed ? (
+              <div className="flex min-h-9 items-center gap-3">
+                <RowIcon>
+                  <ACPRegistryIcon className="size-4" />
+                </RowIcon>
+                <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+                  <T>More agents in the ACP Registry</T>
+                </span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!canManageProviders}
+                  onClick={() => setAddingProvider(true)}
+                >
+                  <T>Browse</T>
+                </Button>
+              </div>
+            ) : null}
+          </CollapsiblePanel>
+        </Collapsible>
+        {isPrimary ? <CliPathSetup /> : null}
+        {terminalSession !== null ? (
+          <AgentInstallTerminal
+            key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
+            session={terminalSession}
+            onCommandFinished={() =>
+              void refreshProviders({
+                environmentId,
+                input: { instanceId: terminalSession.providerInstanceId },
+              })
+            }
+            onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
+          />
+        ) : null}
+        {addingVendor ? (
+          <ModelVendorDialog
+            environmentId={environmentId}
+            environmentLabel={label}
+            vendor={addingVendor}
+            onClose={() => setAddingVendor(null)}
+            onSaved={() => void refreshProviders({ environmentId, input: {} })}
+          />
+        ) : null}
+        {addingDsh ? (
+          <DshDialog
+            environmentId={environmentId}
+            environmentLabel={label}
+            onClose={() => setAddingDsh(false)}
+            onSaved={() => void refreshProviders({ environmentId, input: {} })}
+          />
+        ) : null}
+        {addingProvider ? (
+          <AddProviderInstanceDialog
+            open
+            environmentId={environmentId}
+            environmentLabel={label}
+            showMoreProviders
+            onOpenChange={setAddingProvider}
+            offerChatGptAccount={false}
+            onCreated={(_instanceId, driver) => {
+              void refreshProviders({ environmentId, input: {} });
+              // A new Claude Code, Codex, or Pi instance can bring more history to import.
+              if (isImportSource(driver)) onImportSourceEnabled();
+            }}
+          />
+        ) : null}
+      </SetupCard>
     </>
   );
 }
@@ -689,11 +642,11 @@ function CliPathSetup() {
         {setup.added ? (
           <T>
             Added to <Var>{setup.file}</Var>. Open a new terminal to use{" "}
-            <code className="font-mono">t3</code>.
+            <code className="font-mono">fox-app</code>.
           </T>
         ) : (
           <T>
-            Use <code className="font-mono">t3</code> from any terminal. Adds one line to{" "}
+            Use <code className="font-mono">fox-app</code> from any terminal. Adds one line to{" "}
             <Var>{setup.file}</Var>.
           </T>
         )}
