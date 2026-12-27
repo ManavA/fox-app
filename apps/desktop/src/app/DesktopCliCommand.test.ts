@@ -246,6 +246,41 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
+  it.effect("keeps Fox's old t3 while no fox-app of this Fox can take over", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      for (const blocked of ["foreign file", "another Fox"] as const) {
+        const home = yield* fs.makeTempDirectoryScoped();
+        const baseDir = path.join(home, ".fox");
+        const bin = path.join(home, ".local", "bin");
+        const oldLauncher = path.join(baseDir, "bin", "t3");
+        const written = "#!/bin/sh\n# Written by Fox: runs the desktop app's bundled t3 CLI.\n";
+        yield* fs.makeDirectory(path.dirname(oldLauncher), { recursive: true });
+        yield* fs.makeDirectory(bin, { recursive: true });
+        yield* fs.writeFileString(oldLauncher, written, { mode: 0o755 });
+        yield* fs.symlink(oldLauncher, path.join(bin, "t3"));
+        yield* fs.makeDirectory(path.join(home, ".t3/runtime/versions"), { recursive: true });
+        if (blocked === "foreign file") {
+          yield* fs.writeFileString(path.join(bin, "fox-app"), "someone's fox-app\n");
+        } else {
+          yield* fs.writeFileString(path.join(home, "other-fox"), written, { mode: 0o755 });
+          yield* fs.symlink(path.join(home, "other-fox"), path.join(bin, "fox-app"));
+        }
+        const command = yield* commandIn({ home, baseDir, env: { PATH: bin, SHELL: "/bin/zsh" } });
+        yield* command.installOnFirstLaunch;
+        expect(yield* fs.readLink(path.join(bin, "t3"))).toBe(oldLauncher);
+
+        yield* fs.remove(path.join(bin, "fox-app"));
+        yield* command.installOnFirstLaunch;
+        expect(yield* fs.exists(path.join(bin, "t3"))).toBe(false);
+        expect(yield* fs.readLink(path.join(bin, "fox-app"))).toBe(
+          path.join(baseDir, "bin", "fox-app"),
+        );
+      }
+    }),
+  );
+
   it.effect("installs fox-app beside T3 Code's t3 and leaves that t3 alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -517,6 +552,16 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         yield* command.install;
         expect(yield* fs.exists(oldAlias)).toBe(true);
         yield* fs.makeDirectory(`${linuxHome}/.t3/runtime/versions`, { recursive: true });
+        // Another fox-app in both folders leaves no room for Fox's, so its old name stays.
+        yield* fs.remove(installed);
+        for (const file of [installed, `${linuxHome}/bin/fox-app`]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "someone's fox-app\n");
+        }
+        yield* Effect.flip(command.install);
+        expect(yield* fs.exists(oldAlias)).toBe(true);
+        yield* fs.remove(installed);
+        yield* fs.remove(`${linuxHome}/bin/fox-app`);
         yield* command.install;
         expect(yield* fs.exists(oldAlias)).toBe(false);
         yield* fs.writeFileString(oldAlias, "T3 Code\n", { mode: 0o755 });

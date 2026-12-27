@@ -105,17 +105,6 @@ export const buildWslCliCommandScript = (action: WslCliCommandAction) =>
     ...(action === "install" || action === "rename"
       ? [
           "path=$(login_path)",
-          // Gives `t3` up once T3 Code is in the distro, before anything below can fail.
-          't3_code=$(first_named "$path" t3)',
-          'if [ -n "$t3_code" ] && is_ours "$t3_code"; then t3_code=; fi',
-          'for candidate in "$local_bin/t3" "$home_bin/t3"; do',
-          '  if [ -e "$candidate" ] && ! is_ours "$candidate"; then t3_code=$candidate; fi',
-          "done",
-          'if [ -n "$t3_code" ] || [ -d "$HOME/.t3/runtime/versions" ] || [ -d "$HOME/.t3/wsl-runtime" ]; then',
-          '  for candidate in "$local_bin/t3" "$home_bin/t3"; do',
-          '    if is_ours "$candidate"; then rm -f "$candidate"; fi',
-          "  done",
-          "fi",
           "target=$(installed_at)",
           'first=$(first_named "$path" fox-app)',
           'if [ -n "$first" ] && [ ! "$first" -ef "$target" ] && ! is_ours "$first"; then',
@@ -139,6 +128,17 @@ export const buildWslCliCommandScript = (action: WslCliCommandAction) =>
           '  chmod 755 "$staging" && mv -f "$staging" "$target"; }; then',
           '  rm -f "$staging"',
           '  fail "Could not write $target."',
+          "fi",
+          // Gives `t3` up once T3 Code is in the distro and `fox-app` is in place.
+          't3_code=$(first_named "$path" t3)',
+          'if [ -n "$t3_code" ] && is_ours "$t3_code"; then t3_code=; fi',
+          'for candidate in "$local_bin/t3" "$home_bin/t3"; do',
+          '  if [ -e "$candidate" ] && ! is_ours "$candidate"; then t3_code=$candidate; fi',
+          "done",
+          'if [ -n "$t3_code" ] || [ -d "$HOME/.t3/runtime/versions" ] || [ -d "$HOME/.t3/wsl-runtime" ]; then',
+          '  for candidate in "$local_bin/t3" "$home_bin/t3"; do',
+          '    if is_ours "$candidate"; then rm -f "$candidate"; fi',
+          "  done",
           "fi",
         ]
       : action === "uninstall"

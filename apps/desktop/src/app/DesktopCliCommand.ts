@@ -776,7 +776,7 @@ export const make = Effect.gen(function* () {
   }).pipe(addToPathPermit.withPermits(1), Effect.withSpan("desktop.cliCommand.addToPath"));
 
   // Earlier versions called the command `t3`, which is T3 Code's. Their users get `fox-app` beside
-  // it, and the old name goes once T3 Code is on this machine.
+  // it, and the old name goes once `fox-app` works and T3 Code is on this machine.
   const renameOldCommand = Effect.gen(function* () {
     const distro = yield* wslDistro;
     if (Option.isSome(distro)) return yield* runInWsl(distro.value, "rename");
@@ -793,7 +793,9 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(yield* installedAt)) {
         yield* fs.symlink(launcher, path.join(directory, FOX_COMMAND)).pipe(Effect.ignore);
       }
-      if (yield* t3CodeInstalled) yield* fs.remove(old);
+      const installed = yield* installedAt;
+      const works = Option.isSome(installed) && (yield* runsOurLauncher(installed.value));
+      if (works && (yield* t3CodeInstalled)) yield* fs.remove(old);
     }
   }).pipe(
     Effect.catch((error) =>
