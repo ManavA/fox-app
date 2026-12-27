@@ -210,7 +210,9 @@ function ImportCandidateRow({
         label={candidate.path}
         variant="path"
       >
-        {label !== undefined ? <span className="truncate text-sm font-medium">{label}</span> : null}
+        {label !== undefined ? (
+          <span className="max-w-[60%] shrink-0 truncate text-sm font-medium">{label}</span>
+        ) : null}
         {path !== undefined ? (
           <ProjectPathText
             path={path}
