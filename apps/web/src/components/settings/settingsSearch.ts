@@ -1274,7 +1274,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Welcome page"),
     to: "/settings/about",
     primaryEnvironmentOnly: true,
-    searchTerms: [msg("onboarding setup first run getting started agents import projects")],
+    searchTerms: [
+      msg("onboarding setup tour guide first run getting started agents import projects"),
+    ],
   },
   {
     id: "privacy-policy",

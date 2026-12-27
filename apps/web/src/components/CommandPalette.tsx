@@ -85,6 +85,7 @@ import {
   PaletteIcon,
   RotateCcwIcon,
   SettingsIcon,
+  ListChecksIcon,
   MonitorIcon,
   PinIcon,
   PinOffIcon,
@@ -2242,6 +2243,33 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: direction === 1 ? "workspace.focusNext" : "workspace.focusPrevious",
       run: async () => {
         queueWorkspaceFocusFromPalette(direction);
+      },
+    });
+  }
+
+  if (primaryEnvironmentId !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:setup",
+      searchTerms: [
+        "setup",
+        "set up",
+        "welcome",
+        "tour",
+        "guide",
+        "onboarding",
+        "first run",
+        "getting started",
+        "import",
+        "agents",
+        "permissions",
+        "phone",
+      ],
+      title: gt`Open setup`,
+      description: gt`Look, agents, permissions, projects and phone, step by step`,
+      icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/welcome", hash: `agents:${primaryEnvironmentId}` });
       },
     });
   }
