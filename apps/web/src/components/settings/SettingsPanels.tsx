@@ -1,3 +1,4 @@
+import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -26,6 +27,7 @@ import {
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
+  ChatDetail,
   ToolCallVisibility,
   type IdleCompactionMode,
   type SidebarProjectGroupingMode,
@@ -609,6 +611,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.fileLinkOpenTarget !== DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget
       ? [gt`Open file links in`]
       : []),
+    ...(settings.chatDetail !== DEFAULT_UNIFIED_SETTINGS.chatDetail ? [gt`Chat detail`] : []),
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt`Tool calls in chat`]
       : []),
@@ -751,6 +754,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
+      chatDetail: DEFAULT_UNIFIED_SETTINGS.chatDetail,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       openThreadsAtLastUserMessage: DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
@@ -797,6 +801,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       fontSizePrompt: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
       fontSizeCode: DEFAULT_UNIFIED_SETTINGS.fontSizeCode,
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
+      codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
       browserDefaultZoomFactor: DEFAULT_UNIFIED_SETTINGS.browserDefaultZoomFactor,
@@ -1654,6 +1659,7 @@ export function ChatSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="activity" title={gt`Activity`}>
+        <ChatDetailRow />
         <ToolCallVisibilityRow />
       </SettingsSection>
 
@@ -1662,6 +1668,49 @@ export function ChatSettingsPanel() {
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+const isChatDetail = Schema.is(ChatDetail);
+
+function ChatDetailRow() {
+  const messages = useMessages();
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...setting("chat-detail")}
+      description={gt`How much of the agent's work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.`}
+      resetAction={
+        settings.chatDetail !== DEFAULT_UNIFIED_SETTINGS.chatDetail ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset chat detail to default`}
+            onClick={() => updateSettings({ chatDetail: DEFAULT_UNIFIED_SETTINGS.chatDetail })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={settings.chatDetail}
+          onValueChange={(value) => {
+            if (isChatDetail(value)) updateSettings({ chatDetail: value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Chat detail`}>
+            <SelectValue>{messages(CHAT_DETAIL_LABELS[settings.chatDetail])}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {ChatDetail.literals.map((value) => (
+              <SelectItem key={value} value={value}>
+                {messages(CHAT_DETAIL_LABELS[value])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 

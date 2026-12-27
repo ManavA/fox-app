@@ -599,8 +599,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
+  const chatDetail = useClientSettings((settings) => settings.chatDetail);
+  const [collapsedRunIds, setCollapsedRunIds] = useState<ReadonlySet<RunId>>(new Set());
   const onToggleTurnFold = (runId: RunId) => {
     preserveDisclosurePosition(`turn-fold:${runId}`);
+    if (chatDetail !== "brief") {
+      setCollapsedRunIds((existing) => {
+        const next = new Set(existing);
+        if (!next.delete(runId)) next.add(runId);
+        return next;
+      });
+      return;
+    }
     setRunFolds((folds) => toggleRunFold(folds, runId));
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
@@ -720,6 +730,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       )
     ).get(citedEntry.id);
     setCitationExpandedFor(citationRequest.key);
+    if (citedRunId && collapsedRunIds.has(citedRunId)) {
+      setCollapsedRunIds(new Set([...collapsedRunIds].filter((runId) => runId !== citedRunId)));
+    }
     if (citedRunId) {
       setRunFolds((folds) => expandRunFold(folds, citedRunId));
     }
@@ -775,6 +788,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     availableRevertTurnCounts,
     worktreeSetup,
     toolCallVisibility,
+    chatDetail,
+    collapsedRunIds:
+      activeFindRunId && collapsedRunIds.has(activeFindRunId)
+        ? new Set([...collapsedRunIds].filter((runId) => runId !== activeFindRunId))
+        : collapsedRunIds,
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
@@ -2200,6 +2218,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
               groupedEntries={row.groupedEntries}
               isExpandedToolGroup={row.isExpandedToolGroup}
               displayLabel={row.displayLabel}
+              detail={row.detail}
             />
           ) : null}
           {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}

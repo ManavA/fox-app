@@ -1,4 +1,5 @@
 import { openImport } from "../importDialogStore";
+import { cycleChatDetail } from "./chat/ChatDetailMenu";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -89,6 +90,7 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  ListTreeIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
@@ -1760,6 +1762,18 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         openThreadFind(activeThreadKey);
       },
+    });
+  }
+
+  if (activeThreadKey !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "change-chat-detail",
+      title: gt`Change chat detail`,
+      searchTerms: ["verbose", "thinking", "steps", "brief", "normal", "everything"],
+      icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.cycleDetail",
+      run: async () => cycleChatDetail(),
     });
   }
 

@@ -286,6 +286,11 @@ function openThreadsAtLastUserMessage(): Disposable {
   return { [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS) };
 }
 
+function briefChat(): Disposable {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "brief" });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS) };
+}
+
 function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: string }> } = {}) {
   environmentQuery.error = "Pull request not found";
   environmentQuery.data = { tasks: scheduledTasks };
@@ -477,6 +482,7 @@ describe("MessagesTimeline work rows", () => {
   );
 
   it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
+    using _brief = briefChat();
     const props = { ...baseProps(), isWorking: true };
     const runId = RunId.make("live-run");
     const container = document.createElement("div");
@@ -514,7 +520,34 @@ describe("MessagesTimeline work rows", () => {
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
   });
 
+  it("shows a finished turn's steps until the reader folds it", async () => {
+    const runId = RunId.make("open-run");
+    const settled = { startedAt: CREATED_AT, completedAt: CREATED_AT };
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        latestRun={{ runId, status: "completed" as const, ...settled }}
+        timelineEntries={[
+          message("Check the services", { runId }, "prompt"),
+          work("work-step", {
+            runId,
+            tone: "tool",
+            itemType: "command_execution",
+            toolLifecycleStatus: "completed",
+            command: "pnpm test --filter auth",
+          }),
+          message("Done", { role: "assistant", runId }, "final"),
+        ]}
+      />,
+    );
+    expect(screen.text()).toContain("Ran pnpm test --filter auth");
+    await click(screen.button(/^Worked for/));
+    expect(screen.text()).not.toContain("Ran pnpm test");
+    expect(screen.text()).toContain("Done");
+  });
+
   it("keeps a turn the reader expanded open when the next run starts", async () => {
+    using _brief = briefChat();
     const readRunId = RunId.make("read-run");
     const nextRunId = RunId.make("next-run");
     const settled = { startedAt: CREATED_AT, completedAt: CREATED_AT };
@@ -977,6 +1010,7 @@ describe("MessagesTimeline work rows", () => {
   );
 
   it("does not keep showing the full provider retry delay while the wait runs down", async () => {
+    using _brief = briefChat();
     setup();
     using _timers = fakeTimers();
     vi.setSystemTime(CREATED_AT);
@@ -2536,7 +2570,7 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     .toBeVisible();
 
   expect(detail(plain!).textContent).toBe("git commit -m 'café 👩‍💻'\n\tgit push");
-  expect(detail(plain!).querySelector("span")).toBeNull();
+  expect(detail(plain!).querySelector(".bg-warning-surface")).toBeNull();
 
   // Text past the limit is its beginning, a note of what is left out, and its end, which the
   // second box opens on. A run of named characters is one element in both.
@@ -2647,6 +2681,7 @@ it("shows Fox's push hooks approval as its own question and another server's as 
 });
 
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
+  using _brief = briefChat();
   setup();
   const fixture = makeStreamingTimelineFixture();
   const source = fixture.visibleTurnItems[4]!;
@@ -2814,6 +2849,7 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
 });
 
 it("renders lone in-progress tools on settled failed turns in WorkGroupSection", async () => {
+  using _brief = briefChat();
   setup();
   const threadId = ThreadId.make("failed-lone-running-thread");
   const at = (second: number) => DateTime.makeUnsafe(`2026-09-20T12:00:0${second}.000Z`);

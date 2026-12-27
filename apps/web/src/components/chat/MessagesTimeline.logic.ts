@@ -83,7 +83,7 @@ import {
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import type { ChatDetail, ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -569,6 +569,9 @@ type AgentDisclosure = {
   readonly expanded: boolean;
 };
 
+/** The levels that show each step, rather than folding steps into groups. */
+export type OpenChatDetail = Exclude<ChatDetail, "brief">;
+
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
@@ -614,6 +617,8 @@ type MessagesTimelineRowContent =
       groupedEntries: WorkLogEntry[];
       isExpandedToolGroup: boolean;
       displayLabel?: string;
+      /** Set on a step that has a row of its own instead of sitting in a folded group. */
+      detail?: OpenChatDetail;
     }
   | {
       kind: "work-live";
@@ -1974,6 +1979,9 @@ export function deriveMessagesTimelineRows(
     availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
+    chatDetail?: ChatDetail;
+    /** Turns the reader folded by hand while the chat detail shows turns open. */
+    collapsedRunIds?: ReadonlySet<RunId>;
     revealedMessageId?: MessageId | null;
   },
   resolve: MessageResolver = mSource,
@@ -1995,6 +2003,12 @@ export function deriveMessagesTimelineRows(
       timelineEntries: input.timelineEntries.filter((entry) => !isPendingSteer(entry)),
     };
   }
+  const detail =
+    input.chatDetail === undefined || input.chatDetail === "brief" ? undefined : input.chatDetail;
+  const turnIsExpanded = (runId: RunId) =>
+    detail === undefined
+      ? input.expandedRunIds?.has(runId) === true
+      : input.collapsedRunIds?.has(runId) !== true;
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
@@ -2081,7 +2095,7 @@ export function deriveMessagesTimelineRows(
   const collapsedEntryIds = new Set(turnGroups?.completedWakeIds);
   const collapsedFoldMemberIds = new Set<string>();
   for (const fold of foldsByAnchorEntryId.values()) {
-    if (!input.expandedRunIds?.has(fold.runId)) {
+    if (!turnIsExpanded(fold.runId)) {
       for (const entryId of fold.hiddenEntryIds) {
         collapsedEntryIds.add(entryId);
       }
@@ -2195,6 +2209,7 @@ export function deriveMessagesTimelineRows(
 
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (
+    detail === undefined &&
     input.isWorking &&
     workingAgents?.expanded !== false &&
     (unsettledRunId !== null || runlessWorkActive)
@@ -2420,7 +2435,7 @@ export function deriveMessagesTimelineRows(
 
     const turnFold = foldsByAnchorEntryId.get(timelineEntry.id);
     if (turnFold) {
-      const expanded = input.expandedRunIds?.has(turnFold.runId) ?? false;
+      const expanded = turnIsExpanded(turnFold.runId);
       const deferredWorkItemIds = [...turnFold.entryIds].flatMap((entryId) => {
         const entry = timelineEntryById.get(entryId);
         return entry?.kind === "work" &&
@@ -2582,7 +2597,7 @@ export function deriveMessagesTimelineRows(
       }
       const groupedEntries = [timelineEntry.entry];
       let cursor = index + 1;
-      if (!standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
+      if (detail === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
         while (cursor < timelineEntries.length && cursor !== activeTurnHeaderIndex) {
           const nextEntry = timelineEntries[cursor];
           if (
@@ -2628,7 +2643,17 @@ export function deriveMessagesTimelineRows(
         const latestActiveToolEntry = latestRunningWork(visibleGroupedEntries, (entry) =>
           workEntryIsInActiveRun(entry) ? entry : null,
         );
-        if (latestActiveToolEntry !== undefined) {
+        if (detail !== undefined) {
+          nextRows.push({
+            kind: "work",
+            id: timelineEntry.id,
+            createdAt: timelineEntry.createdAt,
+            groupedEntries: visibleGroupedEntries,
+            isExpandedToolGroup: false,
+            detail,
+          });
+          hasActivityRow ||= latestActiveToolEntry !== undefined;
+        } else if (latestActiveToolEntry !== undefined) {
           const groupId = workGroupId(timelineEntry.id);
           const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
           nextRows.push({
@@ -3154,6 +3179,7 @@ function replaceStreamingMessageRows(
     latestRun: previousRun,
     turnDiffSummaries: previousCheckpoints,
     expandedRunIds: previousExpandedRuns,
+    collapsedRunIds: previousCollapsedRuns,
     expandedAttemptIds: previousExpandedAttempts,
     expandedWorkGroupIds: previousExpandedGroups,
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
@@ -3165,6 +3191,7 @@ function replaceStreamingMessageRows(
     latestRun,
     turnDiffSummaries,
     expandedRunIds,
+    collapsedRunIds,
     expandedAttemptIds,
     expandedWorkGroupIds,
     pendingApprovalRequestIds,
@@ -3177,6 +3204,7 @@ function replaceStreamingMessageRows(
     !shallow(previousContext, context) ||
     !shallow(previousRun, latestRun) ||
     !shallow(previousExpandedRuns, expandedRunIds) ||
+    !shallow(previousCollapsedRuns, collapsedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
     !shallow(previousExpandedGroups, expandedWorkGroupIds) ||
     !shallow(previousPendingApprovalRequestIds, pendingApprovalRequestIds) ||
@@ -3254,7 +3282,7 @@ function replaceStreamingMessageRows(
     patchedGroups.set(group, patched);
     return patched;
   };
-  const patchedLiveThoughtIds = new Set<string>();
+  const patchedThoughtIds = new Set<string>();
   const rows = previous.rows.map((row): MessagesTimelineRow => {
     if (row.kind === "proposed-plan") {
       const proposedPlan = plans.get(row.id);
@@ -3264,7 +3292,7 @@ function replaceStreamingMessageRows(
       const groupedEntries = patchGroup(row.groupedEntries);
       if (groupedEntries === row.groupedEntries) return row;
       for (const entry of groupedEntries) {
-        if (thoughts.has(entry.id)) patchedLiveThoughtIds.add(entry.id);
+        if (thoughts.has(entry.id)) patchedThoughtIds.add(entry.id);
       }
       return {
         ...row,
@@ -3275,7 +3303,10 @@ function replaceStreamingMessageRows(
     }
     if (row.kind === "work") {
       const groupedEntries = patchGroup(row.groupedEntries);
-      return groupedEntries === row.groupedEntries ? row : { ...row, groupedEntries };
+      if (groupedEntries === row.groupedEntries) return row;
+      // A step's own row reads the thought as it is, so the patched text is all it needs.
+      if (row.detail) for (const entry of groupedEntries) patchedThoughtIds.add(entry.id);
+      return { ...row, groupedEntries };
     }
     if (row.kind !== "message" && row.kind !== "assistant-meta") return row;
     const entry = replacements.get(row.message);
@@ -3287,9 +3318,9 @@ function replaceStreamingMessageRows(
         }
       : row;
   });
-  // Only a live row holds thinking without deriving a label from its text. Settled
+  // Only live rows and single steps hold thinking without deriving a label from its text. Settled
   // groups, folded turns, and work toggles summarize it, so they need the full rebuild.
-  for (const id of thoughts.keys()) if (!patchedLiveThoughtIds.has(id)) return null;
+  for (const id of thoughts.keys()) if (!patchedThoughtIds.has(id)) return null;
   return rows;
 }
 
@@ -3479,6 +3510,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.isExpandedToolGroup === bw.isExpandedToolGroup &&
         a.displayLabel === bw.displayLabel &&
+        a.detail === bw.detail &&
         sameWorkEntries(a.groupedEntries, bw.groupedEntries)
       );
     }

@@ -2,9 +2,21 @@
 
 The activity log shows what an agent is doing during a turn—shell commands, file edits, searches, and tool calls—as expandable summaries in the conversation.
 
+## Choose how much to show
+
+Pick a level from the menu beside the thread title, in **Settings → Chat → Chat detail**, or with **Change chat detail** in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. The choice applies to every chat on this device or browser.
+
+| Level                | What a chat shows                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Brief**            | Folds steps into short summaries, and a finished turn into one line.                                                                                                    |
+| **Normal** (default) | Shows thinking as it arrives and each step on its own line, with its result and time. Edits show their changes; commands show the first and last lines of their output. |
+| **Everything**       | Opens every step, with full thinking, tool inputs and output.                                                                                                           |
+
+Select **Worked for…** above a turn to fold or open that turn alone. Some agents send no thinking text for some models; Fox then shows only their steps.
+
 ## Inspect tool calls
 
-- Expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
+- In **Brief**, expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
 - Expand an individual tool call to view its output. Running commands stream live, showing the most recent output for long logs.
 - Select **Open diff** on a file change to review the edit.
 

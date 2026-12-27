@@ -12,6 +12,12 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
+## Code colors
+
+On web and desktop, **Settings → Appearance → Code colors** sets the colors of code in chat, files and changes: **Fox** (default), **GitHub**, **One**, **Catppuccin** or **Pierre**. Each follows light and dark mode. An imported VS Code theme uses its own code colors while this is set to **Fox**.
+
+If text looks thin on a Mac, turn off **Settings → Appearance → Font smoothing** and compare.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

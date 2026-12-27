@@ -96,6 +96,9 @@ import {
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
+import type { OpenChatDetail } from "./MessagesTimeline.logic";
+import { stepLabel, stepTarget } from "./TimelineStepRow.logic";
+import { StepLabel, StepPreview, StepResult, StepThought } from "./TimelineStepRow";
 
 const NO_TARGET = Atom.make(null);
 
@@ -267,9 +270,11 @@ const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation(
 function ReasoningTraceEntry({
   entry,
   isStreaming,
+  quiet = false,
 }: {
   readonly entry: TimelineWorkEntry;
   readonly isStreaming: boolean;
+  readonly quiet?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
   const projected = entry.projectedItem;
@@ -298,7 +303,7 @@ function ReasoningTraceEntry({
     <>
       {text ? (
         <ChatMarkdown
-          className="text-foreground"
+          className={quiet ? "chat-markdown-quiet" : "text-foreground"}
           text={text}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
@@ -331,7 +336,27 @@ export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<Time
   );
 }
 
+/** Thinking as it streams, in a quieter voice than the reply. */
+function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: OpenChatDetail }) {
+  const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
+  const gt = useGT();
+  const isStreaming =
+    isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
+  return (
+    <section
+      aria-label={isStreaming ? gt`Thinking` : gt`Thought`}
+      className="ms-3 min-w-0 border-s-2 border-border/70 py-0.5 ps-4"
+      data-work-entry-id={entry.id}
+    >
+      <StepThought detail={isStreaming ? "everything" : detail}>
+        <ReasoningTraceEntry entry={entry} isStreaming={isStreaming} quiet />
+      </StepThought>
+    </section>
+  );
+}
+
 type WorkEntryRowProps = {
+  detail?: OpenChatDetail | undefined;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
@@ -352,6 +377,9 @@ function rowRelatedThreads(
 }
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
+  if (props.detail && props.workEntry.itemType === "reasoning") {
+    return <ThoughtStep entry={props.workEntry} detail={props.detail} />;
+  }
   const item = props.workEntry.projectedItem?.item;
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
@@ -407,11 +435,12 @@ export function ViewedImagesTimelineRow({
 }
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
-  const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
+  const { workEntry, workspaceRoot, groupAnchorKey, detail } = props;
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
+  const displayLabel = detail ? stepLabel(workEntry, workspaceRoot, m) : props.displayLabel;
   const { threadRef, onImageExpand, timestampFormat } = ctx;
   const { retryableWorkspacePreparationRunIds, onRetryWorkspacePreparation } = ctx;
   const threadTarget = useThreadReadTarget(
@@ -434,7 +463,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const groupView = use(WorkGroupViewCtx);
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
-  const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
+  // Everything opens each step, so what the reader closed is what has to be remembered.
+  const startsOpen = detail === "everything";
+  const toggledKey = startsOpen ? `closed:${workEntry.id}` : workEntry.id;
+  const [expanded, setExpanded] = useState(() => expandedEntries.has(toggledKey) !== startsOpen);
   const syncLayout = useSyncLayout();
   const labelRef = useRef<HTMLSpanElement>(null);
   const [labelCutOff, setLabelCutOff] = useState(false);
@@ -442,8 +474,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const next = !expanded;
     if (groupView) groupView.onToggleEntry();
     else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
-    if (next) expandedEntries.add(workEntry.id);
-    else expandedEntries.delete(workEntry.id);
+    if (next !== startsOpen) expandedEntries.add(toggledKey);
+    else expandedEntries.delete(toggledKey);
     if (!next && workEntry.projectedItem?.item.type === "file_change") setLabelCutOff(false);
     setExpanded(next);
     syncLayout();
@@ -815,6 +847,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 </>
               ) : threadLabel ? (
                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
+              ) : detail && threadNames.parts.length === 1 ? (
+                <StepLabel label={previewText} target={stepTarget(workEntry, workspaceRoot)} />
               ) : (
                 threadNames.parts.map((part) =>
                   typeof part === "string" ? part : threadLink(part),
@@ -859,6 +893,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
       trailing={
         <>
+          {detail ? <StepResult entry={workEntry} /> : null}
           {/* Notices skip the timestamp so hovering never moves Sign in. */}
           {item?.type !== "system_notice" ? (
             <TimelineRowTimestamp
@@ -918,6 +953,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
+      {detail && (!expanded || item?.type === "file_change") ? (
+        <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
+      ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">
           <ChatMarkdownAssetImage
@@ -962,6 +1000,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
               rowLabel={previewText}
+              rowShowsChangeCounts={detail !== undefined}
             />
           ) : showsPlainToolOutput && workEntry.projectedItem ? (
             <FetchedToolOutput

@@ -1,3 +1,4 @@
+import { CodeTheme } from "@t3tools/contracts/settings";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -257,6 +258,55 @@ function FontSmoothingRow() {
   );
 }
 
+const CODE_THEME_NAMES: Record<CodeTheme, string> = {
+  fox: "Fox",
+  github: "GitHub",
+  one: "One",
+  catppuccin: "Catppuccin",
+  pierre: "Pierre",
+};
+const isCodeTheme = Schema.is(CodeTheme);
+
+function CodeThemeRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...searchableSetting("code-theme")}
+      description={gt`Colors for code in chat, files and changes. Each has a light and a dark version.`}
+      resetAction={
+        settings.codeTheme !== DEFAULT_UNIFIED_SETTINGS.codeTheme ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset code colors to default`}
+            onClick={() => updateSettings({ codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={settings.codeTheme}
+          onValueChange={(value) => {
+            if (isCodeTheme(value)) updateSettings({ codeTheme: value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Code colors`}>
+            <SelectValue>{CODE_THEME_NAMES[settings.codeTheme]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {CodeTheme.literals.map((value) => (
+              <SelectItem key={value} value={value}>
+                {CODE_THEME_NAMES[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 function WordWrapRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
@@ -373,6 +423,7 @@ export function TypographySection() {
   return (
     <SettingsSection id="typography" title={gt`Typography`}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+      <CodeThemeRow />
       <WordWrapRow />
       <AdvancedSettings
         targetIds={[searchableSetting("separate-fonts").id, searchableSetting("font-smoothing").id]}
