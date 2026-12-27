@@ -507,6 +507,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography advanced prompt code terminal font family size individually")],
   },
   {
+    id: "code-theme",
+    title: msg("Code colors"),
+    to: "/settings/appearance",
+    searchTerms: [msg("syntax highlighting theme code blocks diffs github one catppuccin pierre")],
+  },
+  {
     id: "font-smoothing",
     title: msg("Font smoothing"),
     to: "/settings/appearance",
@@ -627,6 +633,12 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("Opening threads"),
       msg("scroll position anchor jump bottom end last message reply start reading"),
     ],
+  },
+  {
+    id: "chat-detail",
+    title: msg("Chat detail"),
+    to: "/settings/chat",
+    searchTerms: [msg("verbose verbosity thinking reasoning steps output brief normal everything")],
   },
   {
     id: "tool-call-visibility",

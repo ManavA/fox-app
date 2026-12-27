@@ -55,6 +55,7 @@ import { APP_BASE_NAME } from "../../branding";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
+import { ChatDetailMenu } from "./ChatDetailMenu";
 import { useRightPanelStore } from "../../rightPanelStore";
 
 interface ChatHeaderProps {
@@ -507,6 +508,7 @@ export const ChatHeader = memo(function ChatHeader({
           <span aria-hidden>{APP_BASE_NAME}</span>
         </SharedTooltipTrigger>
       ) : null}
+      {isServerThread ? <ChatDetailMenu /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

@@ -1037,6 +1037,10 @@ function toolInput(part: ToolPart): Record<string, unknown> {
 function toolOutput(part: ToolPart): string | undefined {
   if (part.state.status === "completed") return part.state.output;
   if (part.state.status === "error") return part.state.error;
+  // OpenCode puts a running command's output so far in its metadata.
+  if (part.state.status === "running" && part.tool === "bash") {
+    return recordString(part.state.metadata, "output");
+  }
   return undefined;
 }
 

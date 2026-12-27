@@ -34,6 +34,7 @@ import {
   shouldFollowWorkGroupAppend,
   workEntryIsVisibleInGroup,
   type MessagesTimelineRow,
+  type OpenChatDetail,
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
@@ -76,11 +77,13 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   groupedEntries,
   isExpandedToolGroup,
   displayLabel,
+  detail,
 }: {
   anchorKey: string;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
+  detail?: OpenChatDetail | undefined;
 }) {
   const { workspaceRoot, routeThreadKey } = use(TimelineRowCtx);
   const gt = useGT();
@@ -108,7 +111,8 @@ export const WorkGroupSection = memo(function WorkGroupSection({
     <section aria-label={gt`Activity`}>
       {nonEmptyEntries.map((workEntry) => (
         <SimpleWorkEntryRow
-          key={workEntry.id}
+          key={detail ? `${detail}:${workEntry.id}` : workEntry.id}
+          detail={detail}
           workEntry={workEntry}
           workspaceRoot={workspaceRoot}
           displayLabel={displayLabel}

@@ -3,10 +3,13 @@ import {
   approvalTextParts,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, plural, part as gtPart } from "gt-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import { HighlightedTokens } from "./HighlightedTokens";
 
 /**
  * What an approval asks to run, as it will run: characters a screen would not draw are shown by
@@ -17,10 +20,13 @@ export function ApprovalText({
   text,
   label,
   className,
+  command = false,
 }: {
   text: string;
   label?: string;
   className?: string;
+  /** A shell command takes the code colors, unless it has characters to warn about. */
+  command?: boolean;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -32,6 +38,7 @@ export function ApprovalText({
     <>
       <ApprovalTextBox
         parts={parts}
+        command={command}
         label={label}
         className={className}
         detail={cut ? "cut" : "complete"}
@@ -50,6 +57,7 @@ export function ApprovalText({
           </span>
           <ApprovalTextBox
             parts={tail}
+            command={command}
             className={className}
             detail="end"
             fromEnd
@@ -70,10 +78,22 @@ export function ApprovalText({
   );
 }
 
+function ColoredCommand({ code }: { code: string }) {
+  const theme = useRenderedAppearance();
+  return (
+    <RenderErrorBoundary resetKeys={[code, theme]} fallback={code}>
+      <Suspense fallback={code}>
+        <HighlightedTokens code={code} language="shellscript" theme={theme} />
+      </Suspense>
+    </RenderErrorBoundary>
+  );
+}
+
 function ApprovalTextBox({
   parts,
   label,
   className,
+  command,
   detail,
   fromEnd = false,
   onClipped,
@@ -81,6 +101,7 @@ function ApprovalTextBox({
   parts: ReadonlyArray<ApprovalTextPart>;
   label?: string | undefined;
   className?: string | undefined;
+  command: boolean;
   detail: "complete" | "cut" | "end";
   /** Opens scrolled to its last line: the end of the text is what this box is for. */
   fromEnd?: boolean;
@@ -110,6 +131,8 @@ function ApprovalTextBox({
           <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
             {part.text}
           </span>
+        ) : command && parts.length === 1 ? (
+          <ColoredCommand key="command" code={part.text} />
         ) : (
           part.text
         ),

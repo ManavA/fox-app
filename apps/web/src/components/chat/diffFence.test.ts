@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { diffFenceFile, diffFenceLines } from "./diffFence";
+
+const marked = (code: string) =>
+  diffFenceLines(code)?.map(({ kind, text, marks }) => [
+    kind,
+    ...marks.map(([start, end]) => text.slice(start, end)),
+  ]);
+
+describe("diffFenceLines", () => {
+  it("marks the words that changed between paired lines", () => {
+    expect(
+      marked("@@ -1,2 +1,3 @@\n keep\n-return fetchSession(id);\n+return refresh(id);\n+more\n"),
+    ).toEqual([
+      ["meta"],
+      ["context"],
+      ["removed", "fetchSession"],
+      ["added", "refresh"],
+      ["added"],
+    ]);
+  });
+
+  it("marks nothing when a line was rewritten", () => {
+    expect(marked("-const a = 1;\n+throw new Error('gone')\n")).toEqual([["removed"], ["added"]]);
+  });
+
+  it("refuses text that changes no lines", () => {
+    expect(diffFenceLines("just words\nand more")).toBeNull();
+  });
+});
+
+it("names the changed file", () => {
+  expect(diffFenceFile("--- a/x.ts\n+++ b/src/x.ts\n@@ -1 +1 @@\n-a\n+b")).toBe("src/x.ts");
+  expect(diffFenceFile("-a\n+b")).toBeNull();
+});

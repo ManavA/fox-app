@@ -1475,6 +1475,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
             status: "running",
             input: { command: "pwd" },
             title: "Working dir",
+            metadata: { output: "/re" },
             time: { start: 1 },
           },
           {
@@ -1555,6 +1556,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           cmds.map((i) => i.input),
           ["pwd", "pwd", "pwd", "pwd", "sleep 60", "sleep 90", "vp test"],
         );
+        assert.equal(cmds[1]?.output, "/re");
         assert.equal(cmds[2]?.output, "/repo\n");
         assert.equal(cmds[3]?.output, "Command failed");
         assert.equal(cmds[6]?.exitCode, 1);

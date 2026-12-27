@@ -40,6 +40,79 @@ import {
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
 
+describe("chat detail", () => {
+  const rowsAt = (
+    chatDetail: "brief" | "normal" | "everything",
+    options: { running: boolean; collapsed?: RunId },
+  ) => {
+    const source = makeStreamingWorkTimelineFixture("reasoning");
+    return deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: withStreamedText(
+          source.visibleTurnItems,
+          source.streamingItemId,
+          "Let me check",
+          source.time(20),
+        ),
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: source.runId,
+        status: options.running ? "running" : "completed",
+        startedAt: source.time(5),
+        completedAt: options.running ? null : source.time(40),
+      },
+      runningRunId: options.running ? source.runId : null,
+      isWorking: options.running,
+      activeTurnStartedAt: source.time(5),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      chatDetail,
+      ...(options.collapsed ? { collapsedRunIds: new Set([options.collapsed]) } : {}),
+    });
+  };
+  const steps = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+    rows.flatMap((row) =>
+      row.kind === "work" && row.detail
+        ? [{ detail: row.detail, ids: row.groupedEntries.map((entry) => entry.id) }]
+        : [],
+    );
+
+  it.each(["normal", "everything"] as const)(
+    "gives every running step its own row in %s and folds none",
+    (chatDetail) => {
+      const rows = rowsAt(chatDetail, { running: true });
+      expect(rows.filter((row) => row.kind === "work-live" || row.kind === "work-toggle")).toEqual(
+        [],
+      );
+      expect(steps(rows).length).toBeGreaterThan(1);
+      expect(steps(rows).every((row) => row.detail === chatDetail && row.ids.length === 1)).toBe(
+        true,
+      );
+      expect(steps(rows).at(-1)?.ids).toEqual(["live-streaming"]);
+      // The streaming thought is the live row, so nothing else says "Thinking".
+      expect(rows.some((row) => row.kind === "thinking")).toBe(false);
+    },
+  );
+
+  it("keeps a finished turn's steps open until the reader folds that turn", () => {
+    const open = rowsAt("normal", { running: false });
+    const folds = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+      rows.flatMap((row) => (row.kind === "turn-fold" ? [row] : []));
+    const last = folds(open).at(-1)!;
+    expect(folds(open).every((fold) => fold.expanded)).toBe(true);
+    expect(steps(open).length).toBeGreaterThan(0);
+    const folded = rowsAt("normal", { running: false, collapsed: last.runId });
+    expect(folds(folded).at(-1)).toMatchObject({ runId: last.runId, expanded: false });
+    expect(steps(folded).length).toBeLessThan(steps(open).length);
+  });
+
+  it("keeps today's folding in brief", () => {
+    expect(steps(rowsAt("brief", { running: true }))).toEqual([]);
+    expect(rowsAt("brief", { running: true }).some((row) => row.kind === "work-live")).toBe(true);
+  });
+});
+
 describe("deriveMessagesTimelineRows", () => {
   it.each(["waiting"] as const)(
     "groups approval and user-input requests with commands without expanding them when %s",
@@ -2662,6 +2735,7 @@ describe("streaming v2 row projection", () => {
     "expanded live group followed by a hidden tool",
     "thinking superseded by a running tool",
     "settled turn",
+    "row of its own",
   ] as const)("matches a full derivation when streaming thinking sits in a %s", (scenario) => {
     const source = makeStreamingWorkTimelineFixture("reasoning");
     const running = scenario !== "settled turn";
@@ -2685,6 +2759,7 @@ describe("streaming v2 row projection", () => {
       ...(expandedWorkGroupIds ? { expandedWorkGroupIds } : {}),
       ...(running ? {} : { expandedRunIds: new Set([source.runId]) }),
       ...(hiddenTool ? { toolCallVisibility: "hideAll" as const } : {}),
+      ...(scenario === "row of its own" ? { chatDetail: "normal" as const } : {}),
     });
     const tool = source.visibleTurnItems.find((row) => row.item.id === "live-work")!;
     const laterTool = (status: "running" | "completed") => ({

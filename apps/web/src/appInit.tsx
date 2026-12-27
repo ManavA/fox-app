@@ -54,6 +54,7 @@ import {
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+import { setCodeTheme } from "./themePalette";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
@@ -117,6 +118,7 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-backdrop-filter");
       }
     }
+    setCodeTheme(settings.codeTheme);
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||

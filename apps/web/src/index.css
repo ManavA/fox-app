@@ -1382,6 +1382,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-stage-fade: var(--sidebar);
   --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
   --code-foreground: var(--foreground);
+  /* A name in a sentence has its own colour, apart from links and bold text. */
+  --inline-code: #a8350c;
   --terminal-background: var(--background);
   --terminal-foreground: var(--foreground);
   --terminal-cursor: rgb(38 56 78);
@@ -1415,6 +1417,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
     --info-foreground: var(--color-blue-400);
+    --inline-code: #ffb59b;
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     @supports (color: oklch(from white min(l, 0.62) c h)) {
@@ -1732,6 +1735,11 @@ html[data-theme-id] :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblo
   background-color: var(--code-background);
   border-color: var(--contrast-border);
   color: var(--code-foreground);
+}
+
+/* A theme's own colours decide what reads on its surfaces. */
+html[data-theme-id] {
+  --inline-code: var(--contrast-foreground);
 }
 
 html[data-theme-id] .chat-markdown pre {
@@ -2162,6 +2170,52 @@ code {
   margin: 0.65rem 0;
 }
 
+/* Replies carry long reading, so they sit a step above interface text with more air. */
+.chat-markdown-reply {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+
+  & :is(p, ul, ol, blockquote) {
+    margin-block: 0.75rem;
+  }
+
+  & li > :is(ul, ol) {
+    margin-block: 0.3rem;
+  }
+
+  & > :first-child {
+    margin-top: 0;
+  }
+
+  & > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+.chat-markdown .chat-markdown-shiki :is(.shiki, .diffs) {
+  line-height: 1.55;
+}
+
+/* Thinking: smaller and softer than the reply, still at least 4.5:1. */
+.chat-markdown-quiet {
+  color: var(--contrast-muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+
+  & :is(h1, h2, h3, h4, h5, h6, strong, code) {
+    color: inherit;
+  }
+
+  & :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0.6rem 0 0.25rem;
+    font-size: inherit;
+  }
+
+  & :is(p, ul, ol, blockquote) {
+    margin-block: 0.4rem;
+  }
+}
+
 :is(.chat-markdown, .composer-tiptap) h1,
 :is(.chat-markdown, .composer-tiptap) h2,
 :is(.chat-markdown, .composer-tiptap) h3,
@@ -2175,21 +2229,21 @@ code {
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
-  font-size: 1.25rem;
+  font-size: 1.375rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h2 {
-  font-size: 1.125rem;
+  font-size: 1.1875rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h3 {
-  font-size: 1rem;
+  font-size: 1.0625rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h4,
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h6 {
@@ -2451,10 +2505,12 @@ code {
   border-radius: 0.25rem;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
   padding: 0.1em 0.35em;
-  color: var(--contrast-foreground);
-  font-size: 0.85em;
+  color: var(--inline-code);
+  font-size: 0.89em;
+  /* The code font sits lower than text, so its own line height would push lines apart. */
+  line-height: 1;
 }
 
 .chat-markdown.user-message-markdown :not(pre) > code {

@@ -62,6 +62,7 @@ interface V2ItemInspectorProps {
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
   readonly rowLabel?: string | undefined;
+  rowShowsChangeCounts?: boolean | undefined;
 }
 
 function jsonWithWrapPoints(text: string): ReactNode {
@@ -388,7 +389,9 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
   const filePaths =
     item.type === "file_change" ? fileChangeInspectorPaths(item, props.workspaceRoot) : null;
   const showFileChangeCounts =
-    item.type === "file_change" && (item.additions !== undefined || item.deletions !== undefined);
+    item.type === "file_change" &&
+    !props.rowShowsChangeCounts &&
+    (item.additions !== undefined || item.deletions !== undefined);
   const rowNamesFile =
     filePaths?.filePath != null && labelNamesFile(props.rowLabel ?? "", filePaths.filePath);
   const fileSearchFailure = item.type === "file_search" ? fileSearchFailureText(item) : null;
@@ -462,7 +465,10 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           ) : null}
           {/* Skipped only when the row's label names the file and the panel shows something else. */}
           {filePaths.filePath &&
-          !(rowNamesFile && (showFileChangeCounts || props.onOpenToolDiff)) ? (
+          !(
+            rowNamesFile &&
+            (showFileChangeCounts || props.rowShowsChangeCounts || props.onOpenToolDiff)
+          ) ? (
             <div className={cn("wrap-anywhere text-foreground", monoClassName)}>
               {filePaths.filePath}
             </div>

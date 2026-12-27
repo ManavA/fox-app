@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { markdownTree } from "../../markdown/wordsHast";
-import { extractFenceTitle, isClosedCodeFence } from "./MarkdownCodeBlock.logic";
+import {
+  extractFenceTitle,
+  guessFenceLanguage,
+  isClosedCodeFence,
+} from "./MarkdownCodeBlock.logic";
 
 describe("isClosedCodeFence", () => {
   it.each(["\n"])("tells closed from unclosed fences with %j line endings", (eol) => {
@@ -77,4 +81,24 @@ describe("extractFenceTitle", () => {
   ])("labels %j as %j", (meta, title) => {
     expect(extractFenceTitle(meta)).toBe(title);
   });
+});
+
+describe("guessFenceLanguage", () => {
+  it.each([
+    ["typescript", "const total = items.reduce((sum, item) => sum + item.price, 0);"],
+    ["typescript", 'import { a } from "./a";\n\nrun(a);'],
+    ["python", "def main(argv):\n    return 0"],
+    ["swift", "import SwiftUI\n\nstruct A: View {\n}"],
+    ["rust", "pub fn main() {\n}"],
+    ["go", "package main"],
+    ["json", '{ "a": [1, null] }'],
+    ["bash", "$ pnpm test && git diff"],
+    ["diff", "@@ -1,2 +1,2 @@\n-a\n+b"],
+    ["sql", "SELECT id\nFROM users"],
+    ["html", "<div>hello</div>"],
+    [null, "src/\n  auth/\n    session.ts"],
+    [null, "Let me know when the class starts, then type the function name."],
+    [null, "make sure the server is running"],
+    [null, "[see the notes]"],
+  ])("reads %s", (language, code) => expect(guessFenceLanguage(code)).toBe(language));
 });
