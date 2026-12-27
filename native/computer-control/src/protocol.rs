@@ -3,6 +3,7 @@ use crate::model::{Permission, Result, fail};
 use crate::parent;
 use crate::refuse::Own;
 use crate::session::{ActInput, ListInput, LookInput, Session};
+use crate::timing;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -174,9 +175,10 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
         }
         method => Err(fail("invalid", format!("Unknown method \"{method}\"."))),
     };
+    let spent = timing::take();
     emit(&match result {
-        Ok(value) => json!({ "id": request.id, "ok": value }),
-        Err(error) => json!({ "id": request.id, "error": error }),
+        Ok(value) => json!({ "id": request.id, "ok": value, "timing": spent }),
+        Err(error) => json!({ "id": request.id, "error": error, "timing": spent }),
     });
 }
 

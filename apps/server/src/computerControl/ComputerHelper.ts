@@ -26,6 +26,8 @@ const HelperLine = Schema.fromJsonString(
     event: Schema.optionalKey(Schema.String),
     protocol: Schema.optionalKey(Schema.Int),
     id: Schema.optionalKey(Schema.Int),
+    /** Where the call spent its time. For the trace, not for the agent. */
+    timing: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
     ok: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
     error: Schema.optionalKey(
       Schema.Struct({
@@ -64,10 +66,15 @@ export class ComputerHelper extends Context.Service<
   }
 >()("t3/computerControl/ComputerHelper") {}
 
+interface Waiting {
+  readonly answer: Deferred.Deferred<HelperResult, ComputerControlError>;
+  timing?: Readonly<Record<string, unknown>>;
+}
+
 interface Running {
   readonly scope: Scope.Closeable;
   readonly send: (message: unknown) => void;
-  readonly pending: Map<number, Deferred.Deferred<HelperResult, ComputerControlError>>;
+  readonly pending: Map<number, Waiting>;
 }
 
 /** Runs one helper process, started by the first call and restarted after a crash. */
@@ -120,7 +127,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
         "The computer control helper stopped. Try again; it starts by itself.",
       );
       yield* Deferred.fail(ready, failure);
-      for (const waiting of pending.values()) yield* Deferred.fail(waiting, failure);
+      for (const { answer } of pending.values()) yield* Deferred.fail(answer, failure);
       pending.clear();
       yield* Scope.close(scope, Exit.void);
     });
@@ -131,7 +138,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
         Effect.gen(function* () {
           const message = yield* decodeLine(line).pipe(Effect.option);
           if (Option.isNone(message)) return;
-          const { event, protocol, id, ok, error } = message.value;
+          const { event, protocol, id, ok, error, timing } = message.value;
           if (event === "ready") {
             yield* protocol === PROTOCOL
               ? Deferred.succeed(ready, undefined)
@@ -144,9 +151,10 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
           const waiting = id === undefined ? undefined : pending.get(id);
           if (id === undefined || waiting === undefined) return;
           pending.delete(id);
+          if (timing !== undefined) waiting.timing = timing;
           yield* error === undefined
-            ? Deferred.succeed(waiting, ok ?? {})
-            : Deferred.fail(waiting, new ComputerControlError(error));
+            ? Deferred.succeed(waiting.answer, ok ?? {})
+            : Deferred.fail(waiting.answer, new ComputerControlError(error));
         }),
       ),
       Effect.ignore,
@@ -191,7 +199,8 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
         });
       }
       const id = ++nextId;
-      current.pending.set(id, answer);
+      const waiting: Waiting = { answer };
+      current.pending.set(id, waiting);
       current.send({ id, method, params: params ?? {} });
       return yield* Deferred.await(answer).pipe(
         Effect.onInterrupt(() =>
@@ -200,6 +209,16 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
               current.send({ id: 0, method: "cancel", params: { id } });
             }
           }),
+        ),
+        Effect.ensuring(
+          Effect.suspend(() =>
+            Effect.annotateCurrentSpan({
+              "computer.method": method,
+              ...(waiting.timing === undefined
+                ? {}
+                : { "computer.timing": encodeRequest(waiting.timing) }),
+            }),
+          ),
         ),
       );
     }),

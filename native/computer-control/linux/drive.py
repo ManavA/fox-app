@@ -95,7 +95,7 @@ check("types without the keyboard", "Ada L." in typed.get("ok", {}).get("changes
 blocked = fox.call("act", app="FoxTest", steps=[{"do": "key", "keys": "enter"}])
 check("keys need the user's permission", "input" in json.dumps(blocked))
 
-without = fox.call("look", app="FoxTest", screenshot=True)
+without = fox.call("look", app="FoxTest", picture="layout", max_edge=1280)
 check("pictures need the capture helper", "screen_recording" in json.dumps(without))
 # Installs the capture helper in this session's own home, as Fox's Settings does.
 data = os.path.join(os.environ["HOME"], ".local/share")
@@ -121,7 +121,7 @@ def picture(name, **params):
     return shot if data.startswith(b"\x89PNG") else {}
 
 
-shot = picture("window", app="FoxTest", screenshot=True)
+shot = picture("window", app="FoxTest", picture="layout", max_edge=1280)
 check("takes a picture of a window", shot.get("width", 0) > 100)
 half = {"x": 0, "y": 0, "width": shot.get("width", 2) / 2, "height": shot.get("height", 2) / 2}
 check("zooms", bool(picture("zoom", app="FoxTest", region=half)))

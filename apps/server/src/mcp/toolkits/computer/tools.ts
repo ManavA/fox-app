@@ -61,7 +61,7 @@ export const ComputerActTool = computerTool(
   Tool.make("computer_act", {
     ...shared,
     description:
-      "Run steps on the user's computer and return what changed, so no look is needed after it. Send every step you are sure of in one call, and end with a `wait` step for the text you expect, so that this call also checks the result. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
+      "Run steps on the user's computer and return what changed as text. No look or picture is needed after it. Send every step you are sure of in one call and end with a `wait` step for the text you expect. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
     parameters: ComputerActInput,
   })
     .annotate(Tool.Title, "Control the computer")

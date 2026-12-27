@@ -40,6 +40,7 @@ Agents then act without asking for each app or step. Other threads do not get th
 - An agent with Full access runs programs as you. These rules guide what goes through Fox's tools; they do not stop a program that an agent writes itself.
 - Fox opened in a normal browser is not recognized as Fox.
 - Some apps do not describe their controls to the system, such as games, drawing apps and remote desktops. Agents use those through pictures and the pointer, which is slower. On macOS, Fox also reads the text in the picture.
+- For every other app, agents work from the text and controls of the window. Fox sends a picture only when the agent says what it wants to check in it, such as a colour, and then only the part that changed.
 - A remote desktop window shows another computer. Fox's rules about passwords and permission questions cannot see inside it.
 
 ## Linux

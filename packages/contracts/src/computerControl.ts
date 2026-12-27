@@ -103,7 +103,7 @@ const WindowTarget = {
 };
 
 const MaxEdge = Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 2_560 })).annotate({
-  description: "Longest side of the screenshot in pixels. Default 1280.",
+  description: "Longest side of the picture.",
 });
 
 export const ComputerAppsInput = Schema.Struct({
@@ -119,7 +119,7 @@ export const ComputerLookInput = Schema.Struct({
   ...WindowTarget,
   find: Schema.optional(
     Schema.String.annotate({
-      description: "Return only elements with this text, also those scrolled out of view.",
+      description: "Return only elements with this text, also out of view.",
     }),
   ),
   inside: Schema.optional(
@@ -127,10 +127,10 @@ export const ComputerLookInput = Schema.Struct({
       description: "Element id. Return everything in it, with long text.",
     }),
   ),
-  screenshot: Schema.optional(
-    Schema.Boolean.annotate({
+  picture: Schema.optional(
+    Schema.String.annotate({
       description:
-        "Leave it out: a window without readable elements brings its picture by itself. true: always. false: never, for a model that cannot see.",
+        "Only for what text cannot say: the image, colour or layout to check. A window without readable elements brings its own. `none`: never.",
     }),
   ),
   region: Schema.optional(
@@ -140,7 +140,7 @@ export const ComputerLookInput = Schema.Struct({
       width: Schema.Finite,
       height: Schema.Finite,
     }).annotate({
-      description: "Zoom: a part of the last screenshot, in its pixels, at full detail.",
+      description: "Zoom: a part of the last picture, in its pixels.",
     }),
   ),
   max_edge: Schema.optional(MaxEdge),
@@ -154,7 +154,7 @@ const place = {
         "Element id such as `e4` or `t2`, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
     }),
   ),
-  x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last screenshot." })),
+  x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last picture." })),
   y: Schema.optional(Schema.Finite),
 };
 
@@ -206,9 +206,7 @@ export const ComputerStep = Schema.Struct({
       description: "click, key, scroll: up to this often, until nothing changes. Returns all rows.",
     }),
   ),
-  until: Schema.optional(
-    Schema.String.annotate({ description: "Repeat until this text is visible." }),
-  ),
+  until: Schema.optional(Schema.String.annotate({ description: "Repeat until this text shows." })),
   foreground: Schema.optional(
     Schema.Boolean.annotate({
       description:
@@ -220,11 +218,8 @@ export const ComputerStep = Schema.Struct({
 export const ComputerActInput = Schema.Struct({
   ...WindowTarget,
   steps: Schema.Array(ComputerStep).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
-  screenshot: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "Leave it out: a window without readable elements brings its picture if that changed. true: always. false: never.",
-    }),
+  picture: Schema.optional(
+    Schema.String.annotate({ description: "As in computer_look, but only what changed." }),
   ),
   max_edge: Schema.optional(MaxEdge),
 });

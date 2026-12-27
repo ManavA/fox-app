@@ -4,6 +4,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as PubSub from "effect/PubSub";
+import * as Tracer from "effect/Tracer";
 
 import * as ComputerHelper from "./ComputerHelper.ts";
 
@@ -14,6 +15,7 @@ say({ event: "ready", protocol: 1, platform: "linux" });
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === "echo") say({ id, ok: params });
+  if (method === "timed") say({ id, ok: {}, timing: { tree: { times: 1, ms: 12 } } });
   if (method === "fail") say({ id, error: { code: "permission_missing", message: "No.", missing: ["accessibility"] } });
   if (method === "cancel") globalThis.cancelled = params?.id ?? "all";
   if (method === "cancelled") say({ id, ok: { cancelled: globalThis.cancelled } });
@@ -45,6 +47,24 @@ it.live("matches answers to calls and survives a crash", () =>
     expect(yield* helper.call("echo", { n: 3 })).toEqual({ n: 3 });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live("records where a call spent its time in the trace, not in the answer", () => {
+  const spans: Array<Tracer.NativeSpan> = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  return Effect.gen(function* () {
+    const helper = yield* make;
+    expect(yield* helper.call("timed")).toEqual({});
+    const call = spans.find((span) => span.name === "ComputerHelper.call");
+    expect(call?.attributes.get("computer.method")).toBe("timed");
+    expect(call?.attributes.get("computer.timing")).toBe('{"tree":{"times":1,"ms":12}}');
+  }).pipe(Effect.scoped, Effect.withTracer(tracer), Effect.provide(NodeServices.layer));
+});
 
 it.live("cancels only the interrupted call", () =>
   Effect.gen(function* () {
