@@ -60,7 +60,7 @@ describe("model vendors", () => {
   it("describes size and price, and leaves out what the list doesn't say", () => {
     const detail = (extra: Partial<ModelVendorModel>) => vendorModelDetail(model("a", extra), "en");
     expect(detail({ contextWindowTokens: 262_144, inputPrice: 0.3, outputPrice: 1.2 })).toBe(
-      "262.1K context · $0.30 in, $1.20 out per million tokens",
+      "262K context · $0.30 in, $1.20 out per million tokens",
     );
     expect(detail({ inputPrice: 0, outputPrice: 0 })).toBe("Free");
     expect(detail({})).toBe("");

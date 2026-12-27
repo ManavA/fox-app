@@ -97,7 +97,10 @@ export const isPickedModels = (
 ): picked is SaveModelVendorInput["models"] => picked.length > 0;
 
 const compact = (locale: string | undefined, value: number) =>
-  new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: value < 1_000_000 ? 0 : 1,
+  }).format(value);
 
 const dollars = (locale: string | undefined, value: number) =>
   new Intl.NumberFormat(locale, {

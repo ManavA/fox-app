@@ -6981,6 +6981,36 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "says once, in plain words, that a vendor refused the key, and asks for no extras",
+    () =>
+      Effect.gen(function* () {
+        const coder = { slug: "maker/coder", name: "Coder" };
+        const h = yield* makeClaudeHarness({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, vendor: "openrouter", vendorModels: [coder] },
+          modelCatalog: Effect.succeed(vendorModelCatalog("openrouter", [coder])),
+          modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: coder.slug },
+          promptSuggestions: Effect.succeed(true),
+        });
+        yield* h.startTurn("Continue.");
+        assert.isFalse(h.claude.latestOptions()?.promptSuggestions);
+        const raw = "Failed to authenticate. API Error: 401 User not found.";
+        yield* h.claude.emitAll([
+          F.assistantError("authentication_failed", { text: raw }),
+          F.result({ result: raw, apiErrorStatus: 401, terminalReason: "api_error" }),
+        ]);
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, "failed");
+        if (terminal.status !== "failed") return;
+        assert.include(terminal.failure.message, "OpenRouter didn't accept the key");
+        assert.isFalse(
+          h.harness
+            .eventsOf("turn_item.updated")
+            .some((event) => event.turnItem.type === "assistant_message"),
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
       const configDir = "/synthetic/Claude config";

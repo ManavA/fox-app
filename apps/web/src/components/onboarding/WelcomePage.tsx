@@ -940,7 +940,7 @@ function AgentsSection({
                     </RowIcon>
                     <div className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-foreground">{vendor.label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground">
                         <T>Pay-as-you-go models, with your own key</T>
                       </span>
                     </div>

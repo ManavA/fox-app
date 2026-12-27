@@ -15278,6 +15278,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ) {
             return;
           }
+          // The turn's failure says this in plain words, or repeats it when it has none.
+          if (
+            vendor !== undefined &&
+            message.type === "assistant" &&
+            message.error !== undefined &&
+            assistantText !== null
+          ) {
+            context.assistant.noticeTexts.add(normalizeClaudeResultText(assistantText.text));
+            return;
+          }
           if (assistantText !== null && assistantText.text.length > 0) {
             const text =
               streamedSnapshotReply === null ? assistantText.text : unstreamedSnapshotText.join("");
@@ -16801,7 +16811,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? existing.queryPolicyKey
               : openedQueryPolicyKey;
           const promptSuggestionsSetting = yield* promptSuggestionsEnabled;
-          const promptSuggestions = canSuggestPrompt(turnInput) && promptSuggestionsSetting;
+          // Each one is another request, which a vendor bills.
+          const promptSuggestions =
+            vendor === undefined && canSuggestPrompt(turnInput) && promptSuggestionsSetting;
           let replaceIdleProcess = false;
           if (
             !turnInput.resume &&
