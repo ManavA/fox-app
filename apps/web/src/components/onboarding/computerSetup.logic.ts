@@ -20,7 +20,8 @@ export interface ComputerSetupState {
   readonly computer: Pick<DesktopComputerSetup, "microphone"> | null;
   /** The person chose a place for dictation, so Fox needs the microphone. */
   readonly dictation: boolean;
-  readonly notifications: boolean;
+  /** A test notification was seen. Fox's own setting says nothing about the system. */
+  readonly notified: boolean;
   readonly tested: boolean;
 }
 
@@ -39,7 +40,7 @@ export function isComputerSetupStepDone(step: ComputerSetupStep, state: Computer
     case "microphone":
       return state.computer?.microphone === "granted";
     case "notifications":
-      return state.notifications;
+      return state.notified;
     case "test":
       return state.tested;
     default:

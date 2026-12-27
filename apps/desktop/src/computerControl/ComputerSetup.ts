@@ -14,6 +14,7 @@ import { getLocale, msg } from "gt-i18n";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import { m } from "../i18n/messages.ts";
+import { findReplaced, isSameReplaced, moveReplacing } from "./MoveToApplications.ts";
 import testWindowTemplate from "./computerTestWindow.html?raw";
 
 const SETTINGS_URLS = {
@@ -26,6 +27,8 @@ const SETTINGS_URLS = {
 const NOTIFICATION_WAIT = "60 seconds";
 /** The helper reads only a window whose title begins like this. */
 const TEST_WINDOW_TITLE = "Fox test ";
+/** Where Electron moves the app. */
+const APPLICATIONS = "/Applications";
 
 export const appBundlePath = (executable: string) =>
   /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(executable)?.[1];
@@ -67,11 +70,19 @@ const output = Effect.fnUntraced(function* (command: string, args: ReadonlyArray
 });
 
 type Computer = Omit<DesktopComputerSetup, "microphone">;
+/** What the page shows now. */
 let macComputer: Computer | undefined;
+let lookAgain = false;
 
-/** Neither changes while this Fox runs, and the setup reads the microphone again and again. */
+const readReplaced = Effect.fnUntraced(function* (bundle: string) {
+  const processes = yield* output("/bin/ps", ["-axww", "-o", "comm="]);
+  return yield* findReplaced({ bundle, applications: APPLICATIONS, processes });
+});
+
+/** The setup reads the microphone again and again, but looks for copies only when asked to. */
 const readMacComputer = Effect.gen(function* () {
-  if (macComputer !== undefined) return macComputer;
+  if (macComputer !== undefined && !lookAgain) return macComputer;
+  lookAgain = false;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const bundle = appBundlePath(Electron.app.getPath("exe"));
@@ -88,15 +99,18 @@ const readMacComputer = Effect.gen(function* () {
     ],
     { concurrency: "unbounded" },
   );
+  const location =
+    bundle === undefined || !environment.isPackaged
+      ? "elsewhere"
+      : foxLocation({
+          bundle,
+          writable,
+          inApplications: Electron.app.isInApplicationsFolder(),
+        });
   macComputer = {
-    location:
-      bundle === undefined || !environment.isPackaged
-        ? "elsewhere"
-        : foxLocation({
-            bundle,
-            writable,
-            inApplications: Electron.app.isInApplicationsFolder(),
-          }),
+    location,
+    replaces:
+      bundle === undefined || location === "applications" ? null : yield* readReplaced(bundle),
     otherCopies: bundle === undefined ? [] : otherCopies(copies, bundle),
     managed: isManaged(enrollment),
   };
@@ -109,6 +123,7 @@ export const read = Effect.fn("desktop.computerSetup.read")(function* () {
     return {
       location: "elsewhere",
       otherCopies: [],
+      replaces: null,
       managed: false,
       microphone: "unknown",
     } satisfies DesktopComputerSetup;
@@ -180,6 +195,30 @@ const showTestWindow = Effect.fnUntraced(function* () {
   return true;
 });
 
+const moveToApplications = Effect.fnUntraced(function* () {
+  const bundle = appBundlePath(Electron.app.getPath("exe"));
+  if (bundle === undefined || macComputer === undefined) return false;
+  const replaced = yield* readReplaced(bundle);
+  // The person agreed to what the page showed. Something else is there now, so show that first.
+  if (!isSameReplaced(replaced, macComputer.replaces)) {
+    macComputer = { ...macComputer, replaces: replaced };
+    return false;
+  }
+  const attempt = <A>(run: () => A | Promise<A>) =>
+    Effect.tryPromise({
+      try: async () => await run(),
+      catch: (cause) => new ComputerSetupError({ action: "move-to-applications", cause }),
+    });
+  return yield* moveReplacing({
+    bundle,
+    applications: APPLICATIONS,
+    replaced,
+    // Fox starts again from there. By now the place is empty, so whatever is found stays.
+    move: attempt(() => Electron.app.moveToApplicationsFolder({ conflictHandler: () => false })),
+    trash: (path) => attempt(() => Electron.shell.trashItem(path)),
+  });
+});
+
 const perform = (action: DesktopComputerSetupAction) => {
   const attempt = (run: () => boolean | Promise<boolean>) =>
     Effect.tryPromise({
@@ -188,12 +227,12 @@ const perform = (action: DesktopComputerSetupAction) => {
     });
   switch (action) {
     case "move-to-applications":
-      // Fox starts again from there. A copy that is running keeps its place.
-      return attempt(() =>
-        Electron.app.moveToApplicationsFolder({
-          conflictHandler: (conflict) => conflict === "exists",
-        }),
-      );
+      return moveToApplications();
+    case "look-again":
+      return Effect.sync(() => {
+        lookAgain = true;
+        return true;
+      });
     case "ask-microphone":
       return attempt(() => Electron.systemPreferences.askForMediaAccess("microphone"));
     case "open-microphone-settings":
@@ -215,6 +254,7 @@ const perform = (action: DesktopComputerSetupAction) => {
 };
 
 const MAC_ONLY: ReadonlySet<DesktopComputerSetupAction> = new Set([
+  "look-again",
   "move-to-applications",
   "ask-microphone",
   "open-microphone-settings",

@@ -6,9 +6,9 @@ import type {
   DesktopComputerSetupAction,
 } from "@t3tools/contracts/computerControl";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
@@ -50,6 +50,7 @@ export interface ComputerSetupActions {
   readonly run: (action: DesktopComputerSetupAction) => Promise<boolean>;
   /** Shows a notification and, once the system did, turns them on in Fox. */
   readonly tryNotifications: () => Promise<boolean>;
+  readonly turnOnNotifications: () => Promise<void>;
   /** The title that Fox read from its own test window. */
   readonly test: () => Promise<string | null>;
 }
@@ -59,8 +60,8 @@ export interface ComputerSetupProps {
   /** Null until the desktop app has answered. */
   readonly computer: DesktopComputerSetup | null;
   readonly dictation: boolean;
-  /** Fox already shows notifications here. */
-  readonly notifications: boolean;
+  /** Chats on this computer that a restart of Fox ends. */
+  readonly runningChats: number;
   readonly startAt?: ComputerSetupStep | undefined;
   /** Fox has started again since the person was asked for `startAt`. */
   readonly restarted?: boolean;
@@ -81,7 +82,7 @@ export function ComputerSetup(props: ComputerSetupProps) {
     status,
     computer,
     dictation,
-    notifications: props.notifications || notified,
+    notified,
     tested: title !== null,
   };
   const steps = computerSetupSteps(state);
@@ -121,7 +122,9 @@ export function ComputerSetup(props: ComputerSetupProps) {
     return (
       <SetupPage heading={heading}>
         <MoveFox
-          location={computer.location}
+          computer={computer}
+          runningChats={props.runningChats}
+          onLookAgain={() => props.actions.run("look-again")}
           onMove={() => props.actions.run("move-to-applications")}
           onStay={() => setStayHere(true)}
         />
@@ -231,17 +234,88 @@ function StepText({ title, children }: { readonly title: string; readonly childr
   );
 }
 
+/** Finds what the person changed in Finder: when this opens and whenever they come back. */
+function useLookAgain(lookAgain: () => Promise<boolean>) {
+  const look = useStableCallback(() => void lookAgain());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener: the person comes back from Finder, and macOS does not report moved apps
+  useEffect(() => {
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [look]);
+}
+
+/** A button that restarts Fox. It asks first while chats run. */
+function RestartButton({
+  runningChats,
+  onRestart,
+  children,
+  ...button
+}: Pick<ComponentProps<typeof Button>, "size" | "variant" | "disabled"> & {
+  readonly runningChats: number;
+  readonly onRestart: () => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const [asking, setAsking] = useState(false);
+  if (!asking || runningChats === 0) {
+    return (
+      <Button {...button} onClick={() => (runningChats > 0 ? setAsking(true) : onRestart())}>
+        {children}
+      </Button>
+    );
+  }
+  return (
+    <div role="alert" className="w-full space-y-3 rounded-xl border p-4 text-sm">
+      <p>
+        {gt`${plural(
+          { count: runningChats },
+          {
+            one: part`${{ count: runningChats }} chat is running. The restart stops it.`,
+            other: part`${{ count: runningChats }} chats are running. The restart stops them.`,
+          },
+        )}`}
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          size="sm"
+          variant="destructive"
+          onClick={() => {
+            setAsking(false);
+            onRestart();
+          }}
+        >
+          {gt`${plural(
+            { count: runningChats },
+            { one: part`Stop it and restart`, other: part`Stop them and restart` },
+          )}`}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setAsking(false)}>
+          <T>Cancel</T>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function MoveFox({
-  location,
+  computer: { location, replaces },
+  runningChats,
+  onLookAgain,
   onMove,
   onStay,
 }: {
-  readonly location: DesktopComputerSetup["location"];
+  readonly computer: DesktopComputerSetup;
+  readonly runningChats: number;
+  readonly onLookAgain: () => Promise<boolean>;
   readonly onMove: () => Promise<boolean>;
   readonly onStay: () => void;
 }) {
   const gt = useGT();
   const [state, setState] = useState<"idle" | "moving" | "failed">("idle");
+  useLookAgain(onLookAgain);
+  const version = replaces?.version ?? "";
+  const canMove = replaces === null || replaces.kind === "replaceable";
   return (
     <>
       <StepText title={gt`Move Fox to Applications first`}>
@@ -253,32 +327,40 @@ function MoveFox({
               : gt`Fox runs from Downloads. If you move or delete it later, you have to allow everything again.`}
         </p>
         <p>
-          <T>
-            Fox moves itself, starts again and comes back here. An older Fox in Applications goes to
-            the Trash.
-          </T>
+          {replaces === null
+            ? gt`Fox moves itself, starts again and comes back here.`
+            : replaces.kind === "replaceable"
+              ? gt`Fox moves itself, starts again and comes back here. Fox ${{ version }} in Applications goes to the Trash.`
+              : replaces.kind === "newer"
+                ? gt`Applications already has a newer Fox (${{ version }}). Quit this one and open that one.`
+                : replaces.kind === "running"
+                  ? gt`Fox ${{ version }} in Applications is open. Quit it, then come back here.`
+                  : gt`Applications has another app with the same name, and Fox leaves it alone. Rename this Fox in Finder, then open it again.`}
         </p>
       </StepText>
       <div className="flex flex-wrap items-center gap-4">
-        <Button
-          disabled={state === "moving"}
-          onClick={() => {
-            setState("moving");
-            void onMove().then((moved) => setState(moved ? "moving" : "failed"));
-          }}
-        >
-          {state === "moving" ? <Spinner /> : null}
-          <T>Move to Applications</T>
-        </Button>
+        {canMove ? (
+          <RestartButton
+            runningChats={runningChats}
+            disabled={state === "moving"}
+            onRestart={() => {
+              setState("moving");
+              void onMove().then((moved) => setState(moved ? "moving" : "failed"));
+            }}
+          >
+            {state === "moving" ? <Spinner /> : null}
+            <T>Move to Applications</T>
+          </RestartButton>
+        ) : null}
         <InlineButton tone="muted" onClick={onStay}>
           <T>Go on without moving</T>
         </InlineButton>
       </div>
-      {state === "failed" ? (
+      {state === "failed" && canMove ? (
         <p role="alert" className="text-sm text-destructive">
           <T>
-            Fox could not move itself. Quit any other Fox, then drag Fox to Applications in Finder
-            and open it there.
+            Fox could not move itself, and nothing was replaced. Try again, or drag Fox to
+            Applications in Finder and open it there.
           </T>
         </p>
       ) : null}
@@ -411,6 +493,7 @@ function PermissionStep({
   computer,
   isDone,
   restarted = false,
+  runningChats,
   actions,
   onAsked,
   onSkip,
@@ -478,6 +561,8 @@ function PermissionStep({
           otherCopies={computer?.otherCopies ?? []}
           restarted={restarted}
           override={override}
+          runningChats={runningChats}
+          onLookAgain={() => actions.run("look-again")}
           onFinder={() => help("finder")}
           onRestart={() => help("restart")}
         />
@@ -495,6 +580,8 @@ function Troubles({
   otherCopies,
   restarted,
   override,
+  runningChats,
+  onLookAgain,
   onFinder,
   onRestart,
 }: {
@@ -502,10 +589,13 @@ function Troubles({
   readonly otherCopies: ReadonlyArray<string>;
   readonly restarted: boolean;
   readonly override: boolean;
+  readonly runningChats: number;
+  readonly onLookAgain: () => Promise<boolean>;
   readonly onFinder: () => void;
   readonly onRestart: () => void;
 }) {
   const gt = useGT();
+  useLookAgain(onLookAgain);
   const finder = (
     <Button size="sm" variant="outline" onClick={onFinder}>
       <T>Show Fox in Finder</T>
@@ -534,9 +624,14 @@ function Troubles({
       title: gt`Fox is switched on already`,
       text: gt`macOS may count it only after a restart. Fox comes back to this step.`,
       button: (
-        <Button size="sm" variant="outline" onClick={onRestart}>
+        <RestartButton
+          size="sm"
+          variant="outline"
+          runningChats={runningChats}
+          onRestart={onRestart}
+        >
           <T>Restart Fox</T>
-        </Button>
+        </RestartButton>
       ),
     },
   };
@@ -566,7 +661,7 @@ function Troubles({
   );
 }
 
-function MicrophoneStep({ computer, isDone, actions, onSkip }: StepProps) {
+function MicrophoneStep({ computer, runningChats, isDone, actions, onSkip }: StepProps) {
   const gt = useGT();
   const microphone = computer?.microphone ?? "unknown";
   const refused = microphone === "denied";
@@ -600,12 +695,13 @@ function MicrophoneStep({ computer, isDone, actions, onSkip }: StepProps) {
               <Button onClick={() => void actions.run("open-microphone-settings")}>
                 <T>Open System Settings</T>
               </Button>
-              <Button
+              <RestartButton
                 variant="outline"
-                onClick={() => void actions.help("accessibility", "restart")}
+                runningChats={runningChats}
+                onRestart={() => void actions.help("accessibility", "restart")}
               >
                 <T>Restart Fox</T>
-              </Button>
+              </RestartButton>
             </>
           ) : (
             <Button onClick={() => void actions.run("ask-microphone")}>
@@ -658,15 +754,25 @@ function NotificationStep({ status, isDone, actions, onNotified, onSkip }: StepP
           state === "sending" ? gt`Sending a notification. If the system asks, allow it.` : null
         }
         button={
-          refused && isMac ? (
-            <Button onClick={() => void actions.run("open-notification-settings")}>
-              <T>Open System Settings</T>
-            </Button>
-          ) : (
-            <Button disabled={state === "sending"} onClick={send}>
-              {refused ? gt`Try again` : gt`Send a test notification`}
-            </Button>
-          )
+          <>
+            {refused && isMac ? (
+              <Button onClick={() => void actions.run("open-notification-settings")}>
+                <T>Open System Settings</T>
+              </Button>
+            ) : (
+              <Button disabled={state === "sending"} onClick={send}>
+                {refused ? gt`Try again` : gt`Send a test notification`}
+              </Button>
+            )}
+            {refused ? (
+              <Button
+                variant="outline"
+                onClick={() => void actions.turnOnNotifications().then(onNotified)}
+              >
+                <T>I saw it</T>
+              </Button>
+            ) : null}
+          </>
         }
         without={gt`If you skip this, you have to look in Fox to see whether an agent is done.`}
         onSkip={onSkip}

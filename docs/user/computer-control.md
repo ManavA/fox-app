@@ -46,6 +46,8 @@ Fox shows these by itself after a few seconds, or when you press **It does not t
 | Fox runs from its disk image or from **Downloads** | Press **Move to Applications**. Fox starts again from there. From a disk image, macOS forgets what you allow.   |
 | The switch is gray                                 | An organization manages this Mac. Ask your administrator.                                                       |
 
+Before the move, Fox names the older version in **Applications** that goes to the Trash. It never replaces a newer Fox, one that is open, or another app with the same name. If the move fails, the older one stays in place. While chats run, Fox asks before any restart, because the restart stops them.
+
 ## Limits
 
 - Agents cannot use Fox's own windows, System Settings, password prompts or permission requests. They cannot see text in password fields.

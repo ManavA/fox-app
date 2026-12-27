@@ -19,6 +19,7 @@ import { useEnvironmentLabel } from "../../state/environments";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
+import { runningThreadCountAtom } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { hasDesktopNotifications } from "../../threadNotifications";
 import { Button } from "../ui/button";
@@ -136,6 +137,7 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
   const computer = useDesktopComputer();
   const choice = useAudioChoice();
   const notificationMode = useClientSettings((settings) => settings.notificationMode);
+  const runningChats = useAtomValue(runningThreadCountAtom(environmentId));
   const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
   const test = useAtomCommand(computerControlEnvironment.test);
@@ -147,6 +149,12 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
+  const turnOnNotifications = async () => {
+    if (hasDesktopNotifications(notificationMode)) return;
+    await updateClientSettings({
+      notificationMode: notificationMode === "sound" ? "notifications-and-sound" : "notifications",
+    });
+  };
   const onStep = useStableCallback((open: ComputerSetupStep | null, asked: boolean) =>
     saveComputerSetupInProgress(open === null ? null : { environmentId, step: open, from, asked }),
   );
@@ -172,7 +180,7 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
       status={status.data}
       computer={computer}
       dictation={choice !== null && choice !== "off"}
-      notifications={hasDesktopNotifications(notificationMode)}
+      runningChats={runningChats}
       startAt={step}
       restarted={restarted}
       onStep={onStep}
@@ -194,12 +202,10 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
           // On Linux this is "denied" while no notification service answers, and a send would hang.
           if (Notification.permission === "denied") return false;
           if (!(await runOnDesktop("test-notification"))) return false;
-          await updateClientSettings({
-            notificationMode:
-              notificationMode === "sound" ? "notifications-and-sound" : "notifications",
-          });
+          await turnOnNotifications();
           return true;
         },
+        turnOnNotifications,
         test: async () => {
           if (!(await runOnDesktop("show-test-window"))) return null;
           const result = await test({ environmentId, input: {} });

@@ -103,6 +103,11 @@ it("sends another device to the computer itself", async () => {
   await using screen = await render(sections(ready, [], { allowed: false }));
   await expect.element(screen.getByText(/^Set it up on the computer itself/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Set up" }).elements()).toEqual([]);
+  await screen.rerender(
+    sections({ ...ready, permissions: permissions(true, true) }, [], { allowed: false }),
+  );
+  await expect.element(screen.getByText("All set. Fox can control this Mac")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Set it up on the computer itself");
 });
 
 it("says that the setting alone is not enough and asks in the desktop app", async () => {

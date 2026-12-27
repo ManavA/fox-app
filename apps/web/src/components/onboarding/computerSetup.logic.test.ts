@@ -18,7 +18,7 @@ const state = (
 ): ComputerSetupState => ({
   computer: { microphone: "not-determined" },
   dictation: false,
-  notifications: false,
+  notified: false,
   tested: false,
   ...change,
   status: {
@@ -38,10 +38,8 @@ it("asks for one thing after the other and leaves out what is allowed", () => {
     "screen_recording",
   );
   const allowed = { approved: true, accessibility: true, recording: true };
-  expect(nextComputerSetupStep(state({ ...allowed, notifications: true }))).toBe("test");
-  expect(nextComputerSetupStep(state({ ...allowed, notifications: true, tested: true }))).toBe(
-    null,
-  );
+  expect(nextComputerSetupStep(state({ ...allowed, notified: true }))).toBe("test");
+  expect(nextComputerSetupStep(state({ ...allowed, notified: true, tested: true }))).toBe(null);
 });
 
 it("goes on after a skipped step and does not run a test that must fail", () => {

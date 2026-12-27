@@ -309,10 +309,10 @@ function PermissionList({
               : gt`All set. Fox can control this computer`
         }
         description={
-          onSetUp === null
-            ? gt`Set it up on the computer itself: open the Fox desktop app there and come to this page.`
-            : isComplete
-              ? undefined
+          isComplete
+            ? undefined
+            : onSetUp === null
+              ? gt`Set it up on the computer itself: open the Fox desktop app there and come to this page.`
               : gt`Fox leads you through each step and shows what to press.`
         }
         control={
