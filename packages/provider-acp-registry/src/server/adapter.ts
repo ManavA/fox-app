@@ -11,6 +11,7 @@ import {
   dshPermissionDisposition,
   dshPromptFailure,
   normalizeDshSessionUpdate,
+  normalizeDshToolCall,
   prepareDshLaunch,
   withDshInstanceKey,
 } from "./dshAcp.ts";
@@ -308,6 +309,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(isDsh
       ? {
           normalizeSessionUpdate: normalizeDshSessionUpdate,
+          normalizeToolCall: normalizeDshToolCall,
           permissionDisposition: dshPermissionDisposition,
           // dsh ignores a cancel that arrives before the prompt it is meant for.
           cancelAfterPromptStarts: { isStart: () => true, bound: "1 second" },
