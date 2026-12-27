@@ -14,6 +14,7 @@ import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import type { DesktopComputerSetup, DesktopComputerSetupAction } from "./computerControl.ts";
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
@@ -1283,6 +1284,9 @@ export interface DesktopBridge {
   takeClipboardFiles?: (inputId: string) => Promise<readonly boolean[]>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
+  readComputerSetup?: () => Promise<DesktopComputerSetup>;
+  /** Resolves to whether it worked. */
+  runComputerSetup?: (action: DesktopComputerSetupAction) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out

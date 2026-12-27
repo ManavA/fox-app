@@ -2,6 +2,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   COMPUTER_SETUP_LINK,
   ComputerControlError,
+  ComputerControlTestResult,
   type ComputerControlStatus,
   ComputerPermission,
   type ComputerPermissionHelp,
@@ -18,6 +19,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -69,6 +71,7 @@ const SystemStatus = Schema.Struct({
   /** The user allowed something that this helper process cannot use yet. */
   stale: Schema.optionalKey(Schema.Boolean),
 });
+const decodeTest = Schema.decodeUnknownEffect(ComputerControlTestResult);
 const decodeStatus = Schema.decodeUnknownEffect(SystemStatus);
 
 const ownControl = refuse(
@@ -101,6 +104,8 @@ export class ComputerControl extends Context.Service<
     ) => Effect.Effect<ComputerHelper.HelperResult, ComputerControlError>;
     /** Turns the setting on once the person says yes in the desktop app. */
     readonly turnOn: Effect.Effect<ComputerControlStatus, ComputerControlError>;
+    /** Reads the title of Fox's own test window and nothing else. Only the person's setup calls it. */
+    readonly test: Effect.Effect<typeof ComputerControlTestResult.Type, ComputerControlError>;
     /** Frees the computer if the run that ended at `at` was the last to use it. */
     readonly turnEnded: (threadId: ThreadId, at: DateTime.Utc) => Effect.Effect<void>;
     /** Ends control now. No thread gets it back until its user writes again. */
@@ -331,8 +336,26 @@ export const make = Effect.gen(function* () {
     } satisfies ComputerControlStatus;
   });
 
+  const test = Effect.gen(function* () {
+    if (!(yield* enabled)) return yield* refuse("off", "Computer control is off.");
+    return yield* helper.call("test_title").pipe(
+      Effect.flatMap(decodeTest),
+      Effect.catchTags({
+        SchemaError: () =>
+          Effect.fail(refuse("helper_failed", "The computer control helper sent bad data.")),
+      }),
+      // A new window takes a moment to reach the system's list.
+      Effect.repeat({
+        until: ({ title }) => title !== null,
+        times: 10,
+        schedule: Schedule.spaced("200 millis"),
+      }),
+    );
+  });
+
   return ComputerControl.of({
     status,
+    test,
     supported: Effect.map(helper.path, (path) => desktop.available && path !== undefined),
     available: Effect.gen(function* () {
       if (!(yield* enabled) || (yield* helper.path) === undefined) return false;

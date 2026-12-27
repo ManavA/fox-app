@@ -1,4 +1,5 @@
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -4107,6 +4108,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     markdownLinkRequest.current?.abort();
     const request = new AbortController();
     markdownLinkRequest.current = request;
+    if (href === COMPUTER_SETUP_LINK) {
+      Dialog.alert(
+        gt`Do this on the computer itself`,
+        gt`The system asks its questions on that computer's screen. Open the Fox desktop app there, then Settings, Computer control, and press Set up.`,
+      );
+      return;
+    }
     const skill = enrichedSkillReference(href, props.skills);
     if (skill) {
       const instructionsPath = enrichedSkillInstructionsPath(skill);

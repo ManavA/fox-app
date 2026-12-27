@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -416,6 +417,17 @@ function openMessageLink(
   openInspectorPreview: ((target: ThreadInspectorPreviewTarget) => void) | null,
   reply: MessageReply | undefined,
 ) {
+  if (href === COMPUTER_SETUP_LINK) {
+    void showAlert(
+      m(msg("Do this on the computer itself")),
+      m(
+        msg(
+          "The system asks its questions on that computer's screen. Open the Fox desktop app there, then Settings, Computer control, and press Set up.",
+        ),
+      ),
+    );
+    return;
+  }
   const target = messageLinkTarget(
     href,
     readEnvironmentPreviewTunnelOff(threadRef.environmentId),

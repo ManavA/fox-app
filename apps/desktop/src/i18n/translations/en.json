@@ -70,6 +70,8 @@
   "a7f25a1e17c913d2": "Let agents control this computer?",
   "39752ee9b1e8c7f4": "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
   "8f3335918314189a": "Turn on computer control",
+  "584a404b1e7688fc": "Notifications work. Fox tells you here when an agent needs you.",
+  "56f061287a30e66f": "Fox reads the title of this window and nothing else.",
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",

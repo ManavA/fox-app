@@ -137,6 +137,7 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
           if (method !== "release" && world.blocked !== undefined) {
             yield* Deferred.await(world.blocked);
           }
+          if (method === "test_title") return { title: "Fox test 4821" };
           if (method === "apps")
             return {
               apps: [{ name: "Notes" }, { name: "Mail" }],
@@ -691,4 +692,23 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
     ),
     Effect.scoped,
   );
+});
+
+it.effect("reads its own test window without taking the computer, only once it is allowed", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    expect(yield* control.test).toEqual({ title: "Fox test 4821" });
+    expect(world.commands).toEqual([]);
+    expect((yield* control.status).controller).toBeNull();
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("does not test a computer that nobody allowed", () => {
+  const { world, layer } = setup({ approved: false });
+  return Effect.gen(function* () {
+    const control = yield* ComputerControl.ComputerControl;
+    expect((yield* Effect.flip(control.test)).code).toBe("off");
+    expect(world.helperCalls).toEqual([]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
 });

@@ -168,6 +168,7 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
         "apps" => params::<ListInput>(request.params).and_then(|input| session.list(&input)),
         "look" => params::<LookInput>(request.params).and_then(|input| session.look(&input)),
         "act" => params::<ActInput>(request.params).and_then(|input| session.act(&input)),
+        "test_title" => session.test_title().map(|title| json!({ "title": title })),
         "release" => {
             session.release();
             Ok(json!({}))

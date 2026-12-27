@@ -70,6 +70,8 @@
   "a7f25a1e17c913d2": "¿Permitir que los agentes controlen este ordenador?",
   "39752ee9b1e8c7f4": "Los agentes de los hilos con Acceso completo verán esta pantalla y usarán sus aplicaciones sin preguntar en cada paso. Puedes detenerlos en cualquier momento.",
   "8f3335918314189a": "Activar el control del ordenador",
+  "584a404b1e7688fc": "Las notificaciones funcionan. Fox te avisa aquí cuando un agente te necesita.",
+  "56f061287a30e66f": "Fox lee el título de esta ventana y nada más.",
   "8d0e24a49eef1cd1": "Comprueba el servidor de desarrollo y vuelve a intentarlo.",
   "84da4a267b180590": "Compila la app web en esta carpeta. La ventana se recarga cuando aparece index.html.",
   "248cca9d2ff58753": "Frontend personalizado no disponible",

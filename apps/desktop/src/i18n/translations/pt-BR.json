@@ -70,6 +70,8 @@
   "a7f25a1e17c913d2": "Permitir que agentes controlem este computador?",
   "39752ee9b1e8c7f4": "Agentes em threads com Acesso total verão esta tela e usarão os aplicativos sem perguntar a cada etapa. Você pode pará-los a qualquer momento.",
   "8f3335918314189a": "Ativar controle do computador",
+  "584a404b1e7688fc": "As notificações funcionam. O Fox avisa aqui quando um agente precisa de você.",
+  "56f061287a30e66f": "O Fox lê o título desta janela e mais nada.",
   "8d0e24a49eef1cd1": "Verifique o servidor de desenvolvimento e tente novamente.",
   "84da4a267b180590": "Compile o app web nesta pasta. A janela recarrega quando o index.html aparecer.",
   "248cca9d2ff58753": "Frontend personalizado indisponível",

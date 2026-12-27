@@ -159,6 +159,9 @@ enum Spot<H> {
     Point(Point),
 }
 
+/// How the title of Fox's test window begins. The desktop app adds a number.
+const TEST_WINDOW: &str = "Fox test ";
+
 pub struct Session<B: Backend> {
     pub backend: B,
     own: Own,
@@ -202,6 +205,20 @@ impl<B: Backend> Session<B> {
             current: None,
             last_pid: None,
         }
+    }
+
+    /// The title of the window Fox opens at the end of its setup. No agent's call leads here.
+    pub fn test_title(&mut self) -> Result<Option<String>> {
+        for pid in self.own.pids.clone() {
+            let windows = self.backend.app_windows(pid)?;
+            if let Some(window) = windows
+                .into_iter()
+                .find(|window| window.title.starts_with(TEST_WINDOW))
+            {
+                return Ok(Some(window.title));
+            }
+        }
+        Ok(None)
     }
 
     /// Forgets what the last agent saw. Ids are not reused, so an old one cannot hit a new element.

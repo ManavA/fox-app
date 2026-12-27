@@ -282,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerControlTurnOn]: AuthSettingsWriteScope,
+  [WS_METHODS.computerControlTest]: AuthSettingsWriteScope,
   [WS_METHODS.deviceConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.deviceTestHost]: AuthSettingsWriteScope,
   [WS_METHODS.deviceEasAccount]: AuthSettingsWriteScope,

@@ -70,6 +70,8 @@
   "a7f25a1e17c913d2": "Dürfen Agenten diesen Computer steuern?",
   "39752ee9b1e8c7f4": "Agenten in Threads mit Vollzugriff sehen dann diesen Bildschirm und bedienen seine Apps, ohne bei jedem Schritt zu fragen. Du kannst sie jederzeit stoppen.",
   "8f3335918314189a": "Computersteuerung einschalten",
+  "584a404b1e7688fc": "Benachrichtigungen funktionieren. Fox sagt dir hier, wenn ein Agent dich braucht.",
+  "56f061287a30e66f": "Fox liest den Titel dieses Fensters und sonst nichts.",
   "8d0e24a49eef1cd1": "Prüfe den Entwicklungsserver und versuche es erneut.",
   "84da4a267b180590": "Baue die Web-App in diesen Ordner. Das Fenster lädt neu, sobald index.html erscheint.",
   "248cca9d2ff58753": "Eigenes Frontend nicht verfügbar",

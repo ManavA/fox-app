@@ -27,6 +27,10 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
 
+## Your Mac or computer
+
+In the desktop app, **Set up** leads you through the permissions that let agents use your apps, one at a time. It is optional, and you find it again in **Settings → Computer control**. See [Computer control](./computer-control.md).
+
 ## Phone
 
 Select **Set up** to scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.

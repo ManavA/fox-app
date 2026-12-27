@@ -4,11 +4,14 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 ## Turn it on
 
-1. Open **Settings → Computer control** and turn on **Computer control**. It is off by default. The desktop app then asks you in a window of its own; click **Turn on computer control** there. Changing the settings file does not turn it on.
-2. Fox then asks for each permission that is missing, one after the other, and shows which step you are on. Only you can answer the system's questions. When everything is allowed, the page says **All set**.
-3. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
+1. On the computer that agents will use, press **Set up** next to **Your Mac** (**Computer** on Linux) on the [Welcome page](./welcome-page.md). Later, use **Settings → Computer control → Set up**.
+2. Go through the steps. Fox shows one thing at a time: what it is for, one button, and on macOS a drawing of what to press. Each step turns green by itself once it is allowed, and the next one opens. Only you can answer the system's questions.
+3. At the end, press **Run the test**. Fox opens a small window of its own, reads its title and touches nothing else.
+4. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
 
-If you leave the page before the end, press **Set up** there to go on. When computer control is off or a permission is missing, the agent's answer has a button that opens the same page.
+You can **Skip** any step; Fox says what will not work without it and lists it again at the end. When computer control is off or a permission is missing, the agent's answer has a button that opens the same steps. On a phone, in a browser or on another computer, Fox tells you to do this on the computer itself.
+
+The first step asks you in a window of the desktop app; click **Turn on computer control** there. Changing the settings file does not turn it on. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
 
 Agents then act without asking for each app or step. Other threads do not get these tools.
 
@@ -26,10 +29,22 @@ Agents then act without asking for each app or step. Other threads do not get th
 
 ## macOS
 
-- macOS shows its own question for a permission only once. After that Fox opens the right page in System Settings instead; switch on **Fox** in the list there. If Fox is not in the list, press **Show Fox in Finder** and drag it in.
-- After you allow **Screen & System Audio Recording** (**Screen Recording** before macOS 15), macOS may offer to quit Fox. The setup goes on when Fox opens again. **Restart Fox** on the page does the same.
-- The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **+**, add the app, then press **Override System Protections**. The settings page shows the name for your version.
+- macOS shows its own question for a permission only once. After that Fox opens the right page in System Settings instead; switch on **Fox** in the list there.
+- After you allow **Screen & System Audio Recording** (**Screen Recording** before macOS 15), macOS may offer to quit Fox. The setup goes on at the same step when Fox opens again.
+- The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **+**, add the app, then press **Override System Protections**. The setup shows the name and a drawing for your version.
 - Some commands, such as Copy and Paste, reach an app only while it is in front. The agent is told when a step had no visible effect.
+
+### If a step does not turn green
+
+Fox shows these by itself after a few seconds, or when you press **It does not turn green**.
+
+| What you see                                       | What to do                                                                                                      |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Fox is not in the list                             | Press **Show Fox in Finder** and drag Fox into the list.                                                        |
+| Fox is switched on already                         | Press **Restart Fox**. It comes back to the same step.                                                          |
+| Still not allowed after a restart                  | The switch belongs to an older copy of Fox. Select Fox in the list, press **−**, then add this Fox from Finder. |
+| Fox runs from its disk image or from **Downloads** | Press **Move to Applications**. Fox starts again from there. From a disk image, macOS forgets what you allow.   |
+| The switch is gray                                 | An organization manages this Mac. Ask your administrator.                                                       |
 
 ## Limits
 

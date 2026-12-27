@@ -13,7 +13,7 @@ export function createComputerControlEnvironmentAtoms<R, E>(
       label: "environment-data:computer-control:status",
       tag: WS_METHODS.computerControlStatus,
       staleTimeMs: 0,
-      refreshIntervalMs: 3_000,
+      refreshIntervalMs: 1_500,
     }),
     requestPermission: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:computer-control:request-permission",
@@ -27,6 +27,10 @@ export function createComputerControlEnvironmentAtoms<R, E>(
     turnOn: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:computer-control:turn-on",
       tag: WS_METHODS.computerControlTurnOn,
+    }),
+    test: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:computer-control:test",
+      tag: WS_METHODS.computerControlTest,
     }),
   };
 }

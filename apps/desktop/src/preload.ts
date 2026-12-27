@@ -303,6 +303,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   copyFile: (input) => ipcRenderer.invoke(IpcChannels.COPY_FILE_CHANNEL, input),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
+  readComputerSetup: () => ipcRenderer.invoke(IpcChannels.READ_COMPUTER_SETUP_CHANNEL),
+  runComputerSetup: (action) => ipcRenderer.invoke(IpcChannels.RUN_COMPUTER_SETUP_CHANNEL, action),
   appleSpeech: {
     supportedLocales: () =>
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_AVAILABLE_CHANNEL, undefined),

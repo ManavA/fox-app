@@ -1674,8 +1674,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           render={
             <Link
               role="link"
-              to="/settings/computer-control"
-              search={environmentId ? { machine: environmentId } : {}}
+              to="/setup/computer"
+              search={{ from: "chat", ...(environmentId ? { machine: environmentId } : {}) }}
             />
           }
         >

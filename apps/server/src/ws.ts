@@ -5184,6 +5184,7 @@ const layerWsRpc = (
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),
           [WS_METHODS.computerControlTurnOn]: () => computerControl.turnOn,
+          [WS_METHODS.computerControlTest]: () => computerControl.test,
           [WS_METHODS.computerControlStop]: () =>
             Effect.andThen(computerControl.stop, computerControl.status),
           [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),

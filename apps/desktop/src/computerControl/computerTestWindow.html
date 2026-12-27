@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="__locale__">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'"
+    />
+    <title>__title__</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --base: #fff;
+        --text: #292929;
+        --quiet: #5c5c5c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --base: #242424;
+          --text: #f5f5f5;
+          --quiet: #b8b8b8;
+        }
+      }
+      body {
+        display: grid;
+        place-content: center;
+        gap: 6px;
+        height: 100vh;
+        margin: 0;
+        padding: 0 20px;
+        box-sizing: border-box;
+        background: var(--base);
+        color: var(--text);
+        font:
+          14px/20px system-ui,
+          sans-serif;
+        text-align: center;
+        user-select: none;
+      }
+      h1 {
+        margin: 0;
+        font-size: 22px;
+        line-height: 28px;
+      }
+      p {
+        margin: 0;
+        color: var(--quiet);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>__title__</h1>
+    <p>__explanation__</p>
+  </body>
+</html>
