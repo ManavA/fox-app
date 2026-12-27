@@ -240,6 +240,7 @@ const registry = Layer.succeed(
     issue: () => Effect.die("unused"),
     resolve: (token) => Effect.succeed(sessions.get(token)),
     touch: () => Effect.void,
+    awaitRevoked: () => Effect.never,
     revokeProviderSession: () => Effect.void,
     revokeThread: () => Effect.void,
     revokeAll: Effect.void,

@@ -6,6 +6,7 @@ import {
   CommandId,
   ProviderSessionId,
   ThreadId,
+  TurnItemId,
   type RunId,
   type ProviderThreadId,
   type ProviderTurnId,
@@ -25,6 +26,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import type { ThreadPullRequestWatch } from "@t3tools/contracts/threadPullRequest";
@@ -410,6 +412,9 @@ export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2Shape
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
+const COMPUTER_CONTROL_WAITS_NOTICE =
+  "Computer control was switched, but this agent must restart to notice. Fox waits, because that would end what it runs in the background. The switch applies with your first message after that work ends.";
+
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
@@ -631,6 +636,14 @@ export const layerWithOptions = (
           : portDiscovery.value
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
+      /** Work that ends with the session: background tasks, and servers its agents started. */
+      const hasBackgroundWork = (entry: LiveSessionEntry) =>
+        Effect.all([
+          (entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)).pipe(
+            Effect.catchCause(() => Effect.succeed(true)),
+          ),
+          hasListeningAgentServerFor(entry.attachedThreadIds),
+        ]).pipe(Effect.map((work) => work.includes(true)));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       const threadsInTerminal = yield* ThreadsInTerminal;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
@@ -963,6 +976,8 @@ export const layerWithOptions = (
               Effect.orElseSucceed(() => false),
             );
             const controlsComputer = yield* foxControlsComputer(providerInstanceId);
+            const canControlComputer =
+              Option.isSome(computerControl) && (yield* computerControl.value.supported);
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -998,6 +1013,7 @@ export const layerWithOptions = (
                   yield* mcpSessions.set({
                     ...existing,
                     controlsComputer,
+                    canControlComputer,
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
                     tools: yield* routeThroughGateway(existing, tools),
@@ -1033,6 +1049,7 @@ export const layerWithOptions = (
             yield* mcpSessions.set({
               ...credential.config,
               controlsComputer,
+              canControlComputer,
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
@@ -1099,6 +1116,7 @@ export const layerWithOptions = (
       const missedComputerControlSwitch = Effect.fnUntraced(function* (
         { runtime, supportsMultipleProviderThreads }: LiveSessionEntry,
         threadId: ThreadId,
+        runtimeMode: RuntimeMode,
       ) {
         const session = yield* mcpSessions.read(threadId);
         if (session === undefined || Option.isNone(serverSettings)) return false;
@@ -1107,9 +1125,11 @@ export const layerWithOptions = (
           yield* mcpSessions.set({ ...session, controlsComputer });
         }
         const listed = yield* mcpSessions.listsComputerTools(threadId);
+        const ownLoaded = yield* mcpSessions.usesOwnComputerControl(threadId);
         const on = yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) =>
-            ComputerControl.isOfferedTo(settings, session.providerInstanceId),
+          Effect.map(
+            (settings) =>
+              !ownLoaded && ComputerControl.isOfferedTo(settings, session.providerInstanceId),
           ),
           Effect.orElseSucceed(() => listed),
         );
@@ -1118,11 +1138,58 @@ export const layerWithOptions = (
           yield* runtime.refreshMcpTools(threadId);
           return false;
         }
+        // Without Full access the tools refuse, so a new list is not worth a restart.
+        if (runtimeMode !== "full-access") return false;
         const canResume =
           runtime.canResumeAfterRestart ??
           runtime.providerSession.capabilities.turns.supportsNativeResume === true;
         return canResume && !supportsMultipleProviderThreads;
       });
+      const toldToWaitForTools = new Set<ThreadId>();
+      const tellToolsWait = Effect.fnUntraced(
+        function* (threadId: ThreadId) {
+          if (toldToWaitForTools.has(threadId)) return;
+          toldToWaitForTools.add(threadId);
+          const now = yield* DateTime.now;
+          const id = yield* idAllocator.allocate.event({ threadId });
+          yield* eventSink.write({
+            events: [
+              {
+                id,
+                type: "turn-item.updated",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`computer-control-waits:${id}`),
+                  threadId,
+                  runId: null,
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  // EventSink allocates the real position.
+                  ordinal: 0,
+                  status: "completed",
+                  title: null,
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  type: "system_notice",
+                  level: "info",
+                  message: COMPUTER_CONTROL_WAITS_NOTICE,
+                },
+              },
+            ],
+          });
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not say that computer control waits.", { threadId, cause }),
+            ),
+          ),
+      );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
           ? mcpSessionRegistry.revokeThread(threadId).pipe(
@@ -4104,13 +4171,23 @@ export const layerWithOptions = (
               const toolsChanged =
                 existing !== undefined &&
                 existing.attachedThreadIds.has(input.threadId) &&
-                (yield* missedComputerControlSwitch(existing, input.threadId));
-              if (
-                existing &&
-                (workspaceChanged ||
-                  toolsChanged ||
-                  (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
-              ) {
+                (yield* missedComputerControlSwitch(
+                  existing,
+                  input.threadId,
+                  input.runtimePolicy.runtimeMode,
+                ));
+              if (!toolsChanged) toldToWaitForTools.delete(input.threadId);
+              const replaced =
+                workspaceChanged ||
+                (existing?.superseded !== undefined &&
+                  (yield* Deferred.isDone(existing.superseded)));
+              const toolsWait =
+                existing !== undefined &&
+                toolsChanged &&
+                !replaced &&
+                (yield* hasBackgroundWork(existing));
+              if (toolsWait) yield* tellToolsWait(input.threadId);
+              if (existing && (replaced || (toolsChanged && !toolsWait))) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
                 yield* releaseEntry({
                   providerSessionId: input.providerSessionId,
@@ -4121,6 +4198,7 @@ export const layerWithOptions = (
                       ? "Computer control was turned on or off."
                       : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+                  ...(replaced ? {} : { keepIf: hasBackgroundWork(existing) }),
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
                 // An agent that never fetches the list again is restarted once, not on every turn.
@@ -4492,24 +4570,18 @@ export const layerWithOptions = (
           const entry = (yield* Ref.get(sessions)).get(key);
           if (entry === undefined) return "released";
           if (entry.busyTurns.size > 0) return "turn-running";
-          const hasBackgroundWork = Effect.all([
-            (entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)).pipe(
-              Effect.catchCause(() => Effect.succeed(true)),
-            ),
-            hasListeningAgentServerFor(entry.attachedThreadIds),
-          ]).pipe(Effect.map((work) => work.includes(true)));
-          if (yield* hasBackgroundWork) return "background-work";
+          if (yield* hasBackgroundWork(entry)) return "background-work";
           yield* releaseEntry({
             providerSessionId: input.providerSessionId,
             reason: "manual_shutdown",
             detail: input.detail,
             keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
-            keepIf: hasBackgroundWork,
+            keepIf: hasBackgroundWork(entry),
             gracefulSubscribers: true,
           });
           if ((yield* Ref.get(sessions)).get(key)?.scope !== entry.scope) return "released";
           yield* scheduleIdleReleaseInternal(input.providerSessionId);
-          return (yield* hasBackgroundWork) ? "background-work" : "turn-running";
+          return (yield* hasBackgroundWork(entry)) ? "background-work" : "turn-running";
         }),
         otherWorkingThreads: Effect.fn("ProviderSessionManager.otherWorkingThreads")(
           function* (input) {

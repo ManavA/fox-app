@@ -291,6 +291,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_COMPUTER_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -3063,6 +3064,7 @@ export function makeClaudeQueryOptions(input: {
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
+  readonly canControlComputer?: boolean;
   readonly homeWidgetsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3252,13 +3254,15 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : t3CodeOrchestrationInstructions({
                 widgetRouting: input.homeWidgetsAvailable === true,
-                toolSearch: true,
               }) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
+                : "") +
+              (input.canControlComputer === true
+                ? `\n${T3_CODE_COMPUTER_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
@@ -17089,6 +17093,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { mcpServers: mcpOverrides.mcpServers }),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            canControlComputer: mcpSession?.canControlComputer === true,
             homeWidgetsAvailable: Option.exists(
               yield* Effect.serviceOption(FeatureFlags.FeatureFlags),
               (flags) => flags.homeWidgets,

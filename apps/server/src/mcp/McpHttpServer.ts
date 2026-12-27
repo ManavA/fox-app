@@ -372,6 +372,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       computerControl: () => false,
     })),
   );
+  const providerSessions = yield* McpProviderSessions.McpProviderSessions;
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
@@ -501,6 +502,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+    const ownComputerControl =
+      limited.thread !== undefined &&
+      (yield* providerSessions.usesOwnComputerControl(limited.thread.threadId));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -512,22 +516,30 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
-      computerControl: limited.thread !== undefined && computerControl(limited.thread),
+      computerControl:
+        limited.thread !== undefined && computerControl(limited.thread) && !ownComputerControl,
+      ownComputerControl,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
   // Clients from before MCP 2026-07-28, such as Codex, hear about a changed list only over this GET.
-  const toolListChanges = Stream.merge(
-    computerControlSwitched(serverSettings).pipe(
-      Stream.map(
-        () =>
-          'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+  const toolListChanges = (threadId: ThreadId) =>
+    Stream.merge(
+      computerControlSwitched(serverSettings).pipe(
+        Stream.merge(
+          providerSessions.ownComputerControlChanges.pipe(
+            Stream.filter((changed) => changed === threadId),
+          ),
+        ),
+        Stream.map(
+          () =>
+            'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+        ),
       ),
-    ),
-    Stream.tick("25 seconds").pipe(Stream.map(() => ": keep-alive\n\n")),
-  ).pipe(Stream.encodeText);
+      Stream.tick("25 seconds").pipe(Stream.map(() => ": keep-alive\n\n")),
+    ).pipe(Stream.encodeText);
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
   return Effect.fnUntraced(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -541,7 +553,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       admitted.thread !== undefined &&
       request.headers.accept?.includes("text/event-stream")
     ) {
-      return HttpServerResponse.stream(toolListChanges, {
+      const ended = registry.awaitRevoked(parseBearerToken(request) ?? "");
+      const changes = toolListChanges(admitted.thread.threadId).pipe(Stream.interruptWhen(ended));
+      return HttpServerResponse.stream(changes, {
         contentType: "text/event-stream",
         headers: { "cache-control": "no-store" },
       });

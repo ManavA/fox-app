@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts/computerControl";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -192,7 +193,12 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
   return { world, layer };
 };
 
-const call = (name: string, args: Record<string, unknown>, threadId = first) =>
+const call = (
+  name: string,
+  args: Record<string, unknown>,
+  threadId = first,
+  scope: { readonly ownComputerControl?: boolean } = {},
+) =>
   Effect.flatMap(McpServer.McpServer, (server) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpSchema.McpServerClient, client),
@@ -207,6 +213,7 @@ const call = (name: string, args: Record<string, unknown>, threadId = first) =>
         client: undefined,
         capabilities: new Set(["orchestration"] as const),
         computerControl: true,
+        ...scope,
         issuedAt: 1,
       }),
     ),
@@ -475,6 +482,38 @@ it.effect("leaves an agent to its own computer control when the user chose that"
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
 
+it.effect("ends Fox's running steps when the user hands control to the agent's own", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const control = yield* ComputerControl.ComputerControl;
+    const { instanceId } = McpToolAccessTestkit.liveThreadShell(first, {}).modelSelection;
+    world.blocked = yield* Deferred.make<void>();
+    const running = yield* call("computer_act", click).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Effect.promise(() => expect.poll(() => world.helperCalls).toContain("act"));
+    yield* settings.updateSettings({ ownComputerControl: [ProviderDriverKind.make("other")] });
+    yield* Effect.yieldNow;
+    expect(world.helperCalls).not.toContain("cancel");
+    yield* settings.updateSettings({ ownComputerControl: [ProviderDriverKind.make(instanceId)] });
+    yield* Effect.promise(() => expect.poll(() => world.helperCalls).toContain("cancel"));
+    yield* Deferred.succeed(world.blocked, undefined);
+    yield* Fiber.join(running);
+    expect((yield* control.status).controller).toBeNull();
+    expect(world.commands.at(-1)).toEqual({ type: "hideIndicator" });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("does not act in a chat where the agent's own control is still loaded", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    const blocked = yield* call("computer_act", click, first, { ownComputerControl: true });
+    expect(texts(blocked).join()).toContain("only one may act");
+    expect(world.helperCalls).toEqual([]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
 it.effect("reads the status while a batch runs", () => {
   const { world, layer } = setup();
   return Effect.gen(function* () {
@@ -603,6 +642,28 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
     yield* settings.updateSettings({ ownComputerControl: [ProviderDriverKind.make("codex")] });
     expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");
     expect(yield* request(claudeServer.headers, "tools/list", {})).toContain("computer_act");
+    yield* settings.updateSettings({ ownComputerControl: [] });
+
+    // Codex keeps its own until it is reloaded, so Fox's is offered only after that.
+    const sessions = yield* McpProviderSessions.McpProviderSessions;
+    yield* sessions.setOwnComputerControl(second, true);
+    expect(yield* request(codexServer.http_headers, "tools/list", {})).not.toContain("computer_");
+    const reopened = yield* http.get("/mcp", {
+      headers: { accept: "text/event-stream", ...codexServer.http_headers },
+    });
+    const heard = yield* reopened.stream.pipe(
+      Stream.decodeText,
+      Stream.filter((text) => text.includes("notifications/tools/list_changed")),
+      Stream.runCollect,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Effect.sleep("50 millis").pipe(TestClock.withLive);
+    yield* sessions.setOwnComputerControl(first, true);
+    yield* sessions.setOwnComputerControl(second, false);
+    expect(yield* request(codexServer.http_headers, "tools/list", {})).toContain("computer_act");
+    // The stream ends with the credential, so nothing listens on after the session.
+    yield* registry.revokeThread(second);
+    expect(yield* Fiber.join(heard)).toHaveLength(1);
   }).pipe(
     Effect.provide(
       HttpRouter.serve(McpHttpServer.layerMcpTransport(McpHttpServer.layerComputerToolkit), {
@@ -615,6 +676,7 @@ it.effect("reaches a Claude and a Codex thread through what their adapters send"
           }),
         ),
         Layer.provideMerge(McpSessionRegistry.layer),
+        Layer.provideMerge(McpProviderSessions.layer),
         Layer.provideMerge(layer),
         Layer.provideMerge(NodeHttpServer.layerTest),
       ),

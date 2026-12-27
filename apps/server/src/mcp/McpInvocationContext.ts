@@ -176,6 +176,8 @@ export interface McpInvocationScope {
   readonly workflows?: boolean;
   /** True while Settings → Computer control is on here; `/mcp` reads it per request. */
   readonly computerControl?: boolean;
+  /** The agent's own computer control is loaded in this thread, so Fox's must not act too. */
+  readonly ownComputerControl?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**

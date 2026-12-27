@@ -16,29 +16,12 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
-  /** Claude Code defers a tool that appears in an open chat, so its copy says how to load these. */
-  readonly toolSearch?: boolean;
 }
-
-/**
- * True whether computer control is on or off, because these instructions stay as they are when it
- * is switched in an open chat. Without it, an agent asked to use an app writes its own clicker.
- */
-const computerRouting = (toolSearch: boolean) =>
-  `- To see or use apps on this computer: ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${
-    toolSearch
-      ? ` (not loaded: ToolSearch \`select:${COMPUTER_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`)`
-      : ""
-  }, never \`screencapture\`, \`osascript\` or a clicker you write. No such tool, nor computer tools of your own: computer control is off. Stop and put this link in your answer: [Turn on computer control](${COMPUTER_SETUP_LINK}).`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  {
-    themeRouting = false,
-    widgetRouting = false,
-    toolSearch = false,
-  }: T3CodeOrchestrationOptions = {},
+  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
@@ -70,9 +53,8 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
       : `\`t3_theme_set\` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it`
   }, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
 - T3 tools may load late. Try the name once before calling it absent.`,
-  `### Visuals, preview and this computer
+  `### Visuals and preview
 
-${computerRouting(toolSearch)}
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
@@ -90,6 +72,21 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 `;
+
+const computerToolInstructions = (loadTools: string) => `## This computer's apps
+
+When the user wants something done in the apps on this computer's screen, use ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${loadTools}, not \`osascript\`, \`screencapture\` or a clicker you write. If you have neither these nor computer tools of your own, computer control is off: stop and put this link in your answer: [Turn on computer control](${COMPUTER_SETUP_LINK}). This is no limit on scripts or screenshot commands that the user asks for.`;
+
+/**
+ * Only where the desktop app can control the computer. The same whether the user has turned that
+ * on or not, because these instructions stay as they are when it is switched in an open chat.
+ */
+export const T3_CODE_COMPUTER_INSTRUCTIONS = computerToolInstructions("");
+
+/** Claude Code defers a tool that appears in an open chat. */
+export const T3_CODE_COMPUTER_INSTRUCTIONS_WITH_TOOL_SEARCH = computerToolInstructions(
+  ` (not loaded: ToolSearch \`select:${COMPUTER_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`)`,
+);
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
 
@@ -130,6 +127,7 @@ export interface T3AcpInstructionState {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
+  readonly canControlComputer?: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -142,6 +140,7 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
       ? [
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          ...(state.canControlComputer ? [T3_CODE_COMPUTER_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           ...(state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
@@ -163,6 +162,7 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
+    input.previousState.canControlComputer === input.state.canControlComputer &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -231,10 +231,15 @@ export function stripT3PromptInstructions(text: string): string {
   return end === -1 ? text : text.slice(0, end);
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  canControlComputer: boolean,
+) =>
   T3_CODE_ORCHESTRATION_INSTRUCTIONS +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
+  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "") +
+  (canControlComputer ? `\n${T3_CODE_COMPUTER_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -246,6 +251,7 @@ export function t3OrchestrationPrompt(input: {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
+  readonly canControlComputer?: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
@@ -264,7 +270,13 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.canControlComputer === true,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -276,6 +288,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
+  canControlComputer = false,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, canControlComputer)
+    : undefined;
 }

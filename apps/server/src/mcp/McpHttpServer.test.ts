@@ -828,7 +828,7 @@ it.effect(
         const asked = yield* call(canAsk);
         expect(asked).toMatchObject({
           resultType: "input_required",
-          requestState: "state-1",
+          requestState: expect.stringMatching(/^state-1 request=/),
           inputRequests: {
             go: {
               method: "elicitation/create",
@@ -857,7 +857,7 @@ it.effect(
         });
         expect(runs).toBe(6);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback", () =>
@@ -992,7 +992,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
       };
       expect(initialized.result.protocolVersion).toBe("2025-06-18");
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("admits provider and OAuth client credentials and points only clients at OAuth", () =>
@@ -1161,7 +1161,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       expect((yield* foreignOrigin("POST", undefined)).status).toBe(403);
       expect((yield* foreignOrigin("OPTIONS", undefined)).status).toBe(403);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected credentials", () => {
@@ -1193,6 +1193,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+          Layer.provide(McpProviderSessions.layer),
           Layer.provide(McpOAuth.layerMcpClientAuthenticator),
           Layer.provide(ServerSettings.layerTest()),
         ),
@@ -1354,7 +1355,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const proxied = yield* prepareUpload({ "x-forwarded-proto": "https" });
       expect(new URL(proxied.uploadUrl).protocol).toBe("https:");
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("offers agent feedback tools only while the setting is on, to every client", () =>
@@ -1483,7 +1484,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
         });
       }
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect(
@@ -1583,7 +1584,7 @@ it.effect(
           noForgeTools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
         ).toEqual([]);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 // Claude retries an MCP request after 5 seconds and gives up on the server after 30.
@@ -1680,7 +1681,7 @@ it.effect("waits on a thread's unanswered forge lookup once, not once per MCP re
       expect(yield* listTools).not.toContain("pull_request_read");
       expect(lookups).toBe(2);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect(
@@ -1821,7 +1822,7 @@ it.effect(
         expect(yield* start("auto/default/extra")).toBe(400);
         expect(yield* start("root/default")).toBe(400);
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("tool_search for pull_request finds the tools that create and merge one", () =>
@@ -2190,5 +2191,5 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "small_budget_tool",
       ]);
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );

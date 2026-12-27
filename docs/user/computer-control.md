@@ -6,7 +6,7 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 1. Open **Settings → Computer control** and turn on **Computer control**. It is off by default. The desktop app then asks you in a window of its own; click **Turn on computer control** there. Changing the settings file does not turn it on.
 2. Fox then asks for each permission that is missing, one after the other, and shows which step you are on. Only you can answer the system's questions. When everything is allowed, the page says **All set**.
-3. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message.
+3. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
 
 If you leave the page before the end, press **Set up** there to go on. When computer control is off or a permission is missing, the agent's answer has a button that opens the same page.
 
@@ -21,7 +21,7 @@ Agents then act without asking for each app or step. Other threads do not get th
 
 ## Agents with their own computer control
 
-- **Codex** on macOS has its own. By default, threads with Full access use Fox's, so Fox's **Stop** button always works. To use Codex's own instead, choose **Codex's own** next to **Codex** in **Settings → Computer control**. Fox's Stop button does not stop that one: press Stop in the chat. Your Codex settings do not change.
+- **Codex** on macOS has its own. By default, threads with Full access use Fox's, so Fox's **Stop** button always works. To use Codex's own instead, choose **Codex's own** next to **Codex** in **Settings → Computer control**. Fox's steps in Codex chats end when you choose it. Fox's Stop button does not stop Codex's own: press Stop in the chat. When you switch back, an open Codex chat gets Fox's control with your next message, after its background commands have ended. Your Codex settings do not change.
 - **Claude Code** offers its own only when you run it yourself in a terminal, not to apps such as Fox. In Fox, Claude uses Fox's.
 
 ## macOS

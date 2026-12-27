@@ -6,28 +6,31 @@ import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 
 import * as ComputerControl from "../../../computerControl/ComputerControl.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ComputerToolkit } from "./tools.ts";
 
 const isApp = Schema.is(Schema.Struct({ name: Schema.String }));
 
-const run = (
+const run = Effect.fn("ComputerToolkit.run")(function* (
   caller: OrchestrationV2ThreadShell,
   method: "apps" | "look" | "act",
   params: unknown,
-) =>
-  Effect.flatMap(ComputerControl.ComputerControl, (control) =>
-    control.run(
-      {
-        threadId: caller.id,
-        title: caller.title,
-        instanceId: caller.modelSelection.instanceId,
-        latestUserAuthoredMessageAt: caller.latestUserAuthoredMessageAt ?? null,
-      },
-      method,
-      params,
-    ),
+) {
+  const control = yield* ComputerControl.ComputerControl;
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  return yield* control.run(
+    {
+      threadId: caller.id,
+      title: caller.title,
+      instanceId: caller.modelSelection.instanceId,
+      ownControlLoaded: scope.ownComputerControl === true,
+      latestUserAuthoredMessageAt: caller.latestUserAuthoredMessageAt ?? null,
+    },
+    method,
+    params,
   );
+});
 
 export const layer = McpToolAccess.toLayer(ComputerToolkit, {
   computer_apps: McpToolAccess.controlsComputer(({ app }, caller) =>

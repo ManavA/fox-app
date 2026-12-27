@@ -1506,6 +1506,7 @@ it.effect.each([
   { agent: "still on the old list fetches it when it can", listed: false, refreshes: true },
   { agent: "that never fetched a list goes on", listed: undefined, reopens: false },
   { agent: "that cannot be resumed goes on", listed: false, resumable: false, reopens: false },
+  { agent: "without Full access goes on", listed: false, supervised: true, reopens: false },
 ])("after computer control is turned on, an open chat's agent $agent", (row) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -1524,7 +1525,15 @@ it.effect.each([
           yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
         ],
       });
-      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const open = manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy: {
+          ...runtimePolicy,
+          runtimeMode: row.supervised === true ? "approval-required" : "full-access",
+        },
+      });
       const runtime = yield* open;
       yield* mcpSessions.recordComputerTools(threadId, row.listed);
       const next = yield* open;
@@ -1549,6 +1558,64 @@ it.effect.each([
       ),
     );
   }),
+);
+
+it.effect.each(["background task", "dev server"] as const)(
+  "a restart for new computer tools waits for the agent's %s and says so once",
+  (work) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const working = yield* Ref.make(true);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make("thread-provider-session-manager-computer-waits");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const open = manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: { ...runtimePolicy, runtimeMode: "full-access" },
+        });
+        const runtime = yield* open;
+        yield* mcpSessions.recordComputerTools(threadId, false);
+        assert.strictEqual(yield* open, runtime);
+        assert.strictEqual(yield* open, runtime);
+        const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"]);
+        const notices = turnItems.filter((item) => item.type === "system_notice");
+        assert.lengthOf(notices, 1);
+        assert.include(
+          notices[0]?.type === "system_notice" ? notices[0].message : "",
+          "background",
+        );
+        yield* Ref.set(working, false);
+        assert.notStrictEqual(yield* open, runtime);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            capabilities: ExclusiveCapabilities,
+            serverSettingsLayer: ServerSettings.layerTest({ enableComputerControl: true }),
+            ...(work === "background task" && { hasPendingBackgroundWork: Ref.get(working) }),
+            portDiscoveryLayer: PortScanner.layerTestWith({
+              hasAgentServerForThreads: () =>
+                work === "dev server" ? Ref.get(working) : Effect.succeed(false),
+            }),
+          }),
+        ),
+      );
+    }),
 );
 
 const NO_MAC = "00:00:00:00:00:00";

@@ -13,7 +13,8 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Option from "effect/Option";
-import type * as Stream from "effect/Stream";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
@@ -114,6 +115,14 @@ export class McpProviderSessions extends Context.Service<
       listed: boolean | undefined,
     ) => Effect.Effect<void>;
     readonly listsComputerTools: (threadId: ThreadId) => Effect.Effect<boolean | undefined>;
+    /**
+     * Notes that the agent has computer control of its own loaded in a thread where Fox's would
+     * work too. Fox's is not offered there meanwhile, so only one of them can act.
+     */
+    readonly setOwnComputerControl: (threadId: ThreadId, loaded: boolean) => Effect.Effect<void>;
+    readonly usesOwnComputerControl: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** Threads whose note changed. */
+    readonly ownComputerControlChanges: Stream.Stream<ThreadId>;
     readonly recordHtmlRender: (
       threadId: ThreadId,
       input: {
@@ -345,6 +354,8 @@ const make = Effect.gen(function* () {
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const computerTools = new Map<ThreadId, boolean>();
+  const ownComputerControl = new Set<ThreadId>();
+  const ownComputerControlChanges = yield* PubSub.unbounded<ThreadId>();
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {
     const next = new Map(kept);
     next.delete(threadId);
@@ -463,6 +474,7 @@ const make = Effect.gen(function* () {
     }),
     clear: Effect.fn("McpProviderSessions.clear")(function (threadId) {
       computerTools.delete(threadId);
+      ownComputerControl.delete(threadId);
       return Ref.update(store, (current) => ({
         sessions: withoutThread(current.sessions, threadId),
         htmlRenders: withoutThread(current.htmlRenders, threadId),
@@ -480,6 +492,20 @@ const make = Effect.gen(function* () {
     listsComputerTools: Effect.fn("McpProviderSessions.listsComputerTools")(function (threadId) {
       return Effect.succeed(computerTools.get(threadId));
     }),
+    setOwnComputerControl: Effect.fn("McpProviderSessions.setOwnComputerControl")(
+      function* (threadId, loaded) {
+        if (ownComputerControl.has(threadId) === loaded) return;
+        if (loaded) ownComputerControl.add(threadId);
+        else ownComputerControl.delete(threadId);
+        yield* PubSub.publish(ownComputerControlChanges, threadId);
+      },
+    ),
+    usesOwnComputerControl: Effect.fn("McpProviderSessions.usesOwnComputerControl")(
+      function (threadId) {
+        return Effect.succeed(ownComputerControl.has(threadId));
+      },
+    ),
+    ownComputerControlChanges: Stream.fromPubSub(ownComputerControlChanges),
     recordHtmlRender: Effect.fn("McpProviderSessions.recordHtmlRender")(
       function (threadId, input, reference) {
         return Ref.update(store, (current) => ({

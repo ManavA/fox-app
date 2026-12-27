@@ -2149,12 +2149,15 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                   "plugins.computer-use@openai-bundled.enabled"
                 ],
             );
+        const own = sessions.usesOwnComputerControl(mcpSession.threadId);
         yield* thread.turn("Computer control is off.");
+        assert.isTrue(yield* own);
         assert.deepEqual(reloads(), []);
         yield* sessions.set({ ...mcpSession, controlsComputer: true });
         yield* thread.turn("It was turned on.");
         yield* thread.turn("It is still on.");
         assert.deepEqual(reloads(), [false]);
+        assert.isFalse(yield* own);
         yield* sessions.set({ ...mcpSession, controlsComputer: false });
         background = true;
         yield* thread.turn("It was turned off.");
@@ -2162,6 +2165,8 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         yield* sessions.set({ ...mcpSession, controlsComputer: true });
         yield* thread.turn("A server runs in the background.");
         assert.deepEqual(reloads(), [false, undefined]);
+        // Codex still has its own, so Fox's is not offered yet.
+        assert.isTrue(yield* own);
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
