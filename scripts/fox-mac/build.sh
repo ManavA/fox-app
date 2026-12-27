@@ -35,6 +35,10 @@ scp -qB "$FOX_MAC_HOST:$FOX_MAC_DIR/apple-speech/t3-apple-speech" "$speech"
 T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=true node scripts/build-desktop-artifact.ts \
   --platform mac --target dir --arch arm64 --fox --output-dir release/fox-mac "$@"
 
+# A library bundled in the wrong form leaves a require of a file that is not there, and Fox cannot start.
+(cd apps/desktop/dist-electron && grep -ohE 'require\("\./[^"]+"\)' main.cjs | sort -u | cut -d'"' -f2 |
+  while read -r file; do [[ -f $file ]] || { echo "main.cjs needs a missing file: $file" >&2; exit 1; }; done)
+
 "${ssh[@]}" "rm -rf '$FOX_MAC_DIR/Fox.app' '$FOX_MAC_DIR/apple-speech'"
 tar -C release/fox-mac/mac-arm64 -cf - Fox.app | "${ssh[@]}" "tar -xf - -C '$FOX_MAC_DIR'"
 scp -qB "$here/sign.sh" "$here/release-mac.sh" "$here/entitlements.plist" "$FOX_MAC_HOST:$FOX_MAC_DIR/"
