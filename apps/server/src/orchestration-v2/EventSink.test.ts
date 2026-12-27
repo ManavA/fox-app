@@ -94,6 +94,40 @@ const {
   layerAll: layerTest,
 } = makePersistenceLayers();
 
+it.effect("stores no text that an agent typed into an app, alone or in a batch", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("typed-text");
+    const typed = (id: string, status: "running" | "completed") =>
+      turnItemUpdatedEvent(
+        `${id}:${status}`,
+        makeDynamicToolItem(threadId, TurnItemId.make(id), now, {
+          status,
+          toolName: "mcp__t3-code__computer_act",
+          input: { steps: [{ do: "type", text: "hunter2" }] },
+          output: {
+            typed_into_a_password_field: [1],
+            changes: '~ e1 field "Name" = "hunter2"',
+            failed: { message: 'e2 has no option "hunter2".' },
+          },
+        }),
+      );
+    yield* sink.write({ events: [threadCreatedEvent("created", makeThread(threadId, now))] });
+    yield* sink.write({ events: [typed("alone", "running")] });
+    yield* sink.write({ events: [typed("alone", "completed"), typed("batch", "completed")] });
+    const stored = yield* sql<{ readonly payload: string }>`
+      SELECT payload_json AS payload FROM orchestration_events
+      UNION ALL SELECT payload_json FROM orchestration_v2_projection_turn_items
+    `;
+    const text = stored.map(({ payload }) => payload).join();
+    assert.notInclude(text, "hunter2");
+    assert.include(text, "[not recorded]");
+    assert.include(text, "typed_into_a_password_field");
+  }).pipe(Effect.provide(Layer.fresh(layerTest))),
+);
+
 it.effect("rejects a planned fork whose source was deleted before it committed", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;

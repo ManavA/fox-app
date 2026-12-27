@@ -14,12 +14,14 @@ import { ComposerPrimaryActions, type ComposerStopHandle } from "./ComposerPrima
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { rememberedModelOptions } from "./useComposerSelection";
-import { resolveRuntimeModeOption } from "./runtimeModeConfig";
+import { resolveRuntimeModeOption, resolveSuperAgentOption } from "./runtimeModeConfig";
+import { SuperAgentMenuItem } from "../superAgent/SuperAgent";
 import { useComposerMenuState } from "./useComposerMenuState";
 import {
   RuntimeModeLimitsTargetContext,
   useProviderRuntimeModeLimits,
 } from "../../state/runtimeModeLimits";
+import { SuperAgentEnvironmentContext, useSuperAgentOn } from "../../state/superAgent";
 
 export type RuntimeModeOption = ReturnType<typeof resolveRuntimeModeOption>;
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
@@ -40,9 +42,11 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const composerFloatingLayerProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(props.hidden);
   const permissionsChipRef = useRef<HTMLButtonElement>(null);
-  const runtimeModeOption =
-    props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
-    resolveRuntimeModeOption("approval-required", messages);
+  const superAgentOn = useSuperAgentOn(use(SuperAgentEnvironmentContext));
+  const runtimeModeOption = superAgentOn
+    ? resolveSuperAgentOption(messages)
+    : (props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
+      resolveRuntimeModeOption("approval-required", messages));
   const RuntimeModeIcon = runtimeModeOption.icon;
   // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
   const permissionsTooltip = gt`Permissions: ${{ mode: runtimeModeOption.label }}. ${{ description: runtimeModeOption.description }}`;
@@ -105,7 +109,16 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
  * and a pick closes the menu. Lives inside a Menu: the permissions chip, the model picker,
  * or the overflow menu.
  */
-export function ComposerPermissionsSection(props: {
+export function ComposerPermissionsSection(props: ComponentProps<typeof RuntimeModeToggle>) {
+  return (
+    <>
+      <RuntimeModeToggle {...props} />
+      <SuperAgentMenuItem />
+    </>
+  );
+}
+
+function RuntimeModeToggle(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;

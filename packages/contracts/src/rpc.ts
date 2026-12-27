@@ -413,6 +413,8 @@ import {
   ComputerControlError,
   ComputerControlStatus,
   ComputerPermissionInput,
+  SuperAgentError,
+  SuperAgentStatus,
 } from "./computerControl.ts";
 import {
   DeviceActionInput,
@@ -702,6 +704,8 @@ export const WS_METHODS = {
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
   computerControlTurnOn: "computerControl.turnOn",
+  superAgentTurnOn: "superAgent.turnOn",
+  superAgentTurnOff: "superAgent.turnOff",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2608,6 +2612,19 @@ const WsComputerControlTurnOnRpc = Rpc.make(WS_METHODS.computerControlTurnOn, {
   error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
 });
 
+/** Asks the person in the desktop app; refused for every client but that app itself. */
+const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
+  payload: Schema.Struct({}),
+  success: SuperAgentStatus,
+  error: Schema.Union([SuperAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsSuperAgentTurnOffRpc = Rpc.make(WS_METHODS.superAgentTurnOff, {
+  payload: Schema.Struct({}),
+  success: SuperAgentStatus,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsDeviceConfigureRpc = Rpc.make(WS_METHODS.deviceConfigure, {
   payload: DeviceConfigureInput,
   success: DeviceServiceState,
@@ -3377,6 +3394,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,
   WsComputerControlTurnOnRpc,
+  WsSuperAgentTurnOnRpc,
+  WsSuperAgentTurnOffRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
   WsDeviceTestHostRpc,

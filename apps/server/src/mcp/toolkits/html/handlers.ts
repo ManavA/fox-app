@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { callerModeLimit } from "../../delegatedTaskModes.ts";
 import { loadCaller } from "../../threadAccess.ts";
 import { HtmlPreviewToolkit, HtmlRenderToolkit, type HtmlToolkit } from "./tools.ts";
 
@@ -35,8 +36,8 @@ const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
   readonly html?: string | undefined;
   readonly path?: string | undefined;
 }) {
-  const { limits } = yield* loadCaller();
-  const localImages = limits.runtimeMode === "full-access";
+  const { limits, scope } = yield* loadCaller();
+  const localImages = callerModeLimit(scope, limits).runtimeMode === "full-access";
   // Some models fill the unused html with a space and repeat the call when it is refused.
   const html = input.path !== undefined && input.html?.trim() === "" ? undefined : input.html;
   if (html !== undefined && input.path === undefined) {

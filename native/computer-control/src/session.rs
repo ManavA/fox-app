@@ -27,6 +27,8 @@ const REPAINT: Duration = Duration::from_millis(300);
 const LATE: Duration = Duration::from_millis(400);
 
 const REMOTE: &str = "This window shows another computer. Fox cannot tell there when a password or permission is asked for: leave those to the user, and ask before you do something that cannot be undone.";
+const REMOTE_NO_LIMITS: &str = "This window shows another computer.";
+const FOR_PEOPLE: &str = "The system may accept some steps in this window only from a person, such as Touch ID, a password it protects or a permission switch. If a step has no effect here, tell the user exactly which one and ask them to do it on that computer.";
 const READ_FROM_PICTURE: &str = "This window hides most of what it shows from other apps. The t… lines are text read from its picture. Click them like elements, and send several steps in one call.";
 const NOT_READABLE: &str = "This window hides most of what it shows from other apps, so work from its picture and send several steps in one call. If you cannot see pictures, tell the user that you cannot read this window.";
 const FIND_LIMIT: Duration = Duration::from_secs(5);
@@ -181,6 +183,8 @@ pub struct Session<B: Backend> {
     current: Option<Target>,
     /// The app the last step acted on, to find its next window when one closes.
     last_pid: Option<i32>,
+    /// The current step typed into a password field.
+    typed_secret: bool,
 }
 
 impl<B: Backend> Session<B> {
@@ -201,6 +205,7 @@ impl<B: Backend> Session<B> {
             deaf: HashSet::new(),
             current: None,
             last_pid: None,
+            typed_secret: false,
         }
     }
 
@@ -376,7 +381,9 @@ impl<B: Backend> Session<B> {
         let mut done = 0;
         let mut failed = None;
         let mut settled = true;
+        let mut secret = Vec::new();
         for (index, step) in input.steps.iter().enumerate() {
+            self.typed_secret = false;
             let focused = self.focused_window(self.last_pid);
             let started = Instant::now();
             let front = self.backend.front_app();
@@ -386,6 +393,9 @@ impl<B: Backend> Session<B> {
                 break;
             }
             done += 1;
+            if self.typed_secret {
+                secret.push(index + 1);
+            }
             let limit = SETTLE_LIMIT;
             // A wait step has already seen what it waited for.
             let last = index + 1 == input.steps.len() && step.action != Do::Wait;
@@ -407,6 +417,9 @@ impl<B: Backend> Session<B> {
             }
         }
         let mut out = json!({ "done": done, "of": input.steps.len() });
+        if !secret.is_empty() {
+            out["typed_into_a_password_field"] = json!(secret);
+        }
         if let Some((index, action, error)) = &failed {
             out["failed"] = json!({
                 "step": index + 1,
@@ -466,8 +479,8 @@ impl<B: Backend> Session<B> {
                         Err(error) => out["changes"] = json!(error.message),
                     }
                     out["window"] = self.describe(&window);
-                    if refuse::is_remote(&window.app) {
-                        out["note"] = json!(REMOTE);
+                    if let Some(about) = self.about(&window) {
+                        out["note"] = json!(about);
                     }
                 }
                 Err(_) => out["changes"] = json!("The window closed."),
@@ -556,10 +569,26 @@ impl<B: Backend> Session<B> {
     }
 
     fn note(&self, window: &Window, out: &mut Value) {
-        if refuse::is_remote(&window.app) {
+        if let Some(about) = self.about(window) {
             let before = out["note"].as_str().map(|note| format!(" {note}"));
-            out["note"] = json!(format!("{REMOTE}{}", before.unwrap_or_default()));
+            out["note"] = json!(format!("{about}{}", before.unwrap_or_default()));
         }
+    }
+
+    fn about(&self, window: &Window) -> Option<&'static str> {
+        if refuse::is_remote(&window.app) {
+            Some(if self.own.no_limits {
+                REMOTE_NO_LIMITS
+            } else {
+                REMOTE
+            })
+        } else {
+            refuse::is_access_dialog(&window.app).then_some(FOR_PEOPLE)
+        }
+    }
+
+    pub fn set_no_limits(&mut self, no_limits: bool) {
+        self.own.no_limits = no_limits;
     }
 
     /// Adds what a picture tells about a window whose elements say too little.
@@ -1352,11 +1381,13 @@ impl<B: Backend> Session<B> {
     ) -> Result<()> {
         if let Spot::Element(id, element) =
             self.spot(target, window, &step.at, step.action, find_limit(step))?
-            && element.abilities.contains(&Ability::Focus)
         {
-            match self.element(window, &id, &element, &ElementAction::Focus) {
-                Err(error) if error.code == "unsupported" => {}
-                result => return result,
+            self.typed_secret = element.secure && step.action != Do::Focus;
+            if element.abilities.contains(&Ability::Focus) {
+                match self.element(window, &id, &element, &ElementAction::Focus) {
+                    Err(error) if error.code == "unsupported" => {}
+                    result => return result,
+                }
             }
         }
         self.click(target, window, step, used)
@@ -1373,6 +1404,7 @@ impl<B: Backend> Session<B> {
         if let Spot::Element(id, element) =
             self.spot(target, window, &step.at, step.action, find_limit(step))?
         {
+            self.typed_secret = element.secure;
             if element.abilities.contains(&Ability::Set) {
                 let action = ElementAction::Set(text.to_owned());
                 return self.element(window, &id, &element, &action);

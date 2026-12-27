@@ -12,10 +12,10 @@ const setup = Effect.gen(function* () {
   let failToShow = false;
   const answer = yield* Deferred.make<boolean>();
   const host = yield* DesktopComputerHost.makeWith({
-    show: (title, onStop) =>
+    show: (title, onStop, superAgent) =>
       Effect.suspend(() => {
         stop = onStop;
-        calls.push(`show ${title}`);
+        calls.push(`show ${title}${superAgent ? " in Super agent mode" : ""}`);
         return failToShow ? Effect.fail("No display") : Effect.void;
       }),
     nameApp: (app) => calls.push(`name ${app}`),
@@ -27,6 +27,14 @@ const setup = Effect.gen(function* () {
         Deferred.await(answer),
       ),
       forget: Effect.sync(() => calls.push("forget")),
+    },
+    superAgent: {
+      read: Effect.succeed(true),
+      ask: Effect.as(
+        Effect.sync(() => calls.push("ask super")),
+        false,
+      ),
+      forget: Effect.sync(() => calls.push("forget super")),
     },
     helpWithPermission: ({ permission, help }) =>
       Effect.andThen(
@@ -119,5 +127,24 @@ it.effect("asks once, answers after the click, and still takes other commands me
     expect(lines.at(-1)).toBe('{"type":"approval","approved":true,"asked":true}\n');
     yield* host.handleCommandLine('{"type":"forgetApproval"}');
     expect(calls.at(-1)).toBe("forget");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("keeps Super agent mode's approval apart, and shows the mode in the indicator", () =>
+  Effect.gen(function* () {
+    const { host, calls, lines } = yield* setup;
+    yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":false}');
+    yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":true}');
+    yield* Effect.yieldNow;
+    yield* Effect.yieldNow;
+    expect(lines).toEqual([
+      '{"type":"superAgent","on":true,"asked":false}\n',
+      '{"type":"superAgent","on":false,"asked":true}\n',
+    ]);
+    yield* host.handleCommandLine('{"type":"forgetSuperAgent"}');
+    yield* host.handleCommandLine(
+      '{"type":"showIndicator","title":"Fix the menu","superAgent":true}',
+    );
+    expect(calls).toEqual(["ask super", "forget super", "show Fix the menu in Super agent mode"]);
   }).pipe(Effect.scoped),
 );

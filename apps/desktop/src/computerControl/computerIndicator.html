@@ -55,6 +55,19 @@
       #heading {
         font-weight: 600;
       }
+      #mode {
+        color: #c2410c;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      @media (prefers-color-scheme: dark) {
+        #mode {
+          color: #fb923c;
+        }
+      }
+      #mode:empty {
+        display: none;
+      }
       #details {
         color: var(--quiet);
         font-size: 12px;
@@ -78,6 +91,7 @@
     <div role="status">
       <p id="heading">__heading__</p>
       <p>__thread__</p>
+      <p id="mode">__mode__</p>
       <p id="details">__details__</p>
     </div>
     <a href="__stopUrl__" role="button" draggable="false">__stop__</a>

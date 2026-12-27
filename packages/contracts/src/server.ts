@@ -24,6 +24,7 @@ import {
   KeybindingWhen,
   ResolvedKeybindingsConfig,
 } from "./keybindings.ts";
+import { SuperAgentStatus } from "./computerControl.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ModelCapabilityProfiles, ProviderOptionDescriptor } from "./model.ts";
@@ -1232,6 +1233,8 @@ export const ServerConfig = Schema.Struct({
   settings: ServerSettingsFullWire,
   /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
+  /** Older servers have no Super agent mode and omit it. */
+  superAgent: Schema.optionalKey(SuperAgentStatus),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
@@ -1403,15 +1406,16 @@ export const ServerConfigProviderStatusDeltasPayload = Schema.Struct({
 export type ServerConfigProviderStatusDeltasPayload =
   typeof ServerConfigProviderStatusDeltasPayload.Type;
 
-/** Sent with a settings push when the host's telemetry status changes. Older servers send none. */
-const TelemetryStatusPush = {
+/** Sent with a settings push when one of these changes. Older servers send none. */
+const HostStatusPush = {
+  superAgent: Schema.optionalKey(SuperAgentStatus),
   telemetry: Schema.optionalKey(ServerTelemetryStatus),
   relayTracingAllowed: Schema.optionalKey(Schema.Boolean),
 };
 
 export const ServerConfigSettingsUpdatedPayload = Schema.Struct({
   settings: ServerSettingsFullWire,
-  ...TelemetryStatusPush,
+  ...HostStatusPush,
 });
 export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpdatedPayload.Type;
 
@@ -1578,7 +1582,7 @@ export type ServerConfigStreamSettingsUpdatedEvent =
 export const ServerConfigStreamSettingsPatchedEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("settingsPatched"),
-  payload: Schema.Struct({ ...ServerSettingsWirePatch.fields, ...TelemetryStatusPush }),
+  payload: Schema.Struct({ ...ServerSettingsWirePatch.fields, ...HostStatusPush }),
 });
 export type ServerConfigStreamSettingsPatchedEvent =
   typeof ServerConfigStreamSettingsPatchedEvent.Type;

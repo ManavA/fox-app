@@ -67,6 +67,7 @@ import {
 } from "../vcs/removeEmptyDirectory.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { projectFolders, parseGitmodulesPaths } from "./WorkspaceFolders.ts";
@@ -470,6 +471,7 @@ const make = Effect.gen(function* () {
   const removalScope = yield* Effect.scope;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const approvals = yield* LayoutCommandApprovals.LayoutCommandApprovals;
+  const superAgent = yield* SuperAgentMode.SuperAgentMode;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const layoutCommandsOffBy = ManagedPolicy.deniedBy(managedPolicy, "worktreeLayoutCommands");
   // Set when the administrator's limit leaves no thread in Full access: "Example Corp limits…".
@@ -563,16 +565,19 @@ const make = Effect.gen(function* () {
         return refuse(
           `and ${managedPolicyDeniedMessage(layoutCommandsOffBy, "project worktree layout commands")}`,
         );
-      const approved = yield* (
-        approvals
-          .isApproved({ projectId: project.projectId, kind, command: text })
-          // An approval that cannot be read is not one.
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning(cause.detail, { cause }).pipe(Effect.as(false)),
-            ),
-          )
-      );
+      // Fox asks nothing in Super agent mode, and keeps no approval that would outlast it.
+      const approved =
+        (yield* superAgent.active) ||
+        (yield* (
+          approvals
+            .isApproved({ projectId: project.projectId, kind, command: text })
+            // An approval that cannot be read is not one.
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning(cause.detail, { cause }).pipe(Effect.as(false)),
+              ),
+            )
+        ));
       if (!approved)
         return refuse(
           "which nobody has approved as it is written now. Review and approve it in the web or desktop app, under Worktree layout in the project's settings or when starting a worktree thread there.",

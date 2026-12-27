@@ -13,6 +13,7 @@ import {
   useProviderRuntimeModeLimits,
 } from "../state/runtimeModeLimits";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { SuperAgentEnvironmentContext, useSuperAgentOn } from "../state/superAgent";
 import { HiddenThreadContext } from "./chat/backgroundThread";
 import { ComposerControl } from "./chat/ComposerControl";
 import { ComposerPermissionsSection } from "./chat/ComposerFooterControls";
@@ -20,8 +21,9 @@ import { useComposerMenuProps } from "./chat/composerEventScope";
 import { useComposerMenuState } from "./chat/useComposerMenuState";
 import {
   resolveCompatibleRuntimeMode,
+  resolveRuntimeModeOption,
   resolveRuntimeModeOptions,
-  runtimeModeConfig,
+  resolveSuperAgentOption,
 } from "./chat/runtimeModeConfig";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -55,8 +57,9 @@ export function ComposerContextPermissions(props: {
   );
   const composerMenuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(use(HiddenThreadContext));
-  const { icon: Icon } = runtimeModeConfig[mode];
-  const label = messages(runtimeModeConfig[mode].label);
+  const { icon: Icon, label } = useSuperAgentOn(props.environmentId)
+    ? resolveSuperAgentOption(messages)
+    : resolveRuntimeModeOption(mode, messages);
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <SharedTooltipTrigger
@@ -83,13 +86,15 @@ export function ComposerContextPermissions(props: {
         <ComposerContextLabel>{label}</ComposerContextLabel>
       </SharedTooltipTrigger>
       <MenuPopup side="top" align="end" {...composerMenuProps}>
-        <RuntimeModeLimitsTargetContext value={limitsFor}>
-          <ComposerPermissionsSection
-            runtimeMode={mode}
-            runtimeModeOptions={options}
-            onRuntimeModeChange={props.onRuntimeModeChange}
-          />
-        </RuntimeModeLimitsTargetContext>
+        <SuperAgentEnvironmentContext value={props.environmentId}>
+          <RuntimeModeLimitsTargetContext value={limitsFor}>
+            <ComposerPermissionsSection
+              runtimeMode={mode}
+              runtimeModeOptions={options}
+              onRuntimeModeChange={props.onRuntimeModeChange}
+            />
+          </RuntimeModeLimitsTargetContext>
+        </SuperAgentEnvironmentContext>
       </MenuPopup>
     </Menu>
   );

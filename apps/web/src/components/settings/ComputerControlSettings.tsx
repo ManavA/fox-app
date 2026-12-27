@@ -17,6 +17,7 @@ import { computerControlEnvironment } from "../../state/computerControl";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
+import { useSuperAgentOn } from "../../state/superAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -92,6 +93,7 @@ export function ComputerControlSettingsPanel() {
   const [asking, setAsking] = useState(false);
   const [guided, setGuided] = useState(readComputerSetupInProgress);
   const [answer, setAnswer] = useState<ComputerControlStatus | null>(null);
+  const superAgentOn = useSuperAgentOn(environmentId);
   const ask =
     environmentId && canChange
       ? () => {
@@ -128,7 +130,7 @@ export function ComputerControlSettingsPanel() {
           }
         />
       </SettingsSection>
-      {environmentId && settings.enableComputerControl ? (
+      {environmentId && (settings.enableComputerControl || superAgentOn) ? (
         <ComputerControlState
           key={environmentId}
           environmentId={environmentId}
@@ -180,6 +182,9 @@ function ComputerControlState({
   const updateSettings = useUpdateScopedSettings();
   const stop = useAtomCommand(computerControlEnvironment.stop);
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
+  const superAgentOn = useSuperAgentOn(environmentId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- the server's answer changes with the mode, and the server does not push it
+  useEffect(() => refresh(), [refresh, superAgentOn]);
   const canStop = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const isLocal = useAtomValue(localEnvironmentIdAtom) === environmentId;

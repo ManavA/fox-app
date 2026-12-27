@@ -23,6 +23,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettingsService from "../serverSettings.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as ComputerHelper from "./ComputerHelper.ts";
 import * as DesktopComputerChannel from "./DesktopComputerChannel.ts";
 
@@ -112,6 +113,7 @@ export const make = Effect.gen(function* () {
   const helper = yield* ComputerHelper.ComputerHelper;
   const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;
   const settings = yield* ServerSettingsService.ServerSettingsService;
+  const superAgent = yield* SuperAgentMode.SuperAgentMode;
   const platform = yield* HostProcess.Platform;
   const scope = yield* Effect.scope;
   const turn = yield* Semaphore.make(1);
@@ -168,7 +170,7 @@ export const make = Effect.gen(function* () {
 
   // Any agent can write the settings file, so its value counts only with the person's approval.
   const enabled = Effect.gen(function* () {
-    return (yield* switchedOn) && (yield* isApproved);
+    return (yield* superAgent.active) || ((yield* switchedOn) && (yield* isApproved));
   });
 
   const release = Effect.suspend(() => {
@@ -186,6 +188,13 @@ export const make = Effect.gen(function* () {
     yield* release;
   });
 
+  const turnOff = Effect.gen(function* () {
+    stops++;
+    yield* helper.cancel;
+    yield* release;
+    yield* helper.stop;
+  });
+
   yield* Stream.fromPubSub(desktop.events).pipe(
     Stream.filter((event) => event.type === "stop"),
     Stream.merge(Stream.fromPubSub(helper.stopPresses)),
@@ -196,21 +205,24 @@ export const make = Effect.gen(function* () {
     Stream.filter((value) => !value.enableComputerControl),
     Stream.runForEach(() =>
       Effect.gen(function* () {
-        stops++;
-        yield* helper.cancel;
-        yield* release;
         yield* forgetApproval;
-        yield* helper.stop;
+        if (!(yield* superAgent.active)) yield* turnOff;
       }),
     ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  // What was allowed without limits must not go on with them lifted.
+  yield* superAgent.values.pipe(
+    Stream.drop(1),
+    Stream.filter((on) => !on),
+    Stream.runForEach(() => turnOff),
     Effect.forkScoped({ startImmediately: true }),
   );
   yield* Stream.unwrap(settings.subscribeChanges).pipe(
     Stream.filter(
       (value) =>
-        value.enableComputerControl &&
         holder !== undefined &&
-        !isOfferedTo(value, holder.caller.instanceId),
+        !isOfferedTo({ ...value, enableComputerControl: true }, holder.caller.instanceId),
     ),
     Stream.runForEach(() =>
       Effect.suspend(() => {
@@ -231,7 +243,11 @@ export const make = Effect.gen(function* () {
     yield* Effect.scoped(
       Effect.gen(function* () {
         const events = yield* PubSub.subscribe(desktop.events);
-        yield* desktop.send({ type: "showIndicator", title: caller.title });
+        yield* desktop.send({
+          type: "showIndicator",
+          title: caller.title,
+          ...((yield* superAgent.active) ? { superAgent: true } : {}),
+        });
         while ((yield* PubSub.take(events)).type !== "indicatorShown");
       }),
     ).pipe(
@@ -258,8 +274,11 @@ export const make = Effect.gen(function* () {
         `Computer control is off. The user can turn it on in the Fox desktop app. ${SETUP}`,
       );
     }
+    const active = yield* superAgent.active;
     const offered = yield* settings.getSettings.pipe(
-      Effect.map((value) => isOfferedTo(value, caller.instanceId)),
+      Effect.map((value) =>
+        isOfferedTo(SuperAgentMode.withComputerControl(value, active), caller.instanceId),
+      ),
       Effect.orElseSucceed(() => false),
     );
     if (!offered) return yield* ownControl;
@@ -317,7 +336,7 @@ export const make = Effect.gen(function* () {
         : ("ready" as const);
     return {
       availability,
-      approved: yield* isApproved,
+      approved: (yield* superAgent.active) || (yield* isApproved),
       platform,
       ...(availability === "ready" ? yield* readSystem : { permissions: [] }),
       controller:
@@ -385,9 +404,10 @@ export const make = Effect.gen(function* () {
           return holder;
         }),
       );
-      return yield* Effect.suspend(() =>
-        stops === before ? helper.call(method, params) : Effect.fail(stopped),
-      ).pipe(
+      return yield* superAgent.active.pipe(
+        Effect.flatMap((noLimits) =>
+          stops === before ? helper.call(method, params, { noLimits }) : Effect.fail(stopped),
+        ),
         Effect.tap((result) => {
           const target = Option.getOrUndefined(decodeTarget(result));
           const app = (target?.window ?? target?.front)?.app;
