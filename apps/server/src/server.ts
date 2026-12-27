@@ -10,6 +10,9 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
+import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
+import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1047,7 +1050,18 @@ const layerFoxProjectQueries = Layer.mergeAll(
   Layer.provideMerge(layerRuntimeCoreDependencies),
 );
 
-const layerRuntimeDependencies = layerFoxProjectQueries.pipe(
+const layerPhoneAlerts = Layer.effectDiscard(
+  Effect.gen(function* () {
+    yield* (yield* PhoneAlerts.PhoneAlerts).start();
+  }),
+).pipe(
+  Layer.provideMerge(PhoneAlerts.layer),
+  Layer.provide(PhoneAddress.layer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
+const layerRuntimeDependencies = layerPhoneAlerts.pipe(
+  Layer.provideMerge(layerFoxProjectQueries),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -1118,6 +1132,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
+    PhoneAlertsHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

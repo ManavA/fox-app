@@ -301,6 +301,7 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
+import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -3526,6 +3527,7 @@ const layerWsRpc = (
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
+        const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
@@ -5201,6 +5203,18 @@ const layerWsRpc = (
           [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
+          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
+          [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
+          [WS_METHODS.phoneAlertsTurnOn]: (input) =>
+            phoneAlerts.turnOn(currentSession.sessionId, input),
+          [WS_METHODS.phoneAlertsRemove]: ({ id }) =>
+            Effect.andThen(phoneAlerts.remove(id), phoneAlerts.status(currentSession.sessionId)),
+          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
+            Effect.andThen(
+              phoneAlerts.setOptions(options),
+              phoneAlerts.status(currentSession.sessionId),
+            ),
+          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(id),
           [WS_METHODS.computerControlStatus]: () => computerControl.status,
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),
