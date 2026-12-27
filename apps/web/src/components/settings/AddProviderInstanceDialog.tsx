@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { instanceModelVendor, offeredModelVendors } from "@t3tools/client-runtime/model-vendors";
 import {
   acpManualProblems,
   defaultNewProviderName,
@@ -22,6 +23,7 @@ import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
+import { isModelVendorId, type ModelVendorId } from "@t3tools/contracts/modelVendor";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -40,7 +42,7 @@ import {
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { providersIgnoringCheckedAtAtom } from "../../state/server";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -55,6 +57,7 @@ import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
+import { ModelVendorDialog } from "./ModelVendorDialog";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { providerClients } from "./providerDriverMeta";
@@ -66,6 +69,7 @@ import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
+const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
 const PROVIDER_OPTIONS = [
@@ -121,6 +125,8 @@ const newDraft = (choice: Choice): Draft => ({
   environment: [],
 });
 
+type ProviderOption = Pick<ProviderClientDefinition, "driverKind" | "label" | "badgeLabel">;
+
 function ProviderOptionGrid({
   options,
   added,
@@ -128,7 +134,7 @@ function ProviderOptionGrid({
   disabled,
   onValueChange,
 }: {
-  readonly options: ReadonlyArray<ProviderClientDefinition>;
+  readonly options: ReadonlyArray<ProviderOption>;
   readonly added: ReadonlySet<string>;
   readonly value: ProviderDriverKind | null;
   readonly disabled: boolean;
@@ -153,6 +159,7 @@ function ProviderOptionGrid({
         >
           <ProviderInstanceIcon
             driverKind={option.driverKind}
+            vendor={isModelVendorId(option.driverKind) ? option.driverKind : undefined}
             displayName={option.label}
             iconClassName="size-4"
           />
@@ -305,9 +312,18 @@ export function AddProviderInstanceDialog({
   const options = PROVIDER_OPTIONS.filter((option) =>
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  // A vendor's tile stands beside the drivers', but opens its own steps: a key, then models.
+  const vendorOptions = offeredModelVendors(serverConfig, managedPolicy).map(
+    ({ id, label }): ProviderOption => ({ driverKind: ProviderDriverKind.make(id), label }),
+  );
+  const tiles: ReadonlyArray<ProviderOption> = [...options, ...vendorOptions];
   const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
   const addedDrivers = new Set<string>(
-    deriveProviderInstanceRows(settings, serverProviders).map((row) => row.driver),
+    deriveProviderInstanceRows(settings, serverProviders).map(
+      ({ driver, explicitInstance }) =>
+        (explicitInstance && instanceModelVendor(explicitInstance)) ?? driver,
+    ),
   );
 
   const [step, setStep] = useState(0);
@@ -324,6 +340,7 @@ export function AddProviderInstanceDialog({
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [codexAccount, setCodexAccount] = useState<"cli" | "chatgpt">("cli");
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
+  const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -407,6 +424,10 @@ export function AddProviderInstanceDialog({
   };
 
   const openDetails = (next: Choice) => {
+    if (next.kind === "provider" && isModelVendorId(next.driver)) {
+      setAddingVendor(next.driver);
+      return;
+    }
     // Rendered before focusing: the name field exists only once the step shows.
     flushSync(() => {
       setChoice(next);
@@ -515,6 +536,19 @@ export function AddProviderInstanceDialog({
     );
   }
 
+  if (addingVendor) {
+    return (
+      <ModelVendorDialog
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        vendor={addingVendor}
+        onClose={() => onOpenChange(false)}
+        onBack={() => setAddingVendor(null)}
+        onSaved={(id) => onCreated?.(id, CLAUDE_DRIVER_KIND)}
+      />
+    );
+  }
+
   const choiceName =
     choice.kind === "provider"
       ? definition.label
@@ -587,9 +621,9 @@ export function AddProviderInstanceDialog({
             <WizardPanel>
               {step === 0 ? (
                 <div className="grid gap-6">
-                  {options.length > 0 ? (
+                  {tiles.length > 0 ? (
                     <ProviderOptionGrid
-                      options={options}
+                      options={tiles}
                       added={addedDrivers}
                       value={selectedDriver}
                       disabled={isPreparingAgent}

@@ -42,6 +42,7 @@ import {
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
   type ClaudeCapabilitiesProbe,
+  requireVendorClaudeVersion,
 } from "../ClaudeProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
@@ -73,6 +74,7 @@ import {
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { vendorModelCatalog } from "../claudeVendor.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -129,9 +131,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const catalogService = yield* ModelCatalog.ModelCatalog;
-    const modelCatalog = catalogService
-      .current(DRIVER_KIND)
-      .pipe(Effect.map(resolveClaudeModelCatalog));
+    const { vendor } = config;
+    const modelCatalog =
+      vendor === undefined
+        ? catalogService.current(DRIVER_KIND).pipe(Effect.map(resolveClaudeModelCatalog))
+        : Effect.succeed(vendorModelCatalog(vendor, config.vendorModels ?? []));
     const processEnv = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       environment,
@@ -175,7 +179,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const canInstall = ["", "claude"].includes(config.binaryPath.trim());
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
-      setup: { canAuthenticate: true, canInstall },
+      ...(vendor === undefined ? {} : { vendor }),
+      setup: { canAuthenticate: vendor === undefined, canInstall },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -199,6 +204,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    const requireVendorVersion = requireVendorClaudeVersion(
+      effectiveConfig,
+      processEnv,
+      stateDir,
+    ).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
@@ -222,10 +236,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           },
           {
             scopedLimitNames,
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            ...(vendor === undefined
+              ? { onUsageLimits: (update) => snapshot.applyUsageLimits(update) }
+              : {}),
             onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
+            requireVendorVersion,
           },
         ),
     });
@@ -234,6 +251,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
       modelCatalog,
       modelRoutes.route,
+      requireVendorVersion,
     );
 
     // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.
@@ -347,7 +365,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
 
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
     const checkUsageLimits = Effect.gen(function* () {
-      if (!effectiveConfig.enabled) return undefined;
+      // Claude's plan limits say nothing about a vendor's credit.
+      if (!effectiveConfig.enabled || vendor !== undefined) return undefined;
       const current = yield* readCurrentSnapshot;
       const version = current?.version ?? undefined;
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -584,8 +603,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,
-      consumeResetCredit,
-      auth,
+      // A vendor's instance signs in with its key, never with a Claude account.
+      ...(vendor === undefined ? { consumeResetCredit, auth } : {}),
     } satisfies ProviderInstance;
   }),
 };

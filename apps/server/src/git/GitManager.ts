@@ -47,6 +47,7 @@ import {
 } from "@t3tools/contracts/git";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type {
   PullRequestDetail,
@@ -141,6 +142,7 @@ export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
 interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection;
   readonly projectId: ProjectId | null;
+  readonly threadInstanceId: ProviderInstanceId | undefined;
   readonly style: SourceControlWritingStyleSettings;
 }
 
@@ -2988,6 +2990,7 @@ export const make = Effect.gen(function* () {
           ...(policy ? { policy } : {}),
           modelSelection: input.settings.modelSelection,
           projectId: input.settings.projectId,
+          threadInstanceId: input.settings.threadInstanceId,
         })
         .pipe(
           Effect.map((result) =>
@@ -3470,6 +3473,7 @@ export const make = Effect.gen(function* () {
             ...(policy ? { policy } : {}),
             modelSelection: settings.modelSelection,
             projectId: settings.projectId,
+            threadInstanceId: settings.threadInstanceId,
           });
         }),
       expectedBranch,
@@ -5124,6 +5128,15 @@ export const make = Effect.gen(function* () {
                     style: settings.sourceControlWritingStyle,
                   })),
                 ),
+          ),
+          Effect.zipWith(
+            input.threadId === undefined
+              ? Effect.undefined
+              : threads.getThreadShell(input.threadId).pipe(
+                  Effect.map((thread) => thread?.modelSelection.instanceId),
+                  Effect.orElseSucceed(() => undefined),
+                ),
+            (writing, threadInstanceId) => ({ ...writing, threadInstanceId }),
           ),
           Effect.mapError(
             (cause) =>

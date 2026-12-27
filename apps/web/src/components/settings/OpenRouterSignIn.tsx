@@ -25,12 +25,15 @@ type Phase =
  */
 export function OpenRouterSignIn({
   prepared,
+  purpose,
   disabled,
   onSignedIn,
 }: {
   readonly prepared: PreparedConnection;
+  /** "provider" has the environment hold the key for the provider being added. */
+  readonly purpose?: "voice" | "provider";
   readonly disabled?: boolean;
-  readonly onSignedIn: () => void;
+  readonly onSignedIn: (state: string) => void;
 }) {
   const gt = useGT();
   const codeId = useId();
@@ -42,7 +45,7 @@ export function OpenRouterSignIn({
     setError("");
     setPhase({ kind: "starting" });
     try {
-      const signIn = await runEnvironmentSpeech(startOpenRouterSignIn(prepared));
+      const signIn = await runEnvironmentSpeech(startOpenRouterSignIn(prepared, purpose));
       await ensureLocalApi().shell.openExternal(signIn.authorizationUrl);
       setPhase({ kind: signIn.pasteCode ? "code" : "waiting", state: signIn.state });
     } catch {
@@ -63,7 +66,7 @@ export function OpenRouterSignIn({
       void runEnvironmentSpeech(getOpenRouterSignInStatus(prepared, waitingFor)).then(
         ({ status }) => {
           checking = false;
-          if (status === "signed-in") return onSignedIn();
+          if (status === "signed-in") return onSignedIn(waitingFor);
           if (status === "pending") return;
           setError(
             status === "rejected"
@@ -92,7 +95,7 @@ export function OpenRouterSignIn({
     setError("");
     try {
       await runEnvironmentSpeech(finishOpenRouterSignIn(prepared, state, code.trim()));
-      onSignedIn();
+      onSignedIn(state);
     } catch (cause) {
       setError(
         cause instanceof Error && cause.message

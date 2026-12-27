@@ -281,6 +281,13 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
+import {
+  CONTEXT_VARIABLE,
+  vendorFailureMessage,
+  vendorKeyRejected,
+  vendorModelProblem,
+  VendorTurnRefusedError,
+} from "../../provider/claudeVendor.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -2856,7 +2863,8 @@ function canApplyClaudeSelectionLive(
   return (
     live.settings.alwaysThinkingEnabled === next.settings.alwaysThinkingEnabled &&
     (next.effort !== undefined || live.effort === undefined) &&
-    live.pinnedAlias === next.pinnedAlias
+    live.pinnedAlias === next.pinnedAlias &&
+    live.maxContextTokens === next.maxContextTokens
   );
 }
 
@@ -3169,9 +3177,17 @@ export function makeClaudeQueryOptions(input: {
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
-      ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
-      : input.environment;
+    input.environment === undefined
+      ? undefined
+      : {
+          ...input.environment,
+          ...(input.claudeInChrome === true && browserInstructions
+            ? { CLAUDE_CODE_ENABLE_CFC: "1" }
+            : {}),
+          ...(compiledSelection.maxContextTokens === undefined
+            ? {}
+            : { [CONTEXT_VARIABLE]: String(compiledSelection.maxContextTokens) }),
+        };
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -6043,6 +6059,7 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  vendorFailure?: string,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -6122,7 +6139,7 @@ function providerFailureFromResult(
           receivedAt,
         )
       : undefined;
-  const text = listedError ?? structuredError ?? failureHint ?? message.result;
+  const text = vendorFailure ?? listedError ?? structuredError ?? failureHint ?? message.result;
   return makeProviderFailure({
     message: text,
     quotedFrom:
@@ -7053,6 +7070,8 @@ export interface ClaudeAdapterOptions {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** Fails before a process starts when Claude Code is too old for a vendor's key. */
+  readonly requireVendorVersion?: Effect.Effect<void, VendorTurnRefusedError>;
   readonly resolveSettings?: typeof resolveClaudeSettings;
 }
 
@@ -7101,6 +7120,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const modelLedgers = new Map<string, ClaudeModelLedger>();
   // Idle release closes the runtime, but the resumed Claude session retains the same context.
   const adoptedCompactions = new Map<string, { inputTokens?: number }>();
+  const { vendor } = adapterOptions.settings;
   const claudeContextWindow = (
     modelSelection: ModelSelection,
     catalog = modelCatalog,
@@ -7422,6 +7442,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         Effect.orElseSucceed(() => Option.none<string>()),
       );
       if (Option.isNone(saved)) return yield* unavailable("no-session");
+      yield* (adapterOptions.requireVendorVersion ?? Effect.void).pipe(
+        Effect.mapError((cause) => unavailable("start-failed", cause)),
+      );
+      const modelProblem = vendorModelProblem(adapterOptions.settings, input.modelSelection.model);
+      if (modelProblem !== undefined) {
+        return yield* unavailable(
+          "start-failed",
+          new VendorTurnRefusedError({ message: modelProblem }),
+        );
+      }
       const launchArgSettings = yield* readClaudeLaunchArgSettings({
         settings: adapterOptions.settings,
         cwd: runtimePolicy.cwd,
@@ -7447,13 +7477,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           directories: runtimePolicy.workspace?.extraRoots ?? [],
         }),
         label: "Claude",
-        env:
-          selection.pinnedAlias === undefined
+        env: {
+          ...(selection.pinnedAlias === undefined
             ? {}
             : {
                 [`ANTHROPIC_DEFAULT_${selection.pinnedAlias.toUpperCase()}_MODEL`]:
                   selection.pinnedAlias,
-              },
+              }),
+          ...(selection.maxContextTokens === undefined
+            ? {}
+            : { [CONTEXT_VARIABLE]: String(selection.maxContextTokens) }),
+        },
         // The entrypoint of whatever started Fox would mark this session as a non-interactive one.
         unsetEnv: [...CLAUDE_HOST_SESSION_VARIABLES, "CLAUDE_CODE_ENTRYPOINT"],
       };
@@ -14255,10 +14289,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }
               }
               if (message.error === "authentication_failed") {
-                context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                  cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                });
+                context.authenticationFailureMessage =
+                  vendor === undefined
+                    ? claudeSignedOutMessage({
+                        configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                        cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
+                      })
+                    : vendorKeyRejected(vendor);
               }
             }
           }
@@ -15241,6 +15278,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ) {
             return;
           }
+          // The turn's failure says this in plain words, or repeats it when it has none.
+          if (
+            vendor !== undefined &&
+            message.type === "assistant" &&
+            message.error !== undefined &&
+            assistantText !== null
+          ) {
+            context.assistant.noticeTexts.add(normalizeClaudeResultText(assistantText.text));
+            return;
+          }
           if (assistantText !== null && assistantText.text.length > 0) {
             const text =
               streamedSnapshotReply === null ? assistantText.text : unstreamedSnapshotText.join("");
@@ -15366,7 +15413,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            const vendorFailure =
+              vendor !== undefined && message.subtype === "success"
+                ? vendorFailureMessage(vendor, message.api_error_status)
+                : undefined;
             const usageLimited =
+              vendor === undefined &&
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
                 context.latestAssistantRateLimit !== null) &&
@@ -15421,6 +15473,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    vendorFailure,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
@@ -16758,7 +16811,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? existing.queryPolicyKey
               : openedQueryPolicyKey;
           const promptSuggestionsSetting = yield* promptSuggestionsEnabled;
-          const promptSuggestions = canSuggestPrompt(turnInput) && promptSuggestionsSetting;
+          // Each one is another request, which a vendor bills.
+          const promptSuggestions =
+            vendor === undefined && canSuggestPrompt(turnInput) && promptSuggestionsSetting;
           let replaceIdleProcess = false;
           if (
             !turnInput.resume &&
@@ -16800,6 +16855,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 replaceIdleProcess = true;
               }
             }
+          }
+          const modelProblem = vendorModelProblem(
+            adapterOptions.settings,
+            turnInput.modelSelection.model,
+          );
+          if (modelProblem !== undefined) {
+            return yield* new VendorTurnRefusedError({ message: modelProblem });
           }
           const reuseLaunchSettings =
             existing !== null &&
@@ -17067,6 +17129,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
+            Effect.andThen(adapterOptions.requireVendorVersion ?? Effect.void),
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
               queryRunner
@@ -19779,7 +19842,12 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterOptions,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "requireVendorVersion"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

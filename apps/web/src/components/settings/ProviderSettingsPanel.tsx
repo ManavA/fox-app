@@ -1224,6 +1224,7 @@ function ProviderInstanceEntry({
 
   return (
     <ProviderInstanceDetail
+      environmentLabel={environmentLabel}
       environmentId={environmentId}
       instanceId={instanceId}
       instance={instance}

@@ -780,6 +780,7 @@ const make = Effect.gen(function* () {
                   yield* providerRegistry.getProviders,
                   input.projectId,
                 );
+          const thread = yield* threads.getThreadShell(threadId);
           return yield* textGeneration.generateBranchName({
             naming: {
               mode: settings.branchNamingMode,
@@ -792,6 +793,7 @@ const make = Effect.gen(function* () {
             ...(message.context ? { context: message.context } : {}),
             modelSelection,
             projectId: input.projectId,
+            threadInstanceId: thread?.modelSelection.instanceId,
             responseTimeout: BRANCH_NAME_TIMEOUT,
           });
         },

@@ -122,6 +122,7 @@ export interface ProviderAccountRow extends MatrixRow {
   /** One per instance, for `openProviderPage`. */
   readonly keys: ReadonlyArray<string>;
   readonly driver: string;
+  readonly vendor?: string | undefined;
   readonly iconUrl: string | undefined;
   readonly accentColor: string | undefined;
   readonly cells: ReadonlyArray<ProviderCell>;
@@ -439,6 +440,7 @@ function accountRows(
       states,
       added: new Set(match.cells.map(({ environment }) => environment.environmentId)),
       driver: first.instance.driver,
+      vendor: match.cells.find(({ provider }) => provider?.vendor)?.provider?.vendor,
       iconUrl: match.cells.find(({ provider }) => provider?.iconUrl)?.provider?.iconUrl,
       accentColor: match.cells
         .map(({ instance }) => normalizeProviderAccentColor(instance.explicitInstance?.accentColor))

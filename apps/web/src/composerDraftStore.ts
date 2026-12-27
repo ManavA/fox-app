@@ -1456,8 +1456,15 @@ export function deriveEffectiveComposerModelState(input: {
           },
         )
       : null) ??
-    // Antigravity has no static model or cross-account catalog fallback.
-    (input.selectedProvider === "antigravity" && input.selectedInstanceId ? "" : null) ??
+    // Antigravity and a vendor have no static model or cross-account catalog fallback.
+    (input.selectedInstanceId &&
+    (input.selectedProvider === "antigravity" ||
+      input.providers.some(
+        (provider) =>
+          provider.instanceId === input.selectedInstanceId && provider.vendor !== undefined,
+      ))
+      ? ""
+      : null) ??
     resolveAppModelSelection(
       input.selectedProvider,
       input.settings,

@@ -78,6 +78,9 @@ export interface AppModelOption {
   isDefault?: boolean;
   isLegacy?: boolean;
   notice?: string;
+  contextWindowTokens?: number;
+  inputPrice?: number;
+  outputPrice?: number;
   isUnavailable?: boolean;
 }
 
@@ -117,6 +120,10 @@ function toAppModelOption(
   if (model.isDefault) option.isDefault = true;
   if (model.isLegacy) option.isLegacy = true;
   if (model.notice) option.notice = model.notice;
+  if (model.contextWindowTokens !== undefined)
+    option.contextWindowTokens = model.contextWindowTokens;
+  if (model.inputPrice !== undefined) option.inputPrice = model.inputPrice;
+  if (model.outputPrice !== undefined) option.outputPrice = model.outputPrice;
   return option;
 }
 

@@ -2481,6 +2481,65 @@ it.layer(
     ),
   );
 
+  it.effect("gives a vendor's terminal what its chats get, and none of the host's routing", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const host = {
+        CLAUDE_CODE_USE_BEDROCK: "1",
+        ANTHROPIC_CUSTOM_HEADERS: "x-person: 1",
+        CLAUDE_CODE_OAUTH_TOKEN: "person-oauth",
+      };
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: host,
+        resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
+          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            deriveProviderInstanceConfigMap,
+            serverSettings,
+            path,
+            rawProviderInstanceId,
+            env,
+          }).pipe(Effect.provideService(HostProcess.Environment, host)),
+      });
+
+      yield* manager.open(
+        openInput({
+          providerInstanceId: ProviderInstanceId.make("claude_openrouter"),
+          env: { CLAUDE_CODE_MAX_CONTEXT_TOKENS: "131072" },
+        }),
+      );
+
+      const env = ptyAdapter.spawnInputs[0]?.env ?? {};
+      expect(env).toMatchObject({
+        ANTHROPIC_AUTH_TOKEN: "made-up-key",
+        ANTHROPIC_BASE_URL: "https://openrouter.ai/api",
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: "maker/coder",
+        CLAUDE_CODE_MAX_CONTEXT_TOKENS: "131072",
+        CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      });
+      for (const name of Object.keys(host)) expect(env).not.toHaveProperty(name);
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("claude_openrouter")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              environment: [
+                { name: "ANTHROPIC_AUTH_TOKEN", value: "made-up-key", sensitive: true },
+              ],
+              config: {
+                homePath: "/vendor/home",
+                vendor: "openrouter",
+                vendorModels: [{ slug: "maker/coder", name: "Coder", contextWindowTokens: 131072 }],
+              },
+            },
+          },
+        }),
+      ),
+    ),
+  );
+
   it.effect.each([
     { name: "keeps an inherited SQLite home", host: { CODEX_SQLITE_HOME: "/db" }, expected: "/db" },
     { name: "points a shadow home at the shared databases", host: {}, expected: "shared" },

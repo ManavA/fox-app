@@ -26,6 +26,8 @@ export interface CompiledClaudeModelSelection {
   readonly settings: Readonly<Record<string, boolean>>;
   /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
+  /** CLAUDE_CODE_MAX_CONTEXT_TOKENS for the process, which a running one can't change. */
+  readonly maxContextTokens: number | undefined;
   readonly queryIdentity: string;
 }
 
@@ -46,7 +48,8 @@ export function compileClaudeModelSelection(
   const fastMode = supportsBoolean("fastMode")
     ? (getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false)
     : undefined;
-  const inCatalog = resolveClaudeCatalogModel(catalog, selection.model) !== undefined;
+  const catalogModel = resolveClaudeCatalogModel(catalog, selection.model);
+  const inCatalog = catalogModel !== undefined;
   const thinking =
     !inCatalog || supportsBoolean("thinking")
       ? getModelSelectionBooleanOptionValue(selection, "thinking")
@@ -71,6 +74,7 @@ export function compileClaudeModelSelection(
     promptEffort,
     settings,
     pinnedAlias,
+    maxContextTokens: catalogModel?.maxContextTokens,
     queryIdentity: JSON.stringify({
       apiModelId,
       effort: effort ?? null,

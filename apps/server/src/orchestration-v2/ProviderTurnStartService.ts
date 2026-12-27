@@ -322,6 +322,7 @@ const PROMPT_REFUSAL_TAGS = [
   "ClaudeAppendSystemPromptMissingValueError",
   "ClaudeSettingsLaunchArgError",
   "ClaudeMcpRegistrationTimeoutError",
+  "VendorTurnRefusedError",
 ] as const;
 
 const refusedBeforePrompt = (error: unknown): boolean =>

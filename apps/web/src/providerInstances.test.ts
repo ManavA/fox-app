@@ -229,6 +229,18 @@ describe("getDefaultProviderInstanceModel", () => {
     ).toBe("claude-opus-4-8");
   });
 
+  it("gives a vendor without models none of Claude's own", () => {
+    const vendor: ServerProvider = {
+      ...provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claude_openrouter",
+        models: [],
+      }),
+      vendor: "openrouter",
+    };
+    expect(getDefaultProviderInstanceModel([vendor], vendor.instanceId)).toBeUndefined();
+  });
+
   it("honors the instance's declared default before model-list order", () => {
     const providers = [
       provider({

@@ -2,6 +2,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestReviewGuide } from "@t3tools/contracts/pullRequestReviewGuide";
 import type { BranchNamingOptions } from "@t3tools/contracts/settings";
 import type * as Duration from "effect/Duration";
@@ -19,6 +20,8 @@ export interface CommitMessageGenerationInput {
   policy?: TextGenerationPolicy | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  /** The instance the thread runs on, which may write for it when no other can. */
+  threadInstanceId?: ProviderInstanceId | undefined;
 }
 
 export interface CommitMessageGenerationResult {
@@ -40,6 +43,8 @@ export interface PrContentGenerationInput {
   policy?: TextGenerationPolicy | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  /** The instance the thread runs on, which may write for it when no other can. */
+  threadInstanceId?: ProviderInstanceId | undefined;
 }
 
 export interface PrContentGenerationResult {
@@ -54,6 +59,8 @@ export interface BranchNameGenerationInput {
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  /** The instance the thread runs on, which may write for it when no other can. */
+  threadInstanceId?: ProviderInstanceId | undefined;
   /** Limits the model's answer, and separately any wait for a provider update. Startup is not counted. */
   responseTimeout?: `${number} ${Duration.Unit}` | undefined;
 }
@@ -73,6 +80,8 @@ export interface ThreadTitleGenerationInput {
   instructions?: string | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  /** The instance the thread runs on, which may write for it when no other can. */
+  threadInstanceId?: ProviderInstanceId | undefined;
 }
 
 export interface ThreadTitleGenerationResult {
