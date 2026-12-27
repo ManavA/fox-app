@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { applicableSetupSteps, resolveSetupStep } from "./setupSteps.logic";
+import { applicableSetupSteps, resolveSetupStep, setupKeyAction } from "./setupSteps.logic";
 
 describe("resolveSetupStep", () => {
   const without = applicableSetupSteps({ computer: false, phone: false });
@@ -14,4 +14,17 @@ describe("resolveSetupStep", () => {
     expect(resolveSetupStep(without, "computer")).toBe("work");
     expect(resolveSetupStep(without, "phone")).toBe("ready");
   });
+});
+
+it("acts once for a key that is held down", () => {
+  const key = (repeat: boolean) => ({
+    key: "Enter",
+    repeat,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+  });
+  expect(setupKeyAction(key(false), null)).toBe("main");
+  expect(setupKeyAction(key(true), null)).toBeNull();
 });

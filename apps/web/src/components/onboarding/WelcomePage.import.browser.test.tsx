@@ -661,6 +661,32 @@ it("runs from the keyboard, and applies a look at once", async () => {
   expect(state.onDone).not.toHaveBeenCalled();
 });
 
+it("goes to the next step on Escape at the start, and leaves setup open", async () => {
+  using _now = setup();
+  await using screen = await mountWelcome({ step: "welcome" });
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(screen.getByRole("heading", { level: 1, name: "Choose your look" }))
+    .toBeVisible();
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  expect(state.onDone).not.toHaveBeenCalled();
+});
+
+it("keeps a project unchecked after the others were imported", async () => {
+  using _now = setup();
+  await using screen = await mountWelcome();
+  await vi.waitFor(() => button("Import 2 projects"));
+  await click("Review all 2");
+  await screen.getByRole("checkbox", { name: /second/ }).click();
+  await click("Import 1 project");
+  await vi.waitFor(() => button("Open first"));
+  await click("Back");
+  await vi.waitFor(() => button("Review all 2"));
+  await click("Review all 2");
+  await expect.element(screen.getByRole("checkbox", { name: /second/ })).not.toBeChecked();
+  expect(state.createProject).toHaveBeenCalledOnce();
+});
+
 it("offers this computer's Ghostty look, and Undo puts the theme and terminal settings back", async () => {
   using _now = setup();
   const settings = {

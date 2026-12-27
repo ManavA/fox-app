@@ -245,7 +245,8 @@ export function WelcomePage({
       holdPageRef.current = false;
       if (projectRef !== undefined) setBroughtIn(projectRef);
       // What failed stays checked, so coming back to this step tries it again.
-      if (!importWarning) setImportSelection(null);
+      // The others keep the choice that was made for them.
+      if (!importWarning) projectImport.setSelectedKeys(new Set());
       reportImport(importWarning, importedThreadCount);
       if (nextStep !== undefined) goTo(nextStep);
     },
@@ -450,7 +451,12 @@ export function WelcomePage({
       main={view.main}
       canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}
-      onEscape={onlyStep === null ? (view.skip ?? next).onClick : close}
+      // Skipping all of setup takes the button; Escape only ever leaves one step.
+      onEscape={
+        onlyStep === null
+          ? (step === "welcome" || view.skip === null ? next : view.skip).onClick
+          : close
+      }
     >
       {step === "look" ? <LookStep ghostty={ghostty} /> : null}
       {step === "computer" ? (

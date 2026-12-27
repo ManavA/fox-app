@@ -38,9 +38,11 @@ const OWN_ENTER = "a, button, summary, textarea, select, input:not([type='radio'
  * Keys that the focused control uses itself stay with it.
  */
 export function setupKeyAction(
-  event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "key" | "repeat" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">,
   focused: Pick<Element, "closest"> | null,
 ): SetupKeyAction | null {
+  // A held key would run through several steps, and finish setup, before the person lets go.
+  if (event.repeat) return null;
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
   const inside = (selector: string) => (focused?.closest(selector) ?? null) !== null;
   switch (event.key) {
