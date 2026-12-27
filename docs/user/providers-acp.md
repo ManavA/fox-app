@@ -7,7 +7,25 @@ T3 Code negotiates ACP v2 preview when supported and falls back to ACP v1 automa
 ## Add an agent
 
 - **From the ACP Registry**: Open **Settings → Providers → Add provider**, search under **More agents** for an agent compatible with your server, click **Choose**, then **Add provider**. T3 Code then opens its settings, where you sign in. Registry agents are third-party code—review an agent's source and license before adding it. On mobile, choose **Add provider → ACP Registry**; the agent is downloaded onto each environment you chose when you add it.
-- **Local ACP command**: Choose **Add provider → Set up manually → Run a local command**, then enter the command, its literal arguments (one per row—no shell expansion; e.g., `dsh` with `--profile` and `acp`), and a display name. On mobile, choose **Add provider → Enter manually** and set **Agent source** to **Local command**.
+- **Local ACP command**: Choose **Add provider → Set up manually → Run a local command**, then enter the command, its literal arguments (one per row—no shell expansion), and a display name. On mobile, choose **Add provider → Enter manually** and set **Agent source** to **Local command**.
+
+## DeepSeek Harness (dsh)
+
+dsh is DeepSeek's own agent. To use DeepSeek models in Claude Code instead, choose [**DeepSeek**](./providers-claude.md#openrouter-and-deepseek).
+
+1. Open **Settings → Providers → Add provider** and choose **DeepSeek Harness (dsh)**. On the Welcome page it is under **Add more agents**.
+2. If dsh isn't installed, choose **Install**. Fox opens a terminal with `npm install -g @deepseek-ai/dsh` typed in, and runs it only after you press Enter. dsh needs Node.js 24.22.3 or newer, but not version 25, and about 1 GB of space.
+3. Paste your DeepSeek key and choose **Add**. Fox checks the key first. If dsh already has a key, you can leave this empty.
+
+To change the key, open dsh in **Settings → Providers** and choose **Change** next to **DeepSeek API key**. A dsh you added earlier as a local command keeps working, and Fox sets that one up instead of adding another.
+
+- A key saved in dsh itself is used before the one in Fox.
+- **Supervised** lets dsh read files but not change them. dsh asks when it needs to write. Commands that only read, network requests and MCP tools, including FoxDB and Fox's own, run without asking.
+- **Auto-accept edits** and **Auto** let dsh change files in the project without asking. **Full access** never asks.
+- dsh's models read text only, so they can't see screenshots from the browser or computer control.
+- dsh opens no chat while one of your MCP servers fails to start. Turn that server off in **Settings → Tools**.
+- Fox's checks and titles don't show up in dsh's own history. Your chats do.
+- You can use the phone app to chat with dsh, but add it on the computer or in the browser.
 
 ## Installation and updates
 
