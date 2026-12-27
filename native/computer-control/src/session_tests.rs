@@ -956,3 +956,104 @@ fn a_button_that_acts_a_moment_later_is_not_reported_as_unchanged() {
     let changes = out["changes"].as_str().unwrap();
     assert!(changes.contains("Pin to top"), "{changes}");
 }
+
+fn drawn(words: &str, y: f64) -> (String, Rect) {
+    (words.into(), rect(100.0, y, 80.0, 20.0))
+}
+
+fn click_on(session: &mut Session<Fake>, on: &str) -> Value {
+    act(session, json!({"steps": [{"do": "click", "on": on}]}))
+}
+
+#[test]
+fn a_click_on_read_text_goes_where_the_text_is_now() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0), drawn("Save", 400.0)];
+    click_on(&mut session, "Save");
+    let log = world.borrow().log.join("");
+    assert!(
+        log.contains("y: 410.0") && !log.contains("y: 310.0"),
+        "{log}"
+    );
+}
+
+#[test]
+fn an_id_of_text_that_is_gone_clicks_nothing_and_lists_the_new_text() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0)];
+    let out = click_on(&mut session, "t1");
+    assert_eq!(out["failed"]["code"], "stale");
+    let message = out["failed"]["message"].as_str().unwrap();
+    assert!(message.contains("t2 seen \"Delete\""), "{message}");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn text_that_appears_twice_is_clicked_by_id_only_while_nothing_moved() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![drawn("Open", 100.0), drawn("Open", 200.0)];
+    });
+    session.look(&LookInput::default()).unwrap();
+    assert_eq!(
+        click_on(&mut session, "Open")["failed"]["code"],
+        "ambiguous"
+    );
+    assert!(world.borrow().log.is_empty());
+    // Read again, text is found a few points off.
+    world.borrow_mut().drawn = vec![drawn("Open", 103.0), drawn("Open", 197.0)];
+    assert_eq!(click_on(&mut session, "t2")["done"], 1);
+    world.borrow_mut().log.clear();
+    world.borrow_mut().drawn = vec![drawn("Open", 200.0), drawn("Open", 300.0)];
+    assert_eq!(click_on(&mut session, "t2")["failed"]["code"], "stale");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn each_step_of_a_list_reads_the_text_again() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![drawn("Next", 100.0), drawn("Save", 300.0)];
+    });
+    session.look(&LookInput::default()).unwrap();
+    session.look(&LookInput::default()).unwrap();
+    let first = {
+        click_on(&mut session, "Next");
+        world.borrow().log[0].clone()
+    };
+    world.borrow_mut().log.clear();
+    world.borrow_mut().reactions.push((
+        first,
+        Box::new(|world| world.drawn = vec![drawn("Delete", 300.0), drawn("Save", 400.0)]),
+    ));
+    act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Next"}, {"do": "click", "on": "Save"}]}),
+    );
+    let last = world.borrow().log.last().unwrap().clone();
+    assert!(last.contains("y: 410.0"), "{last}");
+}
+
+#[test]
+fn a_real_element_wins_over_text_read_from_a_picture() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Pin to top", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    let real: RawNode<String> = serde_json::from_str(EDITOR).unwrap();
+    world.borrow_mut().trees.insert("main".into(), real);
+    click_on(&mut session, "Pin to top");
+    assert_eq!(world.borrow().log, ["Press pin"]);
+}
+
+#[test]
+fn words_that_are_gone_bring_the_text_that_is_there_now() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0)];
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Save", "timeout_ms": 50}]}),
+    );
+    let message = out["failed"]["message"].as_str().unwrap();
+    assert!(message.contains("seen \"Delete\""), "{message}");
+    assert!(world.borrow().log.is_empty());
+}

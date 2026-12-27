@@ -171,9 +171,9 @@ pub struct Session<B: Backend> {
     shots: HashMap<String, Shot>,
     /// The last picture of each window, to notice when a step changed nothing in it.
     pictures: HashMap<String, Frame>,
-    text_ids: Ids<(String, String, i64, i64)>,
+    last_text: usize,
     /// Text read from a window's picture: id, text and place within the window.
-    texts: HashMap<String, Vec<(String, String, Rect)>>,
+    texts: HashMap<String, Vec<Seen>>,
     /// Ids from `texts` that an agent has been told.
     told: HashSet<String>,
     /// Windows where a click in the background did nothing.
@@ -195,7 +195,7 @@ impl<B: Backend> Session<B> {
             seen: HashMap::new(),
             shots: HashMap::new(),
             pictures: HashMap::new(),
-            text_ids: Ids::new('t'),
+            last_text: 0,
             texts: HashMap::new(),
             told: HashSet::new(),
             deaf: HashSet::new(),
@@ -212,7 +212,6 @@ impl<B: Backend> Session<B> {
         self.seen.clear();
         self.shots.clear();
         self.pictures.clear();
-        self.text_ids.forget();
         self.texts.clear();
         self.told.clear();
         self.current = None;
@@ -597,7 +596,7 @@ impl<B: Backend> Session<B> {
 
     /// Reads the text in a window's picture. Empty where this system cannot.
     fn scan(&mut self, window: &Window) {
-        self.texts.remove(&window.key);
+        let before = self.texts.remove(&window.key).unwrap_or_default();
         if self.stopped().is_err() {
             return;
         }
@@ -606,42 +605,76 @@ impl<B: Backend> Session<B> {
         };
         let mut texts = self.backend.read_text(&frame);
         texts.truncate(MAX_SEEN);
-        let texts = texts.into_iter().map(|(words, rect)| {
-            let words = tree::clip(&words, 120).replace('"', "'");
-            let place = Rect {
-                x: rect.x - window.rect.x,
-                y: rect.y - window.rect.y,
-                ..rect
+        let now: Vec<(String, Rect)> = texts
+            .into_iter()
+            .map(|(words, rect)| {
+                let place = Rect {
+                    x: rect.x - window.rect.x,
+                    y: rect.y - window.rect.y,
+                    ..rect
+                };
+                (tree::clip(&words, 120).replace('"', "'"), place)
+            })
+            .collect();
+        let still = same_texts(&before, &now);
+        let texts = now.iter().map(|(words, place)| {
+            let mut same = before.iter().filter(|(_, text, _)| text == words);
+            // Of several equal texts one keeps its id only while nothing in the picture moved.
+            let kept = if still {
+                same.find(|(_, _, old)| is_near(old, place))
+            } else {
+                same.next().filter(|_| {
+                    same.next().is_none()
+                        && now.iter().filter(|(text, _)| text == words).count() == 1
+                })
             };
-            // Read again, the same words are found a few points off.
-            let near = |at: f64| (at / 12.0).round() as i64;
-            let handle = (
-                window.key.clone(),
-                words.clone(),
-                near(place.x),
-                near(place.y),
+            let id = kept.map_or_else(
+                || {
+                    self.last_text += 1;
+                    format!("t{}", self.last_text)
+                },
+                |(id, ..)| id.clone(),
             );
-            (self.text_ids.id(&handle), words, place)
+            (id, words.clone(), *place)
         });
         let texts = texts.collect();
         self.texts.insert(window.key.clone(), texts);
     }
 
-    /// Where a text of the last picture is now, by id or by its exact words.
-    fn seen_spot(&self, window: &Window, on: &str) -> Option<Point> {
+    /// Reads the window's picture again and says where a text is now, by id or by its exact words.
+    fn seen_spot(&mut self, window: &Window, on: &str) -> Result<Option<Point>> {
+        self.scan(window);
+        self.stopped()?;
+        let now = self.texts.get(&window.key).map_or(&[][..], Vec::as_slice);
         let wanted = on.trim().to_lowercase().replace('"', "");
         let wanted = wanted.strip_prefix("seen ").unwrap_or(&wanted);
-        let mut hits = self
-            .texts
-            .get(&window.key)?
+        let mut hits = now
             .iter()
             .filter(|(id, words, _)| id == wanted || words.to_lowercase() == wanted);
-        let (_, _, place) = hits.next()?;
-        let center = place.center();
-        hits.next().is_none().then_some(Point {
-            x: window.rect.x + center.x,
-            y: window.rect.y + center.y,
-        })
+        match (hits.next(), hits.next()) {
+            (Some((_, _, place)), None) => {
+                let center = place.center();
+                Ok(Some(Point {
+                    x: window.rect.x + center.x,
+                    y: window.rect.y + center.y,
+                }))
+            }
+            (Some(_), Some(_)) => Err(fail(
+                "ambiguous",
+                format!(
+                    "\"{on}\" is in the picture more than once. Use an id:{}",
+                    listed(now)
+                ),
+            )),
+            (None, _) if is_text_id(wanted) => Err(fail(
+                "stale",
+                format!(
+                    "The window changed and {on} is gone or not certain any more, so nothing was clicked. Text in the picture now:{}",
+                    listed(now)
+                ),
+            )),
+            (None, _) => Ok(None),
+        }
     }
 
     /// After a batch in a window that reports little: its picture, if that changed.
@@ -1128,7 +1161,9 @@ impl<B: Backend> Session<B> {
             }
             return Ok(Spot::Element(on.to_owned(), element));
         }
-        if let Some(point) = self.seen_spot(window, on) {
+        if is_text_id(on.trim())
+            && let Some(point) = self.seen_spot(window, on)?
+        {
             return Ok(Spot::Point(point));
         }
         let start = Instant::now();
@@ -1148,8 +1183,7 @@ impl<B: Backend> Session<B> {
                     ));
                 }
                 Named::None if tree::is_poor(&root, window.rect) => {
-                    self.scan(window);
-                    if let Some(point) = self.seen_spot(window, on) {
+                    if let Some(point) = self.seen_spot(window, on)? {
                         return Ok(Spot::Point(point));
                     }
                 }
@@ -1157,9 +1191,16 @@ impl<B: Backend> Session<B> {
             }
             let left = limit.saturating_sub(start.elapsed());
             if left.is_zero() {
+                let texts = self
+                    .texts
+                    .get(&window.key)
+                    .filter(|texts| !texts.is_empty());
+                let seen = texts.map_or_else(String::new, |texts| {
+                    format!(" Text in the picture now:{}", listed(texts))
+                });
                 return Err(fail(
                     "not_found",
-                    format!("Nothing in \"{}\" is called \"{on}\".", window.title),
+                    format!("Nothing in \"{}\" is called \"{on}\".{seen}", window.title),
                 ));
             }
             self.wait(left.min(Duration::from_secs(1)))?;
@@ -1556,6 +1597,38 @@ fn find_limit(step: &Step) -> Duration {
 fn is_id(text: &str) -> bool {
     text.strip_prefix('e')
         .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn is_text_id(text: &str) -> bool {
+    text.strip_prefix('t')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// A text read from a picture: its id, its words and its place in the window.
+type Seen = (String, String, Rect);
+
+fn listed(texts: &[Seen]) -> String {
+    if texts.is_empty() {
+        return " none".to_owned();
+    }
+    texts
+        .iter()
+        .map(|(id, words, _)| format!("\n{id} seen \"{words}\""))
+        .collect()
+}
+
+/// Read again, the same words are found a few points off.
+fn is_near(one: &Rect, other: &Rect) -> bool {
+    let (one, other) = (one.center(), other.center());
+    (one.x - other.x).abs() <= 8.0 && (one.y - other.y).abs() <= 8.0
+}
+
+fn same_texts(before: &[Seen], now: &[(String, Rect)]) -> bool {
+    before.len() == now.len()
+        && before.iter().all(|(_, words, place)| {
+            now.iter()
+                .any(|(text, now)| text == words && is_near(place, now))
+        })
 }
 
 fn is_app(window: &Window, name: &str) -> bool {
