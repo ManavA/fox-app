@@ -97,7 +97,7 @@ import {
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
-import { stepLabel, stepTarget } from "./TimelineStepRow.logic";
+import { stepInput, stepLabel, stepTarget } from "./TimelineStepRow.logic";
 import { StepLabel, StepPreview, StepResult, StepThought } from "./TimelineStepRow";
 
 const NO_TARGET = Atom.make(null);
@@ -270,11 +270,11 @@ const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation(
 function ReasoningTraceEntry({
   entry,
   isStreaming,
-  quiet = false,
+  detail: chatDetail,
 }: {
   readonly entry: TimelineWorkEntry;
   readonly isStreaming: boolean;
-  readonly quiet?: boolean;
+  readonly detail?: OpenChatDetail | undefined;
 }) {
   const ctx = use(TimelineRowCtx);
   const projected = entry.projectedItem;
@@ -299,23 +299,30 @@ function ReasoningTraceEntry({
   const pending = fetches && fetchedReasoning === null && detail.isPending;
   const unavailable = fetches && fetchedReasoning === null && detail.data?.item === null;
   const error = fetches && fetchedReasoning === null && !unavailable ? detail.error : null;
+  const thought = text ? (
+    <ChatMarkdown
+      className={chatDetail ? "chat-markdown-quiet" : "text-foreground"}
+      text={text}
+      cwd={ctx.markdownCwd}
+      threadRef={ctx.threadRef ?? undefined}
+      skills={ctx.skills}
+      isStreaming={isStreaming}
+      streamingId={entry.id}
+      headingLevelOffset={MESSAGE_HEADING_LEVEL}
+      onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+      onImageExpand={ctx.onImageExpand}
+      lineBreaks
+    />
+  ) : null;
   return (
     <>
-      {text ? (
-        <ChatMarkdown
-          className={quiet ? "chat-markdown-quiet" : "text-foreground"}
-          text={text}
-          cwd={ctx.markdownCwd}
-          threadRef={ctx.threadRef ?? undefined}
-          skills={ctx.skills}
-          isStreaming={isStreaming}
-          streamingId={entry.id}
-          headingLevelOffset={MESSAGE_HEADING_LEVEL}
-          onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-          onImageExpand={ctx.onImageExpand}
-          lineBreaks
-        />
-      ) : null}
+      {thought && chatDetail ? (
+        <StepThought text={text} open={isStreaming || chatDetail === "everything"}>
+          {thought}
+        </StepThought>
+      ) : (
+        thought
+      )}
       {pending || error || unavailable ? (
         <TurnItemDetailStatus pending={pending} error={error} unavailable={unavailable} />
       ) : null}
@@ -348,9 +355,7 @@ function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: Open
       className="ms-3 min-w-0 border-s-2 border-border/70 py-0.5 ps-4"
       data-work-entry-id={entry.id}
     >
-      <StepThought detail={isStreaming ? "everything" : detail}>
-        <ReasoningTraceEntry entry={entry} isStreaming={isStreaming} quiet />
-      </StepThought>
+      <ReasoningTraceEntry entry={entry} isStreaming={isStreaming} detail={detail} />
     </section>
   );
 }
@@ -727,7 +732,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : showDestructiveRowStyle
         ? "text-destructive"
         : showFailedIndicator
-          ? failedToolIconClassName
+          ? detail
+            ? "text-destructive"
+            : failedToolIconClassName
           : workEntry.tone === "tool"
             ? "text-icon-muted"
             : toneIconClassName,
@@ -848,7 +855,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               ) : threadLabel ? (
                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
               ) : detail && threadNames.parts.length === 1 ? (
-                <StepLabel label={previewText} target={stepTarget(workEntry, workspaceRoot)} />
+                <StepLabel
+                  label={previewText}
+                  target={stepTarget(workEntry, workspaceRoot)}
+                  input={stepInput(workEntry)}
+                />
               ) : (
                 threadNames.parts.map((part) =>
                   typeof part === "string" ? part : threadLink(part),

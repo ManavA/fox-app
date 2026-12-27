@@ -1,10 +1,18 @@
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
-import { use } from "react";
+import { Suspense, use } from "react";
 
-import type { DiffThemeName } from "../../lib/diffRendering";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useRenderedAppearance } from "../../hooks/useTheme";
+import { useDiffThemeName, type DiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { cn } from "../../lib/utils";
-import { diffFenceFile, diffFenceLines, type DiffFenceLine } from "./diffFence";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import {
+  diffFenceFile,
+  type diffFenceLines,
+  type DiffFenceLine,
+  type StepDiffLine,
+} from "./diffFence";
 import { guessFenceLanguage } from "./MarkdownCodeBlock.logic";
 
 const LINE_CLASS_NAMES = {
@@ -60,6 +68,56 @@ function linePieces(
   return pieces;
 }
 
+function DiffLines({
+  lines,
+  tokens,
+  gutter,
+}: {
+  lines: ReadonlyArray<DiffFenceLine & { readonly number?: number | null }>;
+  tokens: ReadonlyArray<
+    ReadonlyArray<{ readonly content: string; readonly color?: string }>
+  > | null;
+  gutter?: string | undefined;
+}) {
+  return lines.map((line, index) => (
+    // oxlint-disable-next-line react/no-array-index-key -- a finished diff's lines never move
+    <span key={index} className={cn("block", LINE_CLASS_NAMES[line.kind])}>
+      {gutter === undefined ? null : (
+        <span
+          aria-hidden
+          className={cn(
+            "inline-block shrink-0 pe-3 text-end text-muted-foreground select-none",
+            SIGN_CLASS_NAMES[line.kind],
+          )}
+          style={{ width: gutter }}
+        >
+          {line.number}
+        </span>
+      )}
+      {line.kind === "meta" ? (
+        line.text
+      ) : (
+        <>
+          <span className={SIGN_CLASS_NAMES[line.kind]}>{line.text.slice(0, 1)}</span>
+          {linePieces(line, tokens?.[index] ?? [{ content: line.text.slice(1) }]).map((piece) => (
+            <span
+              key={piece.start}
+              className={piece.marked ? MARK_CLASS_NAMES[line.kind] : undefined}
+              style={piece.color ? { color: piece.color } : undefined}
+            >
+              {piece.text}
+            </span>
+          ))}
+        </>
+      )}
+      {"\n"}
+    </span>
+  ));
+}
+
+const diffSource = (lines: ReadonlyArray<DiffFenceLine>) =>
+  lines.map(({ kind, text }) => (kind === "meta" ? "" : text.slice(1))).join("\n");
+
 /** A diff in a reply: code colors, tinted lines and marked words, still plain selectable text. */
 export function DiffFence({
   code,
@@ -72,7 +130,7 @@ export function DiffFence({
   fileName: string | null;
   themeName: DiffThemeName;
 }) {
-  const source = lines.map(({ kind, text }) => (kind === "meta" ? "" : text.slice(1))).join("\n");
+  const source = diffSource(lines);
   const file = diffFenceFile(code) ?? fileName;
   const language =
     (file ? getFiletypeFromFileName(file) : null) ?? guessFenceLanguage(source) ?? "text";
@@ -82,30 +140,60 @@ export function DiffFence({
     <div className="chat-markdown-shiki">
       <pre className="shiki">
         <code className="block w-max min-w-full">
-          {lines.map((line, index) => (
-            // oxlint-disable-next-line react/no-array-index-key -- a finished diff's lines never move
-            <span key={index} className={cn("block", LINE_CLASS_NAMES[line.kind])}>
-              {line.kind === "meta" ? (
-                line.text
-              ) : (
-                <>
-                  <span className={SIGN_CLASS_NAMES[line.kind]}>{line.text.slice(0, 1)}</span>
-                  {linePieces(line, tokens[index] ?? []).map((piece) => (
-                    <span
-                      key={piece.start}
-                      className={piece.marked ? MARK_CLASS_NAMES[line.kind] : undefined}
-                      style={piece.color ? { color: piece.color } : undefined}
-                    >
-                      {piece.text}
-                    </span>
-                  ))}
-                </>
-              )}
-              {"\n"}
-            </span>
-          ))}
+          <DiffLines lines={lines} tokens={tokens} />
         </code>
       </pre>
     </div>
+  );
+}
+
+interface StepDiffProps {
+  lines: ReadonlyArray<StepDiffLine>;
+  fileName: string;
+  numbered: boolean;
+}
+
+/** The change an edit made, in its row. Its colors arrive without moving a line. */
+export function StepDiff(props: StepDiffProps) {
+  const plain = <StepDiffFrame {...props} tokens={null} />;
+  return (
+    <RenderErrorBoundary resetKeys={[props.lines]} fallback={plain}>
+      <Suspense fallback={plain}>
+        <ColoredStepDiff {...props} />
+      </Suspense>
+    </RenderErrorBoundary>
+  );
+}
+
+function ColoredStepDiff(props: StepDiffProps) {
+  const theme = useDiffThemeName(useRenderedAppearance());
+  const language = getFiletypeFromFileName(props.fileName) ?? "text";
+  const highlighter = use(getSyntaxHighlighterPromise(language));
+  const { tokens } = highlighter.codeToTokens(diffSource(props.lines), { lang: language, theme });
+  return <StepDiffFrame {...props} tokens={tokens} />;
+}
+
+function StepDiffFrame({
+  lines,
+  numbered,
+  tokens,
+}: StepDiffProps & { tokens: React.ComponentProps<typeof DiffLines>["tokens"] }) {
+  const wrap = useClientSettings((settings) => settings.wordWrap);
+  const digits = String(lines.reduce((most, line) => Math.max(most, line.number ?? 0), 0)).length;
+  return (
+    <pre className="overflow-x-auto rounded-md border border-border/60 bg-(--code-background) py-1 font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal text-(--code-foreground) select-text [scrollbar-width:thin]">
+      <code
+        className={cn(
+          "block",
+          wrap ? "whitespace-pre-wrap wrap-anywhere" : "w-max min-w-full whitespace-pre",
+        )}
+      >
+        <DiffLines
+          lines={numbered ? lines : lines.map((line) => ({ ...line, number: null }))}
+          tokens={tokens}
+          gutter={numbered ? `${digits + 3}ch` : "0.75rem"}
+        />
+      </code>
+    </pre>
   );
 }
