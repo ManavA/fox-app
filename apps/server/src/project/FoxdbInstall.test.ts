@@ -85,6 +85,10 @@ const setup = Effect.fnUntraced(function* (options: {
       }
     }),
     prepare: run(FoxdbInstall.make({ stateDir, bundle })),
+    /** As left by a person who asked for the build of an earlier Fox. */
+    installOwn: run(
+      FoxdbInstall.make({ stateDir, bundle }).pipe(Effect.flatMap(({ update }) => update)),
+    ),
     /** What agents, terminals and the server itself run as `fox`. */
     active: (...args: ReadonlyArray<string>) =>
       run(
@@ -101,10 +105,51 @@ const setup = Effect.fnUntraced(function* (options: {
 const services = Layer.provideMerge(ProcessRunner.layer, NodeServices.layer);
 
 it.layer(services)("FoxdbInstall", (it) => {
-  it.effect("puts the bundled foxdb in place on a computer without one", () =>
+  it.effect("runs the bundled foxdb where it is on a computer without one", () =>
     Effect.gen(function* () {
       const at = yield* setup({});
       const install = yield* at.prepare;
+
+      expect(yield* install.current).toEqual({
+        source: "bundled",
+        store: "separate",
+        version: "0.4.0",
+        outdated: null,
+      });
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
+      expect(yield* at.active("home")).toBe(at.path.join(at.stateDir, "foxdb/store"));
+      // No copy, and nothing in the home directory.
+      expect(yield* at.fs.exists(at.path.join(at.stateDir, "foxdb/app"))).toBe(false);
+      expect(yield* at.fs.exists(at.path.join(at.root, "home"))).toBe(false);
+    }),
+  );
+
+  it.effect("runs a copy when the app is an AppImage, whose files vanish when it quits", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({});
+      at.env.APPIMAGE = "/somewhere/Fox.AppImage";
+      yield* at.prepare;
+      yield* at.fs.remove(at.bundle, { recursive: true });
+
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
+    }),
+  );
+
+  it.effect("uses the person's store when only the program is missing", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      const install = yield* at.prepare;
+
+      expect(yield* install.current).toMatchObject({ source: "bundled", store: "shared" });
+      expect(yield* at.fs.exists(at.home)).toBe(false);
+    }),
+  );
+
+  it.effect("installs foxdb for other tools on request", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({});
+      const install = yield* at.prepare;
+      yield* at.run(install.update);
 
       expect(yield* install.current).toEqual({
         source: "installed",
@@ -112,13 +157,9 @@ it.layer(services)("FoxdbInstall", (it) => {
         version: "0.4.0",
         outdated: null,
       });
-      expect(yield* at.fs.readDirectory(at.path.join(at.home, "bin"))).toEqual(
-        expect.arrayContaining(["fox", "foxd"]),
-      );
       expect(yield* at.fs.readFileString(at.path.join(at.home, "skill/SKILL.md"))).toBe(
         "bundled skill",
       );
-      expect(yield* at.active("--version")).toBe("fox 0.4.0");
       // Nothing but foxdb's own folder changed in the home directory.
       expect(yield* at.fs.readDirectory(at.path.join(at.root, "home"))).toEqual([".foxdb"]);
     }),
@@ -126,7 +167,7 @@ it.layer(services)("FoxdbInstall", (it) => {
 
   it.effect("waits for the drive that foxdb's folder is on, then turns foxdb on", () =>
     Effect.gen(function* () {
-      const at = yield* setup({});
+      const at = yield* setup({ store: CURRENT_STORE });
       const target = at.path.join(at.root, "disk/foxdb");
       yield* at.fs.makeDirectory(at.path.dirname(at.home), { recursive: true });
       yield* at.fs.symlink(target, at.home);
@@ -144,13 +185,13 @@ it.layer(services)("FoxdbInstall", (it) => {
       expect(yield* at.fs.readLink(at.home)).toBe(target);
 
       yield* at.fs.makeDirectory(target, { recursive: true });
-      expect(yield* install.current).toMatchObject({ source: "installed", version: "0.4.0" });
+      expect(yield* install.current).toMatchObject({ source: "bundled", version: "0.4.0" });
       expect(yield* at.active("--version")).toBe("fox 0.4.0");
 
       yield* at.fs.rename(at.path.join(at.root, "disk"), at.path.join(at.root, "unplugged"));
       expect((yield* install.current).missingFolder).toEqual({ folder: target, drive: null });
       yield* at.fs.rename(at.path.join(at.root, "unplugged"), at.path.join(at.root, "disk"));
-      expect(yield* install.current).toMatchObject({ source: "installed", version: "0.4.0" });
+      expect(yield* install.current).toMatchObject({ source: "bundled", version: "0.4.0" });
     }),
   );
 
@@ -165,7 +206,7 @@ it.layer(services)("FoxdbInstall", (it) => {
 
       yield* TestClock.adjust("5 seconds");
       yield* at.fs
-        .exists(at.path.join(target, "fox-app.json"))
+        .exists(at.path.join(at.stateDir, "foxdb/bin/fox"))
         .pipe(
           Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("20 millis") }),
           TestClock.withLive,
@@ -286,7 +327,7 @@ it.layer(services)("FoxdbInstall", (it) => {
   it.effect("replaces its own copy with a later build of the same version", () =>
     Effect.gen(function* () {
       const at = yield* setup({ store: CURRENT_STORE });
-      yield* at.prepare;
+      yield* at.installOwn;
       const fox = at.path.join(at.home, "bin/fox");
       yield* at.fs.writeFileString(at.path.join(at.home, "fox.db"), "the store");
       const first = yield* at.fs.readFileString(fox);
@@ -316,7 +357,7 @@ it.layer(services)("FoxdbInstall", (it) => {
   it.effect("keeps a copy that the person changed, also with the same version", () =>
     Effect.gen(function* () {
       const at = yield* setup({ store: CURRENT_STORE });
-      yield* at.prepare;
+      yield* at.installOwn;
       const bin = at.path.join(at.home, "bin");
       yield* at.place(bin, "0.4.0", "my own");
       yield* at.ship("second", 2100);
@@ -352,7 +393,7 @@ it.layer(services)("FoxdbInstall", (it) => {
   it.effect("keeps only the two newest backups that it made itself", () =>
     Effect.gen(function* () {
       const at = yield* setup({ store: CURRENT_STORE });
-      yield* at.prepare;
+      yield* at.installOwn;
       const backups = at.path.join(at.home, "backup");
       for (const name of ["mine", "1969-01-01T00-00-00-000Z"]) {
         yield* at.place(at.path.join(backups, name), "0.4.0", "theirs");
@@ -424,7 +465,7 @@ it.layer(services)("FoxdbInstall", (it) => {
     () =>
       Effect.gen(function* () {
         const at = yield* setup({ store: CURRENT_STORE });
-        yield* at.prepare;
+        yield* at.installOwn;
         const bin = at.path.join(at.home, "bin");
         const backups = at.path.join(at.home, "backup");
         const fox = yield* at.fs.readFileString(at.path.join(bin, "fox"));
@@ -471,7 +512,7 @@ it.layer(services)("FoxdbInstall", (it) => {
   it.effect("asks first when the new build would upgrade the store under another copy", () =>
     Effect.gen(function* () {
       const at = yield* setup({ store: OLD_STORE });
-      yield* at.prepare;
+      yield* at.installOwn;
       yield* at.place(at.other, "0.3.0");
       yield* at.ship("second", 2100);
       const install = yield* at.prepare;
@@ -521,7 +562,7 @@ it.layer(services)("FoxdbInstall", (it) => {
 it.live("restarts a running foxd with the new build, and starts none by itself", () =>
   Effect.gen(function* () {
     const at = yield* setup({ store: CURRENT_STORE });
-    yield* at.prepare;
+    yield* at.installOwn;
     const socket = at.path.join(at.home, "foxd.sock");
     yield* at.ship("second", 2100);
     yield* at.prepare;

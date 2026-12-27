@@ -51,6 +51,52 @@ export const ComputerPermissionInput = Schema.Struct({
 });
 export type ComputerPermissionInput = typeof ComputerPermissionInput.Type;
 
+/** `title` is what the helper read from Fox's own test window, or null when it found none. */
+export const ComputerControlTestResult = Schema.Struct({ title: Schema.NullOr(Schema.String) });
+
+/**
+ * The app in Applications that has this one's name. Only `replaceable`, a Fox that is not newer
+ * and does not run, may go to the Trash.
+ */
+export const DesktopReplacedApp = Schema.Struct({
+  kind: Schema.Literals(["replaceable", "newer", "running", "other-app"]),
+  version: Schema.NullOr(Schema.String),
+});
+export type DesktopReplacedApp = typeof DesktopReplacedApp.Type;
+
+/** What only the desktop app can say about this computer while the person sets it up. */
+export const DesktopComputerSetup = Schema.Struct({
+  /**
+   * macOS permissions stick to a copy in Applications. `temporary`: macOS runs a quarantined app
+   * from a random read-only folder. `elsewhere` is fine, as is every place on Linux.
+   */
+  location: Schema.Literals(["applications", "disk-image", "temporary", "downloads", "elsewhere"]),
+  /** Paths of other Fox copies, whose entries in System Settings look like this one's. */
+  otherCopies: Schema.Array(Schema.String),
+  /** What a move to Applications would meet there. */
+  replaces: Schema.NullOr(DesktopReplacedApp),
+  /** An organization manages this Mac and may keep the person from changing permissions. */
+  managed: Schema.Boolean,
+  microphone: Schema.Literals(["not-determined", "granted", "denied", "restricted", "unknown"]),
+});
+export type DesktopComputerSetup = typeof DesktopComputerSetup.Type;
+
+/**
+ * Each answers whether it worked. `test-notification`: whether the system showed it.
+ * `look-again`: the next read looks for other copies anew.
+ */
+export const DesktopComputerSetupAction = Schema.Literals([
+  "look-again",
+  "move-to-applications",
+  "ask-microphone",
+  "open-microphone-settings",
+  "open-notification-settings",
+  "test-notification",
+  "show-test-window",
+  "close-test-window",
+]);
+export type DesktopComputerSetupAction = typeof DesktopComputerSetupAction.Type;
+
 export class ComputerControlError extends Schema.TaggedError<ComputerControlError>()(
   "ComputerControlError",
   {
@@ -127,7 +173,7 @@ const WindowTarget = {
 };
 
 const MaxEdge = Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 2_560 })).annotate({
-  description: "Longest side of the screenshot in pixels. Default 1280.",
+  description: "Longest side of the picture.",
 });
 
 export const ComputerAppsInput = Schema.Struct({
@@ -143,7 +189,7 @@ export const ComputerLookInput = Schema.Struct({
   ...WindowTarget,
   find: Schema.optional(
     Schema.String.annotate({
-      description: "Return only elements with this text, also those scrolled out of view.",
+      description: "Return only elements with this text, also out of view.",
     }),
   ),
   inside: Schema.optional(
@@ -151,10 +197,10 @@ export const ComputerLookInput = Schema.Struct({
       description: "Element id. Return everything in it, with long text.",
     }),
   ),
-  screenshot: Schema.optional(
-    Schema.Boolean.annotate({
+  picture: Schema.optional(
+    Schema.String.annotate({
       description:
-        "Leave it out: a window without readable elements brings its picture by itself. true: always. false: never, for a model that cannot see.",
+        "Only for what text cannot say: the image, colour or layout to check. A window without readable elements brings its own. `none`: never.",
     }),
   ),
   region: Schema.optional(
@@ -164,7 +210,7 @@ export const ComputerLookInput = Schema.Struct({
       width: Schema.Finite,
       height: Schema.Finite,
     }).annotate({
-      description: "Zoom: a part of the last screenshot, in its pixels, at full detail.",
+      description: "Zoom: a part of the last picture, in its pixels.",
     }),
   ),
   max_edge: Schema.optional(MaxEdge),
@@ -178,7 +224,7 @@ const place = {
         "Element id such as `e4` or `t2`, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
     }),
   ),
-  x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last screenshot." })),
+  x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last picture." })),
   y: Schema.optional(Schema.Finite),
 };
 
@@ -225,6 +271,13 @@ export const ComputerStep = Schema.Struct({
     Schema.Boolean.annotate({ description: "wait: until the text disappears." }),
   ),
   timeout_ms: Schema.optional(Schema.Int),
+  repeat: Schema.optional(
+    Schema.Int.annotate({
+      description:
+        "click, key, scroll: up to this often, until nothing changes. Returns rows passed.",
+    }),
+  ),
+  until: Schema.optional(Schema.String.annotate({ description: "Repeat until this text shows." })),
   foreground: Schema.optional(
     Schema.Boolean.annotate({
       description:
@@ -236,11 +289,8 @@ export const ComputerStep = Schema.Struct({
 export const ComputerActInput = Schema.Struct({
   ...WindowTarget,
   steps: Schema.Array(ComputerStep).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
-  screenshot: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "Leave it out: a window without readable elements brings its picture if that changed. true: always. false: never.",
-    }),
+  picture: Schema.optional(
+    Schema.String.annotate({ description: "As in computer_look, but only what changed." }),
   ),
   max_edge: Schema.optional(MaxEdge),
 });

@@ -77,7 +77,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.foxRadar]: AuthFilesystemReadScope,
   [WS_METHODS.foxMap]: AuthFilesystemReadScope,
   [WS_METHODS.foxWhy]: AuthFilesystemReadScope,
-  [WS_METHODS.foxAddToAgents]: AuthProvidersManageScope,
+  [WS_METHODS.foxAgents]: AuthTerminalOperateScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -282,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.computerControlTurnOn]: AuthSettingsWriteScope,
+  [WS_METHODS.computerControlTest]: AuthSettingsWriteScope,
   [WS_METHODS.superAgentTurnOn]: AuthSettingsWriteScope,
   // Stopping is for everyone who may start work, as Stop is.
   [WS_METHODS.superAgentTurnOff]: AuthOrchestrationOperateScope,

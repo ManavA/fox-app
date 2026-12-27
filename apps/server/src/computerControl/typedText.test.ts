@@ -135,3 +135,27 @@ it("remembers what a call typed for a result that comes alone", () => {
   expect(kept("call", result)).toEqual({ output: 'e1 field "Name" = "[not recorded]"' });
   expect(kept("other", result)).toBe(result);
 });
+
+it("leaves it out of repeated steps and of what they return", () => {
+  const input = {
+    steps: [
+      { do: "type", text: "hunter2" },
+      { do: "key", keys: "7", repeat: 5 },
+      { do: "scroll", repeat: 9, until: "hunter2" },
+      { do: "scroll", repeat: 9, until: "The end" },
+    ],
+    picture: "is hunter2 readable",
+  };
+  const changes = [
+    "Came by on the way:",
+    'field "Code" = "hunter2"',
+    "The window now:",
+    '+ t1 seen "77777"',
+    '= e4 field "Name" = "hunter2"',
+  ].join("\n");
+  const failed = { code: "not_reached", message: '"hunter2" did not appear: the end.' };
+  const result = withoutTypedText({ input, output: { changes, failed } });
+  expect(JSON.stringify(result)).not.toMatch(/hunter2|777/);
+  expect(result.input.steps[3]).toEqual(input.steps[3]);
+  expect(withoutTypedText('{"steps":[{"do":"scroll","until":"hunter2')).not.toContain("hunter2");
+});

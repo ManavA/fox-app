@@ -73,6 +73,8 @@
   "a7f25a1e17c913d2": "Autoriser les agents à contrôler cet ordinateur ?",
   "39752ee9b1e8c7f4": "Les agents des fils en Accès complet verront cet écran et utiliseront ses applications sans demander à chaque étape. Vous pouvez les arrêter à tout moment.",
   "8f3335918314189a": "Activer le contrôle de l’ordinateur",
+  "584a404b1e7688fc": "Les notifications fonctionnent. Fox vous prévient ici quand un agent a besoin de vous.",
+  "56f061287a30e66f": "Fox lit le titre de cette fenêtre et rien d’autre.",
   "fa12418f7f25dd55": "Activer le mode super agent ?",
   "d890939cd57e9795": "Chaque agent, dans chaque fil et projet, fera ceci sans vous demander, même si ses propres paramètres prévoient de demander :",
   "9d9141852305fc80": "Exécuter des commandes, et lire, modifier et supprimer n’importe lequel de vos fichiers",

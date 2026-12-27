@@ -64,6 +64,13 @@ export interface McpCommandHost {
   readonly environment: NodeJS.ProcessEnv;
 }
 
+export interface FoxSkillFolders {
+  /** A plugin for Claude and Codex, whose skills read `fox-dev:build`. */
+  readonly plugin: string;
+  /** One folder per skill, named `fox-dev-build`. */
+  readonly plain: string;
+}
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -93,6 +100,10 @@ export interface McpProviderSessionConfig {
   ) => Effect.Effect<McpProviderSessionConfig>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
+  /** Set when this session gets Fox skills. Agents without plugins take the plain-named copy. */
+  readonly foxSkills?: FoxSkillFolders | undefined;
+  /** True when Fox itself added its `foxdb` server to `tools`. */
+  readonly foxdb?: boolean | undefined;
   readonly mcpProject?:
     | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
     | undefined;

@@ -14,7 +14,6 @@ import {
   SuperAgentEnvironmentContext,
   useSuperAgentMode,
 } from "../../state/superAgent";
-import { saveComputerSetupInProgress } from "../settings/computerSetupProgress";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { useSearchableSetting } from "../settings/settingsSearch";
@@ -95,10 +94,7 @@ function SuperAgentPermissions({
     <SuperAgentPermissionsNotice
       status={status.data}
       className={className}
-      onSetUp={() => {
-        saveComputerSetupInProgress(environmentId, true);
-        void navigate({ to: "/settings/computer-control" });
-      }}
+      onSetUp={() => void navigate({ to: "/setup/computer", search: { machine: environmentId } })}
     />
   );
 }

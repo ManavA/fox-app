@@ -73,6 +73,8 @@
   "a7f25a1e17c913d2": "Pozwolić agentom sterować tym komputerem?",
   "39752ee9b1e8c7f4": "Agenci w wątkach z pełnym dostępem będą widzieć ten ekran i używać jego aplikacji bez pytania o każdy krok. Możesz ich zatrzymać w każdej chwili.",
   "8f3335918314189a": "Włącz sterowanie komputerem",
+  "584a404b1e7688fc": "Powiadomienia działają. Fox powie Ci tutaj, gdy agent będzie Cię potrzebować.",
+  "56f061287a30e66f": "Fox odczytuje tytuł tego okna i nic więcej.",
   "fa12418f7f25dd55": "Włączyć tryb superagenta?",
   "d890939cd57e9795": "Każdy agent, w każdym wątku i projekcie, będzie robić to bez pytania, nawet jeśli jego własne ustawienia nakazują pytać:",
   "9d9141852305fc80": "Uruchamiać polecenia oraz czytać, zmieniać i usuwać dowolne Twoje pliki",

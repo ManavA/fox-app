@@ -40,7 +40,7 @@ export const deepSeekIcon: ProviderIcon = {
 };
 
 // A prompt over DeepSeek's wave, drawn for Fox, so the agent isn't mistaken for the models.
-export const dshIcon: ProviderIcon = {
+const dshIcon: ProviderIcon = {
   viewBox: "0 0 24 24",
   fill: { light: "#3F5FE0", dark: "#8198FF" },
   paths: [

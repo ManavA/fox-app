@@ -19,7 +19,7 @@ import {
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -246,3 +246,20 @@ export const installIdleThreadPages = () =>
         { reportFailure: false },
       ),
   });
+
+/** How many threads run in these environments, one id a line. */
+export const runningThreadCountAtom = Atom.family((environmentIds: string) =>
+  Atom.make((get) =>
+    environmentIds
+      .split("\n")
+      .filter((id) => id !== "")
+      .reduce(
+        (count, id) =>
+          count +
+          get(environmentThreadShells.environmentThreadsAtom(EnvironmentId.make(id))).filter(
+            (thread) => isRunning(thread.status),
+          ).length,
+        0,
+      ),
+  ).pipe(Atom.withLabel(`web-running-thread-count:${environmentIds}`)),
+);

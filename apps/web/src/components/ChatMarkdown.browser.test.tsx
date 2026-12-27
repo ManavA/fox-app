@@ -2136,5 +2136,5 @@ it("leads from an agent's answer to the computer control setup", async () => {
   await using screen = await render(<ChatMarkdown cwd={undefined} text={text} />);
   await expect
     .element(screen.getByRole("link", { name: "Set up computer control" }))
-    .toHaveAttribute("href", "/settings/computer-control");
+    .toHaveAttribute("href", "/setup/computer?from=chat");
 });

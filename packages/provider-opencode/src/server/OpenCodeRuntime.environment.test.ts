@@ -68,3 +68,24 @@ describe("startOpenCodeServerProcess", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
+
+describe("withOpenCodeSkillFolder", () => {
+  const configOf = (content?: string) =>
+    OpenCodeRuntime.withOpenCodeSkillFolder(
+      { PATH: "/bin", ...(content === undefined ? {} : { OPENCODE_CONFIG_CONTENT: content }) },
+      "/fox/skills",
+    ).OPENCODE_CONFIG_CONTENT;
+
+  it("adds the folder and keeps the person's own config", () => {
+    expect(configOf("{}")).toBe('{"skills":{"paths":["/fox/skills"]}}');
+    const own = configOf('{"theme":"dark","skills":{"paths":["/mine"],"urls":["u"]}}');
+    expect(JSON.parse(own!)).toEqual({
+      theme: "dark",
+      skills: { paths: ["/mine", "/fox/skills"], urls: ["u"] },
+    });
+  });
+
+  it("leaves a config it cannot read as it is", () => {
+    expect(configOf("{ // mine\n}")).toBe("{ // mine\n}");
+  });
+});

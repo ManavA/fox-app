@@ -2007,6 +2007,8 @@ export function codexThreadRuntimeParams(input: {
     config: {
       ...CODEX_THREAD_CONFIG,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
+      // Without descriptions the model cannot tell when a skill fits.
+      ...(mcpSession?.foxSkills === undefined ? {} : { "features.omit_skill_descriptions": false }),
       // T3's tools refuse a thread without Full access, which then keeps Codex's own.
       ...(turnsCodexComputerUseOff(
         mcpSession,
@@ -2934,6 +2936,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             Effect.orElseSucceed(() => false),
           ),
         );
+        let skillRoots: ReadonlyArray<string> = [];
+        /** One list for the whole process, so its threads share it. Codex before 0.176 has none. */
+        const offerFoxSkills = Effect.fnUntraced(function* (folder: string | undefined) {
+          if (folder === undefined || skillRoots.includes(folder)) return;
+          skillRoots = [folder];
+          yield* ensureInitialized.pipe(
+            Effect.andThen(client.request("skills/extraRoots/set", { extraRoots: skillRoots })),
+            Effect.timeout("5 seconds"),
+            Effect.catch(() => Effect.logWarning("Codex did not take Fox skills.")),
+          );
+        });
         /** The session as Codex gets it. Only what builds a thread's config needs this one. */
         const readThreadMcpSession = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
@@ -2942,6 +2955,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           if (threadId === null) return undefined;
           const session = yield* mcpSessions.read(threadId);
+          yield* offerFoxSkills(session?.foxSkills && `${session.foxSkills.plugin}/skills`);
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>

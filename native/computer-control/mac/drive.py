@@ -98,7 +98,7 @@ def checks(helper, results):
         return text if not lost else (_ for _ in ()).throw(AssertionError(f"missing {lost}\n{text}"))
 
     def shot():
-        picture = helper.call("look", app=APP, screenshot=True)["screenshot"]
+        picture = helper.call("look", app=APP, picture="layout", max_edge=1280)["screenshot"]
         with open("shot.png", "wb") as file:
             file.write(base64.b64decode(picture["data"]))
         return {"width": picture["width"], "height": picture["height"]}
@@ -131,7 +131,7 @@ def checks(helper, results):
             "type": lambda: act(helper, {"do": "type", "on": "Passcode", "text": secret}),
             "set again": lambda: act(helper, {"do": "set", "on": field, "text": secret}),
             "key": lambda: act(helper, {"do": "key", "keys": "left"}),
-            "apps": lambda: helper.call("apps"),
+            "apps": lambda: helper.call("apps", app=APP),
         }
         leaked = [way for way, run in ways.items() if secret in json.dumps(run())]
         # The query itself is repeated in the answer, so only a match counts.
@@ -188,7 +188,7 @@ def checks(helper, results):
     )
 
     def coordinates():
-        picture = helper.call("look", app=APP, screenshot=True)["screenshot"]
+        picture = helper.call("look", app=APP, picture="layout", max_edge=1280)["screenshot"]
         before = state()["clicks"]
         act(helper, {"do": "click", "x": picture["width"] // 2, "y": int(picture["height"] * 0.85)})
         return until(lambda s: s["clicks"] == before + 1)
@@ -196,7 +196,7 @@ def checks(helper, results):
     check("click_without_accessibility", coordinates)
 
     def focus_follows():
-        picture = helper.call("look", app=APP, screenshot=True)["screenshot"]
+        picture = helper.call("look", app=APP, picture="layout", max_edge=1280)["screenshot"]
         spots = places()
         act(helper, {"do": "focus", "on": "Page field"})
         x, y = spots["Name"]
@@ -223,7 +223,7 @@ def by_pictures(helper, name, places, foreground=False):
     how = {"foreground": True} if foreground else {}
 
     def look():
-        return helper.call("look", app=APP, screenshot=True)["screenshot"]
+        return helper.call("look", app=APP, picture="layout", max_edge=1280)["screenshot"]
 
     def click(place):
         picture = look()

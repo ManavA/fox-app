@@ -69,6 +69,12 @@ pub trait Backend {
     fn request(&mut self, permission: Permission) -> Result<()>;
 
     fn windows(&mut self) -> Result<Vec<Window>>;
+    /// The windows of the apps that fit, without waiting for the others.
+    fn windows_where(&mut self, wanted: &dyn Fn(&App) -> bool) -> Result<Vec<Window>> {
+        let mut windows = self.windows()?;
+        windows.retain(|window| wanted(&window.app));
+        Ok(windows)
+    }
     /// The windows of one app, without asking every other app.
     fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
         let mut windows = self.windows()?;
@@ -78,8 +84,9 @@ pub trait Backend {
     fn displays(&mut self) -> Result<Vec<Rect>>;
     fn window_at(&mut self, point: Point) -> Result<Option<Window>>;
     fn tree(&mut self, window: &Window) -> Result<RawNode<Self::Handle>>;
-    fn capture_window(&mut self, window: &Window) -> Result<Frame>;
-    fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame>;
+    /// With `full`, in the display's own pixels, for zooming in. Otherwise it may be smaller.
+    fn capture_window(&mut self, window: &Window, full: bool) -> Result<Frame>;
+    fn capture_display(&mut self, display: usize, own_pids: &[i32], full: bool) -> Result<Frame>;
     /// The text drawn in a picture and where on the screen it is, read on this computer.
     fn read_text(&mut self, _frame: &Frame) -> Vec<(String, Rect)> {
         Vec::new()

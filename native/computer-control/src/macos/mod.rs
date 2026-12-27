@@ -12,6 +12,7 @@ use crate::model::{
 use crate::protocol::{self, Cancel, Request};
 use crate::roles;
 use crate::session::Session;
+use crate::timing;
 use ax::{Attribute, Ax};
 use capture::Subject;
 use objc2::MainThreadMarker;
@@ -131,7 +132,14 @@ struct Mac {
     /// Apps asked to build an accessibility tree, and the switch that did it.
     prepared: HashMap<i32, Option<&'static str>>,
     attributes: CFRetained<CFArray>,
+    /// Apps that did not answer, and when. They are not asked again at once.
+    silent: HashMap<i32, Instant>,
 }
+
+/// How long an app that did not answer is left out when every app is asked.
+const LEAVE_OUT: Duration = Duration::from_secs(30);
+/// The same when only this app is asked.
+const ASK_AGAIN: Duration = Duration::from_millis(1_500);
 
 fn trusted() -> bool {
     // SAFETY: takes no arguments and shows nothing.
@@ -307,21 +315,56 @@ fn same_label(left: &str, right: &str) -> bool {
 
 impl Mac {
     fn new() -> Self {
+        Ax::limit_all();
         Self {
             windows: HashMap::new(),
             observer: None,
             prepared: HashMap::new(),
             attributes: ax::names(ATTRIBUTES),
+            silent: HashMap::new(),
         }
     }
 
-    fn windows_of(&mut self, app: &App, listed: &[Listed]) -> Vec<Window> {
+    /// What the system knows of an app's windows without asking the app.
+    fn windows_unasked(&self, app: &App, listed: &[Listed]) -> Vec<Window> {
+        timing::silent(&app.id);
+        listed
+            .iter()
+            .filter(|entry| entry.pid == app.pid && entry.layer == 0)
+            .map(|entry| Window {
+                key: entry.number.to_string(),
+                app: app.clone(),
+                title: entry.title.clone(),
+                rect: entry.rect,
+                focused: false,
+                minimized: false,
+            })
+            .collect()
+    }
+
+    fn windows_of(&mut self, app: &App, listed: &[Listed], alone: bool) -> Vec<Window> {
+        let again = if alone { ASK_AGAIN } else { LEAVE_OUT };
+        if self
+            .silent
+            .get(&app.pid)
+            .is_some_and(|at| at.elapsed() < again)
+        {
+            return self.windows_unasked(app, listed);
+        }
         let element = Ax::app(app.pid);
+        if !alone {
+            element.set_timeout(ax::LIST_LIMIT);
+        }
+        let Some(windows) = element.answers("AXWindows") else {
+            self.silent.insert(app.pid, Instant::now());
+            return self.windows_unasked(app, listed);
+        };
+        self.silent.remove(&app.pid);
         let focused = element
             .element("AXFocusedWindow")
             .or_else(|| element.element("AXMainWindow"));
         let mut out = Vec::new();
-        for window in element.elements("AXWindows") {
+        for window in windows {
             let Some(rect) = window.rect() else { continue };
             let title = window.text("AXTitle").unwrap_or_default();
             let number = window.window_number().or_else(|| {
@@ -367,7 +410,10 @@ impl Mac {
         self.windows.get(&window.key).ok_or_else(|| {
             fail(
                 "not_found",
-                "That window is closed. List the windows again.",
+                format!(
+                    "\"{}\" does not answer, or that window is closed. List the windows again.",
+                    window.app.name
+                ),
             )
         })
     }
@@ -732,6 +778,11 @@ impl Backend for Mac {
     }
 
     fn windows(&mut self) -> Result<Vec<Window>> {
+        self.windows_where(&|_| true)
+    }
+
+    fn windows_where(&mut self, wanted: &dyn Fn(&App) -> bool) -> Result<Vec<Window>> {
+        let _span = timing::span("windows");
         let listed = on_screen();
         if !trusted() {
             let mut seen = Vec::new();
@@ -756,6 +807,7 @@ impl Backend for Mac {
                         minimized: false,
                     }
                 })
+                .filter(|window| wanted(&window.app))
                 .collect());
         }
         let mut pids: Vec<i32> = Vec::new();
@@ -772,7 +824,9 @@ impl Backend for Mac {
                     || pids.contains(&running.processIdentifier())
             })
             .map(|running| describe_app(&running))
+            .filter(|app| wanted(app))
             .collect();
+        let alone = apps.len() == 1;
         // Front to back, then apps with nothing on this Space.
         apps.sort_by_key(|app| {
             pids.iter()
@@ -781,11 +835,12 @@ impl Backend for Mac {
         });
         Ok(apps
             .iter()
-            .flat_map(|app| self.windows_of(app, &listed))
+            .flat_map(|app| self.windows_of(app, &listed, alone))
             .collect())
     }
 
     fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
+        let _span = timing::span("app_windows");
         if !trusted() {
             let mut windows = self.windows()?;
             windows.retain(|window| window.app.pid == pid);
@@ -794,7 +849,7 @@ impl Backend for Mac {
         let Some(app) = app_of(pid) else {
             return Ok(Vec::new());
         };
-        Ok(self.windows_of(&app, &on_screen()))
+        Ok(self.windows_of(&app, &on_screen(), true))
     }
 
     fn displays(&mut self) -> Result<Vec<Rect>> {
@@ -817,7 +872,7 @@ impl Backend for Mac {
         };
         let window = element.element("AXWindow").unwrap_or(element);
         let known = self
-            .windows_of(&app, &on_screen())
+            .windows_of(&app, &on_screen(), true)
             .into_iter()
             .find(|candidate| {
                 self.windows
@@ -841,6 +896,7 @@ impl Backend for Mac {
     }
 
     fn tree(&mut self, window: &Window) -> Result<RawNode<Ax>> {
+        let _span = timing::span("tree");
         need_accessibility()?;
         let element = self.window_ref(window)?.ax.clone();
         self.prepare(&window.app, &element);
@@ -853,7 +909,8 @@ impl Backend for Mac {
             })
     }
 
-    fn capture_window(&mut self, window: &Window) -> Result<Frame> {
+    fn capture_window(&mut self, window: &Window, full: bool) -> Result<Frame> {
+        let _span = timing::span("capture");
         need_screen()?;
         let number = match self.windows.get(&window.key) {
             Some(known) => known.number,
@@ -861,24 +918,29 @@ impl Backend for Mac {
         };
         let number = number
             .ok_or_else(|| fail("not_found", "macOS does not list this window for capture."))?;
-        capture::capture(&Subject::Window(number))
+        capture::capture(&Subject::Window(number), full)
     }
 
     fn read_text(&mut self, frame: &Frame) -> Vec<(String, Rect)> {
+        let _span = timing::span("read_text");
         text::read(frame)
     }
-    fn capture_display(&mut self, display: usize, own_pids: &[i32]) -> Result<Frame> {
+    fn capture_display(&mut self, display: usize, own_pids: &[i32], full: bool) -> Result<Frame> {
         need_screen()?;
         let id = *display_ids()
             .get(display)
             .ok_or_else(|| fail("not_found", "That display is not connected."))?;
-        capture::capture(&Subject::Display {
-            id,
-            hide_pids: own_pids,
-        })
+        capture::capture(
+            &Subject::Display {
+                id,
+                hide_pids: own_pids,
+            },
+            full,
+        )
     }
 
     fn element(&mut self, window: &Window, handle: &Ax, action: &ElementAction) -> Result<()> {
+        let _span = timing::span("press");
         need_accessibility()?;
         match action {
             ElementAction::Press => {
@@ -1181,6 +1243,7 @@ impl Backend for Mac {
     }
 
     fn open(&mut self, app: &str) -> Result<()> {
+        let _span = timing::span("open");
         let by_id = app.contains('.') && !app.contains(['/', ' ']);
         let run = |flag: &str| {
             Command::new("/usr/bin/open")
@@ -1294,6 +1357,7 @@ impl Backend for Mac {
             }
         }
         self.windows.clear();
+        self.silent.clear();
     }
 }
 

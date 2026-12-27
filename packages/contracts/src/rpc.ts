@@ -1,5 +1,5 @@
 import {
-  FoxAddToAgentsResult,
+  FoxAgent,
   FoxError,
   FoxMapInput,
   FoxMapResult,
@@ -412,6 +412,7 @@ import {
 import {
   ComputerControlError,
   ComputerControlStatus,
+  ComputerControlTestResult,
   ComputerPermissionInput,
   SuperAgentError,
   SuperAgentStatus,
@@ -595,7 +596,7 @@ export const WS_METHODS = {
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
-  foxAddToAgents: "fox.addToAgents",
+  foxAgents: "fox.agents",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
   projectsCheckCallers: "projects.checkCallers",
@@ -704,6 +705,7 @@ export const WS_METHODS = {
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
   computerControlTurnOn: "computerControl.turnOn",
+  computerControlTest: "computerControl.test",
   superAgentTurnOn: "superAgent.turnOn",
   superAgentTurnOff: "superAgent.turnOff",
 
@@ -2612,6 +2614,12 @@ const WsComputerControlTurnOnRpc = Rpc.make(WS_METHODS.computerControlTurnOn, {
   error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
 });
 
+const WsComputerControlTestRpc = Rpc.make(WS_METHODS.computerControlTest, {
+  payload: Schema.Struct({}),
+  success: ComputerControlTestResult,
+  error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
+});
+
 /** Asks the person in the desktop app; refused for every client but that app itself. */
 const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
   payload: Schema.Struct({}),
@@ -3116,10 +3124,10 @@ const WsFoxWhyRpc = Rpc.make(WS_METHODS.foxWhy, {
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
 });
 
-const WsFoxAddToAgentsRpc = Rpc.make(WS_METHODS.foxAddToAgents, {
+const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
   payload: Schema.Struct({}),
-  success: FoxAddToAgentsResult,
-  error: Schema.Union([FoxError, ServerSettingsError, EnvironmentAuthorizationError]),
+  success: Schema.Array(FoxAgent),
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 export const WsRpcGroup = RpcGroup.make(
@@ -3128,7 +3136,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
-  WsFoxAddToAgentsRpc,
+  WsFoxAgentsRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
@@ -3394,6 +3402,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,
   WsComputerControlTurnOnRpc,
+  WsComputerControlTestRpc,
   WsSuperAgentTurnOnRpc,
   WsSuperAgentTurnOffRpc,
   WsDeviceConfigureRpc,

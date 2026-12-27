@@ -73,6 +73,8 @@
   "a7f25a1e17c913d2": "Permitir que agentes controlem este computador?",
   "39752ee9b1e8c7f4": "Agentes em threads com Acesso total verão esta tela e usarão os aplicativos sem perguntar a cada etapa. Você pode pará-los a qualquer momento.",
   "8f3335918314189a": "Ativar controle do computador",
+  "584a404b1e7688fc": "As notificações funcionam. O Fox avisa aqui quando um agente precisa de você.",
+  "56f061287a30e66f": "O Fox lê o título desta janela e mais nada.",
   "fa12418f7f25dd55": "Ativar o modo superagente?",
   "d890939cd57e9795": "Cada agente, em cada thread e projeto, fará isto sem perguntar, mesmo que as configurações do próprio agente mandem perguntar:",
   "9d9141852305fc80": "Executar comandos e ler, alterar e excluir qualquer um dos seus arquivos",

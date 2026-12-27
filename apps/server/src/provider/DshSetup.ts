@@ -42,7 +42,7 @@ export class DshSetup extends Context.Service<
 const isDshInstance = (instance: ProviderInstanceConfig | undefined) =>
   instance?.driver === ACP_DRIVER && isDshConfig(instance.config);
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettingsModule.ServerSettingsService;
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const modelVendors = yield* ModelVendors.ModelVendors;

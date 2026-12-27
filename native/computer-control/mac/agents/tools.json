@@ -41,15 +41,15 @@
           },
           "find": {
             "type": "string",
-            "description": "Return only elements with this text, also those scrolled out of view."
+            "description": "Return only elements with this text, also out of view."
           },
           "inside": {
             "type": "string",
             "description": "Element id. Return everything in it, with long text."
           },
-          "screenshot": {
-            "type": "boolean",
-            "description": "Leave it out: a window without readable elements brings its picture by itself. true: always. false: never, for a model that cannot see."
+          "picture": {
+            "type": "string",
+            "description": "Only for what text cannot say: the image, colour or layout to check. A window without readable elements brings its own. `none`: never."
           },
           "region": {
             "type": "object",
@@ -68,13 +68,13 @@
               }
             },
             "required": ["x", "y", "width", "height"],
-            "description": "Zoom: a part of the last screenshot, in its pixels, at full detail."
+            "description": "Zoom: a part of the last picture, in its pixels."
           },
           "max_edge": {
             "type": "integer",
             "minimum": 64,
             "maximum": 2560,
-            "description": "Longest side of the screenshot in pixels. Default 1280."
+            "description": "Longest side of the picture."
           }
         }
       },
@@ -92,7 +92,7 @@
     {
       "name": "computer_act",
       "title": "Control the computer",
-      "description": "Run steps on the user's computer and return what changed, so no look is needed after it. Send every step you are sure of in one call, and end with a `wait` step for the text you expect, so that this call also checks the result. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
+      "description": "Run steps on the user's computer and return what changed as text. No look or picture is needed after it. Send every step you are sure of in one call and end with a `wait` step for the text you expect. It waits for the app after each step and stops at the first failure. Apps can stay in the background.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -130,7 +130,7 @@
                 },
                 "x": {
                   "type": "number",
-                  "description": "Pixel in the last screenshot."
+                  "description": "Pixel in the last picture."
                 },
                 "y": {
                   "type": "number"
@@ -144,7 +144,7 @@
                     },
                     "x": {
                       "type": "number",
-                      "description": "Pixel in the last screenshot."
+                      "description": "Pixel in the last picture."
                     },
                     "y": {
                       "type": "number"
@@ -196,6 +196,14 @@
                 "timeout_ms": {
                   "type": "integer"
                 },
+                "repeat": {
+                  "type": "integer",
+                  "description": "click, key, scroll: up to this often, until nothing changes. Returns rows passed."
+                },
+                "until": {
+                  "type": "string",
+                  "description": "Repeat until this text shows."
+                },
                 "foreground": {
                   "type": "boolean",
                   "description": "Bring the app to the front and use the user's own pointer. Only when the app ignored the step without it."
@@ -206,15 +214,15 @@
             "minItems": 1,
             "maxItems": 50
           },
-          "screenshot": {
-            "type": "boolean",
-            "description": "Leave it out: a window without readable elements brings its picture if that changed. true: always. false: never."
+          "picture": {
+            "type": "string",
+            "description": "As in computer_look, but only what changed."
           },
           "max_edge": {
             "type": "integer",
             "minimum": 64,
             "maximum": 2560,
-            "description": "Longest side of the screenshot in pixels. Default 1280."
+            "description": "Longest side of the picture."
           }
         },
         "required": ["steps"]

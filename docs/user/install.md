@@ -67,6 +67,12 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 - **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
+### Let Fox use your computer
+
+On macOS, move Fox to **Applications** before you open it, so that macOS keeps the permissions you give it. If you forget, Fox offers to move itself.
+
+If agents should use your apps, press **Set up** next to **Your Mac** (**Computer** on Linux) on the Welcome page. Fox leads you through each permission and shows what to press. See [Computer control](./computer-control.md).
+
 ### The `fox-app` command
 
 The desktop app bundles `fox-app` and sets it up on first launch (manage anytime under **Settings → About → fox-app command**). Use **Add to PATH** if needed, then open a new terminal.

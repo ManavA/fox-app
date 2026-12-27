@@ -16,6 +16,8 @@ use objc2_screen_capture_kit::{
 use std::sync::mpsc;
 use std::time::Duration;
 
+/// The longest side of a capture in pixels, which is also the largest picture an agent can get.
+const LARGEST: f64 = 2_560.0;
 const LIMIT: Duration = Duration::from_secs(5);
 
 pub enum Subject<'a> {
@@ -90,7 +92,7 @@ fn content() -> Result<Retained<SCShareableContent>> {
     }
 }
 
-pub fn capture(subject: &Subject) -> Result<Frame> {
+pub fn capture(subject: &Subject, full: bool) -> Result<Frame> {
     let content = content()?;
     // SAFETY: plain property reads and initializers with matching argument types.
     let (filter, rect) = unsafe {
@@ -156,6 +158,12 @@ pub fn capture(subject: &Subject) -> Result<Frame> {
     unsafe {
         let scale = f64::from(filter.pointPixelScale()).max(1.0);
         let config = SCStreamConfiguration::new();
+        // A full screen window on a 5K display has 15 million pixels, which nobody reads.
+        let scale = if full {
+            scale
+        } else {
+            scale.min(LARGEST / rect.width.max(rect.height).max(1.0))
+        };
         config.setWidth((rect.width * scale).round() as usize);
         config.setHeight((rect.height * scale).round() as usize);
         config.setShowsCursor(false);

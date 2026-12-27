@@ -18,11 +18,7 @@ const ready: ComputerControlStatus = {
 const sections = (
   status: ComputerControlStatus,
   done: Array<string>,
-  {
-    allowed = true,
-    guided = false,
-    own = false,
-  }: { allowed?: boolean; guided?: boolean; own?: boolean } = {},
+  { allowed = true, own = false }: { allowed?: boolean; own?: boolean } = {},
 ) => (
   <ComputerControlStatusSections
     status={status}
@@ -32,17 +28,7 @@ const sections = (
     onStop={allowed ? () => done.push("stop") : null}
     codexUsesOwn={own}
     onCodexUsesOwn={allowed ? (next) => done.push(next ? "own" : "fox") : null}
-    guided={guided}
-    onGuide={() => done.push("guide")}
-    onProgress={(open) => done.push(open ? "open" : "closed")}
-    onHelp={
-      allowed
-        ? async (permission, help) => {
-            done.push(`${help} ${permission}`);
-            return null;
-          }
-        : null
-    }
+    onSetUp={allowed ? () => done.push("set up") : null}
   />
 );
 
@@ -52,41 +38,14 @@ const permissions = (accessibility: boolean, recording: boolean) =>
     { id: "screen_recording", granted: recording },
   ] as const;
 
-it("asks for one missing permission after the other once the user starts the setup", async () => {
+it("shows what is allowed and leads to the guided setup", async () => {
   const done: Array<string> = [];
-  const at = (accessibility: boolean, recording: boolean, guided = true) =>
-    sections({ ...ready, permissions: permissions(accessibility, recording) }, done, { guided });
-  await using screen = await render(at(false, false, false));
-  await expect.element(screen.getByText(/^Step 1 of 2: /)).toBeVisible();
-  expect(done).toEqual(["closed"]);
+  await using screen = await render(sections(ready, done));
+  await expect.element(screen.getByText("Not allowed yet")).toBeVisible();
   await screen.getByRole("button", { name: "Set up" }).click();
-  expect(done.at(-1)).toBe("guide");
-
-  done.length = 0;
-  await screen.rerender(at(false, false));
-  await expect.poll(() => done).toEqual(["closed", "ask accessibility", "open"]);
-  await screen.rerender(at(false, false));
-  await screen.rerender(at(true, false));
-  await expect.poll(() => done.at(-1)).toBe("ask screen_recording");
-  expect(done.filter((call) => call.startsWith("ask"))).toHaveLength(2);
-
-  await screen.rerender(at(true, true));
+  expect(done).toEqual(["set up"]);
+  await screen.rerender(sections({ ...ready, permissions: permissions(true, true) }, done));
   await expect.element(screen.getByText("All set. Fox can control this Mac")).toBeVisible();
-  expect(done.at(-1)).toBe("closed");
-  expect(screen.getByRole("button", { name: "Open System Settings" }).elements()).toEqual([]);
-});
-
-it("offers the other ways when macOS does not ask or Fox is not in the list", async () => {
-  const done: Array<string> = [];
-  await using screen = await render(sections(ready, done, { guided: true }));
-  for (const [name, help] of [
-    ["Open System Settings", "settings"],
-    ["Show Fox in Finder", "finder"],
-    ["Restart Fox", "restart"],
-  ] as const) {
-    await screen.getByRole("button", { name }).click();
-    expect(done.at(-1)).toBe(`${help} screen_recording`);
-  }
 });
 
 it("uses the names that the running macOS gives the permissions", async () => {
@@ -98,24 +57,9 @@ it("uses the names that the running macOS gives the permissions", async () => {
     ["27.3", "System & App Protection Override", "Screen & System Audio Recording"],
   ] as const) {
     await using screen = await render(sections({ ...missing, systemVersion }, []));
-    await expect.element(screen.getByText(`Step 1 of 2: ${accessibility}`)).toBeVisible();
-    await expect.element(screen.getByText(`Step 2 of 2: ${recording}`)).toBeVisible();
+    await expect.element(screen.getByText(accessibility, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(recording, { exact: true })).toBeVisible();
   }
-});
-
-it("leads through the Linux steps with the desktop's own questions", async () => {
-  const done: Array<string> = [];
-  const linux: ComputerControlStatus = {
-    ...ready,
-    platform: "linux",
-    permissions: [...permissions(true, true), { id: "input", granted: false }],
-  };
-  await using screen = await render(sections(linux, done, { guided: true }));
-  await expect.element(screen.getByText(/^Step 3 of 3: /)).toBeVisible();
-  await expect.poll(() => done).toContain("ask input");
-  await screen.getByRole("button", { name: "Ask for permission" }).click();
-  expect(done.filter((call) => call === "ask input")).toHaveLength(2);
-  expect(screen.container.textContent).not.toMatch(/Finder|Restart Fox/);
 });
 
 it("says which computer use Codex gets, on macOS only", async () => {
@@ -155,9 +99,15 @@ it("says why the switch stays off without the desktop app", async () => {
   expect(on.container.textContent).toBe("");
 });
 
-it("does not let a read-only connection open system pages", async () => {
+it("sends another device to the computer itself", async () => {
   await using screen = await render(sections(ready, [], { allowed: false }));
-  await expect.element(screen.getByRole("button", { name: "Set up" })).toBeDisabled();
+  await expect.element(screen.getByText(/^Set it up on the computer itself/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Set up" }).elements()).toEqual([]);
+  await screen.rerender(
+    sections({ ...ready, permissions: permissions(true, true) }, [], { allowed: false }),
+  );
+  await expect.element(screen.getByText("All set. Fox can control this Mac")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Set it up on the computer itself");
 });
 
 it("says that the setting alone is not enough and asks in the desktop app", async () => {

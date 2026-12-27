@@ -92,13 +92,23 @@ fn check(error: AXError, what: &str) -> Result<()> {
     }
 }
 
+/// Seconds. A healthy app answers within milliseconds.
+const ANSWER_LIMIT: f32 = 1.0;
+/// The same while every app is asked for its windows.
+pub const LIST_LIMIT: f32 = 0.25;
+
 impl Ax {
     pub fn app(pid: i32) -> Self {
         // SAFETY: any pid is accepted; calls on a dead one return an error.
         let app = Self(unsafe { AXUIElement::new_application(pid) });
-        // One stuck app must not hold up a listing of every app.
-        app.set_timeout(1.0);
+        app.set_timeout(ANSWER_LIMIT);
         app
+    }
+
+    /// A limit set on an app holds for that element only. This one holds for windows and controls,
+    /// which otherwise wait six seconds each.
+    pub fn limit_all() {
+        Self::system().set_timeout(ANSWER_LIMIT);
     }
 
     pub fn system() -> Self {
@@ -168,6 +178,28 @@ impl Ax {
         match self.get(name)? {
             Attribute::Element(element) => Some(element),
             _ => None,
+        }
+    }
+
+    /// None when the app did not answer in time, or is gone.
+    pub fn answers(&self, name: &str) -> Option<Vec<Ax>> {
+        let mut value: *const CFType = ptr::null();
+        // SAFETY: on success `value` holds a reference we own.
+        let value = unsafe {
+            let error = self
+                .0
+                .copy_attribute_value(&CFString::from_str(name), NonNull::from(&mut value));
+            if error == AXError::CannotComplete {
+                return None;
+            }
+            if error != AXError::Success {
+                return Some(Vec::new());
+            }
+            CFRetained::from_raw(NonNull::new(value.cast_mut())?)
+        };
+        match convert(&value) {
+            Some(Attribute::Elements(elements)) => Some(elements),
+            _ => Some(Vec::new()),
         }
     }
 

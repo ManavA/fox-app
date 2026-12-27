@@ -55,6 +55,8 @@ export function apply(ctx, { mode, ready, workspace }) {
     }
   };
   const runsUnasked = async (exec) => {
+    // Unlike the tool's other operations, a dispatch starts another agent.
+    if (exec.name === "mcp__foxdb__fox_memory" && exec.arguments?.op === "dispatch") return false;
     if (QUIET.has(exec.name)) return true;
     // dsh itself asks before it lifts its sandbox for a call.
     if (ESCALATES.has(exec.name) && exec.arguments?.sandbox_permissions === "danger-full-access") return true;
