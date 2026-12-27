@@ -39,6 +39,7 @@ import * as Atom from "effect/reactivity/Atom";
 import {
   CheckIcon,
   ChevronDownIcon,
+  DownloadIcon,
   FolderSearchIcon,
   PlusIcon,
   SmartphoneIcon,
@@ -50,6 +51,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { APP_BASE_NAME, MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
+import { openImport } from "../../importDialogStore";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
@@ -358,6 +360,9 @@ export function WelcomePage({
                     disabled={isImporting}
                     onFind={() => setScanRequested(true)}
                   />
+                )}
+                {reviewProjects ? null : (
+                  <MoreChatsRow environmentId={environmentId} disabled={isImporting} />
                 )}
               </div>
             ) : null}
@@ -985,6 +990,34 @@ function AgentLogoStack({
       ))}
       {acp ? <ACPRegistryIcon className="size-3.5" /> : null}
     </span>
+  );
+}
+
+/** The page itself offers only recent projects; the dialog has the rest. */
+function MoreChatsRow({
+  environmentId,
+  disabled,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly disabled: boolean;
+}) {
+  return (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 py-4 sm:ps-34">
+      <RowIcon>
+        <DownloadIcon className="size-4" />
+      </RowIcon>
+      <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+        <T>You can also import older chats, and chats from the ChatGPT and Claude websites.</T>
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={() => openImport(environmentId)}
+      >
+        <T>Import more chats</T>
+      </Button>
+    </div>
   );
 }
 
