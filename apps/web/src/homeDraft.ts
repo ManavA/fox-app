@@ -49,17 +49,22 @@ export function pickHomeProject(input: {
   return availableProject ?? recentProjects[0] ?? null;
 }
 
-/** Whether the open page is the empty draft that the home page would open. */
-export function isHomeDraftOpen(router: AnyRouter): boolean {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-  if (target?.kind !== "draft") return false;
+/** The project the home page opens now. */
+export function readHomeProject(): EnvironmentProject | null {
   const primaryId = readPrimaryEnvironmentId();
-  const homeProject = pickHomeProject({
+  return pickHomeProject({
     projects: readProjects(),
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
   });
+}
+
+/** Whether the open page is the empty draft that the home page would open. */
+export function isHomeDraftOpen(router: AnyRouter): boolean {
+  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  if (target?.kind !== "draft") return false;
+  const homeProject = readHomeProject();
   if (homeProject === null) return false;
   const project = readNewThreadProject(homeProject);
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();

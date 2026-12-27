@@ -53,6 +53,14 @@ When a command that ran for 10 seconds or more ends in a terminal you are not lo
 
 To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
 
+## Quick terminal
+
+The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.
+
+The terminal opens in the project of the thread you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
+
+Works on macOS, Windows and Linux with X11. Wayland does not let an app place its own windows, so the setting is off there. If you closed the main window, the shortcut opens T3 Code first; press it again for the terminal.
+
 ## fish shell
 
 T3 Code launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` in the environment that launches T3 Code.

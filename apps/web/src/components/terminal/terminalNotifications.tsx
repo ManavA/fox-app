@@ -1,3 +1,4 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -13,6 +14,11 @@ import { SquareTerminalIcon } from "lucide-react";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import { focusTerminal, isTerminalOnScreen } from "../../lib/terminalFocus";
+import {
+  QUICK_TERMINAL_THREAD_ID,
+  quickTerminalProjectId,
+  showQuickTerminal,
+} from "../../quickTerminalStore";
 import { useRightPanelStore, selectThreadRightPanelState } from "../../rightPanelStore";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
@@ -58,6 +64,10 @@ export function startTerminalNotifications(
     const title = isFailed ? m(msg("Command failed")) : m(msg("Command finished"));
     const body = `${finishedCommand.text ?? terminal.label} · ${formatDuration(finishedCommand.durationMs)}`;
     const open = async () => {
+      if (threadRef.threadId === QUICK_TERMINAL_THREAD_ID) {
+        await showQuickTerminal(scopeProjectRef(environmentId, quickTerminalProjectId(terminalId)));
+        return;
+      }
       if (!revealThreadPopout(threadRef)) {
         await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
       }
@@ -117,8 +127,10 @@ export function startTerminalNotifications(
       });
       notification.addEventListener("click", () => {
         notification.close();
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
+        if (threadRef.threadId !== QUICK_TERMINAL_THREAD_ID) {
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+        }
         void open();
       });
     } catch {

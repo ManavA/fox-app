@@ -13,7 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
-import type { DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
+import { type DesktopSnapShotEvent, QUICK_TERMINAL_WINDOW_NAME } from "@t3tools/contracts/ipc";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
@@ -110,6 +110,7 @@ const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
 const MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS = 500;
 // Wide enough for the right panel to sit beside the chat instead of opening as a sheet.
 const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
+const QUICK_TERMINAL_HEIGHT_RATIO = 0.45;
 const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
 const RENDERER_RECOVERY_MAX_ATTEMPTS = 3;
@@ -169,6 +170,7 @@ export class DesktopWindow extends Context.Service<
     readonly revealThreadPopout: (name: string) => Effect.Effect<void>;
     /** The open thread pop-out window that was admitted under `name`. */
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly showQuickTerminal: (shown: boolean) => Effect.Effect<void>;
     readonly runMainContentsCommand: (command: MainWindowContentsCommand) => Effect.Effect<void>;
     readonly syncAppearance: Effect.Effect<void>;
   }
@@ -533,6 +535,7 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopoutNames = new Set<string>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
+  let quickTerminal: Electron.BrowserWindow | null = null;
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
 
@@ -564,6 +567,7 @@ export const make = Effect.gen(function* () {
       direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
     );
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
+    quickTerminal?.webContents.setZoomLevel(webContents.getZoomLevel());
     for (const popout of threadPopouts.values()) {
       popout.webContents.setZoomLevel(webContents.getZoomLevel());
       if (environment.platform === "darwin") syncMacosWindowButtons(popout);
@@ -901,6 +905,30 @@ export const make = Effect.gen(function* () {
       if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
         return openWebLink(details);
       }
+      if (details.frameName === QUICK_TERMINAL_WINDOW_NAME) {
+        const { workArea } = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        );
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            ...workArea,
+            height: Math.round(workArea.height * QUICK_TERMINAL_HEIGHT_RATIO),
+            show: false,
+            frame: false,
+            alwaysOnTop: true,
+            skipTaskbar: true,
+            fullscreenable: false,
+            maximizable: false,
+            minimizable: false,
+            autoHideMenuBar: true,
+            backgroundColor: window.getBackgroundColor(),
+            // A panel takes the keyboard while the app below stays the active one.
+            ...(environment.platform === "darwin" ? { type: "panel" } : {}),
+            ...iconOption,
+          },
+        };
+      }
       const { workAreaSize } = Electron.screen.getDisplayMatching(window.getBounds());
       return {
         action: "allow",
@@ -972,12 +1000,46 @@ export const make = Effect.gen(function* () {
         for (const popout of threadPopouts.values()) {
           concealPendingQuitWindow(popout);
         }
+        if (quickTerminal) concealPendingQuitWindow(quickTerminal);
       },
       quit: () => {
         void runPromise(electronApp.quit);
       },
     });
+    const guardDrawnWindow = (drawn: Electron.BrowserWindow) => {
+      drawn.webContents.setWindowOpenHandler(openWebLink);
+      // A focused pop-out must not let the quit shortcut skip its confirmation.
+      drawn.webContents.on("before-input-event", quitShortcutHandler);
+      if (isWsl) WslImagePaste.trackWslImagePaste(drawn.webContents);
+      // The document must stay the empty one the app draws into.
+      drawn.webContents.on("will-navigate", (event, url) => {
+        event.preventDefault();
+        if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+          void runPromise(electronShell.openExternal(url));
+        }
+      });
+    };
     window.webContents.on("did-create-window", (popout, { frameName }) => {
+      if (frameName === QUICK_TERMINAL_WINDOW_NAME) {
+        quickTerminal = popout;
+        popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
+        popout.setAlwaysOnTop(true, environment.platform === "darwin" ? "floating" : "normal");
+        if (environment.platform === "darwin") {
+          popout.setVisibleOnAllWorkspaces(true, {
+            visibleOnFullScreen: true,
+            // Electron's temporary UIElement transformation would remove the app from the Dock.
+            skipTransformProcessType: true,
+          });
+        }
+        guardDrawnWindow(popout);
+        popout.once("closed", () => {
+          quickTerminal = null;
+          if (!window.isDestroyed()) {
+            holdBackgroundThrottlingOff(window.webContents, "quick-terminal", false);
+          }
+        });
+        return;
+      }
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
@@ -1012,17 +1074,7 @@ export const make = Effect.gen(function* () {
         popout.on("unmaximize", readPopoutState);
         returnToDisplayAfterRestore(popout, readPopoutState);
       }
-      popout.webContents.setWindowOpenHandler(openWebLink);
-      // A focused pop-out must not let the quit shortcut skip its confirmation.
-      popout.webContents.on("before-input-event", quitShortcutHandler);
-      if (isWsl) WslImagePaste.trackWslImagePaste(popout.webContents);
-      // The document must stay the empty one the app draws into.
-      popout.webContents.on("will-navigate", (event, url) => {
-        event.preventDefault();
-        if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
-          void runPromise(electronShell.openExternal(url));
-        }
-      });
+      guardDrawnWindow(popout);
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
         if (threadPopouts.size === 0 && !window.isDestroyed()) {
@@ -1033,6 +1085,7 @@ export const make = Effect.gen(function* () {
     // A pop-out is empty once the page that draws it reloads, crashes or closes.
     const closeThreadPopouts = () => {
       for (const popout of threadPopouts.values()) popout.destroy();
+      quickTerminal?.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
     window.webContents.on("did-navigate", closeThreadPopouts);
@@ -1607,6 +1660,24 @@ export const make = Effect.gen(function* () {
     threadPopout: Effect.fn("desktop.window.threadPopout")(function* (name) {
       const popout = yield* Effect.sync(() => threadPopouts.get(name));
       return Option.filter(Option.fromNullishOr(popout), (open) => !open.isDestroyed());
+    }),
+    showQuickTerminal: Effect.fn("desktop.window.showQuickTerminal")(function* (shown) {
+      const window = yield* electronWindow.main;
+      const drop = quickTerminal;
+      if (Option.isNone(window) || drop === null || drop.isDestroyed()) return;
+      yield* Effect.sync(() => {
+        // The page that draws the terminal runs in the main window, which may be covered or hidden.
+        holdBackgroundThrottlingOff(window.value.webContents, "quick-terminal", shown);
+        if (!shown) return drop.hide();
+        const { workArea } = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        );
+        const height = Math.min(drop.getBounds().height, workArea.height);
+        drop.setBounds({ ...workArea, height });
+        drop.show();
+        drop.focus();
+        drop.webContents.focus();
+      });
     }),
     runMainContentsCommand: Effect.fn("desktop.window.runMainContentsCommand")(function* (command) {
       yield* Effect.annotateCurrentSpan({ command });

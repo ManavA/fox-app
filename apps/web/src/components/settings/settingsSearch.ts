@@ -1239,6 +1239,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
   },
   {
+    id: "quick-terminal",
+    title: msg("Quick terminal"),
+    to: "/settings/threads",
+    searchTerms: [msg("global shortcut hotkey drop down terminal over any app quake")],
+    desktopOnly: true,
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",
