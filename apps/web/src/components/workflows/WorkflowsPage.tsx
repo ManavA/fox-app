@@ -34,6 +34,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { WatchPageButton } from "./WatchPageButton";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import { WorkflowInbox } from "./WorkflowInbox";
 import {
@@ -354,6 +355,9 @@ export function WorkflowsPage() {
                   <T context="every workflow run">All runs</T>
                 </Toggle>
               </ToggleGroup>
+            )}
+            {environmentId === null || editing ? null : (
+              <WatchPageButton environmentId={environmentId} />
             )}
             {environmentId === null || editing ? null : (
               <Button

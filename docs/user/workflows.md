@@ -40,6 +40,28 @@ export default workflow(
 - Filenames may use letters, digits, `-`, `_`, and `.`. Dot-files and subfolders are ignored (put shared helpers in a subfolder; edits to them reload the workflows that import them).
 - **Versioning**: Keep older workflow versions defined while they have unfinished runs; bump `version` to deploy new steps alongside active runs.
 
+## Watch a page or a price
+
+Tell an agent what to look for, such as "watch this page and tell me when the price is under 50", or press **Watch a page** on the Workflows page to start from a ready request. Fox then reads the page by itself every 30 minutes, and starts no model while nothing changes.
+
+- The agent tells you which price or text it found at the start. If it is the wrong one, say so and it picks another part of the page.
+- Fox compares only that part. It ignores dates, times and visitor counters.
+- When it happens, a question waits under **Needs you**: keep watching or stop. Fox on your computer also alerts you while it is open; there is no push to your phone. The watch pauses until you answer.
+- You can also ask that an agent does something first, such as comparing two offers. It is told not to buy, order or submit anything.
+
+**All runs** shows each watch with what it last read and when. Press **Cancel** in a watch to end it. From a terminal:
+
+```sh
+fox-app workflow watch https://example.com/shoes --part '.price' --below 50 --name Shoes
+fox-app workflow watch https://example.com/shoes --contains 'In stock' --every 60
+fox-app workflow list --tag watch
+fox-app workflow cancel <run>
+```
+
+Fox reads pages without your accounts and only looks at them. It asks you what to do when a page is gone, needs a sign-in, or checks whether a person is reading; it does not try to pass such a check. If the part changes at every check, you can choose to check less often. While the computer sleeps nothing is read; Fox checks once after it wakes.
+
+The first watch adds `watch-page.js` to your workflows folder. You can change it like any other workflow file.
+
 ## Wait for delegated work
 
 If a later step needs the result of delegated work, give `T3.agent` a `returns` schema. In the `brief`, tell the agent to end its turn while it waits and call `t3_submit_output` when the result arrives.

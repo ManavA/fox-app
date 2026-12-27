@@ -57,6 +57,7 @@ import {
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
 } from "@t3tools/contracts/previewAutomation";
+import type { PageReading } from "@t3tools/contracts/workflow";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -104,6 +105,7 @@ import {
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import { rawAsset } from "../rawAsset.ts";
+import { type PageRequest, readPage as readWebPage } from "./readPage.ts";
 
 type ServerBrowserContextsLike = Pick<
   ServerBrowserContexts,
@@ -349,6 +351,9 @@ export class ServerBrowser extends Context.Service<
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
+
+    /** Reads a page once in a hidden page of its own, without anyone's sign-ins. */
+    readonly readPage: (request: PageRequest) => Effect.Effect<PageReading>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
@@ -4484,8 +4489,37 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
+  // One at a time: many watches can be due at once after the computer slept.
+  const reading = yield* Semaphore.make(1);
+  const readPage = (request: PageRequest) =>
+    Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => contexts.scratchPage(),
+        catch: (cause) => ({ _tag: "NoPage" as const, cause }),
+      }),
+      (page) => Effect.promise(() => readWebPage(page, request)),
+      (page) => Effect.promise(() => page.close().catch(Function.constVoid)),
+    ).pipe(
+      // A script that never ends would hold the page, and every reading after it.
+      Effect.timeout(request.timeoutMs + 15_000),
+      Effect.catch((error) =>
+        Effect.succeed<PageReading>({
+          state: "unreachable",
+          detail:
+            error._tag === "TimeoutError"
+              ? "The page did not finish loading."
+              : String(error.cause),
+          url: request.url,
+          title: "",
+          text: "",
+        }),
+      ),
+      reading.withPermits(1),
+    );
+
   return ServerBrowser.of({
     attachViewer,
+    readPage,
     clearProfile,
     profileReporter,
     openDownload,
