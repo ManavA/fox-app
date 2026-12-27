@@ -206,7 +206,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   });
 });
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

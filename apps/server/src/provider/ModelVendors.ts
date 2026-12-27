@@ -147,7 +147,7 @@ const runsInClaudeCode = (model: OpenRouterModel, now: number) =>
   (model.endpoints ?? ["/api/v1/messages"]).includes("/api/v1/messages") &&
   !(model.expiration_date && Date.parse(model.expiration_date) <= now);
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettingsModule.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const signIns = yield* OpenRouterSignIn.OpenRouterSignIn;

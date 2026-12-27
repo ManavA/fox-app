@@ -109,7 +109,7 @@ export const WebChatSource = Schema.Literals(["chatgpt", "claude"]);
 export type WebChatSource = typeof WebChatSource.Type;
 
 export const WEB_CHAT_MAX_MESSAGES = 1_000;
-export const WEB_CHAT_MAX_TEXT_LENGTH = 4 * 1024 * 1024;
+const WEB_CHAT_MAX_TEXT_LENGTH = 4 * 1024 * 1024;
 export const WEB_CHATS_PER_IMPORT = 50;
 
 export const WebChatMessage = Schema.Struct({
