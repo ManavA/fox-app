@@ -37,12 +37,13 @@ import * as FoxdbInstall from "../project/FoxdbInstall.ts";
 import {
   type NativeFox,
   readNativeFox,
-  takesFoxSkills,
+  takesSkillFolders,
   usesOwnServer,
 } from "../provider/nativeFox.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { savedSkillFolders } from "../savedSkills/savedSkillFiles.ts";
+import { describeSkills } from "./foxNotes.ts";
 import { writeFoxSkills } from "./foxSkills.ts";
 
 export interface FoxAgentSession {
@@ -72,6 +73,14 @@ export class FoxAgents extends Context.Service<
         readonly first: boolean;
       },
     ) => Effect.Effect<string | undefined>;
+    /** The skills of a session as text, for an agent that does not load skill folders itself. */
+    readonly skillList: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly folders: ReadonlyArray<string>;
+      readonly hidden: ReadonlyArray<string>;
+      /** False when this session ignores folders, though its kind of agent takes them. */
+      readonly takesFolders: boolean;
+    }) => Effect.Effect<string | undefined>;
     /** Asks fox-db again, then says what each agent that is on gets. */
     readonly list: Effect.Effect<ReadonlyArray<FoxAgent>, ServerSettingsError>;
   }
@@ -116,11 +125,11 @@ const harnessOf = ({ driver, config }: ProviderInstanceConfig) =>
       ? "codex"
       : isDshConfig(config)
         ? "dsh"
-        : undefined;
+        : // Codex has the smallest limit for the project's note, so it suits any other agent.
+          "codex";
 
-/** The adapters that hand a turn's `appContext` to their agent. */
-const takesContext = ({ driver }: ProviderInstanceConfig) =>
-  ["claudeAgent", "codex", "opencode", "acpRegistry"].includes(driver);
+/** Their adapters pass on no MCP servers but Fox's own. */
+const takesNoServers = ({ driver }: ProviderInstanceConfig) => driver === "muse" || driver === "pi";
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -240,19 +249,17 @@ const make = Effect.gen(function* () {
             : yield* check(again);
 
     const choice = settings.foxSkillsByAgent[instanceId];
-    const skills = !takesFoxSkills(instance)
-      ? "unsupported"
-      : native.foxDev
-        ? "own"
-        : !settings.claudeFoxDevEnabled || choice === false
-          ? "off"
-          : choice === true
-            ? "fox"
-            : native.foxDevDisabled
-              ? "off"
-              : native.skillPack !== undefined
-                ? "other-pack"
-                : "fox";
+    const skills = native.foxDev
+      ? "own"
+      : !settings.claudeFoxDevEnabled || choice === false
+        ? "off"
+        : choice === true
+          ? "fox"
+          : native.foxDevDisabled
+            ? "off"
+            : native.skillPack !== undefined
+              ? "other-pack"
+              : "fox";
     return {
       command: found.command,
       agent: {
@@ -359,7 +366,7 @@ const make = Effect.gen(function* () {
       const { cwd } = input;
       const instance = instanceOf(yield* serverSettings.getSettings, input.instanceId);
       const command = yield* fox;
-      if (cwd === null || command === undefined || !instance || !takesContext(instance)) {
+      if (cwd === null || command === undefined || !instance) {
         return undefined;
       }
       const run = (args: ReadonlyArray<string>, stdin?: string) =>
@@ -381,7 +388,8 @@ const make = Effect.gen(function* () {
       const prompt = input.prompt.trim().slice(0, PROMPT_MAX_CHARS);
       const [note, found] = yield* Effect.all(
         [
-          input.first && harness !== undefined
+          // The project's note is about the tools.
+          input.first && !takesNoServers(instance)
             ? run(
                 ["hook", "session-start", "--harness", harness],
                 encodeHookInput({ session_id: input.threadId, cwd, source: "startup" }),
@@ -406,6 +414,16 @@ const make = Effect.gen(function* () {
     Effect.catchCause(() => Effect.undefined),
   );
 
+  const skillList: FoxAgents["Service"]["skillList"] = Effect.fn("FoxAgents.skillList")(
+    function* ({ instanceId, folders, hidden, takesFolders }) {
+      if (folders.length === 0) return undefined;
+      const instance = instanceOf(yield* serverSettings.getSettings, instanceId);
+      if (instance === undefined || (takesFolders && takesSkillFolders(instance))) return undefined;
+      return yield* describeSkills(folders, hidden).pipe(Effect.provide(files));
+    },
+    Effect.catchCause(() => Effect.undefined),
+  );
+
   const list = Effect.gen(function* () {
     const settings = yield* serverSettings.getSettings;
     yield* check(true);
@@ -420,7 +438,11 @@ const make = Effect.gen(function* () {
           instance,
           false,
         ).pipe(
-          Effect.map(({ agent }) => [agent]),
+          Effect.map(({ agent }) => [
+            agent.foxdb === "fox" && takesNoServers(instance)
+              ? { ...agent, foxdb: "hints" as const }
+              : agent,
+          ]),
           // Settings that cannot be read already show as an error on the provider itself.
           Effect.orElseSucceed(() => []),
         ),
@@ -429,7 +451,7 @@ const make = Effect.gen(function* () {
     return agents.flat();
   });
 
-  return FoxAgents.of({ forSession, context, list });
+  return FoxAgents.of({ forSession, context, skillList, list });
 });
 
 export const layer = Layer.effect(FoxAgents, make);

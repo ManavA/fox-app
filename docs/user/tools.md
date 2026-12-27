@@ -115,19 +115,23 @@ supported yet.
 
 ## Fox in your agents
 
-The desktop app gives every agent FoxDB, and gives Fox skills to the agents that can take them. Both
-are on for new users, and Fox never writes to an agent's own configuration. Change them in
+The desktop app gives FoxDB and Fox skills to every agent, as far as the agent can take them. Both are on
+for new users, and Fox never writes to an agent's own configuration. Change them in
 **Settings → Providers → Fox in your agents**. A change applies to new sessions.
 
-| Agent                         | FoxDB tools | Project note and matching code with your message | Fox skills                 |
-| ----------------------------- | ----------- | ------------------------------------------------ | -------------------------- |
-| Claude Code                   | Yes         | Yes                                              | Yes, as `/fox-dev:build`   |
-| Codex                         | Yes         | Yes                                              | Yes, as `$fox-dev:build`   |
-| DeepSeek Harness (dsh)        | Yes         | Yes                                              | Yes, as `/fox-dev-build`   |
-| OpenCode 1                    | Yes         | Matching code only                               | Yes, named `fox-dev-build` |
-| OpenCode 2                    | Yes         | Matching code only                               | No                         |
-| Other ACP agents              | Yes         | Matching code only                               | No                         |
-| Cursor, Copilot, Muse, others | Yes         | No                                               | No                         |
+| Agent                                  | FoxDB tools | Project note and matching code with your message | Fox skills                     |
+| -------------------------------------- | ----------- | ------------------------------------------------ | ------------------------------ |
+| Claude Code                            | Yes         | Yes                                              | Yes, as `/fox-dev:build`       |
+| Codex                                  | Yes         | Yes                                              | Yes, as `$fox-dev:build`       |
+| DeepSeek Harness (dsh)                 | Yes         | Yes                                              | Yes, as `/fox-dev-build`       |
+| OpenCode 1                             | Yes         | Yes                                              | Yes, named `fox-dev-build`     |
+| Antigravity, OpenCode 2, Kiro, fx, ACP | Yes         | Yes                                              | As a list the agent reads from |
+| Cursor, Copilot                        | Yes         | Yes, at the end of your message                  | As a list in the first message |
+| Muse, Pi                               | No          | Matching code only, at the end of your message   | As a list in the first message |
+
+With a list, the agent sees each skill's name and description and opens its file when a task fits. Name
+a skill, such as `fox-dev-build`, to ask for it. An agent that asks before it reads files outside the
+project can ask for that file too.
 
 - **Your own setup wins.** If an agent's configuration, or an MCP server you added in Fox, already runs
   FoxDB, Fox adds none. The same goes for an agent with its own fox-dev.

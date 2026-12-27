@@ -46,6 +46,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as FoxAgents from "../fox/FoxAgents.ts";
+import * as FoxNotes from "../fox/foxNotes.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -57,6 +58,7 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
@@ -854,20 +856,47 @@ export const layer: Layer.Layer<
     const foxContext = Effect.fn("RunExecutionService.foxContext")(function* (
       input: Pick<
         ProviderAdapter.ProviderAdapterTurnInput,
-        "threadId" | "appThread" | "message" | "modelSelection" | "runtimePolicy" | "runOrdinal"
-      >,
+        | "threadId"
+        | "appThread"
+        | "message"
+        | "modelSelection"
+        | "runtimePolicy"
+        | "runOrdinal"
+        | "providerTurnOrdinal"
+      > & { readonly session: ProviderAdapter.ProviderAdapterSessionRuntime },
     ) {
       if (Option.isNone(foxAgents) || Option.isNone(mcpSessions)) return [];
-      if (!(yield* mcpSessions.value.read(input.threadId))?.foxdb) return [];
-      const text = yield* foxAgents.value.context({
-        threadId: input.threadId,
-        instanceId: input.modelSelection.instanceId,
-        projectId: input.appThread.projectId,
-        cwd: input.runtimePolicy.cwd ?? null,
-        prompt: input.message.text,
-        first: input.runOrdinal === 1,
-      });
-      return text === undefined ? [] : [{ key: "fox_db", text }];
+      const session = yield* mcpSessions.value.read(input.threadId);
+      if (session === undefined) return [];
+      const instanceId = input.modelSelection.instanceId;
+      const [found, skills] = yield* Effect.all(
+        [
+          session.foxdb
+            ? foxAgents.value.context({
+                threadId: input.threadId,
+                instanceId,
+                projectId: input.appThread.projectId,
+                cwd: input.runtimePolicy.cwd ?? null,
+                prompt: input.message.text,
+                first: input.runOrdinal === 1,
+              })
+            : Effect.undefined,
+          // Adapters with notes send a repeated one only when the agent lost it.
+          FoxNotes.adapterTakesNotes(input.session.driver) || input.providerTurnOrdinal === 1
+            ? foxAgents.value.skillList({
+                instanceId,
+                folders: McpProviderSession.plainSkillFolders(session),
+                hidden: session.tools?.disabledSkills ?? [],
+                takesFolders: input.session.takesSkillFolders !== false,
+              })
+            : Effect.undefined,
+        ],
+        { concurrency: "unbounded" },
+      );
+      return [
+        ...(skills === undefined ? [] : [{ key: "fox_skills", text: skills }]),
+        ...(found === undefined ? [] : [{ key: "fox_db", text: found }]),
+      ];
     });
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -2805,7 +2834,11 @@ export const layer: Layer.Layer<
                 ],
                 { concurrency: "unbounded" },
               );
-              const appContext = [...notes, ...found];
+              const takesNotes = FoxNotes.adapterTakesNotes(input.session.driver);
+              const appContext = takesNotes ? [...notes, ...found] : notes;
+              const message = takesNotes
+                ? input.message
+                : { ...input.message, text: FoxNotes.withNotes(input.message.text, found) };
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.
               const shouldStart =
@@ -2817,13 +2850,13 @@ export const layer: Layer.Layer<
               yield* Ref.update(latestProviderThread, (latest) =>
                 latest === input.providerThread ? providerThread : latest,
               );
-              return { providerEventFiber, appContext, providerThread, shouldStart };
+              return { providerEventFiber, appContext, message, providerThread, shouldStart };
             }),
           (fiber, exit) =>
             Exit.isFailure(exit) || exit.value === null ? Fiber.interrupt(fiber) : Effect.void,
         );
         if (prepared === null) return;
-        const { providerEventFiber, appContext, providerThread, shouldStart } = prepared;
+        const { providerEventFiber, appContext, message, providerThread, shouldStart } = prepared;
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2841,7 +2874,7 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread,
-          message: input.message,
+          message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

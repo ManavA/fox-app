@@ -22,8 +22,6 @@ import { useSearchableSetting } from "./settingsSearch";
 
 export interface FoxAgentLine extends FoxAgent {
   readonly name: string;
-  /** OpenCode 2 shares one server between chats, so skills cannot be given to one of them. */
-  readonly noSkills?: boolean;
 }
 
 /** What each agent gets from Fox, with the reason when it gets nothing. */
@@ -39,6 +37,7 @@ export function FoxAgentLines({
   const gt = useGT();
   const foxdb = {
     fox: gt`fox-db: on`,
+    hints: gt`fox-db: adds matching code to your messages. Fox cannot give this agent the tools.`,
     settings: gt`fox-db: on, from your MCP servers in Fox`,
     own: gt`fox-db: on, from the agent's own settings`,
     off: gt`fox-db: off, because it is turned off in Settings`,
@@ -47,11 +46,11 @@ export function FoxAgentLines({
     away: gt`fox-db: off, because its folder is missing, for example on a drive that is not connected`,
     external: gt`fox-db: off, because this agent runs on your own OpenCode server`,
   };
-  const skillText = ({ skills, skillPack = "", noSkills }: FoxAgentLine) => {
-    if (noSkills || skills === "unsupported") {
-      return gt`Fox skills: off, because Fox cannot give this agent skills`;
-    }
+  const skillText = ({ skills, skillPack = "" }: FoxAgentLine) => {
     switch (skills) {
+      // Only an older Fox on another computer still says this.
+      case "unsupported":
+        return gt`Fox skills: off, because Fox cannot give this agent skills`;
       case "fox":
         return gt`Fox skills: on`;
       case "external":
@@ -76,7 +75,7 @@ export function FoxAgentLines({
             <p className="text-muted-foreground">{foxdb[agent.foxdb]}</p>
             <p className="text-muted-foreground">{skillText(agent)}</p>
           </div>
-          {!canChange || agent.noSkills ? null : agent.skills === "other-pack" ? (
+          {!canChange ? null : agent.skills === "other-pack" ? (
             <Button size="sm" variant="outline" onClick={() => onChooseSkills(agent, true)}>
               {gt`Use Fox skills too`}
             </Button>
@@ -96,7 +95,6 @@ const nameOf = (agent: FoxAgent, providers: ReadonlyArray<ServerProvider>): FoxA
   return {
     ...agent,
     name: provider?.displayName ?? agent.instanceId,
-    noSkills: provider?.driver === "opencode" && provider.version?.startsWith("2.") === true,
   };
 };
 

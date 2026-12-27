@@ -317,6 +317,7 @@ export const FoxAgent = Schema.Struct({
    */
   foxdb: Schema.Literals([
     "fox",
+    "hints",
     "settings",
     "own",
     "off",

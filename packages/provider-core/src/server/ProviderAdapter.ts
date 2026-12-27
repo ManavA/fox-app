@@ -904,6 +904,8 @@ export interface ProviderAdapterSessionRuntime {
   readonly driver: ProviderDriverKind;
   readonly providerSessionId: ProviderSessionId;
   readonly providerSession: OrchestrationV2ProviderSession;
+  /** False when the agent shares one server between chats, so no chat can get its own skill folders. */
+  readonly takesSkillFolders?: false;
   /** False keeps conversations alive when the provider cannot restore them after a restart. */
   readonly canResumeAfterRestart?: boolean;
   /** How long an idle session stays open, when the provider does useful work while idle. */

@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
+import { plainSkillFolders } from "@t3tools/provider-core/server/mcpSession";
 import { dshInstanceConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -77,8 +78,10 @@ esac
       ServerSettingsService.layerTest({
         providerInstances: {
           [id("dsh")]: { driver: "acpRegistry", config: dshInstanceConfig() },
-          [id("cursor")]: { driver: "cursor" },
-        } as ServerSettings["providerInstances"],
+          [id("cursor")]: { driver: "cursor", enabled: true },
+          [id("antigravity")]: { driver: "antigravity", enabled: true },
+          [id("pi")]: { driver: "pi", enabled: true },
+        } as unknown as ServerSettings["providerInstances"],
         ...options.settings,
       }),
     ),
@@ -129,12 +132,12 @@ it.live("hands over saved skills, also with Fox's own skills off", () =>
   ),
 );
 
-it.live("gives every agent fox-db, and Fox skills to those that can take them", () =>
+it.live("gives every agent fox-db and Fox skills", () =>
   run(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const fox = yield* setup();
-      for (const instance of ["claudeAgent", "codex", "opencode", "dsh"]) {
+      for (const instance of ["claudeAgent", "codex", "opencode", "dsh", "cursor", "antigravity"]) {
         const { server, skills } = yield* fox.session(instance);
         expect(server).toMatchObject({
           name: "foxdb",
@@ -147,10 +150,56 @@ it.live("gives every agent fox-db, and Fox skills to those that can take them", 
         expect(plain).toContain("\nname: fox-dev-build\n");
         expect(plain).not.toMatch(/fox-dev:[a-z]/u);
       }
-      expect(yield* fox.session("cursor")).toMatchObject({
-        server: { name: "foxdb" },
-        skills: undefined,
+    }),
+  ),
+);
+
+it.live("lists the skills for agents that load no skill folders", () =>
+  run(
+    Effect.gen(function* () {
+      const fox = yield* setup();
+      yield* writeSavedSkill(fox.stateDir, null, {
+        name: "deploy",
+        description: "Use to deploy.",
+        instructions: "Do.",
       });
+      const listFor = Effect.fnUntraced(function* (instance: string, takesFolders = true) {
+        const session = yield* fox.session(instance);
+        return yield* fox.agents.skillList({
+          instanceId: id(instance),
+          folders: plainSkillFolders({
+            foxSkills: session.skills,
+            savedSkills: session.savedSkills,
+          }),
+          hidden: ["fox-dev-plan"],
+          takesFolders,
+        });
+      });
+      for (const instance of ["antigravity", "cursor"]) {
+        const text = yield* listFor(instance);
+        expect(text).toContain(`In ${fox.stateDir}/fox-skills/plain:\n- fox-dev-build: `);
+        expect(text).toContain("/saved-skills/all/skills:\n- deploy: Use to deploy.");
+        expect(text).toMatch(/- fox-dev-handoff: .* Only when the user names it\.\n/u);
+        expect(text).not.toContain("- fox-dev-plan:");
+      }
+      expect(yield* listFor("opencode")).toBeUndefined();
+      expect(yield* listFor("opencode", false)).toContain("- fox-dev-build:");
+    }),
+  ),
+);
+
+it.live("leaves an agent's own fox-dev and skill pack alone, also in Antigravity", () =>
+  run(
+    Effect.gen(function* () {
+      const own = yield* setup({
+        files: { ".gemini/config/skills/fox-dev-build/SKILL.md": "" },
+      });
+      expect((yield* own.session("antigravity")).skills).toBeUndefined();
+      expect(listed(yield* own.agents.list, "antigravity")).toMatchObject({ skills: "own" });
+      const pack = yield* setup({
+        files: { ".cursor/skills/using-superpowers/SKILL.md": "" },
+      });
+      expect(listed(yield* pack.agents.list, "cursor")).toMatchObject({ skills: "other-pack" });
     }),
   ),
 );
@@ -286,8 +335,13 @@ it.live("finds what fox-db knows about a prompt, with the project's note on the 
       expect(yield* ask("who calls total", false)).toBe("found: who calls total");
       expect(yield* ask("/compact", false)).toBeUndefined();
       expect(yield* ask("--all", false)).toBeUndefined();
-      // This agent's adapter would drop it.
-      expect(yield* ask("who calls total", true, "cursor")).toBeUndefined();
+      expect(yield* ask("who calls total", true, "pi")).toBe("found: who calls total");
+      expect(listed(yield* fox.agents.list, "pi")).toMatchObject({ foxdb: "hints", skills: "fox" });
+      for (const instance of ["cursor", "antigravity"]) {
+        expect(yield* ask("who calls total", true, instance)).toBe(
+          "about the project\n\nfound: who calls total",
+        );
+      }
       const log = yield* fox.log;
       expect(log).toContain("hook session-start --harness dsh");
       expect(log.filter((line) => line.startsWith("with global notes"))).toEqual([]);

@@ -199,9 +199,18 @@ const readOpenCodeNativeFox = Effect.fn("readOpenCodeNativeFox")(function* (inpu
   };
 });
 
-/** The agents that can be handed Fox skills for one session. */
-export const takesFoxSkills = (instance: ProviderInstanceConfig) =>
+/** The agents that load skill folders which Fox hands them for one session. Others get a list. */
+export const takesSkillFolders = (instance: ProviderInstanceConfig) =>
   ["claudeAgent", "codex", "opencode"].includes(instance.driver) || isDshConfig(instance.config);
+
+/** Where other agents look for skills, below the home folder and below a project. */
+const SKILL_FOLDERS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  antigravity: [".gemini/config/skills", ".gemini/antigravity-cli/skills"],
+  cursor: [".cursor/skills", ".claude/skills"],
+  githubCopilot: [".copilot/skills", ".github/skills", ".claude/skills"],
+  kiro: [".kiro/skills"],
+  pi: [".pi/agent/skills", ".pi/skills"],
+};
 
 /** Whether the agent runs on a server that Fox did not start, which gets nothing from Fox. */
 export const usesOwnServer = ({ driver, config }: ProviderInstanceConfig) =>
@@ -221,7 +230,21 @@ export const readNativeFox = Effect.fn("readNativeFox")(function* (
   // Registry agents such as claude-acp read the files of the program they wrap.
   const { agentId, commandPath } = (isRecord(config) ? config : {}) as Record<string, unknown>;
   const wraps = driver === "acpRegistry" ? `${agentId} ${commandPath}`.toLowerCase() : "";
-  return {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const wrapped = { ...input, instance: { ...input.instance, config: {} } };
+  const native = wraps.includes("claude")
+    ? yield* readClaudeNativeFox(wrapped)
+    : wraps.includes("codex")
+      ? yield* readCodexNativeFox(wrapped)
+      : undefined;
+  const skills = yield* inspectSkillFolders([
+    ...[home, ...(input.cwd === null ? [] : [input.cwd])].flatMap((root) =>
+      (SKILL_FOLDERS[driver] ?? []).map((folder) => path.join(root, folder)),
+    ),
+    ...(yield* sharedSkillFolders(input.cwd)),
+  ]);
+  const listed = {
     foxdb: input.agentServers.some(
       (server) =>
         runsFox(server) &&
@@ -233,8 +256,15 @@ export const readNativeFox = Effect.fn("readNativeFox")(function* (
         ),
     ),
     foxdbDisabled: false,
-    foxDev: false,
     foxDevDisabled: false,
-    skillPack: undefined,
+    ...skills,
   } satisfies NativeFox;
+  if (native === undefined) return listed;
+  return {
+    foxdb: listed.foxdb || native.foxdb,
+    foxdbDisabled: native.foxdbDisabled,
+    foxDev: listed.foxDev || native.foxDev,
+    foxDevDisabled: native.foxDevDisabled,
+    skillPack: native.skillPack ?? listed.skillPack,
+  };
 });

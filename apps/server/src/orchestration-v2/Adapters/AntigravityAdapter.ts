@@ -194,6 +194,8 @@ export function makeAntigravityAcpAdapterFlavor(
     ...(cwd === null ? [] : [cwd]),
     ...extraRoots,
     options.host.paths.attachmentsDir,
+    options.path.join(options.host.paths.stateDir, "fox-skills"),
+    options.path.join(options.host.paths.stateDir, "saved-skills"),
   ];
   const makeRuntime = Effect.fn("AntigravityAdapter.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
