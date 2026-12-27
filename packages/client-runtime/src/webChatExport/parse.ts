@@ -228,35 +228,61 @@ function parseChatGptChat(conversation: Json, mapping: Json, fallbackDate: strin
   });
 }
 
+/**
+ * An edited message leaves its old branch in the list. Follows the parents from the open branch's
+ * last message, or from the newest one. A list without a fork is kept whole.
+ */
+function claudeBranch(
+  conversation: Json,
+  chatMessages: ReadonlyArray<unknown>,
+): ReadonlyArray<Json> {
+  const messages = chatMessages.filter(isObject);
+  const byId = new Map(messages.map((message) => [text(message.uuid), message]));
+  const parents = messages.flatMap(({ parent_message_uuid: parent }) => text(parent) || []);
+  if (new Set(parents).size === parents.length) return messages;
+  const date = (message: Json) => isoDate(message.created_at) ?? "";
+  let next: Json | undefined =
+    byId.get(text(conversation.current_leaf_message_uuid)) ??
+    messages.reduce((newest, message) => (date(message) >= date(newest) ? message : newest));
+  const branch = new Set<Json>();
+  while (next !== undefined && !branch.has(next)) {
+    branch.add(next);
+    next = byId.get(text(next.parent_message_uuid));
+  }
+  return messages.filter((message) => branch.has(message));
+}
+
 function parseClaudeChat(
   conversation: Json,
   chatMessages: ReadonlyArray<unknown>,
   fallbackDate: string,
 ): ParsedElement {
   let omittedMedia = false;
-  const messages = chatMessages.flatMap((message): Array<FoundMessage> => {
-    if (!isObject(message)) return [];
-    const role =
-      message.sender === "human" ? "user" : message.sender === "assistant" ? "assistant" : null;
-    if (role === null) return [];
-    if (list(message.attachments).length > 0 || list(message.files).length > 0) omittedMedia = true;
-    const blocks = list(message.content).filter(isObject);
-    const body = blocks
-      .flatMap((block) => {
-        if (block.type === "voice_note") omittedMedia = true;
-        return block.type === "text" || block.type === "voice_note" ? [text(block.text)] : [];
-      })
-      .filter((part) => part.trim() !== "")
-      .join("\n\n");
-    return [
-      {
-        role,
-        // Older exports have only `text`. With blocks, it can also hold tool output, so blocks win.
-        text: body !== "" || blocks.length > 0 ? body : text(message.text),
-        createdAt: isoDate(message.created_at),
-      },
-    ];
-  });
+  const messages = claudeBranch(conversation, chatMessages).flatMap(
+    (message): Array<FoundMessage> => {
+      const role =
+        message.sender === "human" ? "user" : message.sender === "assistant" ? "assistant" : null;
+      if (role === null) return [];
+      if (list(message.attachments).length > 0 || list(message.files).length > 0)
+        omittedMedia = true;
+      const blocks = list(message.content).filter(isObject);
+      const body = blocks
+        .flatMap((block) => {
+          if (block.type === "voice_note") omittedMedia = true;
+          return block.type === "text" || block.type === "voice_note" ? [text(block.text)] : [];
+        })
+        .filter((part) => part.trim() !== "")
+        .join("\n\n");
+      return [
+        {
+          role,
+          // Older exports have only `text`. With blocks, it can also hold tool output, so blocks win.
+          text: body !== "" || blocks.length > 0 ? body : text(message.text),
+          createdAt: isoDate(message.created_at),
+        },
+      ];
+    },
+  );
   const project = isObject(conversation.project) ? conversation.project : {};
   return finishChat({
     source: "claude",

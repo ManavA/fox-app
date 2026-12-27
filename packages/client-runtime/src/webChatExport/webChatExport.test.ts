@@ -247,6 +247,39 @@ describe("Claude exports", () => {
     ]);
   });
 
+  it("keeps only the current branch when an edited message left more than one", async () => {
+    const message = (uuid: string, parent: string, sender: string, minute: number) => ({
+      uuid,
+      parent_message_uuid: parent,
+      sender,
+      text: uuid,
+      created_at: `2025-03-01T10:0${minute}:00Z`,
+    });
+    const root = "00000000-0000-4000-8000-000000000000";
+    const edited = [
+      message("question", root, "human", 0),
+      message("answer", "question", "assistant", 1),
+      message("old follow-up", "answer", "human", 2),
+      message("old answer", "old follow-up", "assistant", 3),
+      message("new follow-up", "answer", "human", 4),
+      message("new answer", "new follow-up", "assistant", 5),
+    ];
+    const texts = async (chat: unknown) => (await messagesOf(chat))[0]?.map(([, body]) => body);
+    expect(await texts(claude("c1", { chat_messages: edited }))).toEqual([
+      "question",
+      "answer",
+      "new follow-up",
+      "new answer",
+    ]);
+    expect(
+      await texts(claude("c1", { chat_messages: edited, current_leaf_message_uuid: "old answer" })),
+    ).toEqual(["question", "answer", "old follow-up", "old answer"]);
+    // Without a fork nothing is dropped, even when a parent is missing from the file.
+    expect(await texts(claude("c1", { chat_messages: [edited[0], edited[2], edited[3]] }))).toEqual(
+      ["question", "old follow-up", "old answer"],
+    );
+  });
+
   it("names projects from the export's project list", async () => {
     const found = await readWebChatExport([
       zipFile([
