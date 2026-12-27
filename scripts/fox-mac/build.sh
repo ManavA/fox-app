@@ -13,12 +13,14 @@ target=aarch64-apple-darwin
 ssh=(ssh -o BatchMode=yes "$FOX_MAC_HOST")
 
 # Every Rust helper a Mac build packages; a missing one is not part of this checkout.
+# Rust writes source paths into programs, so the builder's home folder is replaced.
 for helper in resource-monitor computer-control; do
   [[ -f native/$helper/Cargo.toml ]] || continue
   env SDKROOT=/dev/null \
     CC_aarch64_apple_darwin="$here/remote-clang.sh" \
     AR_aarch64_apple_darwin=llvm-ar \
     CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$here/remote-clang.sh" \
+    CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="--remap-path-prefix=$HOME=/build" \
     cargo build --locked --release --target "$target" --manifest-path "native/$helper/Cargo.toml"
 done
 
