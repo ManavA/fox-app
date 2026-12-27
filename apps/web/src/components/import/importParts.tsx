@@ -90,6 +90,7 @@ export function ImportOutcomeText({
   newerCount = 0,
   updatedCount = 0,
   existingCount = 0,
+  continuedCount = 0,
   skippedCount,
   stopped,
 }: {
@@ -97,6 +98,7 @@ export function ImportOutcomeText({
   readonly newerCount?: number;
   readonly updatedCount?: number;
   readonly existingCount?: number;
+  readonly continuedCount?: number;
   readonly skippedCount: number;
   readonly stopped: boolean;
 }) {
@@ -146,6 +148,17 @@ export function ImportOutcomeText({
             {
               one: part`${{ count: existingCount }} chat was already in Fox.`,
               other: part`${{ count: existingCount }} chats were already in Fox.`,
+            },
+          )}`}
+        </p>
+      ) : null}
+      {continuedCount > 0 ? (
+        <p className="text-muted-foreground">
+          {gt`${plural(
+            { count: continuedCount },
+            {
+              one: part`${{ count: continuedCount }} chat you continued in Fox was left as it is.`,
+              other: part`${{ count: continuedCount }} chats you continued in Fox were left as they are.`,
             },
           )}`}
         </p>

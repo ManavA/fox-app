@@ -99,6 +99,8 @@ export const AgentSessionImportProgress = Schema.Struct({
   total: NonNegativeInt,
   done: NonNegativeInt,
   importedCount: NonNegativeInt,
+  /** Continued in Fox and changed outside it since, so left as they are. */
+  continuedCount: NonNegativeInt,
   skippedCount: NonNegativeInt,
 });
 export type AgentSessionImportProgress = typeof AgentSessionImportProgress.Type;

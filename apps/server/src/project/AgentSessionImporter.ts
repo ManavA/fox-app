@@ -455,10 +455,17 @@ const make = Effect.gen(function* () {
     }
     let total = 0;
     let done = 0;
-    const report = () =>
-      period === undefined
-        ? Effect.void
-        : period.onProgress({ total, done: Math.min(done, total), importedCount, skippedCount });
+    const report = () => {
+      if (period === undefined) return Effect.void;
+      const continuedCount = skipped.get("thread-diverged") ?? 0;
+      return period.onProgress({
+        total,
+        done: Math.min(done, total),
+        importedCount,
+        continuedCount,
+        skippedCount: skippedCount - continuedCount,
+      });
+    };
     const outcomes = scanner.recentThreads(
       project.workspaceRoot,
       completedSources,

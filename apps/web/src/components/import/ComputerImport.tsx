@@ -56,6 +56,7 @@ interface Run {
 
 interface Outcome {
   readonly importedCount: number;
+  readonly continuedCount: number;
   readonly skippedCount: number;
   readonly failedProjects: ReadonlyArray<string>;
   readonly error: string | null;
@@ -147,6 +148,7 @@ export function ComputerImport({
     controllerRef.current = controller;
     onBusyChange(true);
     let importedCount = 0;
+    let continuedCount = 0;
     let skippedCount = 0;
     let error: string | null = null;
     let isDiskFull = false;
@@ -158,7 +160,7 @@ export function ComputerImport({
         projectIndex,
         projectCount: selected.length,
       };
-      let project = { importedCount: 0, skippedCount: 0 };
+      let project = { importedCount: 0, continuedCount: 0, skippedCount: 0 };
       setRun({ ...base, done: 0, total: 0 });
       try {
         await importProject(candidate, controller.signal, (progress) => {
@@ -173,12 +175,14 @@ export function ComputerImport({
         }
       }
       importedCount += project.importedCount;
+      continuedCount += project.continuedCount;
       skippedCount += project.skippedCount;
     }
     controllerRef.current = null;
     setRun(null);
     setOutcome({
       importedCount,
+      continuedCount,
       skippedCount,
       failedProjects,
       error,

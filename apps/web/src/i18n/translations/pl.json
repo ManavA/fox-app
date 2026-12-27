@@ -7598,6 +7598,9 @@
   ],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " czat w Fox otrzymał nowe wiadomości."], "few": [["count"], " czaty w Fox otrzymały nowe wiadomości."], "many": [["count"], " czatów w Fox otrzymało nowe wiadomości."], "other": [["count"], " czatu w Fox otrzymało nowe wiadomości."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " czat był już w Fox."], "few": [["count"], " czaty były już w Fox."], "many": [["count"], " czatów było już w Fox."], "other": [["count"], " czatu było już w Fox."] }]],
+  "35e2c6e961744e78": [
+    ["count", "plural", { "one": [["count"], " czat kontynuowany w Fox pozostał bez zmian."], "few": [["count"], " czaty kontynuowane w Fox pozostały bez zmian."], "many": [["count"], " czatów kontynuowanych w Fox pozostało bez zmian."], "other": [["count"], " czatu kontynuowanego w Fox pozostało bez zmian."] }]
+  ],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["Nie udało się zaimportować ", ["count"], " czatu."], "few": ["Nie udało się zaimportować ", ["count"], " czatów."], "many": ["Nie udało się zaimportować ", ["count"], " czatów."], "other": ["Nie udało się zaimportować ", ["count"], " czatu."] }]],
   "a817a687bc0e277a": "Znajdziesz je na pasku bocznym w sekcji Dokończone, z oryginalnymi tytułami i datami. Otwórz czat i wyślij wiadomość, aby kontynuować go z dowolnym agentem.",
   "cf0f6af764c149e2": ["Dodano do ", { "i": 1, "v": "v" }, ". Otwórz nowy terminal, aby użyć", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

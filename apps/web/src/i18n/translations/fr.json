@@ -7066,6 +7066,7 @@
   "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chat a changé après son import. Fox a gardé votre chat et ajouté la version plus récente à part."], "other": [["count"], " chats ont changé après leur import. Fox a gardé vos chats et ajouté les versions plus récentes à part."] }]],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat déjà dans Fox a reçu ses nouveaux messages."], "other": [["count"], " chats déjà dans Fox ont reçu leurs nouveaux messages."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat était déjà dans Fox."], "other": [["count"], " chats étaient déjà dans Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " chat poursuivi dans Fox a été laissé tel quel."], "other": [["count"], " chats poursuivis dans Fox ont été laissés tels quels."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " chat n’a pas pu être importé."], "other": [["count"], " chats n’ont pas pu être importés."] }]],
   "a817a687bc0e277a": "Retrouvez-les dans la barre latérale sous « Clos », avec leurs titres et dates d’origine. Ouvrez-en un et envoyez un message pour le poursuivre avec n’importe quel agent.",
   "cf0f6af764c149e2": ["Ajouté à ", { "i": 1, "v": "v" }, ". Ouvrez un nouveau terminal pour utiliser", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

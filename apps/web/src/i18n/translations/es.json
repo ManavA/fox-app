@@ -7025,6 +7025,7 @@
   "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chat cambió después de importarlo. Fox conservó tu chat y añadió la versión más reciente por separado."], "other": [["count"], " chats cambiaron después de importarlos. Fox conservó tus chats y añadió las versiones más recientes por separado."] }]],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat que ya estaba en Fox recibió sus mensajes nuevos."], "other": [["count"], " chats que ya estaban en Fox recibieron sus mensajes nuevos."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat ya estaba en Fox."], "other": [["count"], " chats ya estaban en Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " chat que continuaste en Fox se dejó como estaba."], "other": [["count"], " chats que continuaste en Fox se dejaron como estaban."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["No se pudo importar ", ["count"], " chat."], "other": ["No se pudieron importar ", ["count"], " chats."] }]],
   "a817a687bc0e277a": "Los encontrarás en la barra lateral, en Resueltos, con sus títulos y fechas originales. Abre uno y envía un mensaje para continuarlo con cualquier agente.",
   "cf0f6af764c149e2": ["Añadido a ", { "i": 1, "v": "v" }, ". Abre una terminal nueva para usar", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

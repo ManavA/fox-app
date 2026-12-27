@@ -6517,6 +6517,7 @@
   "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chat changed after you imported it. Fox kept your chat and added the newer version as a separate one."], "other": [["count"], " chats changed after you imported them. Fox kept your chats and added the newer versions as separate ones."] }]],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat already in Fox got its new messages."], "other": [["count"], " chats already in Fox got their new messages."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat was already in Fox."], "other": [["count"], " chats were already in Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " chat you continued in Fox was left as it is."], "other": [["count"], " chats you continued in Fox were left as they are."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " chat could not be imported."], "other": [["count"], " chats could not be imported."] }]],
   "a817a687bc0e277a": "Find them in the sidebar under Settled, with their original titles and dates. Open one and send a message to continue it with any agent.",
   "cf0f6af764c149e2": ["Added to ", { "i": 1, "v": "v" }, ". Open a new terminal to use", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

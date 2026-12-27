@@ -6780,6 +6780,7 @@
   "2a9c209f642282d1": [["count", "plural", { "one": [["count"], " chatt ändrades efter importen. Fox behöll din chatt och lade till den nyare versionen separat."], "other": [["count"], " chattar ändrades efter importen. Fox behöll dina chattar och lade till de nyare versionerna separat."] }]],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chatt i Fox fick sina nya meddelanden."], "other": [["count"], " chattar i Fox fick sina nya meddelanden."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chatt fanns redan i Fox."], "other": [["count"], " chattar fanns redan i Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " chatt som du fortsatte i Fox lämnades som den är."], "other": [["count"], " chattar som du fortsatte i Fox lämnades som de är."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " chatt kunde inte importeras."], "other": [["count"], " chattar kunde inte importeras."] }]],
   "a817a687bc0e277a": "Du hittar dem i sidofältet under Klara, med ursprungliga titlar och datum. Öppna en och skicka ett meddelande för att fortsätta den med valfri agent.",
   "cf0f6af764c149e2": ["Tillagd i ", { "i": 1, "v": "v" }, ". Öppna en ny terminal för att använda", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

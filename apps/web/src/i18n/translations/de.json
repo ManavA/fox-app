@@ -7223,6 +7223,7 @@
   ],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " Chat in Fox hat seine neuen Nachrichten erhalten."], "other": [["count"], " Chats in Fox haben ihre neuen Nachrichten erhalten."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " Chat war bereits in Fox."], "other": [["count"], " Chats waren bereits in Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " Chat, den du in Fox fortgesetzt hast, blieb unverändert."], "other": [["count"], " Chats, die du in Fox fortgesetzt hast, blieben unverändert."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": [["count"], " Chat konnte nicht importiert werden."], "other": [["count"], " Chats konnten nicht importiert werden."] }]],
   "a817a687bc0e277a": "Du findest sie in der Seitenleiste unter „Erledigt“, mit ihren ursprünglichen Titeln und Daten. Öffne einen Chat und sende eine Nachricht, um ihn mit einem beliebigen Agenten fortzusetzen.",
   "cf0f6af764c149e2": ["Zu ", { "i": 1, "v": "v" }, " hinzugefügt. Öffne ein neues Terminal, um", " ", { "t": "code", "i": 2, "c": "t3" }, " zu verwenden."],

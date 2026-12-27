@@ -6987,6 +6987,7 @@
   ],
   "11e74260dfb29e0d": [["count", "plural", { "one": [["count"], " chat que já estava no Fox recebeu as mensagens novas."], "other": [["count"], " chats que já estavam no Fox receberam as mensagens novas."] }]],
   "cc2548cf99976414": [["count", "plural", { "one": [["count"], " chat já estava no Fox."], "other": [["count"], " chats já estavam no Fox."] }]],
+  "35e2c6e961744e78": [["count", "plural", { "one": [["count"], " chat que você continuou no Fox ficou como estava."], "other": [["count"], " chats que você continuou no Fox ficaram como estavam."] }]],
   "cc3fce26e37a780d": [["count", "plural", { "one": ["Não foi possível importar ", ["count"], " chat."], "other": ["Não foi possível importar ", ["count"], " chats."] }]],
   "a817a687bc0e277a": "Encontre-os na barra lateral em Concluídas, com os títulos e as datas originais. Abra um e envie uma mensagem para continuá-lo com qualquer agente.",
   "cf0f6af764c149e2": ["Adicionado a ", { "i": 1, "v": "v" }, ". Abra um novo terminal para usar", " ", { "t": "code", "i": 2, "c": "t3" }, "."],

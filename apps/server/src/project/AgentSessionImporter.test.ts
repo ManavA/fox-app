@@ -1210,13 +1210,36 @@ it.effect("reports progress per session, and a stop keeps the finished ones", ()
     );
 
     const progress = Array.from(yield* Stream.runCollect(importer.importPeriod));
-    expect(progress[0]).toEqual({ total: 3, done: 0, importedCount: 0, skippedCount: 0 });
+    expect(progress[0]).toEqual({
+      total: 3,
+      done: 0,
+      importedCount: 0,
+      continuedCount: 0,
+      skippedCount: 0,
+    });
     expect(progress.at(-1)).toMatchObject({ total: 3, done: 3, skippedCount: 0 });
     for (const session of sessions) {
       expect(Option.isSome(yield* Effect.option(projections.getThread(importId(session))))).toBe(
         true,
       );
     }
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("counts a chat continued in Fox apart from the ones that failed", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const session = candidate(CODEX_MODEL_SELECTION, "continued");
+    yield* (yield* makeImporter([session])).run;
+    const { thread } = yield* projections.getThreadRecords(importId(session), []);
+    yield* sink.write({ events: [startedRun(thread)] });
+    session.source.size = 200;
+    session.source.mtimeMs = 3;
+    session.thread.messages.push({ role: "user", text: "Outside Fox", createdAt: timestamp });
+
+    const progress = yield* Stream.runCollect((yield* makeImporter([session])).importPeriod);
+    expect(progress.at(-1)).toMatchObject({ continuedCount: 1, skippedCount: 0 });
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
