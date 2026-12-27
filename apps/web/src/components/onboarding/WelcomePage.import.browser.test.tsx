@@ -14,6 +14,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { readGhosttyLook } from "@t3tools/shared/terminalLook";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -207,6 +208,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { getThemeSnapshot, setAppearanceMode, setTheme } from "../../hooks/useTheme";
+import { getCustomThemes, invalidateCustomThemes } from "../../themePalette";
 import type { SetupStep } from "../../onboarding/setupSteps.logic";
 import { setupStepKey, welcomeImportSelectionKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -641,6 +644,9 @@ it("runs from the keyboard, and applies a look at once", async () => {
 
   await userEvent.keyboard("{Enter}");
   await title("Choose your look").toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Use my Ghostty look" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("group", { name: "Code colors" }).getByText("Fox").click();
   // Inside a group the arrows choose; Enter still goes on.
   await userEvent.keyboard("{ArrowRight}");
@@ -653,4 +659,70 @@ it("runs from the keyboard, and applies a look at once", async () => {
   await userEvent.keyboard("{Escape}");
   await title("Set up an agent").toBeVisible();
   expect(state.onDone).not.toHaveBeenCalled();
+});
+
+it("offers this computer's Ghostty look, and Undo puts the theme and terminal settings back", async () => {
+  using _now = setup();
+  const settings = {
+    ...DEFAULT_CLIENT_SETTINGS,
+    fontFamilyTerminal: "Menlo",
+    quickTerminalShortcut: {
+      key: "y",
+      metaKey: false,
+      ctrlKey: true,
+      shiftKey: false,
+      altKey: true,
+      modKey: false,
+    },
+  };
+  __setClientSettingsForTests(settings);
+  invalidateCustomThemes();
+  setTheme("grove");
+  setAppearanceMode("light");
+  const look = await readGhosttyLook([
+    {
+      path: "config",
+      text: "background = #1a1b26\nforeground = #c0caf5\nfont-family = JetBrains Mono\ncursor-style = bar",
+    },
+  ]);
+  vi.stubGlobal("desktopBridge", {
+    readGhosttyLook: async () => look,
+    getClientSettings: async () => settings,
+    setClientSettings: async () => {},
+  });
+  using _restore = {
+    [Symbol.dispose]: () => {
+      vi.unstubAllGlobals();
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      setTheme("system");
+      setAppearanceMode("system");
+    },
+  };
+  await using screen = await mountWelcome({ step: "look" });
+
+  await screen.getByRole("button", { name: "Use my Ghostty look" }).click();
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await expect.element(undo).toBeEnabled();
+  expect(getThemeSnapshot().resolvedTheme).toBe("dark");
+  expect(getCustomThemes()).toHaveLength(1);
+  expect(getClientSettings()).toMatchObject({
+    fontFamilyTerminal: "JetBrains Mono",
+    terminalCursorStyle: "bar",
+  });
+
+  // Undo is still there after a look at another step.
+  await click("Continue");
+  await click("Back");
+  await undo.click();
+  await expect.element(screen.getByRole("button", { name: "Use my Ghostty look" })).toBeEnabled();
+  expect(getThemeSnapshot()).toMatchObject({
+    theme: "grove",
+    appearanceMode: "light",
+    themeHalves: null,
+  });
+  expect(getCustomThemes()).toEqual([]);
+  expect(getClientSettings()).toEqual(settings);
+
+  await screen.getByRole("button", { name: /^Ready, step/ }).click();
+  await expect.element(screen.getByText("Drop a terminal over any app")).toBeVisible();
 });

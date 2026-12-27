@@ -4,8 +4,10 @@ import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { useGT, plural, part } from "gt-react";
 import { CheckIcon } from "lucide-react";
 
+import { useClientSettings } from "../../../hooks/useSettings";
 import { useTheme } from "../../../hooks/useTheme";
 import { shortcutLabelForCommand } from "../../../keybindings";
+import { formatSnapShotShortcutLabel } from "../../../lib/snapShotShortcut";
 import type { SetupStep } from "../../../onboarding/setupSteps.logic";
 import { primaryServerKeybindingsAtom } from "../../../state/server";
 import { Button } from "../../ui/button";
@@ -94,6 +96,7 @@ export function ReadyStep({
   const gt = useGT();
   const { appearanceMode } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const quickTerminal = useClientSettings((settings) => settings.quickTerminalShortcut);
   const shortcuts = (
     [
       ["commandPalette.toggle", gt`Find anything or run a command`],
@@ -103,8 +106,15 @@ export function ReadyStep({
     ] satisfies ReadonlyArray<readonly [KeybindingCommand, string]>
   ).flatMap(([command, label]) => {
     const keys = shortcutLabelForCommand(keybindings, command);
-    return keys === null ? [] : [{ command, label, keys }];
+    return keys === null ? [] : [{ command: command as string, label, keys }];
   });
+  if (quickTerminal !== null) {
+    shortcuts.push({
+      command: "quick-terminal",
+      label: gt`Drop a terminal over any app`,
+      keys: formatSnapShotShortcutLabel(quickTerminal),
+    });
+  }
   return (
     <>
       <SetupCard title={gt`Your setup`}>

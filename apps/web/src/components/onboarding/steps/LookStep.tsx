@@ -13,9 +13,11 @@ import {
   STANDARD_THEME_CARDS,
   type ThemeMode,
 } from "../../settings/ThemePreviewCircles";
+import { TerminalLookRow } from "../../settings/TerminalLookCard";
 import { ThemeWireframe } from "../../settings/ThemeWireframe";
 import { toastManager } from "../../ui/toast";
 import { ChoiceTiles } from "./ChoiceTiles";
+import type { GhosttyLook } from "./useGhosttyLook";
 import { ChatSteps, CodeLines } from "./SetupDrawings";
 
 const DEFAULT_CARD = STANDARD_THEME_CARDS[0]!;
@@ -27,7 +29,7 @@ function themeColors(themeId: string | null, appearance: ThemeAppearance) {
 }
 
 /** Light or dark, the theme, the code colors and the chat detail. Each choice applies at once. */
-export function LookStep() {
+export function LookStep({ ghostty }: { readonly ghostty: GhosttyLook }) {
   const gt = useGT();
   const m = useMessages();
   const { appearanceMode, resolvedTheme, setAppearanceMode, setTheme, theme, themeHalves } =
@@ -61,6 +63,15 @@ export function LookStep() {
 
   return (
     <>
+      {ghostty.look === null ? null : (
+        <TerminalLookRow
+          look={ghostty.look}
+          actionLabel={gt`Use my Ghostty look`}
+          disabled={ghostty.isBusy}
+          onUse={ghostty.use}
+          onUndo={ghostty.undo}
+        />
+      )}
       <ChoiceTiles
         legend={gt`Light or dark`}
         className="grid-cols-3"

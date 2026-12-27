@@ -46,6 +46,7 @@ import {
 } from "./steps/SetupDrawings";
 import { continueLabel, SetupFrame, type SetupAction } from "./steps/SetupFrame";
 import { TelemetryNotice } from "./steps/TelemetryNotice";
+import { useGhosttyLook } from "./steps/useGhosttyLook";
 import { useProjectImport } from "./steps/useProjectImport";
 import { useWelcomeAgents } from "./steps/useWelcomeAgents";
 import { WorkStep } from "./steps/WorkStep";
@@ -92,6 +93,7 @@ export function WelcomePage({
   });
   const computer = useSetupComputer(environmentId, isPrimary);
   const onlyStep = reviewProjects ? "work" : setupInstanceId === undefined ? null : "agents";
+  const ghostty = useGhosttyLook(onlyStep === null);
   const [storedStep, storeStep] = useLocalStorage(
     setupStepKey(environmentId),
     null,
@@ -450,7 +452,7 @@ export function WelcomePage({
       onClose={onlyStep === null ? close : undefined}
       onEscape={onlyStep === null ? (view.skip ?? next).onClick : close}
     >
-      {step === "look" ? <LookStep /> : null}
+      {step === "look" ? <LookStep ghostty={ghostty} /> : null}
       {step === "computer" ? (
         <ComputerStep environmentId={environmentId} computer={computer} />
       ) : null}

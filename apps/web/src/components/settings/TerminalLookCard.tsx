@@ -51,16 +51,8 @@ function LookPreview({
   );
 }
 
-/** A look found in another terminal app, what Fox takes from it, and what it leaves behind. */
-export function TerminalLookCard({
-  look,
-  actionLabel,
-  onUse,
-}: {
-  look: TerminalLook;
-  actionLabel: string;
-  onUse: () => void;
-}) {
+/** What Fox takes from a look, in a few words. */
+function useLookSummary(look: TerminalLook): string {
   const gt = useGT();
   const m = useMessages();
   const details = [
@@ -76,6 +68,69 @@ export function TerminalLookCard({
           }[look.cursorStyle],
         ),
   ].filter((detail) => detail !== undefined);
+  return [gt`Terminal colors`, ...details].join(" · ");
+}
+
+/** A look on one line, for a page that has other choices too. */
+export function TerminalLookRow({
+  look,
+  actionLabel,
+  disabled,
+  onUse,
+  onUndo,
+}: {
+  look: TerminalLook;
+  actionLabel: string;
+  disabled: boolean;
+  onUse: () => void;
+  /** Set while the look is on. */
+  onUndo: (() => void) | null;
+}) {
+  const gt = useGT();
+  const summary = useLookSummary(look);
+  const colors = look.dark ?? look.light;
+  return (
+    <section
+      aria-label={gt`Ghostty look`}
+      className="flex items-center gap-3 rounded-xl border border-border/70 bg-card/50 px-3 py-2"
+    >
+      {colors ? (
+        <span
+          aria-hidden
+          className="grid shrink-0 grid-cols-4 gap-1 rounded-lg border border-border/60 p-1.5"
+          style={{ background: colors.background }}
+        >
+          {colors.palette.slice(0, 8).map((color, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- the ANSI slots are positional and can repeat a color
+            <span key={index} className="size-2 rounded-xs" style={{ background: color }} />
+          ))}
+        </span>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <p dir="auto" className="truncate text-sm font-medium">
+          {look.name}
+        </p>
+        <p className="truncate text-xs text-muted-foreground">{summary}</p>
+      </div>
+      <Button size="sm" variant="outline" disabled={disabled} onClick={onUndo ?? onUse}>
+        {onUndo ? <T context="button, takes back a change">Undo</T> : actionLabel}
+      </Button>
+    </section>
+  );
+}
+
+/** A look found in another terminal app, what Fox takes from it, and what it leaves behind. */
+export function TerminalLookCard({
+  look,
+  actionLabel,
+  onUse,
+}: {
+  look: TerminalLook;
+  actionLabel: string;
+  onUse: () => void;
+}) {
+  const gt = useGT();
+  const summary = useLookSummary(look);
   return (
     <section
       aria-label={actionLabel}
@@ -86,9 +141,7 @@ export function TerminalLookCard({
           <p dir="auto" className="truncate text-sm font-medium">
             {look.name}
           </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {[gt`Terminal colors`, ...details].join(" · ")}
-          </p>
+          <p className="truncate text-xs text-muted-foreground">{summary}</p>
         </div>
         <Button size="sm" onClick={onUse}>
           {actionLabel}

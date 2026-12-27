@@ -22,6 +22,8 @@ import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocal
 import { getClientSettings, updateClientSettings } from "../hooks/useSettings";
 import {
   getRenderedAppearance,
+  getThemeSnapshot,
+  readThemeHalvesRaw,
   refreshTheme,
   setAppearanceMode,
   setTheme,
@@ -31,6 +33,7 @@ import {
   getCustomThemes,
   getThemeModes,
   installCustomTheme,
+  removeCustomTheme,
   updateCustomTheme,
   type ThemeDefinition,
 } from "../themePalette";
@@ -107,4 +110,50 @@ export async function applyTerminalLook(look: TerminalLook, resolve: M): Promise
   if (installed) refreshTheme();
   await updateClientSettings(terminalSettingsPatch(look));
   return theme;
+}
+
+const themeChoice = () => JSON.stringify([getThemeSnapshot().theme, readThemeHalvesRaw()]);
+
+/**
+ * Applies a look and returns what takes it back: the theme, the light or dark mode, and the
+ * terminal font and cursor from before. A theme or mode the person picks after the look stays.
+ */
+export async function applyTerminalLookWithUndo(
+  look: TerminalLook,
+  resolve: M,
+): Promise<() => Promise<void>> {
+  const before = getThemeSnapshot();
+  const halves = readThemeHalvesRaw();
+  const library = getCustomThemes();
+  const advanced = readLocalStorageValue(TYPOGRAPHY_ADVANCED_STORAGE_KEY, false, Schema.Boolean);
+  const { fontFamilyTerminal, fontSizeTerminal, terminalCursorStyle, terminalCursorBlink } =
+    getClientSettings();
+
+  const theme = await applyTerminalLook(look, resolve);
+  const applied = themeChoice();
+  const appliedMode = getThemeSnapshot().appearanceMode;
+
+  return async () => {
+    const keepsMode = getThemeSnapshot().appearanceMode !== appliedMode;
+    const mode = keepsMode ? getThemeSnapshot().appearanceMode : before.appearanceMode;
+    if (themeChoice() === applied) {
+      setTheme(before.theme);
+      for (const appearance of ["light", "dark"] as const) {
+        const half = halves[appearance];
+        if (half !== undefined) setThemeHalf(appearance, half);
+      }
+    }
+    setAppearanceMode(mode);
+    const replaced = library.find(({ id }) => id === theme.id);
+    if (replaced) updateCustomTheme(replaced);
+    else removeCustomTheme(theme.id);
+    refreshTheme();
+    writeLocalStorageValue(TYPOGRAPHY_ADVANCED_STORAGE_KEY, advanced, false, Schema.Boolean);
+    await updateClientSettings({
+      fontFamilyTerminal,
+      fontSizeTerminal,
+      terminalCursorStyle,
+      terminalCursorBlink,
+    });
+  };
 }

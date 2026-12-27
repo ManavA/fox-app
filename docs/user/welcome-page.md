@@ -3,7 +3,7 @@
 The Welcome page sets up Fox in a few short steps on a fresh local installation. You can skip every step. Only a ready agent matters for chatting.
 
 1. **Welcome**: Start setup or skip it.
-2. **Look**: Light or dark, theme, code colors, and how much of the agent's work a chat shows. Each choice changes Fox right away.
+2. **Look**: Light or dark, theme, code colors, and how much of the agent's work a chat shows. Each choice changes Fox right away. In the desktop app, if this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back.
 3. **Agents**: Install and sign in to an agent.
 4. **Your Mac**: Let agents use your apps. Only in the desktop app on a Mac.
 5. **Your work**: Import projects and chats, and index a project with FoxDB.
