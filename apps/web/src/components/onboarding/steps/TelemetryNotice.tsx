@@ -10,7 +10,7 @@ export function TelemetryNotice({ environmentId }: { readonly environmentId: Env
   const telemetryOff =
     managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ?? lockedOff;
   return (
-    <p className="mx-auto max-w-xl text-center text-2xs leading-relaxed text-muted-foreground/70">
+    <p className="mx-auto max-w-xl not-first:mt-6 text-center text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (
         <T>
           Fox sends no usage data unless you turn it on in Settings. That data goes to T3 Tools, the

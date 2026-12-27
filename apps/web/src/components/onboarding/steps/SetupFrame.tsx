@@ -79,6 +79,7 @@ export function SetupFrame({
   back,
   skip,
   main,
+  canClose,
   onClose,
   onEscape,
   children,
@@ -96,6 +97,8 @@ export function SetupFrame({
   readonly back: SetupAction | null;
   readonly skip: SetupAction | null;
   readonly main: SetupAction;
+  /** Indexing goes on without the page, so it holds the steps but not the way out. */
+  readonly canClose: boolean;
   /** Leaves setup, for a person who opened it again. */
   readonly onClose?: (() => void) | undefined;
   readonly onEscape: (() => void) | undefined;
@@ -183,7 +186,7 @@ export function SetupFrame({
                   variant="ghost-muted"
                   size="icon-sm"
                   aria-label={gt`Close setup`}
-                  disabled={busy}
+                  disabled={!canClose}
                   onClick={onClose}
                 >
                   <XIcon />

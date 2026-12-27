@@ -446,10 +446,10 @@ export function WelcomePage({
       back={back}
       skip={view.skip}
       main={view.main}
+      canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}
       onEscape={onlyStep === null ? (view.skip ?? next).onClick : close}
     >
-      {step === "welcome" ? <TelemetryNotice environmentId={environmentId} /> : null}
       {step === "look" ? <LookStep /> : null}
       {step === "computer" ? (
         <ComputerStep environmentId={environmentId} computer={computer} />
@@ -497,6 +497,9 @@ export function WelcomePage({
           />
         </div>
       )}
+      {step === "welcome" || onlyStep !== null ? (
+        <TelemetryNotice environmentId={environmentId} />
+      ) : null}
     </SetupFrame>
   );
 }
