@@ -1,6 +1,7 @@
 import {
   SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
   SERVER_EXIT_CODE_MANAGED_POLICY,
+  SERVER_EXIT_CODE_MISSING_FOLDER,
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
@@ -875,6 +876,45 @@ describe("DesktopBackendManager", () => {
         assert.isTrue(progress.some((value) => value?.current === 1 && value.total === 3));
         assert.isNull(progress.at(-1));
       }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("names a drive that is not connected at once, and starts right away when asked", () =>
+    Effect.gen(function* () {
+      let starts = 0;
+      const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
+      const instance = yield* makeTestInstance({
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              starts += 1;
+              return makeProcess({
+                stderr: Stream.make(
+                  new TextEncoder().encode(
+                    "Missing drive: My Disk\nMissing folder: /Volumes/My Disk/fox/caches\n",
+                  ),
+                ),
+                exitCode: Effect.succeed(
+                  ChildProcessSpawner.ExitCode(SERVER_EXIT_CODE_MISSING_FOLDER),
+                ),
+              });
+            }),
+          ),
+        ),
+        httpClientLayer: layerHttpClient(() => Effect.never),
+        onStartupFailure: (failure) => Queue.offer(reports, failure).pipe(Effect.asVoid),
+      });
+      yield* instance.start;
+      const failure = yield* Queue.take(reports);
+      assert.equal(failure.kind, "missing-folder");
+      assert.include(failure.reason, "“My Disk” is not connected");
+      assert.include(failure.reason, "/Volumes/My Disk/fox/caches");
+      assert.equal(starts, 1);
+
+      yield* instance.start;
+      yield* Queue.take(reports);
+      assert.equal(starts, 2);
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("waits out a slow startup and reports one that never becomes ready", () =>

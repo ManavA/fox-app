@@ -12,7 +12,7 @@ import { onboardingProjectKey } from "../../onboarding/projectImport.logic";
 import { readProjects, waitForProject } from "../../state/entities";
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { FoxdbInstallHelp, FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
+import { FoxdbInstallHelp, FoxdbMissingFolder, FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -108,6 +108,9 @@ export function FoxdbSetup({
       </p>
     );
   }
+
+  const missing = status.selection?.missingFolder;
+  if (missing !== undefined) return <FoxdbMissingFolder missing={missing} onCheck={refresh} />;
 
   const tooOld = status.version?.state === "too-old";
   if (!status.fox || !status.foxd || tooOld) {

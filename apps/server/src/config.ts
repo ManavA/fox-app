@@ -6,11 +6,18 @@ import * as Layer from "effect/Layer";
 import * as LogLevel from "effect/LogLevel";
 import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 
+import { SERVER_EXIT_CODE_MISSING_FOLDER } from "@t3tools/contracts/desktopBootstrap";
+import { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import type { OtlpEndpointSource } from "@t3tools/contracts/server";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
 import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
+import {
+  findDisconnectedFolder,
+  formatDisconnectedFolder,
+} from "@t3tools/shared/disconnectedFolder";
 import {
   DEFAULT_SIGNAL_EXPORT,
   nodeProcessRuntimeAttributes,
@@ -189,6 +196,34 @@ export const deriveServerPaths = Effect.fn(function* (
     serverRuntimeStatePath: join(stateDir, "server-runtime.json"),
     secretsDir: join(stateDir, "secrets"),
   };
+});
+
+export class MissingDataFolderError extends Schema.TaggedError<MissingDataFolderError>()(
+  "MissingDataFolderError",
+  DisconnectedFolder.fields,
+) {
+  override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_MISSING_FOLDER;
+  override get message() {
+    return `Fox keeps files in a folder that it cannot reach. Connect the drive and start Fox again.\n${formatDisconnectedFolder(this)}`;
+  }
+}
+
+/** Fails when a data folder is a link to a drive that is not attached. */
+export const requireDataFolders = Effect.fn("requireDataFolders")(function* (
+  baseDir: string,
+  derivedPaths: ServerDerivedPaths,
+) {
+  const path = yield* Path.Path;
+  for (const folder of [
+    derivedPaths.stateDir,
+    derivedPaths.providerStatusCacheDir,
+    derivedPaths.worktreesDir,
+    derivedPaths.workflowsDir,
+    path.join(baseDir, "tools"),
+  ]) {
+    const missing = yield* findDisconnectedFolder(folder);
+    if (missing !== undefined) return yield* new MissingDataFolderError(missing);
+  }
 });
 
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {

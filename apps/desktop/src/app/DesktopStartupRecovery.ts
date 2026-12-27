@@ -35,9 +35,10 @@ export type StartupRecoveryOffer =
   | { readonly _tag: "Update"; readonly version: string }
   | { readonly _tag: "Downloading"; readonly version: string; readonly percent: number | null }
   | { readonly _tag: "Releases" }
-  | { readonly _tag: "ManagedPolicy" };
+  | { readonly _tag: "ManagedPolicy" }
+  | { readonly _tag: "Retry" };
 
-const STARTUP_RECOVERY_ACTIONS = ["update", "releases", "copy", "quit"] as const;
+const STARTUP_RECOVERY_ACTIONS = ["update", "releases", "retry", "copy", "quit"] as const;
 type StartupRecoveryAction = (typeof STARTUP_RECOVERY_ACTIONS)[number];
 
 // Even a build that failed before readiness may have migrated the database past the last good version.
@@ -52,6 +53,7 @@ export function resolveStartupRecoveryOffer(
   update: DesktopUpdateState,
   kind: BackendStartupFailure["kind"],
 ): StartupRecoveryOffer {
+  if (kind === "missing-folder") return { _tag: "Retry" };
   if (
     update.status === "downloading" &&
     update.availableVersion !== null &&
@@ -112,6 +114,11 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
         ),
         action: "",
       };
+    case "Retry":
+      return {
+        text: m(msg("If it is on an external drive, connect the drive. Then choose Try again.")),
+        action: actionLink("retry", m(msg("Try again")), true),
+      };
   }
 }
 
@@ -120,8 +127,11 @@ function buildStartupRecoveryHtml(input: {
   readonly failure: BackendStartupFailure;
   readonly offer: StartupRecoveryOffer;
   readonly logDir: string;
+  readonly retrying: boolean;
 }): string {
-  const offer = describeOffer(input.offer);
+  const offer = input.retrying
+    ? { text: m(msg("Trying again…")), action: "" }
+    : describeOffer(input.offer);
   const output = input.failure.output.trim();
   const footer =
     input.failure.kind === "incompatible-database"
@@ -143,7 +153,10 @@ function buildStartupRecoveryHtml(input: {
 }
 
 /** Shows a self-contained error window while the primary backend fails to start, so a broken release still opens. */
-export const listen: Effect.Effect<
+export const listen: (
+  /** Starts the primary backend now instead of at its next scheduled retry. */
+  retry: Effect.Effect<void>,
+) => Effect.Effect<
   void,
   never,
   | DesktopState.DesktopState
@@ -154,7 +167,7 @@ export const listen: Effect.Effect<
   | ElectronTheme.ElectronTheme
   | ElectronWindow.ElectronWindow
   | Scope.Scope
-> = Effect.gen(function* () {
+> = Effect.fn("desktop.startupRecovery.listen")(function* (retry) {
   const { primaryBackendStartup, quitting } = yield* DesktopState.DesktopState;
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -167,6 +180,7 @@ export const listen: Effect.Effect<
   const windowRef = yield* Ref.make(Option.none<Electron.BrowserWindow>());
   const failureRef = yield* Ref.make(Option.none<BackendStartupFailure>());
   const renderedHtmlRef = yield* Ref.make("");
+  const retryingRef = yield* Ref.make(false);
   const checkedRef = yield* Ref.make(false);
   let backendHasStarted = false;
   const { latest, changes: updateChanges } = yield* updates.subscribe;
@@ -187,6 +201,7 @@ export const listen: Effect.Effect<
       failure: failure.value,
       offer: yield* offer,
       logDir: environment.logDir,
+      retrying: yield* Ref.get(retryingRef),
     });
     if ((yield* Ref.getAndSet(renderedHtmlRef, html)) === html) return;
     void window.value.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -215,6 +230,11 @@ export const listen: Effect.Effect<
       case "releases":
         yield* electronShell.openExternal(RELEASES_URL);
         return;
+      case "retry":
+        if (current._tag !== "Retry" || (yield* Ref.getAndSet(retryingRef, true))) return;
+        yield* render;
+        yield* retry;
+        return;
       case "copy": {
         const failure = yield* Ref.get(failureRef);
         if (Option.isNone(failure)) return;
@@ -238,7 +258,8 @@ export const listen: Effect.Effect<
         backendHasStarted &&
         !Option.exists(
           yield* Ref.get(failureRef),
-          (failure) => failure.kind === "incompatible-database",
+          (failure) =>
+            failure.kind === "incompatible-database" || failure.kind === "missing-folder",
         ) &&
         Option.isSome(main) &&
         !main.value.isDestroyed() &&
@@ -322,15 +343,25 @@ export const listen: Effect.Effect<
       Effect.fn("desktop.startupRecovery.onStartupChange")(function* (startup) {
         if (startup._tag === "Ready") {
           backendHasStarted = true;
+          yield* Ref.set(retryingRef, false);
           yield* Ref.set(failureRef, Option.none());
           yield* closeWhenMainReady;
           return;
         }
         if (startup._tag !== "Failing") return;
-        // Keep the first crash details, but replace them if a retry found a specific refusal.
         const previous = yield* Ref.get(failureRef);
+        const retried = yield* Ref.getAndSet(retryingRef, false);
+        if (
+          !retried &&
+          startup.kind === "missing-folder" &&
+          Option.exists(previous, (failure) => failure.reason === startup.reason)
+        )
+          return;
+        // Keep the first crash details, but replace them if a retry found a specific refusal or the
+        // missing folder is back.
         if (
           Option.isSome(previous) &&
+          previous.value.kind !== "missing-folder" &&
           (startup.kind === "generic" || previous.value.kind === startup.kind)
         )
           return;
@@ -339,7 +370,7 @@ export const listen: Effect.Effect<
         // The backend manager already logs each failure's reason.
         yield* logWarning("primary backend failing to start");
         yield* show();
-        if (!(yield* Ref.getAndSet(checkedRef, true))) {
+        if (startup.kind !== "missing-folder" && !(yield* Ref.getAndSet(checkedRef, true))) {
           yield* updates.check("startup-recovery").pipe(Effect.forkScoped);
         }
       }),

@@ -459,7 +459,10 @@ const startup = Effect.gen(function* () {
   // Sets canInstallUpdates, which the backend bootstrap payload reads.
   yield* updates.configure;
   yield* DesktopRemoteUpdates.listen;
-  yield* DesktopStartupRecovery.listen;
+  const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
+  yield* DesktopStartupRecovery.listen(
+    Effect.suspend(() => backendPool.primary.pipe(Effect.flatMap((primary) => primary.start))),
+  );
   // Resolve the saved frontend alongside the backend so the first window usually loads it.
   const frontendStarted = yield* Effect.forkScoped(
     (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,

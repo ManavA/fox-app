@@ -4,6 +4,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { driveOfPath } from "@t3tools/shared/disconnectedFolder";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useMessages, T, useGT } from "gt-react";
 import { FolderXIcon, MessageSquareDashedIcon, SearchIcon } from "lucide-react";
@@ -55,6 +56,7 @@ export function MissingWorkspaceWarning({
   readonly onCheck: () => void;
 }) {
   const gt = useGT();
+  const drive = driveOfPath(path);
   return (
     <div className="chat-content-lane py-3">
       <Alert variant="warning" size="compact" controlAlignment="first-line">
@@ -64,6 +66,11 @@ export function MissingWorkspaceWarning({
         </AlertTitle>
         <AlertDescription>
           <code className="break-all">{path}</code>
+          <p>
+            {drive === null
+              ? gt`If this folder is on an external drive, connect the drive and check again.`
+              : gt`This folder is on the drive “${{ drive: drive.name }}”. If the drive is not connected, connect it and check again.`}
+          </p>
           <div className="flex flex-wrap gap-1.5">
             {canMove ? (
               <>

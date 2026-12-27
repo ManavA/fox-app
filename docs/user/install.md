@@ -102,6 +102,10 @@ T3CODE_HOME=~/.t3 fox-app serve
 - **Window snapshots on GNOME and KDE:** both apps use the same helper, so removing it in one app also removes it for the other.
 - **Port:** both use port 3773 first, and take the next free port when it is in use.
 
+## Fox folders on an external drive
+
+You can move `caches`, `tools` or `worktrees` from `~/.fox`, or all of `~/.foxdb`, to an external drive and leave a link in its place. If the drive is not connected when Fox starts, Fox names the drive and waits: connect it and choose **Try again**. If only the FoxDB folder is missing, Fox starts with FoxDB off and turns it on when the drive is back.
+
 ## Providers
 
 Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when T3 Code can't update that installation.

@@ -9,7 +9,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { FoxdbInstallHelp } from "./FoxdbInstallation";
+import { FoxdbInstallHelp, FoxdbMissingFolder, useMissingFoxdbFolder } from "./FoxdbInstallation";
 
 const isFoxError = Schema.is(FoxError);
 
@@ -87,6 +87,8 @@ interface FoxProblemProps {
 /** Why fox has no answer, and the one thing to do next. */
 export function FoxProblem(props: FoxProblemProps) {
   const gt = useGT();
+  const { missing, refresh } = useMissingFoxdbFolder(props.environmentId);
+  if (missing !== null) return <FoxdbMissingFolder missing={missing} onCheck={refresh} />;
   switch (props.reason) {
     case "missing":
       return (

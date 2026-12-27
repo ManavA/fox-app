@@ -161,6 +161,46 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect(
+    "names the folder on a drive that is not connected, and makes nothing in its place",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "fox-drive-" }),
+        );
+        const baseDir = path.join(root, "home");
+        const resolve = resolveServerConfig(
+          { ...minimalWebFlags(baseDir), cwd: Option.some(root) },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+        );
+        for (const name of ["caches", "tools", "worktrees"]) {
+          const target = path.join(root, "disk", name);
+          yield* fs.makeDirectory(baseDir, { recursive: true });
+          yield* fs.symlink(target, path.join(baseDir, name));
+
+          const error = yield* Effect.flip(resolve);
+          assert(error._tag === "MissingDataFolderError");
+          expect(error.folder).toBe(target);
+          expect(error.message).toContain(`Missing folder: ${target}`);
+          expect(yield* fs.readDirectory(root)).toEqual(["home"]);
+
+          yield* fs.makeDirectory(target, { recursive: true });
+          yield* resolve;
+          yield* fs.remove(path.join(root, "disk"), { recursive: true });
+          yield* fs.remove(baseDir, { recursive: true });
+        }
+      }),
+  );
+
   const acquireOwnership = (baseDir: string) =>
     acquireServerOwnership(NodePath.join(baseDir, "userdata", "server-runtime.json")).pipe(
       Effect.provide(Layer.merge(ProcessRunner.layer, NodeCrypto.layer)),
