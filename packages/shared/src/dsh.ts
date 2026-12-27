@@ -5,8 +5,9 @@ export const DSH_KEY_VARIABLE = "DEEPSEEK_API_KEY";
 export const DSH_INSTALL_COMMAND = "npm install -g @deepseek-ai/dsh";
 /** The first release whose ACP profile can reopen a session. */
 export const DSH_MIN_VERSION = "0.1.2";
-/** What the dsh package declares it runs on. */
-export const DSH_NODE_REQUIREMENT = "Node.js 24.22.3 or newer (version 25 doesn't work)";
+/** What the dsh package declares it runs on, except for version 25. */
+export const DSH_NODE_VERSION = "24.22.3";
+export const DSH_NODE_REQUIREMENT = `Node.js ${DSH_NODE_VERSION} or newer (version 25 doesn't work)`;
 
 export const DSH_NOT_INSTALLED_MESSAGE = `${DSH_LABEL} isn't installed. Install it with: ${DSH_INSTALL_COMMAND}`;
 

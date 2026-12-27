@@ -257,6 +257,7 @@ function setup(
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
     modelVendors: true,
+    dshSetup: true,
   }).pipe(Atom.keepAlive);
   state.installs.clear();
   state.auths.clear();
@@ -897,6 +898,7 @@ it("offers the vendors not added yet, and never guides one as if it were Claude"
   await using _screen = await mountWelcome();
   await click("Add more agents");
   expect(document.querySelector('button[aria-label="Add OpenRouter"]')).toBeNull();
+  expect(document.querySelector('button[aria-label="Add DeepSeek Harness (dsh)"]')).not.toBeNull();
   await click("Add DeepSeek");
   await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
   expect(pageText()).toContain("apart from your Claude account");

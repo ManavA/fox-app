@@ -6,6 +6,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { DSH_LABEL } from "@t3tools/shared/dsh";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -96,7 +97,7 @@ export function FoxdbAgents({ environmentId }: { readonly environmentId: Environ
       {button ?? <p>{gt`This device may not change agents, so it cannot add foxdb to them.`}</p>}
       {message}
       <p>
-        {gt`To add dsh, open Settings → Providers → Local ACP command. Enter the command ${{ command: "dsh" }} and the arguments ${{ args: "--profile acp" }}.`}
+        {gt`Agents you run in Fox get foxdb too, ${{ agent: DSH_LABEL }} included. Add that one in Settings → Providers → Add provider.`}
       </p>
     </div>
   );

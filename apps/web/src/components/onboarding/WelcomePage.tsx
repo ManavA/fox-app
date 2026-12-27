@@ -8,12 +8,7 @@ import {
   AuthTerminalOperateScope,
   AuthOrchestrationOperateScope,
 } from "@t3tools/contracts/auth";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  CommandId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, type ProjectId, CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import {
@@ -26,7 +21,7 @@ import {
   isVendorCliInstallDriver,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -48,7 +43,6 @@ import {
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { APP_BASE_NAME, MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { openImport } from "../../importDialogStore";
@@ -86,7 +80,7 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
-import { newProjectId, randomUUID } from "../../lib/utils";
+import { newProjectId } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
@@ -100,21 +94,22 @@ import {
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../../state/session";
-import { terminalEnvironment } from "../../state/terminal";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   managedInstanceLocks,
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
+import { offersDsh } from "@t3tools/client-runtime/dsh";
 import { offeredModelVendors } from "@t3tools/client-runtime/model-vendors";
 import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
 import type { ModelVendorId } from "@t3tools/contracts/modelVendor";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+import { DshDialog } from "../settings/DshDialog";
 import { ModelVendorDialog } from "../settings/ModelVendorDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { useTelemetryLockedOffMessage } from "../settings/TelemetrySettings";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
+import { AgentInstallTerminal, type AgentTerminalSession } from "../AgentInstallTerminal";
+import { DSH_LABEL, DSH_VENDOR } from "@t3tools/shared/dsh";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
@@ -140,7 +135,6 @@ import {
 } from "../import/ImportCandidateList";
 import { FoxdbSetup } from "./FoxdbSetup";
 
-const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
@@ -533,22 +527,13 @@ function WelcomeSection({
   );
 }
 
-interface AgentTerminalSession {
-  readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ServerProvider["instanceId"];
-  readonly agent: string;
-  readonly cwd: string;
-  readonly command: string;
-  readonly keybindings: ServerConfig["keybindings"];
-}
-
 /**
  * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
  * once installed. Null when the agent has no such command.
  */
 type WelcomeServerConfig = Pick<
   ServerConfig,
-  "environment" | "managedPolicy" | "settings" | "modelVendors"
+  "environment" | "managedPolicy" | "settings" | "modelVendors" | "dshSetup"
 >;
 
 const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -561,7 +546,8 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       previous.environment === config.environment &&
       previous.managedPolicy === config.managedPolicy &&
       previous.settings === config.settings &&
-      previous.modelVendors === config.modelVendors
+      previous.modelVendors === config.modelVendors &&
+      previous.dshSetup === config.dshSetup
     ) {
       return previous;
     }
@@ -569,6 +555,7 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       environment: config.environment,
       settings: config.settings,
       ...(config.modelVendors === undefined ? {} : { modelVendors: config.modelVendors }),
+      ...(config.dshSetup === undefined ? {} : { dshSetup: config.dshSetup }),
       ...(config.managedPolicy !== undefined ? { managedPolicy: config.managedPolicy } : {}),
     };
   }).pipe(Atom.withLabel(`web-welcome-server-config:${environmentId}`)),
@@ -632,7 +619,9 @@ function AgentsSection({
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
+  const [terminalSession, setTerminalSession] = useState<
+    (AgentTerminalSession & { readonly providerInstanceId: ProviderInstanceId }) | null
+  >(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
   const everyVendor = new Set(
@@ -642,6 +631,8 @@ function AgentsSection({
   const vendors = offeredModelVendors(serverConfig, managedPolicy).filter(
     ({ id }) => !everyVendor.has(id),
   );
+  const [addingDsh, setAddingDsh] = useState(false);
+  const dshOffered = offersDsh(serverConfig, managedPolicy) && !everyVendor.has(DSH_VENDOR);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -956,6 +947,33 @@ function AgentsSection({
                     </Button>
                   </div>
                 ))}
+                {dshOffered ? (
+                  <div className="flex min-h-9 items-center gap-3">
+                    <RowIcon>
+                      <ProviderInstanceIcon
+                        driverKind={ACP_REGISTRY_DRIVER_KIND}
+                        vendor={DSH_VENDOR}
+                        displayName={DSH_LABEL}
+                        iconClassName="size-4"
+                      />
+                    </RowIcon>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-foreground">{DSH_LABEL}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        <T>DeepSeek's own agent, with your own key</T>
+                      </span>
+                    </div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-label={gt`Add ${{ provider: DSH_LABEL }}`}
+                      disabled={!canManageProviders}
+                      onClick={() => setAddingDsh(true)}
+                    >
+                      {gt({ context: "verb, adds a provider" })`Add`}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
               {acpAllowed ? (
                 <div className="flex min-h-9 items-center gap-3">
@@ -997,6 +1015,14 @@ function AgentsSection({
               environmentLabel={label}
               vendor={addingVendor}
               onClose={() => setAddingVendor(null)}
+              onSaved={() => void refreshProviders({ environmentId, input: {} })}
+            />
+          ) : null}
+          {addingDsh ? (
+            <DshDialog
+              environmentId={environmentId}
+              environmentLabel={label}
+              onClose={() => setAddingDsh(false)}
               onSaved={() => void refreshProviders({ environmentId, input: {} })}
             />
           ) : null}
@@ -1564,189 +1590,6 @@ function AgentRow({
         )
       }
     />
-  );
-}
-
-function AgentInstallTerminal({
-  session,
-  onCommandFinished,
-  onClose,
-}: {
-  readonly session: AgentTerminalSession;
-  readonly onCommandFinished: () => void;
-  readonly onClose: () => void;
-}) {
-  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
-  const setupQueueRef = useRef(Promise.resolve());
-  const setupGenerationRef = useRef(0);
-  const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
-  const [setupAttempt, setSetupAttempt] = useState(0);
-  const [setupState, setSetupState] = useState<
-    "preparing" | "ready" | "openFailed" | "writeFailed"
-  >("preparing");
-  const terminalReady = setupState === "ready" || setupState === "writeFailed";
-  const commandRunning = useThreadRunningTerminalIds({
-    environmentId,
-    threadId: AGENT_ONBOARDING_THREAD_ID,
-  }).includes(terminalId);
-  const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
-  useEffect(() => {
-    if (commandRunning) {
-      commandStartedRef.current = true;
-    } else if (commandStartedRef.current) {
-      commandStartedRef.current = false;
-      handleCommandFinished();
-    }
-  }, [commandRunning]);
-
-  // StrictMode can finish a cancelled open after replacement setup; it must not close or pre-type into that
-  // session.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the setup PTY, types the command into it, and closes it on cleanup
-  useEffect(() => {
-    const generation = setupGenerationRef.current + 1;
-    setupGenerationRef.current = generation;
-    activeSetupGenerationRef.current = generation;
-    // oxlint-disable-next-line react/set-state-in-effect -- A retry or a new command reopens the terminal, which shows as preparing until the open settles.
-    setSetupState("preparing");
-
-    setupQueueRef.current = setupQueueRef.current.then(async () => {
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("openFailed");
-        return;
-      }
-      const opened = await openTerminal({
-        environmentId,
-        input: {
-          threadId: AGENT_ONBOARDING_THREAD_ID,
-          terminalId,
-          cwd,
-          providerInstanceId,
-        },
-      });
-      if (opened._tag !== "Success") {
-        if (activeSetupGenerationRef.current === generation) setSetupState("openFailed");
-        return;
-      }
-
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("writeFailed");
-        return;
-      }
-
-      const wrote = await writeTerminal({
-        environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
-      });
-      if (activeSetupGenerationRef.current !== generation) return;
-      setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
-    });
-
-    // Revocation leaves the PTY running; close only while terminal access remains.
-    return () => {
-      if (activeSetupGenerationRef.current === generation) {
-        activeSetupGenerationRef.current = null;
-      }
-      setupQueueRef.current = setupQueueRef.current.then(async () => {
-        if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
-        await closeTerminal({
-          environmentId,
-          input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, deleteHistory: true },
-        });
-      });
-    };
-  }, [
-    closeTerminal,
-    command,
-    cwd,
-    environmentId,
-    openTerminal,
-    providerInstanceId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
-    setupAttempt,
-    terminalId,
-    writeTerminal,
-  ]);
-
-  return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt`This connection cannot control terminals.`
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
-          ) : setupState === "openFailed" ? (
-            gt`Could not open the setup terminal.`
-          ) : (
-            gt`Preparing command...`
-          )}
-        </span>
-        <div className="flex items-center gap-1">
-          {setupState === "openFailed" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!canOperateTerminal}
-              onClick={() => {
-                if (readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-                  setSetupAttempt((value) => value + 1);
-                }
-              }}
-            >
-              <T>Retry</T>
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            <T>Close</T>
-          </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt`Set up ${{ agent }}`}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
   );
 }
 
