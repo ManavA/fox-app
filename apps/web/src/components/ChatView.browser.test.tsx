@@ -14,9 +14,11 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -86,6 +88,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, stubGlobal } from "../../test/render";
 
@@ -162,6 +165,24 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     },
   };
 });
+
+const dictation = vi.hoisted(() => ({ transcript: Promise.resolve("") }));
+vi.mock(import("~/speech/browserVoiceInput"), async (original) => ({
+  ...(await original()),
+  createBrowserVoiceInputPlatform: () => ({
+    recorder: {
+      uri: "blob:dictation",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: {
+      prepare: async () => ({ locale: "en", transcribe: () => dictation.transcript }),
+    },
+    cancelRecording() {},
+    deleteRecording() {},
+  }),
+}));
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
@@ -1390,6 +1411,106 @@ it.each([
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+});
+
+// regression: #66795 leaving before the transcript kept a dictated answer from being sent
+it("sends a dictated answer after the user leaves its thread, but not after they change question", async () => {
+  await page.viewport(1400, 900);
+  const history = threadWithHistory("dictated-answer", 1);
+  const at = history.runs[0]!.requestedAt;
+  const requestId = RuntimeRequestId.make("dictated-answer-request");
+  const question = (id: string) => ({
+    id,
+    header: id,
+    question: `Which ${id}?`,
+    options: [{ label: "Default", description: "Keep it" }],
+    multiSelect: false,
+  });
+  const asking = {
+    ...history,
+    items: [
+      ...history.items,
+      {
+        id: TurnItemId.make("dictated-answer-question"),
+        threadId: history.id,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed" as const,
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "user_input_request" as const,
+        requestId,
+        questions: [question("name"), question("color")],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make("dictated-answer-node"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input" as const,
+        status: "pending" as const,
+        responseCapability: { type: "message" as const },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+  };
+  const other = threadWithHistory("dictated-answer-other", 1);
+  using _environment = installFakeEnvironment([asking, other], {
+    acceptCommands: true,
+    cloudVoiceTranscription: true,
+  });
+  chooseAudioDestination({ kind: "cloud", provider: "openai", environmentId: ENVIRONMENT_ID });
+  using _destination = { [Symbol.dispose]: () => chooseAudioDestination(null) };
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+  const dictateAndSend = async (button: RegExp) => {
+    const transcript = Promise.withResolvers<string>();
+    dictation.transcript = transcript.promise;
+    await userEvent.click(page.getByRole("button", { name: /voice input/i }));
+    await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: button }).last());
+    return transcript.resolve;
+  };
+  const open = async (thread: typeof other) => {
+    await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  };
+  const editor = page.getByTestId("composer-editor");
+  const answers = () =>
+    dispatchedCommands().flatMap((command) => ("answers" in command ? [command.answers] : []));
+
+  await expect.element(page.getByText("Which name?").first()).toBeVisible();
+  const finishName = await dictateAndSend(/^Next/);
+  await open(other);
+  const transcribing = page.getByRole("status", { name: "Transcribing…" });
+  await expect.element(transcribing).toBeVisible();
+  finishName("Harbor");
+  await expect.element(transcribing).not.toBeInTheDocument();
+  await open(asking);
+  await expect.element(page.getByText("Which color?").first()).toBeVisible();
+
+  const finishColor = await dictateAndSend(/^Submit/);
+  await userEvent.click(page.getByRole("button", { name: /^Previous/ }).last());
+  await expect.element(editor).toHaveTextContent("Harbor");
+  finishColor("Blue");
+  await expect.element(transcribing).not.toBeInTheDocument();
+  await userEvent.click(page.getByRole("button", { name: /^Next/ }).last());
+  await expect.element(editor).toHaveTextContent("Blue");
+  expect(answers()).toEqual([]);
+
+  const finishShade = await dictateAndSend(/^Submit/);
+  await open(other);
+  finishShade("or green");
+  await vi.waitFor(() => expect(answers()).toEqual([{ name: "Harbor", color: "Blue or green" }]));
 });
 
 it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", async () => {

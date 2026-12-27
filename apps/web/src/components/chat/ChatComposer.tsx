@@ -3044,11 +3044,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeTurnDefault: followUpBehavior,
           canSteer,
         });
-      const capturedDetachedSend =
-        questionAttachmentTarget === null ? (captureDetachedSend?.() ?? null) : null;
+      const capturedDetachedSend = captureDetachedSend?.() ?? null;
       const capturedSendContext =
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
+      const capturedQuestionDraft = questionVoicePersistentDraft;
       submitAfterDictation((transcribedText) => {
         if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return;
         const stillLive =
@@ -3058,6 +3058,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;
+        // After a move to another question, sending would advance or answer from that one instead.
+        if (capturedQuestionDraft && !capturedQuestionDraft.isCurrentQuestion()) return;
         if (hasPendingKeys(queuedOwnerKey)) {
           toastManager.add({
             type: "info",
