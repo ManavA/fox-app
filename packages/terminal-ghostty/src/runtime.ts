@@ -21,6 +21,29 @@ type TypeLayouts = Readonly<Record<string, TypeLayout>>;
 const TERMINAL_OPT_USERDATA = 1;
 const TERMINAL_OPT_WRITE_PTY = 2;
 
+const TERMINAL_OPT_SEMANTIC_PROMPT = 43;
+
+/** A step of a shell command (OSC 133), read from GhosttyTerminalSemanticPrompt. */
+export interface GhosttySemanticPrompt {
+  readonly kind: "prompt" | "input" | "output" | "end";
+  readonly exitCode: number | null;
+}
+
+const SEMANTIC_PROMPT_KINDS = [null, "prompt", "input", "output", "end"] as const;
+
+// ghostty-write-pty.wasm for a callback with three parameters: a table entry must be a wasm
+// function, and this one only calls e.f with what it was given.
+const SEMANTIC_PROMPT_TRAMPOLINE = Uint8Array.from(
+  [
+    "00 61 73 6d 01 00 00 00",
+    "01 07 01 60 03 7f 7f 7f 00", // type (i32, i32, i32) -> ()
+    "02 07 01 01 65 01 66 00 00", // import "e" "f"
+    "03 02 01 00",
+    "07 05 01 01 66 00 01", // export "f"
+    "0a 0c 01 0a 00 20 00 20 01 20 02 10 00 0b",
+  ].flatMap((section) => section.split(" ").map((byte) => Number.parseInt(byte, 16))),
+);
+
 const textDecoder = new TextDecoder();
 
 // core.ts decodes plain cells and repeated style runs from GhosttyCellsView with these packed bit
@@ -69,6 +92,11 @@ export class GhosttyRuntime {
   private memoryU8: Uint8Array;
   private readonly ptyWriters = new Map<number, (data: string) => void>();
   private nextPtyWriterId = 1;
+  private semanticPromptIndex = 0;
+  private readonly semanticPromptListeners = new Map<
+    number,
+    (event: GhosttySemanticPrompt) => void
+  >();
   private writePtyFunctionIndex = 0;
 
   private constructor(instance: WebAssembly.Instance) {
@@ -176,6 +204,41 @@ export class GhosttyRuntime {
     this.ptyWriters.delete(id);
   }
 
+  /** Reports the primary prompt and each step after it, until the terminal is freed. */
+  attachSemanticPrompt(terminal: number, listener: (event: GhosttySemanticPrompt) => void): void {
+    this.semanticPromptIndex ||= this.installSemanticPromptTrampoline();
+    this.semanticPromptListeners.set(terminal, listener);
+    this.call(
+      "ghostty_terminal_set",
+      terminal,
+      TERMINAL_OPT_SEMANTIC_PROMPT,
+      this.semanticPromptIndex,
+    );
+  }
+
+  detachSemanticPrompt(terminal: number): void {
+    this.call("ghostty_terminal_set", terminal, TERMINAL_OPT_SEMANTIC_PROMPT, 0);
+    this.semanticPromptListeners.delete(terminal);
+  }
+
+  private installSemanticPromptTrampoline(): number {
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(SEMANTIC_PROMPT_TRAMPOLINE), {
+      e: {
+        f: (terminal: number, _userdata: number, pointer: number) => {
+          const event = this.view(pointer, 16);
+          const kind = SEMANTIC_PROMPT_KINDS[event.getUint32(0, true)];
+          const isPrimary = event.getUint32(4, true) === 0;
+          if (!kind || !isPrimary) return;
+          this.semanticPromptListeners.get(terminal)?.({
+            kind,
+            exitCode: event.getUint8(8) === 0 ? null : event.getInt32(12, true),
+          });
+        },
+      },
+    });
+    return this.addToTable(instance.exports.f);
+  }
+
   view(pointer: number, size?: number): DataView {
     return new DataView(this.memoryDataView().buffer, pointer, size);
   }
@@ -269,7 +332,10 @@ export class GhosttyRuntime {
         },
       },
     });
-    const trampoline = instance.exports.ghostty_write_pty;
+    this.writePtyFunctionIndex = this.addToTable(instance.exports.ghostty_write_pty);
+  }
+
+  private addToTable(trampoline: WebAssembly.ExportValue | undefined): number {
     const table = this.exports.__indirect_function_table;
     if (typeof trampoline !== "function" || !(table instanceof WebAssembly.Table)) {
       throw new Error("libghostty-vt did not expose its callback table");
@@ -278,7 +344,7 @@ export class GhosttyRuntime {
     // WebKit grow(1, fn) stores broken type info and traps on call_indirect; table.set canonicalizes it.
     table.grow(1);
     table.set(index, trampoline);
-    this.writePtyFunctionIndex = index;
+    return index;
   }
 }
 

@@ -898,6 +898,15 @@ export function ThemeLibrary({
       </div>
       {renderPairGrid()}
       <ThemeImportDialog
+        onLookApplied={(theme) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: gt`${{ label: theme.label }} added`,
+              description: gt`Your terminal and the app now use it.`,
+            }),
+          );
+        }}
         onImportedMany={(importedThemes, { updated }) => {
           if (updated) refreshTheme();
           const title = updated

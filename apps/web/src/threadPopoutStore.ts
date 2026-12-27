@@ -228,7 +228,7 @@ function makeNodesWithThisDocument(child: Document): void {
   });
 }
 
-function createPopoutContainer(child: Document): HTMLElement {
+export function createPopoutContainer(child: Document): HTMLElement {
   const container = document.createElement("div");
   child.body.appendChild(container);
   return container;
@@ -251,6 +251,21 @@ function stylesLoaded(child: Document): Promise<unknown> {
         }),
     ),
   );
+}
+
+/** Makes a window this page opened ready to be drawn into. */
+export function dressDrawnWindow(child: Window, name: string) {
+  makeNodesWithThisDocument(child.document);
+  trackPenPresses(child.document);
+  const stopMirroringDocument = mirrorDocumentStyles(child.document);
+  const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
+  return {
+    stylesLoaded: stylesLoaded(child.document),
+    stopMirroringStyles: () => {
+      stopMirroringDocument();
+      stopTrackingWindowButtons();
+    },
+  };
 }
 
 const opening = new Set<string>();
@@ -289,14 +304,7 @@ export async function openThreadPopout(
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
-    makeNodesWithThisDocument(child.document);
-    trackPenPresses(child.document);
-    const stopMirroringDocument = mirrorDocumentStyles(child.document);
-    const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
-    const stopMirroringStyles = () => {
-      stopMirroringDocument();
-      stopTrackingWindowButtons();
-    };
+    const { stylesLoaded, stopMirroringStyles } = dressDrawnWindow(child, name);
     pending = { window: child, stopMirroringStyles };
     // A window closed while it gets ready never reports its styles as loaded.
     const closed = new Promise<"closed">((resolve) => {
@@ -306,10 +314,7 @@ export async function openThreadPopout(
     // must not load under Suspense instead: React holds a suspended tree back for a moment before
     // it shows it, and the composer's editor is destroyed when its first render is not shown at
     // once.
-    const ready = await Promise.race([
-      Promise.all([loadChat(), stylesLoaded(child.document)]),
-      closed,
-    ]);
+    const ready = await Promise.race([Promise.all([loadChat(), stylesLoaded]), closed]);
     if (ready === "closed" || cancelled || child.closed) return true;
     // The chat's file icons point at a sprite, which they find only in their own document.
     ready[0].ensurePierreIconSprite(child.document);

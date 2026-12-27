@@ -105,6 +105,7 @@ function layerDesktopWindow(
     allowThreadPopout: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
+    showQuickTerminal: () => Effect.void,
     runMainContentsCommand: () => Effect.void,
     syncAppearance: Effect.void,
   });

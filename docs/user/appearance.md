@@ -38,6 +38,17 @@ Sidebars, the right panel, and the terminal drawer open immediately by default. 
 
 On web and desktop, choose **Create theme** in **Settings → Appearance** to edit a palette, import a T3 Code or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors.
 
+### Use your Ghostty or iTerm2 look
+
+**Settings → Appearance → Add theme** also takes a Ghostty config, a Ghostty theme file, or an iTerm2 `.itermcolors` file. On desktop, if this computer has a Ghostty config, **Use my Ghostty look** appears at the top.
+
+- The background, text, cursor, selection and 16 terminal colors become a theme for the whole app. A config with a light and a dark theme gives you both.
+- A Ghostty config also sets the terminal font, size, and cursor shape and blink.
+- Theme names are looked up in your Ghostty themes folder and in the installed Ghostty app. Included config files are followed on desktop.
+- Settings with no match, such as key bindings and transparency, are listed before you apply the look.
+
+Change the cursor later in **Settings → Appearance → Terminal cursor**.
+
 ### Custom CSS
 
 Open **Custom CSS** in the theme editor for styling beyond palette colors. Custom CSS is saved with the theme and included in exports.

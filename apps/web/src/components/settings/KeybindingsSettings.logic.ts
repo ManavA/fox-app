@@ -583,6 +583,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "terminal.splitVertical": msg("Terminal: Split Vertical"),
   "terminal.new": msg("Terminal: New"),
   "terminal.close": msg("Terminal: Close"),
+  "terminal.previousCommand": msg("Terminal: Previous command"),
+  "terminal.nextCommand": msg("Terminal: Next command"),
   "terminal.previous": msg("Terminal: Previous"),
   "terminal.next": msg("Terminal: Next"),
   "rightPanel.toggle": msg("Right Panel: Toggle"),

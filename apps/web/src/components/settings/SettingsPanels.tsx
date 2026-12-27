@@ -138,6 +138,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { QuickTerminalRow } from "./QuickTerminalRow";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -803,6 +804,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       fontSizePrompt: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
       fontSizeCode: DEFAULT_UNIFIED_SETTINGS.fontSizeCode,
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
+      terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
+      terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
@@ -2112,6 +2115,42 @@ function PromptSuggestionsRow() {
   );
 }
 
+function TerminalCommandMarksRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["terminalCommandMarks"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("terminal-command-marks")}
+      settingKeys={["terminalCommandMarks"]}
+      description={gt`Mark each command as passed or failed, jump between commands, and copy one command's output. Works in zsh, bash and fish. Your shell files stay as they are. New terminals follow a change.`}
+      resetAction={
+        mixed || settings.terminalCommandMarks !== DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset command marks to default`}
+            onClick={() =>
+              updateSettings({
+                terminalCommandMarks: DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["terminalCommandMarks"]}
+          checked={settings.terminalCommandMarks}
+          onCheckedChange={(checked) => updateSettings({ terminalCommandMarks: Boolean(checked) })}
+          aria-label={gt`Command marks`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2625,6 +2664,11 @@ export function ThreadsSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection id="terminal" title={gt`Terminal`}>
+        <TerminalCommandMarksRow />
+        {isElectron ? <QuickTerminalRow /> : null}
       </SettingsSection>
     </SettingsPageContainer>
   );

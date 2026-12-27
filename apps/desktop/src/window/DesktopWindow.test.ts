@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { DesktopSnapShotId } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -29,6 +29,10 @@ vi.mock("electron", async (importOriginal) => ({
       },
     ]),
     getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
+    getCursorScreenPoint: vi.fn(() => ({ x: 2000, y: 500 })),
+    getDisplayNearestPoint: vi.fn(({ x }: { x: number }) => ({
+      workArea: { x: x < 1920 ? 0 : 1920, y: 30, width: 1600, height: 1000 },
+    })),
   },
 }));
 
@@ -1270,6 +1274,68 @@ describe("DesktopWindow", () => {
         assert.deepEqual(fakeWindow.send.mock.calls, [
           [QUIT_SHORTCUT_CHANNEL, { state: "down", mode: "hold" }],
         ]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("drops the quick terminal on the screen in use and hides it again", () =>
+    Effect.gen(function* () {
+      const mainWindow = makeFakeBrowserWindow();
+      const drop = makeFakeBrowserWindow();
+      const setAlwaysOnTop = vi.fn();
+      const setVisibleOnAllWorkspaces = vi.fn();
+      Object.assign(drop.window, { setAlwaysOnTop, setVisibleOnAllWorkspaces });
+      const layer = layerTest({
+        window: mainWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const openHandler = vi.mocked(mainWindow.window.webContents.setWindowOpenHandler).mock
+          .lastCall![0];
+        const request = {
+          url: "about:blank",
+          frameName: "t3-quick-terminal",
+        } as Electron.HandlerDetails;
+        assert.deepEqual(openHandler(request), { action: "deny" });
+        yield* desktopWindow.allowThreadPopout("t3-quick-terminal");
+        const admitted = openHandler(request);
+        assert.strictEqual(admitted.action, "allow");
+        expect(admitted.action === "allow" && admitted.overrideBrowserWindowOptions).toMatchObject({
+          x: 1920,
+          y: 30,
+          width: 1600,
+          height: 450,
+          type: "panel",
+          show: false,
+        });
+
+        mainWindow.webContentsListeners.get("did-create-window")!(drop.window, {
+          frameName: "t3-quick-terminal",
+        });
+        expect(setVisibleOnAllWorkspaces).toHaveBeenCalledWith(
+          true,
+          expect.objectContaining({ visibleOnFullScreen: true }),
+        );
+
+        vi.mocked(Electron.screen.getCursorScreenPoint).mockReturnValueOnce({ x: 10, y: 10 });
+        drop.getBounds.mockReturnValue({ x: 1920, y: 30, width: 1600, height: 620 });
+        yield* desktopWindow.showQuickTerminal(true);
+        // It follows the pointer to the other screen and keeps the height it was given.
+        assert.deepEqual(drop.setBounds.mock.lastCall, [{ x: 0, y: 30, width: 1600, height: 620 }]);
+        expect(drop.window.show).toHaveBeenCalledOnce();
+        expect(mainWindow.window.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(
+          false,
+        );
+
+        yield* desktopWindow.showQuickTerminal(false);
+        expect(drop.hide).toHaveBeenCalledOnce();
+        expect(mainWindow.window.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(
+          true,
+        );
       }).pipe(Effect.provide(layer));
     }),
   );

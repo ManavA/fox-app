@@ -138,6 +138,7 @@ describe("VS Code theme import", () => {
 
   it("keeps the theme's syntax colors with TextMate precedence", () => {
     const theme = parseVsCodeThemeFile({
+      name: "Tokens",
       type: "dark",
       colors: { "editor.background": "#101820", "editor.foreground": "#aabbcc" },
       tokenColors: [

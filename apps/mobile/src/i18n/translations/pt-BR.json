@@ -5540,6 +5540,7 @@
   "adc1435d48c7bf60": "Renderizar uma página HTML",
   "badd5d18a9ce67c5": "Enviar uma mensagem",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
+  "633c65c9ec76f71a": "That file has no terminal colors.",
   "ad2f325760285323": ["A cor de \"", ["role"], "\" precisa ser uma cor CSS literal, como oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "As cores do tema precisam ser objetos.",
   "dd60a46ac888eaea": ["\"", ["role"], "\" não é um papel de cor de tema compatível."],

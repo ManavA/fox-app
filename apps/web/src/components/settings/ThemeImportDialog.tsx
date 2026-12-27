@@ -1,9 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, PlusIcon } from "lucide-react";
+import type { TerminalLook } from "@t3tools/contracts/terminalLook";
+import { terminalLookTheme } from "@t3tools/shared/terminalLook";
 import type { ChangeEvent, DragEvent, UIEvent } from "react";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "../../lib/formatBytes";
+import { applyTerminalLook, findTerminalLook, terminalLookOfFile } from "../../lib/terminalLook";
 import { cn } from "../../lib/utils";
 import {
   getCustomThemes,
@@ -27,6 +30,7 @@ import { isReservedThemeId } from "@t3tools/shared/themeFile";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { TerminalLookCard } from "./TerminalLookCard";
 import { ThemeSearchSection } from "./ThemeSearchSection";
 import { type M, useMessages, msg, T, useGT } from "gt-react";
 
@@ -156,9 +160,15 @@ function ThemeJsonEditor({
   );
 }
 
-type ImportableThemeFile = { name: string; size: number; text: () => Promise<string> };
+type ImportableThemeFile = {
+  name: string;
+  size: number;
+  text: () => Promise<string>;
+  look?: TerminalLook | undefined;
+};
 
 interface ThemeImportCallbacks {
+  onLookApplied: (theme: ThemeDefinition) => void;
   onImported: (theme: ThemeDefinition) => boolean;
   onImportedMany: (themes: ReadonlyArray<ThemeDefinition>, context: { updated: boolean }) => void;
 }
@@ -168,6 +178,7 @@ export function ThemeImportDialog({
   onOpenChange,
   onImported,
   onImportedMany,
+  onLookApplied,
 }: ThemeImportCallbacks & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -223,6 +234,7 @@ export function ThemeImportDialog({
           onClose={close}
           onImported={onImported}
           onImportedMany={onImportedMany}
+          onLookApplied={onLookApplied}
         />
       </DialogPopup>
     </Dialog>
@@ -234,6 +246,7 @@ function ThemeImportBody({
   onClose,
   onImported,
   onImportedMany,
+  onLookApplied,
 }: ThemeImportCallbacks & {
   session: AbortController;
   onClose: () => void;
@@ -249,6 +262,14 @@ function ThemeImportBody({
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [conflicts, setConflicts] = useState<ReadonlyArray<ThemeDefinition> | null>(null);
   const [conflictFileName, setConflictFileName] = useState<string | null>(null);
+  const [installedLook, setInstalledLook] = useState<TerminalLook | null>(null);
+  const [pickedLook, setPickedLook] = useState<TerminalLook | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the desktop app once per opening whether this computer has a Ghostty config
+  useEffect(() => {
+    void settlePromise(findTerminalLook).then((result) => {
+      if (!signal.aborted && result._tag === "Success") setInstalledLook(result.value);
+    });
+  }, [signal]);
   // A new file selection supersedes a pending import even if the selection is rejected.
   const importRequestRef = useRef(0);
   const isCurrentRequest = (requestId: number) =>
@@ -266,9 +287,25 @@ function ThemeImportBody({
     setIsReading(true);
     const fileText = await settlePromise(() => file.text());
     if (!isCurrentRequest(requestId)) return;
-    setIsReading(false);
     if (fileText._tag === "Failure") {
+      setIsReading(false);
       setError(gt`Could not read that file. Paste the JSON below instead.`);
+      return;
+    }
+    const look = await settlePromise(() =>
+      terminalLookOfFile({ name: file.name, text: fileText.value, look: file.look }, m),
+    );
+    if (!isCurrentRequest(requestId)) return;
+    setIsReading(false);
+    if (look._tag === "Failure") {
+      setError(
+        thrownErrorMessage(squashAtomCommandFailure(look), m) ?? gt`That theme file is invalid.`,
+      );
+      return;
+    }
+    setPickedLook(look.value);
+    if (look.value) {
+      setError(null);
       return;
     }
     setJson(fileText.value);
@@ -297,9 +334,11 @@ function ThemeImportBody({
         continue;
       }
       try {
+        const text = await file.text();
+        const look = await terminalLookOfFile({ name: file.name, text, look: file.look }, m);
         parsed.push({
           sourceName: file.name,
-          theme: parseThemeImport(await file.text(), m),
+          theme: look ? terminalLookTheme(look, m) : parseThemeImport(text, m),
         });
       } catch (cause) {
         failures.push(
@@ -351,6 +390,7 @@ function ThemeImportBody({
             name: file.name,
             size: file.size,
             text: () => Promise.resolve(file.text),
+            look: file.look,
           })),
         );
       });
@@ -428,6 +468,19 @@ function ThemeImportBody({
     else if (!error) onClose();
   };
 
+  const applyLook = async (look: TerminalLook) => {
+    const applied = await settlePromise(() => applyTerminalLook(look, m));
+    if (signal.aborted) return;
+    if (applied._tag === "Failure") {
+      setError(
+        thrownErrorMessage(squashAtomCommandFailure(applied), m) ?? gt`Could not use that look.`,
+      );
+      return;
+    }
+    onLookApplied(applied.value);
+    onClose();
+  };
+
   const handleJsonChange = (nextJson: string) => {
     setJson(nextJson);
     setError(null);
@@ -467,6 +520,19 @@ function ThemeImportBody({
 
   return (
     <DialogPanel>
+      {pickedLook ? (
+        <TerminalLookCard
+          look={pickedLook}
+          actionLabel={gt`Use this look`}
+          onUse={() => void applyLook(pickedLook)}
+        />
+      ) : installedLook ? (
+        <TerminalLookCard
+          look={installedLook}
+          actionLabel={gt`Use my Ghostty look`}
+          onUse={() => void applyLook(installedLook)}
+        />
+      ) : null}
       <ThemeSearchSection
         onInstalled={(themes, context) => {
           onImportedMany(themes, context);
@@ -502,7 +568,6 @@ function ThemeImportBody({
         const fileInput = (
           <input
             ref={fileInputRef}
-            accept=".json,application/json"
             className="sr-only"
             onChange={handleFileChange}
             multiple
@@ -568,7 +633,7 @@ function ThemeImportBody({
                   <T>Theme file</T>
                 </p>
                 <p dir="ltr" className="truncate text-xs text-muted-foreground">
-                  {fileName ?? gt`Drop T3 Code or VS Code .json files`}
+                  {fileName ?? gt`Drop a T3 Code, VS Code, Ghostty or iTerm2 file`}
                 </p>
               </div>
               {chooseButton()}

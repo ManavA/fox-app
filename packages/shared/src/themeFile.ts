@@ -35,6 +35,7 @@ export type ThemeFile = Readonly<{
   managed?: boolean;
   css?: string;
   syntax?: ThemeDefinition["syntax"];
+  terminalPalette?: ThemeDefinition["terminalPalette"];
 }>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -88,6 +89,20 @@ export function parseThemeSyntax(value: unknown): ThemeDefinition["syntax"] {
     if (Object.keys(parsed).length > 0) syntax[appearance] = parsed;
   }
   return Object.keys(syntax).length > 0 ? syntax : undefined;
+}
+
+export function parseThemeTerminalPalette(value: unknown): ThemeDefinition["terminalPalette"] {
+  if (!isRecord(value)) return undefined;
+  const palettes = Object.fromEntries(
+    Object.entries(value).filter(
+      ([appearance, colors]) =>
+        isThemeAppearance(appearance) &&
+        Array.isArray(colors) &&
+        colors.length === 16 &&
+        colors.every((color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)),
+    ),
+  );
+  return Object.keys(palettes).length > 0 ? palettes : undefined;
 }
 
 export function isReservedThemeId(themeId: string): boolean {
@@ -259,6 +274,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
     }
   }
   const syntax = parseThemeSyntax(value.syntax);
+  const terminalPalette = parseThemeTerminalPalette(value.terminalPalette);
 
   return {
     id,
@@ -267,6 +283,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
     colors: { ...fallback, ...overrides },
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(terminalPalette ? { terminalPalette } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(value.css ? { css: value.css } : {}),
@@ -289,6 +306,7 @@ export function renameTheme(
       ...(theme.managed ? { managed: true } : {}),
       ...(theme.css ? { css: theme.css } : {}),
       ...(theme.syntax ? { syntax: theme.syntax } : {}),
+      ...(theme.terminalPalette ? { terminalPalette: theme.terminalPalette } : {}),
     },
     resolve,
   );

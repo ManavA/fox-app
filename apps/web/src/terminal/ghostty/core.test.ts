@@ -25,6 +25,9 @@ vi.mock("@t3tools/terminal-ghostty/vendor/ghostty-write-pty.wasm?url&no-inline",
   default: (await import("@t3tools/terminal-ghostty/vendor/ghostty-write-pty.wasm?inline")).default,
 }));
 
+const CURSOR_BAR = 0;
+const CURSOR_UNDERLINE = 2;
+
 describe("GhosttyTerminalCore snapshots", () => {
   const cores = new Set<GhosttyTerminalCore>();
 
@@ -213,6 +216,23 @@ describe("GhosttyTerminalCore snapshots", () => {
 
     expect(core.encodeKey(option)).toBe("@");
     expect(core.encodeKey({ ...option, code: "KeyA", key: "Å", shiftKey: true })).toBe("Å");
+  });
+
+  it("draws the chosen cursor until a program picks one, and again after a reset", async () => {
+    const core = await createCore();
+    const drawn = () => {
+      const { cursorStyle, cursorBlinking } = core.snapshot();
+      return { cursorStyle, cursorBlinking };
+    };
+    const chosen = { cursorStyle: CURSOR_BAR, cursorBlinking: false };
+    core.setCursor({ style: "bar", blink: false });
+    expect(drawn()).toEqual(chosen);
+    core.write("\x1b[3 q");
+    expect(drawn()).toEqual({ cursorStyle: CURSOR_UNDERLINE, cursorBlinking: true });
+    core.write("\x1b[0 q");
+    expect(drawn()).toEqual(chosen);
+    core.resetAndWrite("replayed");
+    expect(drawn()).toEqual(chosen);
   });
 
   it("formats wrapped Unicode selections without a sizing pass", async () => {

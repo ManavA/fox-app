@@ -44,6 +44,7 @@ import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopTray from "../window/DesktopTray.ts";
+import * as QuickTerminal from "../window/QuickTerminal.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
@@ -337,6 +338,9 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
   );
   yield* Effect.forkScoped(tray.initialize, {
+    startImmediately: true,
+  });
+  yield* Effect.forkScoped((yield* QuickTerminal.QuickTerminal).initialize, {
     startImmediately: true,
   });
   // Only the user's own login shell PATH shows every t3 a new terminal runs; a fresh install has

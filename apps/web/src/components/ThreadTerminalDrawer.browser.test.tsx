@@ -19,6 +19,7 @@ import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
+import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
 const fixture = vi.hoisted(() => ({
@@ -69,6 +70,10 @@ const fixture = vi.hoisted(() => ({
   surfaceMounts: [] as HTMLElement[],
   reportedSize: null as { cols: number; rows: number } | null,
   resizeCommand: {},
+  localApi: null as {
+    contextMenu: { show: (items: readonly { id: string }[]) => Promise<string | null> };
+  } | null,
+  jumps: [] as string[],
   runWrite: (_input?: {
     threadId: string;
     data: string;
@@ -95,6 +100,8 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       },
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
+      commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
+      jumpToCommand: (direction: string) => fixture.jumps.push(direction),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
         fixture.sharedGrids.push(grid),
       // The real surface re-reports its measured grid.
@@ -326,7 +333,7 @@ vi.mock("../state/projects", async () => {
 });
 vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => () => {} }));
 vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
-vi.mock("~/localApi", () => ({ readLocalApi: () => null }));
+vi.mock("~/localApi", () => ({ readLocalApi: () => fixture.localApi }));
 vi.mock("../hooks/useSettings", async () => {
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
@@ -346,6 +353,7 @@ function Drawer(props: {
   terminalIds?: string[];
   activeTerminalId?: string;
   onActiveTerminalChange?: (terminalId: string) => void;
+  onAddTerminalContext?: (selection: TerminalContextSelection) => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
   const activeTerminalId = props.activeTerminalId ?? "term-1";
@@ -365,7 +373,7 @@ function Drawer(props: {
       onActiveTerminalChange={props.onActiveTerminalChange ?? (() => {})}
       onCloseTerminal={props.onCloseTerminal}
       onHeightChange={() => {}}
-      onAddTerminalContext={() => {}}
+      onAddTerminalContext={props.onAddTerminalContext ?? (() => {})}
       keybindings={props.keybindings ?? []}
       {...(props.visible === undefined ? {} : { visible: props.visible })}
     />
@@ -474,6 +482,60 @@ it("hands thread navigation shortcuts from a focused terminal back to the app", 
     true,
     true,
   ]);
+});
+
+it("sends the command under the pointer to the chat with its line numbers", async () => {
+  const { other: threadRef } = setup("running");
+  const onAddTerminalContext = vi.fn();
+  const show = vi.fn(async (_items: readonly { id: string }[]) => "send-command-to-chat");
+  fixture.localApi = { contextMenu: { show } };
+  await using _screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      onAddTerminalContext={onAddTerminalContext}
+    />,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  fixture.surfaceOptions.at(-1)!.onContextMenu?.(new MouseEvent("contextmenu"));
+  await vi.waitFor(() =>
+    expect(onAddTerminalContext.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          terminalId: "term-1",
+          lineStart: 5,
+          lineEnd: 7,
+          text: "$ ls\none\ntwo",
+        }),
+      ],
+    ]),
+  );
+  expect(show.mock.calls[0]![0].map((item) => item.id)).toContain("copy-command-output");
+  fixture.localApi = null;
+});
+
+it("jumps between commands with the default shortcuts", async () => {
+  const { other: threadRef } = setup("running");
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  fixture.jumps = [];
+  await using _screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      keybindings={compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS)}
+    />,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const press = (key: string) =>
+    fixture.surfaceOptions
+      .at(-1)!
+      .beforeKey(new KeyboardEvent("keydown", { key, code: key, ctrlKey: true, shiftKey: true }));
+  expect([press("ArrowUp"), press("ArrowDown")]).toEqual([false, false]);
+  expect(fixture.jumps).toEqual(["previous", "next"]);
 });
 
 it("refocuses and selects the find query when the find shortcut is pressed inside the find bar", async () => {

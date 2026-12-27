@@ -60,6 +60,7 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as QuickTerminal from "../window/QuickTerminal.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
@@ -192,6 +193,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           initialize: stub.record("tray"),
           configure: () => Effect.void,
         }),
+        Effect.provideService(QuickTerminal.QuickTerminal, {
+          initialize: Effect.void,
+        } as QuickTerminal.QuickTerminal["Service"]),
         Effect.provideService(DesktopState.DesktopState, {
           quitting,
         } as DesktopState.DesktopState["Service"]),

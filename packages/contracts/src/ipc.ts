@@ -13,9 +13,15 @@ import type {
 import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import {
+  type ClientSettings,
+  type QuitConfirmationMode,
+  type SnapShotKeyChord,
+  SnapShotShortcut,
+} from "./settings.ts";
 import type { DesktopComputerSetup, DesktopComputerSetupAction } from "./computerControl.ts";
 import type { EditorId } from "./editor.ts";
+import { TerminalLook } from "./terminalLook.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
 import type {
@@ -122,6 +128,20 @@ export const DesktopAppBrandingSchema = Schema.Struct({
   stageLabel: DesktopAppStageLabelSchema,
   displayName: Schema.String,
 });
+
+/** The desktop app opens a window with this name over other apps. It is admitted like a thread pop-out. */
+export const QUICK_TERMINAL_WINDOW_NAME = "t3-quick-terminal";
+/** The menu action that shows the quick terminal, or hides it when it has the keyboard. */
+export const QUICK_TERMINAL_MENU_ACTION = "quick-terminal.toggle";
+
+export const DesktopQuickTerminalState = Schema.Struct({
+  /** False where an app cannot place its own windows, as on Wayland. */
+  supported: Schema.Boolean,
+  registered: Schema.Boolean,
+  /** Why the last shortcut could not be used. */
+  message: Schema.NullOr(Schema.String),
+});
+export type DesktopQuickTerminalState = typeof DesktopQuickTerminalState.Type;
 
 export const DesktopSnapShotMode = Schema.Literals(["direct", "portal", "unavailable"]);
 export type DesktopSnapShotMode = typeof DesktopSnapShotMode.Type;
@@ -558,12 +578,15 @@ export interface PickedThemeFile {
   name: string;
   size: number;
   text: string;
+  /** Set for a Ghostty config, read together with the files and themes it names. */
+  look?: TerminalLook;
 }
 
 export const PickedThemeFileSchema = Schema.Struct({
   name: Schema.String,
   size: Schema.Number,
   text: Schema.String,
+  look: Schema.optionalKey(TerminalLook),
 });
 
 export interface DesktopWslDistro {
@@ -1184,6 +1207,13 @@ export interface DesktopBridge {
    */
   allowThreadPopout: (name: string) => Promise<void>;
   revealThreadPopout: (name: string) => Promise<void>;
+  getQuickTerminalState: () => Promise<DesktopQuickTerminalState>;
+  /** Takes the shortcut, or keeps the one in use and says why. Null releases it. */
+  setQuickTerminalShortcut: (
+    shortcut: SnapShotKeyChord | null,
+  ) => Promise<DesktopQuickTerminalState>;
+  /** Drops the quick terminal's window from the top of the screen in use, or hides it. */
+  showQuickTerminal: (shown: boolean) => Promise<void>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
@@ -1258,6 +1288,8 @@ export interface DesktopBridge {
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
+  /** The look of the Ghostty on this computer, or null when it has no config file. */
+  readGhosttyLook?: () => Promise<TerminalLook | null>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
   showContextMenu: <T extends string>(
     items: readonly ContextMenuItem<T>[],

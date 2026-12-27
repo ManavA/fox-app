@@ -256,6 +256,7 @@ interface CreateManagerOptions {
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
   browserCommand?: string;
+  commandMarks?: boolean;
 }
 
 interface ManagerFixture {
@@ -317,6 +318,14 @@ const createManager = (
               managedBinaryToolsDir: options.managedBinaryToolsDir,
             }),
         ...(options.browserCommand === undefined ? {} : { browserCommand: options.browserCommand }),
+        ...(options.commandMarks === undefined
+          ? {}
+          : {
+              shellIntegration: {
+                directory: join(baseDir, "shell-integration"),
+                enabled: Effect.succeed(options.commandMarks),
+              },
+            }),
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
       const eventsRef = yield* Ref.make<ReadonlyArray<TerminalEvent>>([]);
       const unsubscribe = yield* manager.subscribe((event) =>
@@ -1433,6 +1442,31 @@ it.layer(
   const nativeWindowsHost =
     HostProcess.Platform.defaultValue() === "win32" &&
     ["x64", "arm64"].includes(HostProcess.Architecture.defaultValue());
+
+  it.effect.each([{ commandMarks: true }, { commandMarks: false }])(
+    "reports a long command and starts the shell with marks only while they are on ($commandMarks)",
+    ({ commandMarks }) =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          shellResolver: () => "/bin/bash",
+          commandMarks,
+        });
+        yield* manager.open(openInput());
+        expect(ptyAdapter.spawnInputs[0]!.args?.includes("--rcfile") ?? false).toBe(commandMarks);
+        const process = ptyAdapter.processes[0]!;
+        process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+        process.emitData("\u001b]133;C;cmdline_url=npm%20test\u0007");
+        yield* TestClock.adjust("20 seconds");
+        process.emitData("\u001b]133;D;1\u0007");
+        yield* Effect.yieldNow;
+        const [terminal] = yield* manager.listMetadata;
+        expect(terminal?.finishedCommand).toEqual(
+          commandMarks
+            ? expect.objectContaining({ text: "npm test", exitCode: 1, durationMs: 20_000 })
+            : undefined,
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), layerWithHostPlatform("linux")))),
+  );
 
   it.effect.skipIf(!nativeWindowsHost)(
     "reads the Windows process table via FFI without spawning PowerShell",

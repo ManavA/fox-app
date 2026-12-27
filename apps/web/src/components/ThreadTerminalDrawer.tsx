@@ -73,6 +73,7 @@ import {
   isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalCycleShortcut,
+  terminalCommandJump,
   isTerminalSplitShortcut,
   isTerminalSplitVerticalShortcut,
   isTerminalToggleShortcut,
@@ -112,6 +113,7 @@ import {
   focusTerminalViewport,
   registerTerminalFocusTarget,
 } from "../lib/terminalFocus";
+import { TERMINAL_PALETTE_VARIABLE } from "../themePalette";
 import {
   resolveTerminalFontPreference,
   resolveTerminalFontSizePreference,
@@ -397,6 +399,10 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
     "--terminal-selection-background",
     isDark ? "rgba(180, 203, 255, 0.25)" : "rgba(37, 63, 99, 0.2)",
   );
+  const themePalette = rootThemeStyles
+    .getPropertyValue(TERMINAL_PALETTE_VARIABLE)
+    .trim()
+    .split(/\s+/);
   return {
     background: parseTerminalColor(
       terminalBackground,
@@ -410,7 +416,10 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette:
+      themePalette.length === 16
+        ? themePalette.map(hexToGhosttyColor)
+        : TERMINAL_PALETTES[isDark ? "dark" : "light"],
     selectionBackground: terminalSelection,
   };
 }
@@ -435,6 +444,8 @@ export function terminalSelectionLineRange(
 export type TerminalContextMenuAction =
   | "add-to-chat"
   | "copy"
+  | "copy-command-output"
+  | "send-command-to-chat"
   | "paste"
   | "select-all"
   | "scroll-to-bottom";
@@ -461,6 +472,8 @@ function terminalContextMenuItems(
     hasSelection: boolean;
     canAddToChat?: boolean;
     readOnly?: boolean;
+    /** The command under the pointer, if the shell reports its commands. */
+    command?: { readonly hasOutput: boolean } | null;
   },
 ): ContextMenuItem<TerminalContextMenuAction>[] {
   const { hasSelection, canAddToChat = true } = options;
@@ -469,7 +482,27 @@ function terminalContextMenuItems(
       ...item,
       disabled: !hasSelection,
     })),
-    { id: "paste", label: m(msg("Paste")), ...(options.readOnly ? { disabled: true } : {}) },
+    ...(options.command
+      ? ([
+          {
+            id: "copy-command-output",
+            label: m(msg("Copy command output")),
+            separatorBefore: true,
+            disabled: !options.command.hasOutput,
+          },
+          ...(canAddToChat
+            ? ([
+                { id: "send-command-to-chat", label: m(msg("Send command to chat")) },
+              ] satisfies ContextMenuItem<TerminalContextMenuAction>[])
+            : []),
+        ] satisfies ContextMenuItem<TerminalContextMenuAction>[])
+      : []),
+    {
+      id: "paste",
+      label: m(msg("Paste")),
+      ...(options.readOnly ? { disabled: true } : {}),
+      ...(options.command ? { separatorBefore: true } : {}),
+    },
     { id: "select-all", label: m(msg({ context: "select all terminal text" })`Select all`) },
     { id: "scroll-to-bottom", label: m(msg("Jump to latest")) },
   ];
@@ -682,6 +715,14 @@ function TerminalSessionViewport({
       terminal: settings.fontSizeTerminal,
     }),
   );
+  const cursorStyle = useClientSettings((settings) => settings.terminalCursorStyle);
+  const cursorBlink = useClientSettings((settings) => settings.terminalCursorBlink);
+  const readCursor = useEffectEvent(() => ({ style: cursorStyle, blink: cursorBlink }));
+  const showsCommandMarks = useAtomValue(
+    configAtom,
+    (config) => config?.settings.terminalCommandMarks ?? true,
+  );
+  const readShowsCommandMarks = useEffectEvent(() => showsCommandMarks);
   const terminalFontRef = useRef({ family: terminalFontFamily, size: terminalFontSize });
   // Keyed by the launch (see TerminalViewport), so the atom is fixed for this surface.
   const terminalSessionAtom = attachedTerminalSessionAtom(environmentId, {
@@ -784,6 +825,16 @@ function TerminalSessionViewport({
     void terminalRef.current?.setFont(terminalFontOptions(terminalFontFamily, terminalFontSize));
   }, [terminalFontFamily, terminalFontSize]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies cursor setting changes to the live Ghostty terminal surface
+  useEffect(() => {
+    terminalRef.current?.setCursor({ style: cursorStyle, blink: cursorBlink });
+  }, [cursorStyle, cursorBlink]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redraws the live Ghostty terminal surface when command marks are turned on or off
+  useEffect(() => {
+    terminalRef.current?.setCommandMarks(showsCommandMarks);
+  }, [showsCommandMarks]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates the Ghostty terminal in the mount node and subscribes it to the terminal session
   useEffect(() => {
     const mount = containerRef.current;
@@ -827,6 +878,8 @@ function TerminalSessionViewport({
       terminal.setVisible(visibleRef.current);
       // Re-read theme changes during WASM loading, before the observer was installed.
       terminal.setTheme(terminalThemeFromApp(mount));
+      terminal.setCursor(readCursor());
+      terminal.setCommandMarks(readShowsCommandMarks());
       setupTerminal = terminal;
       terminalRef.current = terminal;
       terminal.input.setAttribute("data-workspace-focus-default", "");
@@ -991,6 +1044,10 @@ function TerminalSessionViewport({
         event.preventDefault();
         clearSelectionAction();
         const selectionAction = readSelectionAction();
+        // Output keeps coming while the menu is open, so take the text now.
+        const command = readShowsCommandMarks() ? terminalRef.current.commandAt(event) : null;
+        const commandOutput = command?.output?.() ?? "";
+        const commandText = command?.text() ?? null;
         const requestId = selectionActionRequestIdRef.current;
         let clicked: TerminalContextMenuAction | null;
         try {
@@ -999,6 +1056,7 @@ function TerminalSessionViewport({
               hasSelection: selectionAction !== null,
               canAddToChat: canAddSelectionToChat(),
               readOnly: !hasTerminalWriteAccess(),
+              command: command && { hasOutput: commandOutput.length > 0 },
             }),
             { x: event.clientX, y: event.clientY },
             contextMenuSourceOf(event),
@@ -1023,6 +1081,20 @@ function TerminalSessionViewport({
             return;
           case "copy":
             if (selectionAction) await copySelection(selectionAction.clipboardText, requestId);
+            return;
+          case "copy-command-output":
+            await copySelection(commandOutput, requestId);
+            return;
+          case "send-command-to-chat":
+            if (commandText !== null && command) {
+              handleAddTerminalContext({
+                terminalId,
+                terminalLabel: readTerminalLabel(),
+                lineStart: command.row + 1,
+                lineEnd: command.row + commandText.split("\n").length,
+                text: commandText,
+              });
+            }
             return;
           case "paste":
             await pasteFromClipboard(requestId);
@@ -1192,6 +1264,13 @@ function TerminalSessionViewport({
           event.preventDefault();
           event.stopPropagation();
           openFind();
+          return false;
+        }
+        const jump = terminalCommandJump(event, currentKeybindings, options);
+        if (jump && readShowsCommandMarks() && !terminalRef.current?.isAlternateScreen()) {
+          event.preventDefault();
+          event.stopPropagation();
+          terminalRef.current?.jumpToCommand(jump);
           return false;
         }
         if (
@@ -1392,6 +1471,7 @@ function TerminalSessionViewport({
       threadRef,
       terminalId,
       element: mount,
+      isVisible: () => visibleRef.current,
       focus,
     });
     return () => {

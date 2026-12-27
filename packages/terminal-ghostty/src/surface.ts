@@ -15,6 +15,7 @@ import {
   GhosttyTerminalCore,
   ghosttyColorsEqual,
   type GhosttyCell,
+  type GhosttyCursor,
   type GhosttyScrollbar,
   type GhosttySnapshot,
   type GhosttyTheme,
@@ -42,6 +43,8 @@ const TERMINAL_GLYPH_FALLBACKS =
 const DEFAULT_TERMINAL_FONT_FAMILY =
   '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", ' + TERMINAL_GLYPH_FALLBACKS;
 const CONTENT_PADDING = 4;
+// Wide enough for the command marks to stand clear of the text.
+const SIDE_PADDING = 10;
 const MIN_SCROLLBAR_THUMB_HEIGHT = 18;
 const CURSOR_BLINK_INTERVAL_MS = 500;
 const TERMINAL_LINK_HOVER_DELAY_MS = 250;
@@ -696,6 +699,8 @@ export class GhosttyTerminalSurface {
   private compositionSuppressionTimer: number | null = null;
   private cursorOn = true;
   private renderedCursorY: number | null = null;
+  private renderedCommandsVersion = 0;
+  private showsCommandMarks = false;
   private forceFullRender = true;
   private scrollbarDirty = true;
   private scrollbarState: GhosttyScrollbar | null = null;
@@ -917,6 +922,7 @@ export class GhosttyTerminalSurface {
         mount.clientWidth,
         mount.clientHeight,
         metrics,
+        SIDE_PADDING,
         CONTENT_PADDING,
       );
       const core = await GhosttyTerminalCore.create(
@@ -1005,6 +1011,13 @@ export class GhosttyTerminalSurface {
     this.theme = theme;
     this.core.setTheme(theme);
     this.forceFullRender = true;
+    this.requestRender();
+  }
+
+  setCursor(cursor: GhosttyCursor): void {
+    if (this.disposed) return;
+    this.core.setCursor(cursor);
+    this.cursorOn = true;
     this.requestRender();
   }
 
@@ -1116,7 +1129,7 @@ export class GhosttyTerminalSurface {
       // A resize can return to the painted size before its queued frame runs.
       this.pendingCanvasConfiguration = null;
     }
-    const grid = terminalGridSize(width, height, this.metrics, CONTENT_PADDING);
+    const grid = terminalGridSize(width, height, this.metrics, SIDE_PADDING, CONTENT_PADDING);
     this.mountHeight = height;
     // onResize is the only PTY resize channel, so the first successful fit must
     // notify even when the measured grid equals the 1x1 construction sentinel.
@@ -1343,6 +1356,45 @@ export class GhosttyTerminalSurface {
     this.options.onSelectionChange();
     this.forceFullRender = true;
     this.requestRender();
+  }
+
+  /** Whether to draw how each command the shell reported ended. Off until set. */
+  setCommandMarks(shown: boolean): void {
+    if (this.disposed || this.showsCommandMarks === shown) return;
+    this.showsCommandMarks = shown;
+    this.forceFullRender = true;
+    this.requestRender();
+  }
+
+  /** Scrolls the prompt before or after the top row to the top. False when there is none. */
+  jumpToCommand(direction: "previous" | "next"): boolean {
+    const state = this.readScrollbarState();
+    if (state === null || this.core.isAlternateScreen()) return false;
+    const row = this.core.commands.adjacentRow(state.offset, direction);
+    if (row === null) return false;
+    this.scrollViewport(row - state.offset);
+    return true;
+  }
+
+  /** The command under the pointer, as text. Null outside a command the shell reported. */
+  commandAt(event: { readonly clientX: number; readonly clientY: number }): {
+    /** The first row of the prompt, counted from the oldest kept row. */
+    readonly row: number;
+    /** The prompt, the typed line and the output. */
+    readonly text: () => string;
+    /** Null when the command printed nothing. */
+    readonly output: (() => string) | null;
+  } | null {
+    const state = this.readScrollbarState();
+    if (state === null || this.core.isAlternateScreen()) return null;
+    const command = this.core.commands.at(
+      state.offset + this.cellAt(event.clientX, event.clientY).y,
+    );
+    if (!command) return null;
+    const { start, outputStart, end } = command;
+    const text = (from: typeof start) => () =>
+      this.core.textBetween(from, end, this.cols).trimEnd();
+    return { row: start.y, text: text(start), output: outputStart && text(outputStart) };
   }
 
   scrollToBottom(): void {
@@ -2585,15 +2637,25 @@ export class GhosttyTerminalSurface {
       this.originY = nextOriginY;
       this.forceFullRender = true;
     }
+    const { commands } = this.core;
+    if (commands.version !== this.renderedCommandsVersion) {
+      this.renderedCommandsVersion = commands.version;
+      this.forceFullRender = true;
+    }
     this.updateLinkRowStability(geometryChanged);
     this.refreshHoveredLink();
     renderGhosttySnapshot({
+      commandMarks:
+        this.showsCommandMarks && scrollState !== null && !this.core.isAlternateScreen()
+          ? commands.marks(scrollState.offset, this.rows)
+          : [],
+      palette: this.theme.palette,
       context: this.context,
       snapshot: this.snapshot,
       metrics: this.metrics,
       fontSize: this.fontSize,
       fontFamily: this.fontFamily,
-      padding: CONTENT_PADDING,
+      padding: SIDE_PADDING,
       originY: this.originY,
       forceFull: this.forceFullRender,
       cursorOn: this.cursorOn,
@@ -2649,7 +2711,7 @@ export class GhosttyTerminalSurface {
       if (this.composing) this.input.style.opacity = "0";
       return;
     }
-    const left = CONTENT_PADDING + snapshot.cursorX * this.metrics.width;
+    const left = SIDE_PADDING + snapshot.cursorX * this.metrics.width;
     const top = this.originY + snapshot.cursorY * this.metrics.height;
     if (this.composing) {
       const style = this.input.style;
@@ -2677,7 +2739,7 @@ export class GhosttyTerminalSurface {
         0,
         Math.min(
           this.cols - 1,
-          Math.floor((clientX - bounds.left - CONTENT_PADDING) / this.metrics.width),
+          Math.floor((clientX - bounds.left - SIDE_PADDING) / this.metrics.width),
         ),
       ),
       y: Math.max(
@@ -2768,7 +2830,7 @@ export class GhosttyTerminalSurface {
       cols: this.cols,
       rows: this.rows,
       metrics: this.metrics,
-      padding: CONTENT_PADDING,
+      padding: SIDE_PADDING,
       originY: this.originY,
     });
     if (!cell) return null;
@@ -2845,10 +2907,10 @@ export class GhosttyTerminalSurface {
       screenHeight: bounds.height,
       cellWidth: this.metrics.width,
       cellHeight: this.metrics.height,
-      paddingLeft: CONTENT_PADDING,
+      paddingLeft: SIDE_PADDING,
       cols: this.cols,
       rows: this.rows,
-      paddingRight: CONTENT_PADDING,
+      paddingRight: SIDE_PADDING,
       paddingTop: this.originY,
       paddingBottom: Math.max(0, bounds.height - this.originY - this.rows * this.metrics.height),
       anyButtonPressed: event.buttons !== 0,

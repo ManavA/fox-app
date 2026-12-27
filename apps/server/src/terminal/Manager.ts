@@ -41,6 +41,7 @@ import {
   type TerminalResizeInput,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
+  type TerminalFinishedCommand,
   type TerminalSummary,
   type TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
@@ -80,6 +81,8 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
+import { makeCommandTimer, timeCommands, type CommandTimer } from "./CommandTimer.ts";
+import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -347,6 +350,7 @@ const resizePtyProcess = (
 export interface ShellCandidate {
   shell: string;
   args?: string[];
+  env?: Record<string, string>;
 }
 
 interface TerminalStartInput {
@@ -404,6 +408,9 @@ interface TerminalSessionState {
   stopOnSettle: boolean;
   startupError: string | null;
   command: TerminalCommand | null;
+  /** Null while the shell is not asked to report its commands. */
+  commandTimer: CommandTimer | null;
+  finishedCommand: TerminalFinishedCommand | null;
 }
 
 interface TerminalGrid {
@@ -628,6 +635,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     hasRunningSubprocess: hasForegroundWork(session),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
+    ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
   };
 }
 
@@ -2174,6 +2182,8 @@ interface TerminalManagerOptions {
   env?: NodeJS.ProcessEnv;
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
+  /** Loads the startup files that mark each command, while `enabled`. */
+  shellIntegration?: { readonly directory: string; readonly enabled: Effect.Effect<boolean> };
   /** What integrated terminals get as BROWSER unless they already have one. */
   browserCommand?: string;
   subprocessInspector?: TerminalSubprocessInspector;
@@ -2343,6 +2353,13 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     managedBinaryCacheDir: providerStatusCacheDir,
     managedBinaryToolsDir: path.join(baseDir, "tools"),
     ...(browserCommand === undefined ? {} : { browserCommand }),
+    shellIntegration: {
+      directory: path.join(config.stateDir, "shell-integration"),
+      enabled: serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.terminalCommandMarks),
+        Effect.orElseSucceed(() => false),
+      ),
+    },
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
@@ -3403,6 +3420,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         if (nextEvent.type === "output") {
+          if (session.commandTimer !== null) {
+            const now = clock.currentTimeMillisUnsafe();
+            const finished = timeCommands(session.commandTimer, nextEvent.data, now);
+            if (finished !== null) {
+              session.finishedCommand = {
+                ...finished,
+                text: finished.text ?? session.childCommandLabel,
+                finishedAt: now,
+              };
+              const { threadId, terminalId } = session;
+              enqueueMetadataChange({ type: "changed", threadId, terminalId });
+            }
+          }
           const omitted: string[] = [];
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
@@ -3603,12 +3633,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       );
     }
 
+    const env = candidate.env ? { ...spawnEnv, ...candidate.env } : spawnEnv;
     const launch = yield* agentScope
       .wrap({
         command: lookup.success,
         args: candidate.args ?? [],
         name: "terminal",
-        env: spawnEnv,
+        env,
         survivesRestart: true,
       })
       .pipe(withShellPreparationTimeout);
@@ -3620,7 +3651,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cwd: session.cwd,
         cols: session.cols,
         rows: session.rows,
-        env: spawnEnv,
+        env,
       }),
     );
 
@@ -3643,6 +3674,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session,
       index + 1,
       Cause.isTimeoutError(lastError) ? lastError : spawnError,
+    );
+  });
+
+  // The folder with our shell startup files, or null when terminals start without them.
+  const prepareShellIntegration = Effect.gen(function* () {
+    const integration = options.shellIntegration;
+    if (integration === undefined || platform === "win32") return null;
+    if (!(yield* integration.enabled)) return null;
+    return yield* writeShellIntegration(integration.directory).pipe(
+      Effect.as(integration.directory),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      withShellPreparationTimeout,
+      Effect.catch((cause) =>
+        Effect.logWarning("terminals start without command marks", { cause }).pipe(Effect.as(null)),
+      ),
     );
   });
 
@@ -3742,7 +3789,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 }
               }
             }
-            const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
+            const integrated = command === null && (yield* prepareShellIntegration);
+            session.commandTimer = integrated ? makeCommandTimer() : null;
+            session.finishedCommand = null;
+            const spawnResult = yield* trySpawn(
+              integrated
+                ? shellCandidates.map((candidate) =>
+                    withShellIntegration(candidate, integrated, terminalEnv),
+                  )
+                : shellCandidates,
+              terminalEnv,
+              session,
+            );
             ptyProcess = spawnResult.process;
             // Separate from the session's own listener, which a stop removes before the exit.
             if (command !== null) spawnResult.process.onExit(command.onExit);
@@ -4189,6 +4247,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
         command,
+        commandTimer: null,
+        finishedCommand: null,
       };
 
       const createdSession = session;

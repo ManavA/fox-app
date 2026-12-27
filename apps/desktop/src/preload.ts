@@ -154,6 +154,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   flushLocalStorage: () => ipcRenderer.invoke(IpcChannels.FLUSH_LOCAL_STORAGE_CHANNEL),
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
   allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
+  getQuickTerminalState: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_TERMINAL_STATE_CHANNEL),
+  setQuickTerminalShortcut: (shortcut) =>
+    ipcRenderer.invoke(IpcChannels.SET_QUICK_TERMINAL_SHORTCUT_CHANNEL, shortcut),
+  showQuickTerminal: (shown) => ipcRenderer.invoke(IpcChannels.SHOW_QUICK_TERMINAL_CHANNEL, shown),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
@@ -275,6 +279,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickProjectFavicon: (initialPath) =>
     ipcRenderer.invoke(IpcChannels.PICK_PROJECT_FAVICON_CHANNEL, initialPath),
   pickThemeFiles: () => ipcRenderer.invoke(IpcChannels.PICK_THEME_FILES_CHANNEL, undefined),
+  readGhosttyLook: () => ipcRenderer.invoke(IpcChannels.READ_GHOSTTY_LOOK_CHANNEL, undefined),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),
   showContextMenu: (items, position, source) =>
     ipcRenderer.invoke(IpcChannels.CONTEXT_MENU_CHANNEL, {

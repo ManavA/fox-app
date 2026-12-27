@@ -27,6 +27,7 @@ import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPro
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startPhoneAlerts } from "./phoneAlertsClient";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
+import { startTerminalNotifications } from "./components/terminal/terminalNotifications";
 import { startWorkflowNotifications } from "./components/workflows/workflowNotifications";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
@@ -320,6 +321,7 @@ export function startAppServices(): AppRouter {
   startThreadNotifications(appAtomRegistry, router);
   startPhoneAlerts(router);
   startWorkflowNotifications(appAtomRegistry, router);
+  startTerminalNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

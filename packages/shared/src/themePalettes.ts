@@ -101,6 +101,8 @@ export type ThemeSyntax = Readonly<
     Readonly<{ color?: string; font_style?: "italic" | "normal"; font_weight?: 400 | 700 }>
   >
 >;
+/** The 16 ANSI colors, black to bright white, as `#rrggbb`. */
+export type ThemeTerminalPalette = ReadonlyArray<string>;
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
@@ -108,6 +110,7 @@ export type ThemeDefinition = Readonly<{
   colors: ThemeColors;
   variants?: ThemeVariants;
   syntax?: Readonly<Partial<Record<ThemeAppearance, ThemeSyntax>>>;
+  terminalPalette?: Readonly<Partial<Record<ThemeAppearance, ThemeTerminalPalette>>>;
   collection?: Readonly<{ id: string; label: string }>;
   sidebarArtwork?: boolean;
   managed?: boolean;

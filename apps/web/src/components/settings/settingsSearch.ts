@@ -501,6 +501,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography family size monospace output")],
   },
   {
+    id: "terminal-cursor",
+    title: msg("Terminal cursor"),
+    to: "/settings/appearance",
+    searchTerms: [msg("caret block bar underline blink")],
+  },
+  {
     id: "separate-fonts",
     title: msg("Separate fonts"),
     to: "/settings/appearance",
@@ -1224,6 +1230,20 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("Text generation"),
       msg("generated thread titles source control content default provider"),
     ],
+  },
+  {
+    id: "terminal-command-marks",
+    title: msg("Command marks"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
+  },
+  {
+    id: "quick-terminal",
+    title: msg("Quick terminal"),
+    to: "/settings/threads",
+    searchTerms: [msg("global shortcut hotkey drop down terminal over any app quake")],
+    desktopOnly: true,
   },
   {
     id: "prompt-suggestions",

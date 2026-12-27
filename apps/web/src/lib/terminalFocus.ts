@@ -34,6 +34,7 @@ interface TerminalFocusTarget {
   readonly threadRef: ScopedThreadRef;
   readonly terminalId: string;
   readonly element?: HTMLElement;
+  readonly isVisible?: () => boolean;
   /** Returns false when the target cannot take focus yet (hidden, or no operate grant). */
   readonly focus: () => boolean;
 }
@@ -281,6 +282,19 @@ export function consumePendingTerminalFocus(threadRef: ScopedThreadRef, terminal
   if (isPending(threadKey, terminalId) && focusMountedTarget(threadKey, terminalId)) {
     pendingFocus = null;
   }
+}
+
+/** Whether a window in front shows this terminal. A hidden drawer is clipped, so its viewport says so itself. */
+export function isTerminalOnScreen(threadRef: ScopedThreadRef, terminalId: string): boolean {
+  const threadKey = scopedThreadKey(threadRef);
+  return [...focusTargets].some(
+    (target) =>
+      target.terminalId === terminalId &&
+      scopedThreadKey(target.threadRef) === threadKey &&
+      target.isVisible?.() === true &&
+      target.element?.checkVisibility() === true &&
+      target.element.ownerDocument.hasFocus(),
+  );
 }
 
 export function registerTerminalFocusTarget(target: TerminalFocusTarget): () => void {

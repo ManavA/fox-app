@@ -35,9 +35,31 @@ Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the s
 | Jump to start / latest     | `Cmd+Shift+Home` / `Cmd+Shift+End` | `Ctrl+Shift+Home` / `Ctrl+Shift+End`         |
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
+| Previous / next command    | `Cmd+Up` / `Cmd+Down`              | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`          |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
+
+## Command marks
+
+On web and desktop, a small bar sits beside each command you ran: short and green when it passed, tall and red when it failed, gray while it runs. Right-click a command or its output to use:
+
+- **Copy command output**: copies only what that command printed.
+- **Send command to chat**: adds the command and its output to the composer.
+
+Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and they come back with the scrollback after a reconnect. `/bin/bash` on macOS is too old for them. T3 Code loads a small script when it starts the shell and never edits your shell files. If your shell already sends its own marks (OSC 133), T3 Code uses those.
+
+When a command that ran for 10 seconds or more ends in a terminal you are not looking at, T3 Code tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
+
+To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
+
+## Quick terminal
+
+The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.
+
+The terminal opens in the project of the thread you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
+
+Works on macOS, Windows and Linux with X11. Wayland does not let an app place its own windows, so the setting is off there. If you closed the main window, the shortcut opens T3 Code first; press it again for the terminal.
 
 ## fish shell
 

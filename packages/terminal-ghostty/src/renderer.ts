@@ -5,6 +5,7 @@ import {
   type GhosttyColor,
   type GhosttySnapshot,
 } from "./core";
+import type { TerminalCommandMark, TerminalCommandStatus } from "./commands";
 
 export interface GhosttyCellMetrics {
   readonly width: number;
@@ -356,12 +357,32 @@ export function terminalGridSize(
   width: number,
   height: number,
   metrics: GhosttyCellMetrics,
-  padding: number,
+  sidePadding: number,
+  verticalPadding: number,
 ): { cols: number; rows: number } {
   return {
-    cols: Math.max(1, Math.floor((width - padding * 2) / metrics.width)),
-    rows: Math.max(1, Math.floor((height - padding * 2) / metrics.height)),
+    cols: Math.max(1, Math.floor((width - sidePadding * 2) / metrics.width)),
+    rows: Math.max(1, Math.floor((height - verticalPadding * 2) / metrics.height)),
   };
+}
+
+const COMMAND_MARK_WIDTH = 3;
+const COMMAND_MARK_LEFT = 3;
+
+/** In the padding left of the row: a full bar for a failure, a short one otherwise. */
+function drawCommandMark(
+  context: CanvasRenderingContext2D,
+  status: TerminalCommandStatus,
+  color: GhosttyColor,
+  top: number,
+  height: number,
+): void {
+  const inset = status === "failed" ? 1 : height * 0.3;
+  context.save();
+  context.globalAlpha = status === "failed" || status === "succeeded" ? 1 : 0.45;
+  context.fillStyle = cssColor(color);
+  context.fillRect(COMMAND_MARK_LEFT, top + inset, COMMAND_MARK_WIDTH, height - inset * 2);
+  context.restore();
 }
 
 export function renderGhosttySnapshot(options: {
@@ -378,6 +399,8 @@ export function renderGhosttySnapshot(options: {
   readonly selectionBackground?: string;
   readonly hoveredLinkRange?: GhosttyCellRange | null;
   readonly originY?: number;
+  readonly commandMarks?: readonly TerminalCommandMark[];
+  readonly palette?: readonly GhosttyColor[] | undefined;
 }): void {
   const {
     context,
@@ -400,6 +423,10 @@ export function renderGhosttySnapshot(options: {
     (row > hoveredLinkRange.start.y || column >= hoveredLinkRange.start.x) &&
     (row < hoveredLinkRange.end.y || column <= hoveredLinkRange.end.x);
   const originY = options.originY ?? padding;
+  const markColor = (status: TerminalCommandStatus) => {
+    const ansi = status === "failed" ? 1 : status === "succeeded" ? 2 : null;
+    return (ansi !== null && options.palette?.[ansi]) || snapshot.foreground;
+  };
   // Rows start on whole device pixels and clear the full canvas width, so repainting
   // a row replaces every pixel the last frame drew in it, including a cursor's edges.
   const transform = context.getTransform();
@@ -438,6 +465,8 @@ export function renderGhosttySnapshot(options: {
 
     context.fillStyle = cssColor(snapshot.background);
     context.fillRect(0, top, rowWidth, height);
+    const mark = options.commandMarks?.find((candidate) => candidate.row === rowIndex);
+    if (mark) drawCommandMark(context, mark.status, markColor(mark.status), top, height);
 
     let backgroundStart = 0;
     while (backgroundStart < row.cells.length) {

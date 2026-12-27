@@ -4709,6 +4709,7 @@
   "adc1435d48c7bf60": "渲染 HTML 页面",
   "badd5d18a9ce67c5": "发送消息",
   "0a88f7770070aeed": ["终端 ", ["number"]],
+  "633c65c9ec76f71a": "That file has no terminal colors.",
   "ad2f325760285323": ["“", ["role"], "”的颜色必须是字面量 CSS 颜色，例如 oklch(0.62 0.2 280)。"],
   "d5dfb268e502f3b3": "主题颜色必须是对象。",
   "dd60a46ac888eaea": ["“", ["role"], "”不是受支持的主题颜色角色。"],

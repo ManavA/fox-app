@@ -391,6 +391,14 @@ export const TerminalSessionSnapshot = Schema.Struct({
 });
 export type TerminalSessionSnapshot = typeof TerminalSessionSnapshot.Type;
 
+const TerminalFinishedCommand = Schema.Struct({
+  text: Schema.NullOr(Schema.String),
+  exitCode: Schema.NullOr(Schema.Int),
+  durationMs: Schema.Number,
+  finishedAt: Schema.Number,
+});
+export type TerminalFinishedCommand = typeof TerminalFinishedCommand.Type;
+
 export const TerminalSummary = Schema.Struct({
   threadId: Schema.String.check(Schema.isNonEmpty()),
   terminalId: Schema.String.check(Schema.isNonEmpty()),
@@ -403,6 +411,8 @@ export const TerminalSummary = Schema.Struct({
   hasRunningSubprocess: Schema.Boolean,
   label: Schema.String.check(Schema.isMaxLength(128)),
   updatedAt: Schema.String,
+  /** The last command that ran for ten seconds or more. Absent from older servers. */
+  finishedCommand: Schema.optionalKey(TerminalFinishedCommand),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;
 

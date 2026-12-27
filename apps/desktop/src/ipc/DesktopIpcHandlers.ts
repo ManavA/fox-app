@@ -73,10 +73,16 @@ import {
   toLocalBackendPath,
   pickProjectFavicon,
   pickThemeFiles,
+  readGhosttyLook,
   setTheme,
   syncHtmlFullscreen,
   showContextMenu,
 } from "./methods/window.ts";
+import {
+  getQuickTerminalState,
+  setQuickTerminalShortcut,
+  showQuickTerminal,
+} from "./methods/quickTerminal.ts";
 import {
   acknowledgeSnapShot,
   checkSnapShotShortcut,
@@ -178,6 +184,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(toLocalBackendPath);
   yield* ipc.handle(pickProjectFavicon);
   yield* ipc.handle(pickThemeFiles);
+  yield* ipc.handle(readGhosttyLook);
   yield* ipc.handle(setTheme);
   yield* ipc.handle(showContextMenu);
   yield* ipc.handle(openExternal);
@@ -199,6 +206,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
   yield* ipc.handle(revealThreadPopout);
+  yield* ipc.handle(getQuickTerminalState);
+  yield* ipc.handle(setQuickTerminalShortcut);
+  yield* ipc.handle(showQuickTerminal);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);
