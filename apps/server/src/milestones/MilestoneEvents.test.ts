@@ -24,6 +24,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -165,6 +166,7 @@ const serve = Effect.gen(function* () {
         ),
       ),
       Layer.provide(ServerSettings.layerTest({ workflowsEnabled: true })),
+      Layer.provide(McpProviderSessions.layer),
       Layer.provide(
         Layer.succeed(
           McpHttpServer.McpClientAuthenticator,
@@ -197,6 +199,7 @@ const serve = Effect.gen(function* () {
             resolve: (presented) =>
               Effect.succeed(presented === threadToken ? threadScope : undefined),
             touch: () => Effect.void,
+            awaitRevoked: () => Effect.never,
             revokeProviderSession: () => Effect.void,
             revokeThread: () => Effect.void,
             revokeAll: Effect.void,

@@ -1,5 +1,6 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
-import type { McpToolExposureMode } from "./mcpSession.ts";
+import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
+import { COMPUTER_TOOLS, type McpToolExposureMode } from "./mcpSession.ts";
 import { AGENT_FEEDBACK_INSTRUCTIONS } from "./runtimeInstructions.ts";
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
@@ -72,6 +73,21 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 `;
 
+const computerToolInstructions = (loadTools: string) => `## This computer's apps
+
+When the user wants something done in the apps on this computer's screen, use ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${loadTools}, not \`osascript\`, \`screencapture\` or a clicker you write. If you have neither these nor computer tools of your own, computer control is off: stop and put this link in your answer: [Turn on computer control](${COMPUTER_SETUP_LINK}). This is no limit on scripts or screenshot commands that the user asks for.`;
+
+/**
+ * Only where the desktop app can control the computer. The same whether the user has turned that
+ * on or not, because these instructions stay as they are when it is switched in an open chat.
+ */
+export const T3_CODE_COMPUTER_INSTRUCTIONS = computerToolInstructions("");
+
+/** Claude Code defers a tool that appears in an open chat. */
+export const T3_CODE_COMPUTER_INSTRUCTIONS_WITH_TOOL_SEARCH = computerToolInstructions(
+  ` (not loaded: ToolSearch \`select:${COMPUTER_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`)`,
+);
+
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
 
 const deviceToolInstructions = (loadTools: string) => `## T3 Code devices
@@ -111,6 +127,7 @@ export interface T3AcpInstructionState {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
+  readonly canControlComputer?: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -123,6 +140,7 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
       ? [
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          ...(state.canControlComputer ? [T3_CODE_COMPUTER_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           ...(state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
@@ -144,6 +162,7 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
+    input.previousState.canControlComputer === input.state.canControlComputer &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -212,10 +231,15 @@ export function stripT3PromptInstructions(text: string): string {
   return end === -1 ? text : text.slice(0, end);
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  canControlComputer: boolean,
+) =>
   T3_CODE_ORCHESTRATION_INSTRUCTIONS +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
+  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "") +
+  (canControlComputer ? `\n${T3_CODE_COMPUTER_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -227,6 +251,7 @@ export function t3OrchestrationPrompt(input: {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
+  readonly canControlComputer?: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
@@ -245,7 +270,13 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.canControlComputer === true,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -257,6 +288,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
+  canControlComputer = false,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, canControlComputer)
+    : undefined;
 }

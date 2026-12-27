@@ -1,4 +1,4 @@
-import { mSource, msg, plural, part } from "gt-i18n";
+import { mSource, msg, plural, part, select } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { T3McpToolSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
 
@@ -68,6 +68,60 @@ function readInput(value: unknown): Record<string, unknown> | undefined {
 /** MCP errors can be returned as data even when the provider completed the tool call. */
 export function t3ToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
+}
+
+const THIS_COMPUTER = msg({
+  context: "object of a verb, as in: Fox is controlling this computer",
+})`this computer`;
+
+/** The app a computer control call was about: its result knows better than its input. */
+function computerApp(
+  input: Record<string, unknown> | undefined,
+  output: Record<string, unknown> | undefined,
+): string | undefined {
+  const opened = Array.isArray(input?.steps)
+    ? input.steps.map((step) => id(asRecord(step)?.app)).findLast((app) => app !== undefined)
+    : undefined;
+  return (
+    id(asRecord(output?.window)?.app) ??
+    id(asRecord(output?.front)?.app) ??
+    opened ??
+    id(input?.app)
+  );
+}
+
+/** Who controls what, such as "Fox is controlling Safari". */
+export function computerToolSentence(
+  kind: "look" | "act",
+  status: "inProgress" | "completed" | "failed" | "declined" | "stopped" | "other",
+  call: { readonly input: unknown; readonly output: unknown },
+  resolve: M = mSource,
+): string {
+  const app =
+    computerApp(readInput(call.input), readResult(call.output).data) ?? resolve(THIS_COMPUTER);
+  return resolve(
+    kind === "act"
+      ? msg`${select(
+          { status },
+          {
+            completed: part`Fox controlled ${{ app }}`,
+            failed: part`Fox could not control ${{ app }}`,
+            declined: part`Fox was not allowed to control ${{ app }}`,
+            stopped: part`Fox stopped controlling ${{ app }}`,
+            other: part`Fox is controlling ${{ app }}`,
+          },
+        )}`
+      : msg`${select(
+          { status },
+          {
+            completed: part`Fox looked at ${{ app }}`,
+            failed: part`Fox could not look at ${{ app }}`,
+            declined: part`Fox was not allowed to look at ${{ app }}`,
+            stopped: part`Fox stopped looking at ${{ app }}`,
+            other: part`Fox is looking at ${{ app }}`,
+          },
+        )}`,
+  );
 }
 
 // A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
@@ -1802,6 +1856,16 @@ export function summarizeT3ToolCalls(
               },
             )}`,
           );
+      break;
+    }
+    case "computer": {
+      const apps = [...new Set(results.map((call) => computerApp(call.input, call.output)))].filter(
+        (app) => app !== undefined,
+      );
+      const names = apps.length > 0 ? apps.join(", ") : resolve(THIS_COMPUTER);
+      label = done
+        ? resolve(msg`Fox controlled ${{ app: names }}`)
+        : resolve(msg`Fox tried to control ${{ app: names }}`);
       break;
     }
     case "device": {

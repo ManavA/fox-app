@@ -18,7 +18,11 @@ const ready: ComputerControlStatus = {
 const sections = (
   status: ComputerControlStatus,
   done: Array<string>,
-  { allowed = true, guided = false }: { allowed?: boolean; guided?: boolean } = {},
+  {
+    allowed = true,
+    guided = false,
+    own = false,
+  }: { allowed?: boolean; guided?: boolean; own?: boolean } = {},
 ) => (
   <ComputerControlStatusSections
     status={status}
@@ -26,6 +30,8 @@ const sections = (
     onRetry={() => {}}
     onApprove={allowed ? () => done.push("approve") : null}
     onStop={allowed ? () => done.push("stop") : null}
+    codexUsesOwn={own}
+    onCodexUsesOwn={allowed ? (next) => done.push(next ? "own" : "fox") : null}
     guided={guided}
     onGuide={() => done.push("guide")}
     onProgress={(open) => done.push(open ? "open" : "closed")}
@@ -114,7 +120,7 @@ it("leads through the Linux steps with the desktop's own questions", async () =>
 
 it("says which computer use Codex gets, on macOS only", async () => {
   await using mac = await render(sections(ready, []));
-  await expect.element(mac.getByText("Codex uses Fox's computer control")).toBeVisible();
+  await expect.element(mac.getByText(/^Codex uses Fox's computer control/)).toBeVisible();
   await using linux = await render(sections({ ...ready, platform: "linux" }, []));
   expect(linux.container.textContent).not.toContain("Codex");
 });
@@ -162,4 +168,20 @@ it("says that the setting alone is not enough and asks in the desktop app", asyn
   expect(done).toEqual(["approve"]);
   await using approved = await render(sections(ready, []));
   expect(approved.container.textContent).not.toContain("Needs your answer");
+});
+
+it("lets Codex use its own control and says that Fox's Stop button does not reach it", async () => {
+  const done: Array<string> = [];
+  await using screen = await render(sections(ready, done));
+  await screen.getByRole("combobox", { name: "Computer control for Codex" }).click();
+  await screen.getByRole("option", { name: "Codex's own" }).click();
+  expect(done).toContain("own");
+  await screen.rerender(sections(ready, done, { own: true }));
+  await expect.element(screen.getByText(/Stop button does not stop it/)).toBeVisible();
+});
+
+it("names the app that is being controlled", async () => {
+  const controller = { threadId: ThreadId.make("one"), title: "Fix it", app: "RustDesk" };
+  await using screen = await render(sections({ ...ready, controller }, []));
+  await expect.element(screen.getByText("Fox is controlling RustDesk")).toBeVisible();
 });

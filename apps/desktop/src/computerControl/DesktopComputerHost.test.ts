@@ -18,6 +18,7 @@ const setup = Effect.gen(function* () {
         calls.push(`show ${title}`);
         return failToShow ? Effect.fail("No display") : Effect.void;
       }),
+    nameApp: (app) => calls.push(`name ${app}`),
     hide: () => calls.push("hide"),
     approval: {
       read: Effect.succeed(false),
@@ -58,6 +59,8 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
     yield* host.handleCommandLine('{"type":"showIndicator","title":"Fix the menu"}');
     expect(calls).toEqual(["show Fix the menu"]);
     expect(lines).toEqual(['{"type":"indicatorShown"}\n']);
+    yield* host.handleCommandLine('{"type":"nameApp","app":"Notes"}');
+    expect(calls.at(-1)).toBe("name Notes");
     pressStop();
     yield* Effect.yieldNow;
     expect(calls.at(-1)).toBe("hide");

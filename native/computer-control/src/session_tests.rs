@@ -27,6 +27,12 @@ struct World {
     stop_on_read: Option<usize>,
     control: Option<String>,
     installed: Option<App>,
+    /// Text drawn in every picture, and the shade of its pixels.
+    drawn: Vec<(String, Rect)>,
+    shade: u8,
+    no_pictures: bool,
+    /// Plays the app's reaction once this time has passed.
+    late: Option<(Instant, Reaction)>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -88,16 +94,22 @@ impl Backend for Fake {
             .borrow_mut()
             .log_reads
             .push(format!("picture {}", window.key));
+        if self.0.borrow().no_pictures {
+            return Err(crate::model::missing(Permission::ScreenRecording, "Off."));
+        }
         let (width, height) = (1_600, 1_200);
         Ok(Frame {
             width,
             height,
-            rgba: vec![255; width * height * 4],
+            rgba: vec![self.0.borrow().shade; width * height * 4],
             rect: window.rect,
         })
     }
     fn capture_display(&mut self, _: usize, _: &[i32]) -> Result<Frame> {
         unimplemented!()
+    }
+    fn read_text(&mut self, _: &Frame) -> Vec<(String, Rect)> {
+        self.0.borrow().drawn.clone()
     }
     fn element(&mut self, window: &Window, handle: &String, action: &ElementAction) -> Result<()> {
         if !has(&self.0.borrow().trees[&window.key], handle) {
@@ -160,6 +172,10 @@ impl Backend for Fake {
     fn watch(&mut self, _: &Window) {}
     fn wait_event(&mut self, limit: Duration) -> bool {
         let mut world = self.0.borrow_mut();
+        if let Some((_, reaction)) = world.late.take_if(|(at, _)| *at <= Instant::now()) {
+            reaction(&mut world);
+            world.events += 1;
+        }
         if world.events > 0 {
             world.events -= 1;
             return true;
@@ -355,17 +371,17 @@ fn two_elements_with_one_name_need_an_id() {
 #[test]
 fn coordinates_follow_the_last_screenshot() {
     let (mut session, world) = setup(|_| {});
-    let click = json!({"steps": [{"do": "click", "x": 640, "y": 480}]});
+    let click = json!({"steps": [{"do": "click", "x": 631.5, "y": 473.5}]});
     let out = act(&mut session, click.clone());
     assert_eq!(out["failed"]["code"], "invalid");
     let look = session
         .look(&LookInput {
-            screenshot: true,
+            screenshot: Some(true),
             ..LookInput::default()
         })
         .unwrap();
-    assert_eq!(look["screenshot"]["width"], 1_280);
-    assert_eq!(look["screenshot"]["height"], 960);
+    assert_eq!(look["screenshot"]["width"], 1_263);
+    assert_eq!(look["screenshot"]["height"], 947);
     let out = act(&mut session, click);
     assert_eq!(out["done"], 1);
     assert!(world.borrow().log[0].contains("at: Point { x: 400.0, y: 300.0 }"));
@@ -775,4 +791,269 @@ fn nothing_is_read_after_stop() {
     assert!(session.look(&LookInput::default()).is_err());
     assert!(session.list(&ListInput::default()).is_err());
     assert_eq!(world.borrow().log_reads.len(), reads);
+}
+
+/// A window that draws everything itself, such as a Flutter app or a remote desktop.
+fn canvas(change: impl FnOnce(&mut World)) -> (Session<Fake>, Rc<RefCell<World>>) {
+    setup(|world| {
+        world.windows[0] = window("main", 10, "RustDesk", "Other computer");
+        let root = world.trees.get_mut("main").unwrap();
+        root.children.truncate(1);
+        root.children.push(RawNode {
+            role: "group".into(),
+            name: String::new(),
+            rect: Some(rect(0.0, 40.0, 800.0, 560.0)),
+            children: Vec::new(),
+            ..labelled("view", "group")
+        });
+        change(world);
+    })
+}
+
+#[test]
+fn a_window_that_says_little_brings_its_picture_and_the_text_in_it() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![("Connect".into(), rect(100.0, 300.0, 80.0, 20.0))];
+    });
+    let list = session.list(&ListInput::default()).unwrap();
+    assert_eq!(list["screenshot"]["width"], 1_263);
+    assert_eq!(list["front"]["remote"], true);
+    let text = list["front"]["screen_text"].as_str().unwrap();
+    assert!(text.ends_with("t1 seen \"Connect\""), "{text}");
+    let note = list["note"].as_str().unwrap();
+    assert!(note.contains("another computer") && note.contains("text read"));
+    let blind = session
+        .look(&serde_json::from_value(json!({ "screenshot": false })).unwrap())
+        .unwrap();
+    assert!(blind.get("screenshot").is_none());
+    assert!(blind["screen_text"].as_str().unwrap().contains("t1 seen"));
+
+    for on in ["t1", "connect", "seen \"Connect\""] {
+        world.borrow_mut().log.clear();
+        act(&mut session, json!({"steps": [{"do": "click", "on": on}]}));
+        let log = world.borrow().log.join("");
+        assert!(log.contains("Point { x: 140.0, y: 310.0 }"), "{on}: {log}");
+    }
+}
+
+#[test]
+fn a_window_without_readable_text_says_so() {
+    let (mut session, _) = canvas(|_| {});
+    let look = session.look(&LookInput::default()).unwrap();
+    assert!(
+        look["note"]
+            .as_str()
+            .unwrap()
+            .contains("cannot read this window")
+    );
+    assert_eq!(look["screenshot"]["height"], 947);
+}
+
+#[test]
+fn a_background_click_without_effect_is_remembered_for_the_window() {
+    let (mut session, world) = canvas(|_| {});
+    session.look(&LookInput::default()).unwrap();
+    let click = json!({"steps": [{"do": "click", "x": 10, "y": 200}]});
+    let out = act(&mut session, click.clone());
+    assert_eq!(out["unconfirmed"], true);
+    assert!(out.get("screenshot").is_none());
+    assert_eq!(out["window"]["background_clicks"], "ignored");
+    assert!(out["changes"].as_str().unwrap().contains("foreground"));
+
+    let real = json!({"steps": [{"do": "click", "x": 10, "y": 200, "foreground": true}]});
+    world.borrow_mut().shade = 200;
+    let out = act(&mut session, real);
+    assert_eq!(out["screenshot"]["width"], 1_263);
+    assert_eq!(out["window"]["background_clicks"], "ignored");
+
+    world.borrow_mut().shade = 100;
+    let out = act(&mut session, click);
+    assert!(out["window"].get("background_clicks").is_none());
+    let quiet = json!({"screenshot": false, "steps": [{"do": "click", "x": 10, "y": 200}]});
+    world.borrow_mut().shade = 50;
+    assert!(act(&mut session, quiet).get("screenshot").is_none());
+}
+
+#[test]
+fn waiting_finds_text_that_is_only_drawn() {
+    let (mut session, _) = canvas(|world| {
+        world.reactions.push((
+            "text go".into(),
+            Box::new(|world| {
+                world.shade = 90;
+                world.drawn = vec![("Connected to office".into(), rect(0.0, 90.0, 90.0, 20.0))]
+            }),
+        ));
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "type", "text": "go"}, {"do": "wait", "text": "connected"}]}),
+    );
+    assert_eq!(out["done"], 2);
+    assert!(
+        out["changes"]
+            .as_str()
+            .unwrap()
+            .contains("seen \"Connected to office\"")
+    );
+}
+
+#[test]
+fn an_ordinary_window_brings_no_picture() {
+    let (mut session, world) = setup(|_| {});
+    let list = session.list(&ListInput::default()).unwrap();
+    assert!(list.get("screenshot").is_none() && list.get("note").is_none());
+    act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "New note"}]}),
+    );
+    assert!(
+        !world
+            .borrow()
+            .log_reads
+            .iter()
+            .any(|read| read.starts_with("picture"))
+    );
+}
+
+#[test]
+fn without_pictures_it_does_not_claim_to_have_seen_a_change() {
+    let (mut session, _) = setup(|world| {
+        world.no_pictures = true;
+        world.trees.get_mut("main").unwrap().children.clear();
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "key", "keys": "space"}]}),
+    );
+    assert_eq!(out["screenshot_failed"], "Off.");
+    let changes = out["changes"].as_str().unwrap();
+    assert!(changes.contains("cannot tell"), "{changes}");
+}
+
+#[test]
+fn a_button_that_acts_a_moment_later_is_not_reported_as_unchanged() {
+    let (mut session, _) = setup(|world| {
+        world.reactions.push((
+            "Press pin".into(),
+            Box::new(|world| {
+                let check: Reaction = Box::new(|world| {
+                    world.trees.get_mut("main").unwrap().children[3]
+                        .states
+                        .checked = Some(true);
+                });
+                world.late = Some((Instant::now() + Duration::from_millis(300), check));
+            }),
+        ));
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Pin to top"}]}),
+    );
+    let changes = out["changes"].as_str().unwrap();
+    assert!(changes.contains("Pin to top"), "{changes}");
+}
+
+fn drawn(words: &str, y: f64) -> (String, Rect) {
+    (words.into(), rect(100.0, y, 80.0, 20.0))
+}
+
+fn click_on(session: &mut Session<Fake>, on: &str) -> Value {
+    act(session, json!({"steps": [{"do": "click", "on": on}]}))
+}
+
+#[test]
+fn a_click_on_read_text_goes_where_the_text_is_now() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0), drawn("Save", 400.0)];
+    click_on(&mut session, "Save");
+    let log = world.borrow().log.join("");
+    assert!(
+        log.contains("y: 410.0") && !log.contains("y: 310.0"),
+        "{log}"
+    );
+}
+
+#[test]
+fn an_id_of_text_that_is_gone_clicks_nothing_and_lists_the_new_text() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0)];
+    let out = click_on(&mut session, "t1");
+    assert_eq!(out["failed"]["code"], "stale");
+    let message = out["failed"]["message"].as_str().unwrap();
+    assert!(message.contains("t2 seen \"Delete\""), "{message}");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn text_that_appears_twice_is_clicked_by_id_only_while_nothing_moved() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![drawn("Open", 100.0), drawn("Open", 200.0)];
+    });
+    session.look(&LookInput::default()).unwrap();
+    assert_eq!(
+        click_on(&mut session, "Open")["failed"]["code"],
+        "ambiguous"
+    );
+    assert!(world.borrow().log.is_empty());
+    // Read again, text is found a few points off.
+    world.borrow_mut().drawn = vec![drawn("Open", 103.0), drawn("Open", 197.0)];
+    assert_eq!(click_on(&mut session, "t2")["done"], 1);
+    world.borrow_mut().log.clear();
+    world.borrow_mut().drawn = vec![drawn("Open", 200.0), drawn("Open", 300.0)];
+    assert_eq!(click_on(&mut session, "t2")["failed"]["code"], "stale");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn each_step_of_a_list_reads_the_text_again() {
+    let (mut session, world) = canvas(|world| {
+        world.drawn = vec![drawn("Next", 100.0), drawn("Save", 300.0)];
+    });
+    session.look(&LookInput::default()).unwrap();
+    session.look(&LookInput::default()).unwrap();
+    let first = {
+        click_on(&mut session, "Next");
+        world.borrow().log[0].clone()
+    };
+    world.borrow_mut().log.clear();
+    world.borrow_mut().reactions.push((
+        first,
+        Box::new(|world| world.drawn = vec![drawn("Delete", 300.0), drawn("Save", 400.0)]),
+    ));
+    act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Next"}, {"do": "click", "on": "Save"}]}),
+    );
+    let last = world.borrow().log.last().unwrap().clone();
+    assert!(last.contains("y: 410.0"), "{last}");
+}
+
+#[test]
+fn a_real_element_wins_over_text_read_from_a_picture() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Pin to top", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    let real: RawNode<String> = serde_json::from_str(EDITOR).unwrap();
+    world.borrow_mut().trees.insert("main".into(), real);
+    click_on(&mut session, "Pin to top");
+    assert_eq!(world.borrow().log, ["Press pin"]);
+}
+
+#[test]
+fn words_that_are_gone_bring_the_text_that_is_there_now() {
+    let (mut session, world) = canvas(|world| world.drawn = vec![drawn("Save", 300.0)]);
+    session.look(&LookInput::default()).unwrap();
+    world.borrow_mut().drawn = vec![drawn("Delete", 300.0)];
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Save", "timeout_ms": 50}]}),
+    );
+    let message = out["failed"]["message"].as_str().unwrap();
+    assert!(message.contains("seen \"Delete\""), "{message}");
+    assert!(world.borrow().log.is_empty());
 }

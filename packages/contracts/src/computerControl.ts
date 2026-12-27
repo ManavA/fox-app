@@ -25,7 +25,13 @@ export const ComputerControlStatus = Schema.Struct({
   /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
   systemVersion: Schema.optionalKey(Schema.String),
   permissions: Schema.Array(ComputerPermission),
-  controller: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+  controller: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      app: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 export type ComputerControlStatus = typeof ComputerControlStatus.Type;
 
@@ -70,6 +76,8 @@ export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
 
 export const DesktopComputerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("showIndicator"), title: Schema.String }),
+  /** Names the app that is being controlled in the indicator. */
+  Schema.Struct({ type: Schema.Literal("nameApp"), app: Schema.String }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
   Schema.Struct({
     type: Schema.Literal("helpWithPermission"),
@@ -119,7 +127,12 @@ export const ComputerLookInput = Schema.Struct({
       description: "Element id. Return everything in it, with long text.",
     }),
   ),
-  screenshot: Schema.optional(Schema.Boolean),
+  screenshot: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Leave it out: a window without readable elements brings its picture by itself. true: always. false: never, for a model that cannot see.",
+    }),
+  ),
   region: Schema.optional(
     Schema.Struct({
       x: Schema.Finite,
@@ -138,7 +151,7 @@ const place = {
   on: Schema.optional(
     Schema.String.annotate({
       description:
-        "Element id, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
+        "Element id such as `e4` or `t2`, or its exact label, such as `Save` or `button Save`. A label may appear during the batch.",
     }),
   ),
   x: Schema.optional(Schema.Finite.annotate({ description: "Pixel in the last screenshot." })),
@@ -200,7 +213,10 @@ export const ComputerActInput = Schema.Struct({
   ...WindowTarget,
   steps: Schema.Array(ComputerStep).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
   screenshot: Schema.optional(
-    Schema.Boolean.annotate({ description: "Also return a screenshot after the last step." }),
+    Schema.Boolean.annotate({
+      description:
+        "Leave it out: a window without readable elements brings its picture if that changed. true: always. false: never.",
+    }),
   ),
   max_edge: Schema.optional(MaxEdge),
 });

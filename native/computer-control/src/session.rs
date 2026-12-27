@@ -1,6 +1,6 @@
 //! Runs an agent's requests against a backend: ids, batches, waiting, refusals and changes.
 use crate::backend::{Backend, Button, ElementAction, Pointer};
-use crate::image::{self, Shot};
+use crate::image::{self, Frame, Shot};
 use crate::keys;
 use crate::model::{Ability, App, Point, Rect, Result, Via, Window, fail};
 use crate::refuse::{self, Own};
@@ -9,7 +9,7 @@ use crate::tree::{self, Compact, Element, Ids, Line};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -17,6 +17,18 @@ use std::time::{Duration, Instant};
 pub const MAX_STEPS: usize = 50;
 const MAX_EDGE: usize = 1_280;
 const LARGEST_EDGE: usize = 2_560;
+/// What every current vision model takes without shrinking, and what the newer ones take.
+const MAX_PATCHES: usize = 1_568;
+const LARGEST_PATCHES: usize = 4_784;
+const MAX_SEEN: usize = 150;
+/// How long an app that reports nothing may take to repaint.
+const REPAINT: Duration = Duration::from_millis(300);
+/// GTK presses a button a quarter of a second after it is told to.
+const LATE: Duration = Duration::from_millis(400);
+
+const REMOTE: &str = "This window shows another computer. Fox cannot tell there when a password or permission is asked for: leave those to the user, and ask before you do something that cannot be undone.";
+const READ_FROM_PICTURE: &str = "This window hides most of what it shows from other apps. The t… lines are text read from its picture. Click them like elements, and send several steps in one call.";
+const NOT_READABLE: &str = "This window hides most of what it shows from other apps, so work from its picture and send several steps in one call. If you cannot see pictures, tell the user that you cannot read this window.";
 const FIND_LIMIT: Duration = Duration::from_secs(5);
 const OPEN_LIMIT: Duration = Duration::from_secs(15);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -46,7 +58,8 @@ pub struct LookInput {
     pub window: Option<String>,
     #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
-    pub screenshot: bool,
+    /// Left out: only for a window whose elements say too little.
+    pub screenshot: Option<bool>,
     pub region: Option<Rect>,
     pub max_edge: Option<usize>,
     #[serde(default, deserialize_with = "filled")]
@@ -63,7 +76,8 @@ pub struct ActInput {
     #[serde(default, deserialize_with = "filled")]
     pub app: Option<String>,
     pub steps: Vec<Step>,
-    pub screenshot: bool,
+    /// As for `look`, and then only when the picture changed.
+    pub screenshot: Option<bool>,
     pub max_edge: Option<usize>,
 }
 
@@ -155,6 +169,15 @@ pub struct Session<B: Backend> {
     window_ids: Ids<String>,
     seen: HashMap<String, Vec<Line>>,
     shots: HashMap<String, Shot>,
+    /// The last picture of each window, to notice when a step changed nothing in it.
+    pictures: HashMap<String, Frame>,
+    last_text: usize,
+    /// Text read from a window's picture: id, text and place within the window.
+    texts: HashMap<String, Vec<Seen>>,
+    /// Ids from `texts` that an agent has been told.
+    told: HashSet<String>,
+    /// Windows where a click in the background did nothing.
+    deaf: HashSet<String>,
     current: Option<Target>,
     /// The app the last step acted on, to find its next window when one closes.
     last_pid: Option<i32>,
@@ -171,6 +194,11 @@ impl<B: Backend> Session<B> {
             window_ids: Ids::new('w'),
             seen: HashMap::new(),
             shots: HashMap::new(),
+            pictures: HashMap::new(),
+            last_text: 0,
+            texts: HashMap::new(),
+            told: HashSet::new(),
+            deaf: HashSet::new(),
             current: None,
             last_pid: None,
         }
@@ -183,6 +211,9 @@ impl<B: Backend> Session<B> {
         self.known.clear();
         self.seen.clear();
         self.shots.clear();
+        self.pictures.clear();
+        self.texts.clear();
+        self.told.clear();
         self.current = None;
         self.last_pid = None;
     }
@@ -236,7 +267,12 @@ impl<B: Backend> Session<B> {
             let compact = tree::brief(&root, window.rect, &mut self.elements);
             self.learn(&window, &compact);
             out["front"] = self.describe(&window);
-            out["front"]["screen_text"] = json!(compact.text());
+            let mut text = compact.text();
+            if compact.poor {
+                self.picture_poor(&window, None, &mut out, &mut text);
+            }
+            self.note(&window, &mut out);
+            out["front"]["screen_text"] = json!(text);
             if !compact.truncated {
                 self.seen.insert(window.key.clone(), compact.lines);
             }
@@ -281,7 +317,8 @@ impl<B: Backend> Session<B> {
                 refuse::check(&window.app, &self.own)?;
                 out["window"] = self.describe(&window);
                 if !(input.region.is_some() && input.find.is_none() && input.inside.is_none()) {
-                    let text = if let Some(query) = &input.find {
+                    let mut poor = false;
+                    let mut text = if let Some(query) = &input.find {
                         let root = self.backend.tree(&window)?;
                         let found = tree::search(&root, query, &mut self.elements);
                         self.learn(&window, &found);
@@ -300,13 +337,23 @@ impl<B: Backend> Session<B> {
                     } else {
                         let compact = self.read(&window)?;
                         self.seen.insert(key.clone(), compact.lines.clone());
+                        poor = compact.poor;
                         compact.text()
                     };
+                    if poor && input.region.is_none() && input.screenshot != Some(true) {
+                        self.picture_poor(&window, input.screenshot, &mut out, &mut text);
+                    } else if poor {
+                        self.add_seen_text(&window, &mut out, &mut text);
+                    }
                     out["screen_text"] = json!(text);
                 }
+                self.note(&window, &mut out);
             }
         }
-        if input.screenshot || input.region.is_some() || matches!(target, Target::Screen(_)) {
+        if input.screenshot == Some(true)
+            || input.region.is_some()
+            || matches!(target, Target::Screen(_))
+        {
             out["screenshot"] = self.shoot(&target, input.region, input.max_edge)?;
         }
         Ok(out)
@@ -390,26 +437,37 @@ impl<B: Backend> Session<B> {
         let Some(target) = self.current.clone() else {
             return Ok(out);
         };
+        let mut acted = input.steps.iter().take(done);
+        let acted = acted.any(|step| step.action != Do::Wait);
+        let mut pictured = input.screenshot != Some(true);
         match &target {
             Target::Window(key) => match self.window(key) {
                 Ok(window) if refuse::check(&window.app, &self.own).is_err() => return Ok(out),
                 Ok(window) => {
-                    out["window"] = self.describe(&window);
-                    match self.read(&window) {
+                    match self.read_changed(&window, acted) {
                         Ok(compact) => {
                             let before = self.seen.insert(key.clone(), compact.lines.clone());
-                            out["changes"] = json!(match before {
-                                None => compact.text(),
-                                Some(before) =>
-                                    tree::diff(&before, &compact.lines).unwrap_or_else(|| {
-                                        if used.contains("background") {
-                                            out["unconfirmed"] = json!(true);
-                                        }
-                                        nothing_changed(&used)
-                                    }),
+                            let elements = match before {
+                                None => Some(compact.text()),
+                                Some(before) => tree::diff(&before, &compact.lines),
+                            };
+                            out["changes"] = json!(if compact.poor {
+                                pictured = true;
+                                self.poor_changes(&window, elements, input, &used, &mut out)
+                            } else {
+                                elements.unwrap_or_else(|| {
+                                    if used.contains("background") {
+                                        out["unconfirmed"] = json!(true);
+                                    }
+                                    nothing_changed(&used)
+                                })
                             });
                         }
                         Err(error) => out["changes"] = json!(error.message),
+                    }
+                    out["window"] = self.describe(&window);
+                    if refuse::is_remote(&window.app) {
+                        out["note"] = json!(REMOTE);
                     }
                 }
                 Err(_) => out["changes"] = json!("The window closed."),
@@ -418,13 +476,33 @@ impl<B: Backend> Session<B> {
                 out["window"] = json!({ "id": format!("screen{}", index + 1) });
             }
         }
-        if input.screenshot {
+        if !pictured {
             match self.shoot(&target, None, input.max_edge) {
                 Ok(shot) => out["screenshot"] = shot,
                 Err(error) => out["screenshot_failed"] = json!(error.message),
             }
         }
         Ok(out)
+    }
+
+    /// Reads a window after a step. Some buttons act only a moment after they are pressed, so a
+    /// window that looks unchanged is read again until `LATE` has passed.
+    fn read_changed(&mut self, window: &Window, acted: bool) -> Result<Compact<B::Handle>> {
+        let start = Instant::now();
+        loop {
+            let compact = self.read(window)?;
+            let left = LATE.saturating_sub(start.elapsed());
+            let same = self
+                .seen
+                .get(&window.key)
+                .is_some_and(|before| tree::diff(before, &compact.lines).is_none());
+            if !acted || compact.poor || !same || left.is_zero() {
+                return Ok(compact);
+            }
+            if self.wait(left)? {
+                self.settle(Settle::between_steps(SETTLE_LIMIT));
+            }
+        }
     }
 
     fn stopped(&self) -> Result<()> {
@@ -463,11 +541,210 @@ impl<B: Backend> Session<B> {
     }
 
     fn describe(&mut self, window: &Window) -> Value {
-        json!({
+        let mut out = json!({
             "id": self.window_ids.id(&window.key),
             "app": window.app.name,
             "title": tree::clip(&window.title, 200),
-        })
+        });
+        if refuse::is_remote(&window.app) {
+            out["remote"] = json!(true);
+        }
+        if self.deaf.contains(&window.key) {
+            out["background_clicks"] = json!("ignored");
+        }
+        out
+    }
+
+    fn note(&self, window: &Window, out: &mut Value) {
+        if refuse::is_remote(&window.app) {
+            let before = out["note"].as_str().map(|note| format!(" {note}"));
+            out["note"] = json!(format!("{REMOTE}{}", before.unwrap_or_default()));
+        }
+    }
+
+    /// Adds what a picture tells about a window whose elements say too little.
+    fn picture_poor(
+        &mut self,
+        window: &Window,
+        screenshot: Option<bool>,
+        out: &mut Value,
+        text: &mut String,
+    ) {
+        if screenshot != Some(false) {
+            let target = Target::Window(window.key.clone());
+            match self.shoot(&target, None, None) {
+                Ok(shot) => out["screenshot"] = shot,
+                Err(error) => out["screenshot_failed"] = json!(error.message),
+            }
+        }
+        self.add_seen_text(window, out, text);
+    }
+
+    fn add_seen_text(&mut self, window: &Window, out: &mut Value, text: &mut String) {
+        self.scan(window);
+        let seen = self.texts.get(&window.key).map_or(&[][..], Vec::as_slice);
+        out["note"] = json!(if seen.is_empty() {
+            NOT_READABLE
+        } else {
+            READ_FROM_PICTURE
+        });
+        for (id, words, _) in seen {
+            self.told.insert(id.clone());
+            text.push_str(&format!("\n{id} seen \"{words}\""));
+        }
+    }
+
+    /// Reads the text in a window's picture. Empty where this system cannot.
+    fn scan(&mut self, window: &Window) {
+        let before = self.texts.remove(&window.key).unwrap_or_default();
+        if self.stopped().is_err() {
+            return;
+        }
+        let Ok(frame) = self.backend.capture_window(window) else {
+            return;
+        };
+        let mut texts = self.backend.read_text(&frame);
+        texts.truncate(MAX_SEEN);
+        let now: Vec<(String, Rect)> = texts
+            .into_iter()
+            .map(|(words, rect)| {
+                let place = Rect {
+                    x: rect.x - window.rect.x,
+                    y: rect.y - window.rect.y,
+                    ..rect
+                };
+                (tree::clip(&words, 120).replace('"', "'"), place)
+            })
+            .collect();
+        let still = same_texts(&before, &now);
+        let texts = now.iter().map(|(words, place)| {
+            let mut same = before.iter().filter(|(_, text, _)| text == words);
+            // Of several equal texts one keeps its id only while nothing in the picture moved.
+            let kept = if still {
+                same.find(|(_, _, old)| is_near(old, place))
+            } else {
+                same.next().filter(|_| {
+                    same.next().is_none()
+                        && now.iter().filter(|(text, _)| text == words).count() == 1
+                })
+            };
+            let id = kept.map_or_else(
+                || {
+                    self.last_text += 1;
+                    format!("t{}", self.last_text)
+                },
+                |(id, ..)| id.clone(),
+            );
+            (id, words.clone(), *place)
+        });
+        let texts = texts.collect();
+        self.texts.insert(window.key.clone(), texts);
+    }
+
+    /// Reads the window's picture again and says where a text is now, by id or by its exact words.
+    fn seen_spot(&mut self, window: &Window, on: &str) -> Result<Option<Point>> {
+        self.scan(window);
+        self.stopped()?;
+        let now = self.texts.get(&window.key).map_or(&[][..], Vec::as_slice);
+        let wanted = on.trim().to_lowercase().replace('"', "");
+        let wanted = wanted.strip_prefix("seen ").unwrap_or(&wanted);
+        let mut hits = now
+            .iter()
+            .filter(|(id, words, _)| id == wanted || words.to_lowercase() == wanted);
+        match (hits.next(), hits.next()) {
+            (Some((_, _, place)), None) => {
+                let center = place.center();
+                Ok(Some(Point {
+                    x: window.rect.x + center.x,
+                    y: window.rect.y + center.y,
+                }))
+            }
+            (Some(_), Some(_)) => Err(fail(
+                "ambiguous",
+                format!(
+                    "\"{on}\" is in the picture more than once. Use an id:{}",
+                    listed(now)
+                ),
+            )),
+            (None, _) if is_text_id(wanted) => Err(fail(
+                "stale",
+                format!(
+                    "The window changed and {on} is gone or not certain any more, so nothing was clicked. Text in the picture now:{}",
+                    listed(now)
+                ),
+            )),
+            (None, _) => Ok(None),
+        }
+    }
+
+    /// After a batch in a window that reports little: its picture, if that changed.
+    fn poor_changes(
+        &mut self,
+        window: &Window,
+        elements: Option<String>,
+        input: &ActInput,
+        used: &BTreeSet<&'static str>,
+        out: &mut Value,
+    ) -> String {
+        let target = Target::Window(window.key.clone());
+        let before = self.pictures.get(&window.key).cloned();
+        let mut shot = self.shoot(&target, None, input.max_edge);
+        let mut unchanged = self.looks_like(window, before.as_ref());
+        if unchanged && elements.is_none() && !used.is_empty() {
+            let _ = self.wait(REPAINT);
+            if self.stopped().is_err() {
+                return String::new();
+            }
+            shot = self.shoot(&target, None, input.max_edge);
+            unchanged = self.looks_like(window, before.as_ref());
+        }
+        let unmoved = unchanged && elements.is_none();
+        if used.contains("background") {
+            if unmoved && !used.contains("pointer") {
+                self.deaf.insert(window.key.clone());
+            } else if !unmoved && !used.contains("pointer") {
+                self.deaf.remove(&window.key);
+            }
+        }
+        let wanted = input.screenshot == Some(true)
+            || (input.screenshot.is_none() && !(unchanged && before.is_some()));
+        match shot {
+            Ok(shot) if wanted => out["screenshot"] = shot,
+            Ok(_) => {}
+            Err(error) => out["screenshot_failed"] = json!(error.message),
+        }
+        if unmoved {
+            if used.contains("background") {
+                out["unconfirmed"] = json!(true);
+                return "Nothing changed, in the picture either. This window seems to ignore the background: repeat the step with foreground.".to_owned();
+            }
+            return "Nothing changed, in the picture either.".to_owned();
+        }
+        self.scan(window);
+        let fresh = self
+            .texts
+            .get(&window.key)
+            .into_iter()
+            .flatten()
+            .filter(|(id, ..)| self.told.insert(id.clone()))
+            .map(|(id, words, _)| format!("+ {id} seen \"{words}\""));
+        let mut lines: Vec<String> = elements.into_iter().chain(fresh).collect();
+        if lines.is_empty() {
+            let text = if out.get("screenshot_failed").is_some() {
+                "The elements did not change. Without a picture Fox cannot tell whether anything else did."
+            } else {
+                "The picture changed, the elements did not."
+            };
+            lines.push(text.to_owned());
+        }
+        lines.join("\n")
+    }
+
+    fn looks_like(&self, window: &Window, before: Option<&Frame>) -> bool {
+        match (before, self.pictures.get(&window.key)) {
+            (Some(before), Some(now)) => image::same(before, now),
+            _ => false,
+        }
     }
 
     fn window(&mut self, key: &str) -> Result<Window> {
@@ -581,7 +858,12 @@ impl<B: Backend> Session<B> {
             None => frame,
         };
         let edge = max_edge.unwrap_or(MAX_EDGE).clamp(64, LARGEST_EDGE);
-        let frame = image::shrink(frame, edge);
+        let patches = if max_edge.is_some_and(|edge| edge > MAX_EDGE) {
+            LARGEST_PATCHES
+        } else {
+            MAX_PATCHES
+        };
+        let frame = image::shrink(frame, edge, patches);
         let png = image::encode(&frame)?;
         self.shots.insert(
             target.key(),
@@ -591,12 +873,18 @@ impl<B: Backend> Session<B> {
                 rect: frame.rect,
             },
         );
-        Ok(json!({
+        let shot = json!({
             "mimeType": "image/png",
             "width": frame.width,
             "height": frame.height,
             "data": base64::engine::general_purpose::STANDARD.encode(png),
-        }))
+        });
+        if let Target::Window(key) = target
+            && region.is_none()
+        {
+            self.pictures.insert(key.clone(), frame);
+        }
+        Ok(shot)
     }
 
     fn shot(&self, target: &Target) -> Result<&Shot> {
@@ -804,6 +1092,7 @@ impl<B: Backend> Session<B> {
                         || !tree::search(&root, text, &mut self.elements)
                             .lines
                             .is_empty()
+                        || (tree::is_poor(&root, window.rect) && self.is_seen(window, text))
                 }
                 Err(_) if step.gone => false,
                 Err(error) => return Err(error),
@@ -829,6 +1118,16 @@ impl<B: Backend> Session<B> {
             // Not every toolkit reports every change, so read again after a second regardless.
             self.wait(left.min(Duration::from_secs(1)))?;
         }
+    }
+
+    fn is_seen(&mut self, window: &Window, text: &str) -> bool {
+        self.scan(window);
+        let wanted = text.to_lowercase();
+        self.texts.get(&window.key).is_some_and(|texts| {
+            texts
+                .iter()
+                .any(|(_, words, _)| words.to_lowercase().contains(&wanted))
+        })
     }
 
     fn point(&self, target: &Target, place: &Place) -> Result<Point> {
@@ -862,6 +1161,11 @@ impl<B: Backend> Session<B> {
             }
             return Ok(Spot::Element(on.to_owned(), element));
         }
+        if is_text_id(on.trim())
+            && let Some(point) = self.seen_spot(window, on)?
+        {
+            return Ok(Spot::Point(point));
+        }
         let start = Instant::now();
         loop {
             let root = self.backend.tree(window)?;
@@ -878,13 +1182,25 @@ impl<B: Backend> Session<B> {
                         format!("Several elements are called \"{on}\". Use an id:\n{lines}"),
                     ));
                 }
+                Named::None if tree::is_poor(&root, window.rect) => {
+                    if let Some(point) = self.seen_spot(window, on)? {
+                        return Ok(Spot::Point(point));
+                    }
+                }
                 Named::None => {}
             }
             let left = limit.saturating_sub(start.elapsed());
             if left.is_zero() {
+                let texts = self
+                    .texts
+                    .get(&window.key)
+                    .filter(|texts| !texts.is_empty());
+                let seen = texts.map_or_else(String::new, |texts| {
+                    format!(" Text in the picture now:{}", listed(texts))
+                });
                 return Err(fail(
                     "not_found",
-                    format!("Nothing in \"{}\" is called \"{on}\".", window.title),
+                    format!("Nothing in \"{}\" is called \"{on}\".{seen}", window.title),
                 ));
             }
             self.wait(left.min(Duration::from_secs(1)))?;
@@ -1281,6 +1597,38 @@ fn find_limit(step: &Step) -> Duration {
 fn is_id(text: &str) -> bool {
     text.strip_prefix('e')
         .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn is_text_id(text: &str) -> bool {
+    text.strip_prefix('t')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// A text read from a picture: its id, its words and its place in the window.
+type Seen = (String, String, Rect);
+
+fn listed(texts: &[Seen]) -> String {
+    if texts.is_empty() {
+        return " none".to_owned();
+    }
+    texts
+        .iter()
+        .map(|(id, words, _)| format!("\n{id} seen \"{words}\""))
+        .collect()
+}
+
+/// Read again, the same words are found a few points off.
+fn is_near(one: &Rect, other: &Rect) -> bool {
+    let (one, other) = (one.center(), other.center());
+    (one.x - other.x).abs() <= 8.0 && (one.y - other.y).abs() <= 8.0
+}
+
+fn same_texts(before: &[Seen], now: &[(String, Rect)]) -> bool {
+    before.len() == now.len()
+        && before.iter().all(|(_, words, place)| {
+            now.iter()
+                .any(|(text, now)| text == words && is_near(place, now))
+        })
 }
 
 fn is_app(window: &Window, name: &str) -> bool {

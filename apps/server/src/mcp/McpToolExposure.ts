@@ -1,4 +1,4 @@
-import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
+import { COMPUTER_TOOLS, type McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
@@ -11,6 +11,8 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "delegate_task",
   "task_status",
   TOOL_SEARCH,
+  // Only listed at all while computer control is on.
+  ...COMPUTER_TOOLS,
 ]);
 
 // Listed because output requests name it: an agent with its own `tool_search` only finds listed tools.

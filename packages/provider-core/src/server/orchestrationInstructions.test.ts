@@ -194,3 +194,10 @@ describe("T3 device instructions", () => {
     assert.equal(stripT3PromptInstructions(prose), prose);
   });
 });
+
+it("speaks of computer control only where the desktop app has it, and leaves asked scripts alone", () => {
+  assert.notInclude(t3OrchestrationSystemPrompt(true, true, true), "osascript");
+  const text = t3OrchestrationSystemPrompt(true, false, false, true);
+  assert.include(text, "Turn on computer control");
+  assert.include(text, "no limit on scripts or screenshot commands that the user asks for");
+});

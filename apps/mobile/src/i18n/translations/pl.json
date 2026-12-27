@@ -3318,6 +3318,9 @@
   "42ea98e35c9634c1": ["Każdy host ", ["provider"], " jest wyłączony."],
   "b614bcadc63db44f": ["Brak uwierzytelnienia na tym serwerze. Zaloguj się narzędziem ", ["tool"], " na hoście serwera albo zapisz tutaj token."],
   "98ab3de98919a4ea": ["Nie udało się zweryfikować ", ["provider"], ". ", ["detail"]],
+  "e40a1755206138d2": "ten komputer",
+  "3dec95e02abcbfea": [["status", "select", { "completed": ["Fox kontrolował ", ["app"]], "declined": ["Fox nie miał pozwolenia, by kontrolować ", ["app"]], "failed": ["Fox nie mógł kontrolować ", ["app"]], "other": ["Fox kontroluje ", ["app"]], "stopped": ["Fox przestał kontrolować ", ["app"]] }]],
+  "de9a6fca63594233": [["status", "select", { "completed": ["Fox obejrzał ", ["app"]], "declined": ["Fox nie miał pozwolenia, by oglądać ", ["app"]], "failed": ["Fox nie mógł obejrzeć ", ["app"]], "other": ["Fox ogląda ", ["app"]], "stopped": ["Fox przestał oglądać ", ["app"]] }]],
   "449bdf8b5897d197": [["count", "plural", { "few": ["Oddelegowano ", ["count"], " zadania"], "many": ["Oddelegowano ", ["count"], " zadań"], "one": ["Oddelegowano ", ["count"], " zadanie"], "other": ["Oddelegowano ", ["count"], " zadań"] }]],
   "a0ab6f156dfbd7cf": [["count", "plural", { "few": ["Próbowano oddelegować ", ["count"], " zadania"], "many": ["Próbowano oddelegować ", ["count"], " zadań"], "one": ["Próbowano oddelegować ", ["count"], " zadanie"], "other": ["Próbowano oddelegować ", ["count"], " zadań"] }]],
   "0e1af1cb6d4044af": [["count", "plural", { "few": ["Zażądano przerwań dla ", ["count"], " wątków"], "many": ["Zażądano przerwań dla ", ["count"], " wątków"], "one": ["Zażądano przerwań dla ", ["count"], " wątku"], "other": ["Zażądano przerwań dla ", ["count"], " wątków"] }]],
@@ -3604,6 +3607,8 @@
   ],
   "26cb6119cdefb0ca": [["count", "plural", { "few": ["Użyto przeglądarki ", ["count"], " razy"], "many": ["Użyto przeglądarki ", ["count"], " razy"], "one": ["Użyto przeglądarki ", ["count"], " raz"], "other": ["Użyto przeglądarki ", ["count"], " razy"] }]],
   "b66ced4e55bae19f": [["count", "plural", { "few": ["Próbowano użyć przeglądarki ", ["count"], " razy"], "many": ["Próbowano użyć przeglądarki ", ["count"], " razy"], "one": ["Próbowano użyć przeglądarki ", ["count"], " raz"], "other": ["Próbowano użyć przeglądarki ", ["count"], " razy"] }]],
+  "92951811e5db9301": ["Fox kontrolował ", ["app"]],
+  "0d07f8f572cf5882": ["Fox próbował kontrolować ", ["app"]],
   "d8865a052fc68f70": [["count", "plural", { "few": ["Użyto sterowania urządzeniem ", ["count"], " razy"], "many": ["Użyto sterowania urządzeniem ", ["count"], " razy"], "one": ["Użyto sterowania urządzeniem ", ["count"], " raz"], "other": ["Użyto sterowania urządzeniem ", ["count"], " razy"] }]],
   "527bcefa90d24de5": [
     ["count", "plural", { "few": ["Próbowano użyć sterowania urządzeniem ", ["count"], " razy"], "many": ["Próbowano użyć sterowania urządzeniem ", ["count"], " razy"], "one": ["Próbowano użyć sterowania urządzeniem ", ["count"], " raz"], "other": ["Próbowano użyć sterowania urządzeniem ", ["count"], " razy"] }]
@@ -4682,6 +4687,7 @@
   "645318050ff9cf71": "Myśl",
   "fa44b4c161a9e427": ["Myśl (×", ["count"], ")"],
   "db156f54150910d9": [["count", "plural", { "=1": ["Użyto integracji ", ["names"]], "other": ["Użyto integracji ", ["names"]] }]],
+  "6ee64cf441d87876": ["Własne sterowanie Codex użyło: ", ["apps"]],
   "46b0d70b1b7b9425": ["Użyto ", ["names"]],
   "da4525efcb069c29": [["count", "plural", { "few": ["Wykonano ", ["count"], " inne akcje"], "many": ["Wykonano ", ["count"], " innych akcji"], "one": ["Wykonano ", ["count"], " inną akcję"], "other": ["Wykonano ", ["count"], " innych akcji"] }]],
   "e8f8c6d9d4065968": [

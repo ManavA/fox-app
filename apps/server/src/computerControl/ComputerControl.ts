@@ -7,6 +7,8 @@ import {
   type ComputerPermissionHelp,
   type ComputerPermissionId,
 } from "@t3tools/contracts/computerControl";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -20,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettingsService from "../serverSettings.ts";
 import * as ComputerHelper from "./ComputerHelper.ts";
 import * as DesktopComputerChannel from "./DesktopComputerChannel.ts";
 
@@ -32,9 +34,30 @@ const APPROVAL_WAIT = "5 seconds";
 export interface ComputerCaller {
   readonly threadId: ThreadId;
   readonly title: string;
+  readonly instanceId: ProviderInstanceId;
+  /** The agent's own computer control is still loaded in this chat. */
+  readonly ownControlLoaded?: boolean;
   /** Written by the user: a wake or another agent's message must not undo Stop. */
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
 }
+
+/** Whether Fox offers its computer control to this agent, which may use its own instead. */
+export const isOfferedTo = (
+  settings: Pick<
+    ServerSettings,
+    "enableComputerControl" | "ownComputerControl" | "providerInstances"
+  >,
+  instanceId: ProviderInstanceId,
+) =>
+  settings.enableComputerControl &&
+  !settings.ownComputerControl.includes(
+    settings.providerInstances[instanceId]?.driver ?? ProviderDriverKind.make(instanceId),
+  );
+
+const Target = Schema.Struct({ app: Schema.String });
+const decodeTarget = Schema.decodeUnknownOption(
+  Schema.Struct({ window: Schema.optionalKey(Target), front: Schema.optionalKey(Target) }),
+);
 
 const refuse = (code: string, message: string) => new ComputerControlError({ code, message });
 
@@ -48,6 +71,11 @@ const SystemStatus = Schema.Struct({
 });
 const decodeStatus = Schema.decodeUnknownEffect(SystemStatus);
 
+const ownControl = refuse(
+  "own_control",
+  "The user chose your program's own computer control instead of Fox's in Settings. Use that one.",
+);
+
 const stopped = refuse(
   "stopped",
   "The user stopped computer control. Do not try again until they write to you.",
@@ -58,6 +86,8 @@ export class ComputerControl extends Context.Service<
   {
     /** Whether an agent can use it now: it is on, and the system grants what it needs. */
     readonly available: Effect.Effect<boolean>;
+    /** Whether it could be turned on here: the desktop app runs, with a helper for this system. */
+    readonly supported: Effect.Effect<boolean>;
     readonly status: Effect.Effect<ComputerControlStatus, ComputerControlError>;
     /** Only a person in Settings calls this. */
     readonly requestPermission: (
@@ -81,13 +111,21 @@ export class ComputerControl extends Context.Service<
 export const make = Effect.gen(function* () {
   const helper = yield* ComputerHelper.ComputerHelper;
   const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const settings = yield* ServerSettingsService.ServerSettingsService;
   const platform = yield* HostProcess.Platform;
   const scope = yield* Effect.scope;
   const turn = yield* Semaphore.make(1);
 
   let holder:
-    | { readonly caller: ComputerCaller; calls: number; calledAt: number; ended: boolean }
+    | {
+        readonly caller: ComputerCaller;
+        calls: number;
+        calledAt: number;
+        ended: boolean;
+        app?: string;
+        /** The user gave control to the agent's own while this ran. */
+        handedOver?: boolean;
+      }
     | undefined;
   let stoppedAt: number | undefined;
   let stops = 0;
@@ -167,6 +205,23 @@ export const make = Effect.gen(function* () {
     ),
     Effect.forkScoped({ startImmediately: true }),
   );
+  yield* Stream.unwrap(settings.subscribeChanges).pipe(
+    Stream.filter(
+      (value) =>
+        value.enableComputerControl &&
+        holder !== undefined &&
+        !isOfferedTo(value, holder.caller.instanceId),
+    ),
+    Stream.runForEach(() =>
+      Effect.suspend(() => {
+        if (holder === undefined) return Effect.void;
+        holder.handedOver = true;
+        stops++;
+        return Effect.andThen(helper.cancel, release);
+      }),
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
   // It may have been turned off while Fox was closed.
   if (!(yield* switchedOn)) yield* forgetApproval;
   yield* Effect.addFinalizer(() => desktop.send({ type: "hideIndicator" }));
@@ -201,6 +256,17 @@ export const make = Effect.gen(function* () {
       return yield* refuse(
         "off",
         `Computer control is off. The user can turn it on in the Fox desktop app. ${SETUP}`,
+      );
+    }
+    const offered = yield* settings.getSettings.pipe(
+      Effect.map((value) => isOfferedTo(value, caller.instanceId)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!offered) return yield* ownControl;
+    if (caller.ownControlLoaded === true) {
+      return yield* refuse(
+        "own_control",
+        "Your program's own computer control is still on in this chat, and only one may act. Fox's takes over with the user's next message after your background commands have ended.",
       );
     }
     if (!desktop.available) {
@@ -251,12 +317,17 @@ export const make = Effect.gen(function* () {
       controller:
         holder === undefined
           ? null
-          : { threadId: holder.caller.threadId, title: holder.caller.title },
+          : {
+              threadId: holder.caller.threadId,
+              title: holder.caller.title,
+              ...(holder.app === undefined ? {} : { app: holder.app }),
+            },
     } satisfies ComputerControlStatus;
   });
 
   return ComputerControl.of({
     status,
+    supported: Effect.map(helper.path, (path) => desktop.available && path !== undefined),
     available: Effect.gen(function* () {
       if (!(yield* enabled) || (yield* helper.path) === undefined) return false;
       const { permissions } = yield* readSystem;
@@ -311,14 +382,23 @@ export const make = Effect.gen(function* () {
       return yield* Effect.suspend(() =>
         stops === before ? helper.call(method, params) : Effect.fail(stopped),
       ).pipe(
+        Effect.tap((result) => {
+          const target = Option.getOrUndefined(decodeTarget(result));
+          const app = (target?.window ?? target?.front)?.app;
+          if (app === undefined || holder !== session || session.app === app) return Effect.void;
+          session.app = app;
+          return desktop.send({ type: "nameApp", app });
+        }),
         Effect.mapError((error) =>
-          error.missing === undefined
-            ? error
-            : new ComputerControlError({
-                code: error.code,
-                message: `${error.message} ${SETUP}`,
-                missing: error.missing,
-              }),
+          session.handedOver
+            ? ownControl
+            : error.missing === undefined
+              ? error
+              : new ComputerControlError({
+                  code: error.code,
+                  message: `${error.message} ${SETUP}`,
+                  missing: error.missing,
+                }),
         ),
         Effect.ensuring(
           Effect.gen(function* () {

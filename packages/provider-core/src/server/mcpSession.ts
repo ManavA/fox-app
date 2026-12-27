@@ -13,7 +13,12 @@ import * as Effect from "effect/Effect";
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 /** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct pair. */
 export const MCP_DIRECT_TOOLS_HEADER = "t3-direct-tools";
-export const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"] as const;
+export const COMPUTER_TOOLS = ["computer_apps", "computer_look", "computer_act"] as const;
+export const CODEX_DIRECT_ONLY_T3_TOOLS = [
+  "t3_thread_wait",
+  "delegate_task",
+  ...COMPUTER_TOOLS,
+] as const;
 export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );
@@ -71,6 +76,8 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   /** True when T3's own computer tools can run here, so the agent's own must stay off. */
   readonly controlsComputer?: boolean;
+  /** True where the desktop app can control the computer, turned on or not. */
+  readonly canControlComputer?: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */

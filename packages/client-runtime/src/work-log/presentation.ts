@@ -15,6 +15,7 @@ import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpSummaryAction,
   resolveT3McpToolDefinition,
+  resolveT3McpToolId,
   type T3McpToolDefinition,
   type T3McpToolSummaryAction,
 } from "@t3tools/shared/t3McpToolPresentation";
@@ -34,6 +35,7 @@ import {
 import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
 
 import {
+  computerToolSentence,
   summarizeT3ToolCalls,
   t3ToolOutcomeLabel,
   t3ToolResultIndicatesFailure,
@@ -419,6 +421,17 @@ export function resolveWorkEntryToolPresentation(
     entry.toolData,
     resolve,
   );
+  if (definition?.summaryAction === "computer" && presentation !== null) {
+    return {
+      ...presentation,
+      displayName: computerToolSentence(
+        resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
+        t3ToolStatusKey(failed ? "failed" : status),
+        { input: workEntryToolInput(entry), output },
+        resolve,
+      ),
+    };
+  }
   if (definition === null || presentation === null || failed || status !== "completed") {
     return presentation;
   }
@@ -1093,7 +1106,10 @@ export function summarizeToolGroup(
               },
             )}`,
           )
-        : resolve(msg`Used ${{ names }}`),
+        : sourceValues.every((source) => source.kind === "computer")
+          ? // Only Codex names its own computer use as a source.
+            resolve(msg`Codex's own control used ${{ apps: names }}`)
+          : resolve(msg`Used ${{ names }}`),
     );
   }
   const sourcedCount = entries.filter(
@@ -1122,7 +1138,7 @@ export function summarizeToolGroup(
   const lowercaseGermanLead =
     /^(?:An|Auf|Nach|Beobachtet|Eingereihte|Geplante|Offene|Verknüpft(?:e)?|Versucht|Set up)\b/u;
   const sentenceLabels = labels.map((label, index) =>
-    index === 0 || (isGerman && !lowercaseGermanLead.test(label))
+    index === 0 || /^(?:Fox|Codex)\b/.test(label) || (isGerman && !lowercaseGermanLead.test(label))
       ? label
       : label.charAt(0).toLowerCase() + label.slice(1),
   );
