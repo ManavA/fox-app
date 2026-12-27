@@ -483,7 +483,7 @@ function PickChats({
             setRowLimit(ROWS_PER_PAGE);
           }}
         />
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="sr-only">
             <T>Chats to import</T>
           </legend>

@@ -325,6 +325,8 @@ export type AgentSessionSkipReason =
 /** `days` counts back from now; null reaches back to the first session. */
 export interface AgentSessionPeriod {
   readonly days: number | null;
+  /** Codex moves a chat its person archived to a folder of its own. */
+  readonly includeArchived?: boolean | undefined;
 }
 
 export class AgentSessionScanner extends Context.Service<
@@ -2034,7 +2036,12 @@ export const make = Effect.gen(function* () {
   });
 
   const discoverCodexTranscripts = Effect.fn("AgentSessionScanner.discoverCodexTranscripts")(
-    function* (homePath: string, providerInstanceId: ProviderInstanceId, operationBudget: number) {
+    function* (
+      homePath: string,
+      providerInstanceId: ProviderInstanceId,
+      operationBudget: number,
+      includeArchived: boolean,
+    ) {
       const sessionsDir = path.join(homePath, "sessions");
 
       const transcripts: Array<TranscriptCandidate> = [];
@@ -2048,6 +2055,36 @@ export const make = Effect.gen(function* () {
         operationsRemaining -= 1;
         return listDirectory(directory, contents);
       };
+      const addRollouts = Effect.fnUntraced(function* (directory: string) {
+        for (const entry of (yield* readDirectory(directory)).toSorted().toReversed()) {
+          if (
+            !entry.startsWith("rollout-") ||
+            !(entry.endsWith(".jsonl") || isCompressedTranscript(entry))
+          ) {
+            continue;
+          }
+          if (operationsRemaining <= 0) {
+            truncated = true;
+            break;
+          }
+          const filePath = path.join(directory, entry);
+          operationsRemaining -= 1;
+          const stats = yield* statOption(filePath);
+          if (
+            Option.isSome(stats) &&
+            stats.value.type === "File" &&
+            Option.isSome(stats.value.mtime)
+          ) {
+            transcripts.push({
+              filePath,
+              mtimeMs: stats.value.mtime.value.getTime(),
+              providerInstanceId,
+              homePath,
+              identity: transcriptIdentity(filePath, stats.value),
+            });
+          }
+        }
+      });
       for (const year of (yield* readDirectory(sessionsDir, "folders")).toSorted().toReversed()) {
         if (operationsRemaining <= 0) {
           truncated = true;
@@ -2067,38 +2104,11 @@ export const make = Effect.gen(function* () {
               truncated = true;
               break;
             }
-            const directory = path.join(sessionsDir, year, month, day);
-            for (const entry of (yield* readDirectory(directory)).toSorted().toReversed()) {
-              if (
-                !entry.startsWith("rollout-") ||
-                !(entry.endsWith(".jsonl") || isCompressedTranscript(entry))
-              ) {
-                continue;
-              }
-              if (operationsRemaining <= 0) {
-                truncated = true;
-                break;
-              }
-              const filePath = path.join(directory, entry);
-              operationsRemaining -= 1;
-              const stats = yield* statOption(filePath);
-              if (
-                Option.isSome(stats) &&
-                stats.value.type === "File" &&
-                Option.isSome(stats.value.mtime)
-              ) {
-                transcripts.push({
-                  filePath,
-                  mtimeMs: stats.value.mtime.value.getTime(),
-                  providerInstanceId,
-                  homePath,
-                  identity: transcriptIdentity(filePath, stats.value),
-                });
-              }
-            }
+            yield* addRollouts(path.join(sessionsDir, year, month, day));
           }
         }
       }
+      if (includeArchived) yield* addRollouts(path.join(homePath, "archived_sessions"));
       const projectRoots = yield* readCodexProjectRoots(homePath);
       return {
         transcripts: transcripts.map((transcript) => {
@@ -2377,6 +2387,7 @@ export const make = Effect.gen(function* () {
     period?: AgentSessionPeriod,
   ) {
     const limits = period === undefined ? QUICK_LIMITS : PERIOD_LIMITS;
+    const includeArchived = period?.includeArchived === true;
     const cutoffMs = yield* periodStart(period?.days ?? null);
     const homesBySource = yield* resolveHomes();
     const runtimeRows = yield* runtimes
@@ -2419,7 +2430,12 @@ export const make = Effect.gen(function* () {
         discovered.push(
           operationBudget === 0
             ? { transcripts: [], truncated: true, operationsUsed: 0 }
-            : yield* discover(home.homePath, home.providerInstanceId, operationBudget),
+            : yield* discover(
+                home.homePath,
+                home.providerInstanceId,
+                operationBudget,
+                includeArchived,
+              ),
         );
       }
       // Budget that small homes left unused goes to the homes that ran out, which rescan with it.
@@ -2435,7 +2451,12 @@ export const make = Effect.gen(function* () {
           const home = homes[index]!;
           const before = discovered[index]!.operationsUsed;
           const extra = Math.ceil(unused / (starved.length - position));
-          const result = yield* discover(home.homePath, home.providerInstanceId, before + extra);
+          const result = yield* discover(
+            home.homePath,
+            home.providerInstanceId,
+            before + extra,
+            includeArchived,
+          );
           discovered[index] = result;
           unused -= result.operationsUsed - before;
         }
@@ -2618,7 +2639,8 @@ export const make = Effect.gen(function* () {
     if (
       cached === null ||
       (period === undefined && cached.metadataTruncated) ||
-      cached.period?.days !== period?.days
+      cached.period?.days !== period?.days ||
+      cached.period?.includeArchived !== period?.includeArchived
     ) {
       candidates = (yield* collectAndCache(period)).candidates;
     } else {
@@ -2742,7 +2764,7 @@ export const make = Effect.gen(function* () {
           return id === undefined ? [] : [[id, filePath] as const];
         }),
       );
-    // A history base may have been archived; archived rollouts are only read as bases, never imported.
+    // A history base may have been archived; archived rollouts are always read as bases.
     const codexRolloutPath = Effect.fnUntraced(function* (
       providerInstanceId: ProviderInstanceId,
       homePath: string,

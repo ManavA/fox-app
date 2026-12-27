@@ -21,7 +21,7 @@ Fox reads the chats saved on the computer you import to, including those from th
 
 There is no limit on the number of chats. A long history can take several minutes. **Stop** keeps the chats that are already imported, and a later import skips them.
 
-Fox keeps the first request and the newest messages of each chat, up to 200. It leaves out tool activity, images and files. Chats you archived in Codex are not imported.
+Fox keeps the first request and the newest messages of each chat, up to 200. It leaves out tool activity, images and files. Chats you archived in Codex are left out unless you tick **Include chats archived in Codex**.
 
 ## ChatGPT and Claude websites
 

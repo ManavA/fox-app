@@ -4898,10 +4898,10 @@ const layerWsRpc = (
             ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
           [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
           [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-          [WS_METHODS.agentSessionsScan]: ({ days }) =>
+          [WS_METHODS.agentSessionsScan]: ({ days, includeArchived }) =>
             days === undefined
               ? agentSessionScanner.scan
-              : agentSessionScanner.scanPeriod({ days }),
+              : agentSessionScanner.scanPeriod({ days, includeArchived }),
           [WS_METHODS.agentSessionsImport]: (input) =>
             agentSessionImporter.importRecentAgentThreads(input),
           [WS_METHODS.agentSessionsImportPeriod]: (input) =>

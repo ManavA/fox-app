@@ -365,6 +365,7 @@ const make = Effect.gen(function* () {
     input: AgentSessionImportInput,
     period?: {
       readonly days: number | null;
+      readonly includeArchived?: boolean | undefined;
       readonly onProgress: (progress: AgentSessionImportProgress) => Effect.Effect<void>;
     },
   ) {
@@ -428,7 +429,7 @@ const make = Effect.gen(function* () {
       period === undefined
         ? undefined
         : {
-            period: { days: period.days },
+            period: { days: period.days, includeArchived: period.includeArchived },
             onTotal: (count) =>
               Effect.suspend(() => {
                 total = count;
@@ -656,11 +657,12 @@ const make = Effect.gen(function* () {
   const importRecentAgentThreads = (input: AgentSessionImportInput) => runImport(input);
 
   /** Imports a whole period, however many sessions it holds. Interrupting it keeps what is done. */
-  const importPeriod = ({ days, ...input }: AgentSessionPeriodImportInput) =>
+  const importPeriod = ({ days, includeArchived, ...input }: AgentSessionPeriodImportInput) =>
     Stream.callback<AgentSessionImportProgress, Effect.Error<ReturnType<typeof runImport>>>(
       (queue) =>
         runImport(input, {
           days,
+          includeArchived,
           onProgress: (progress) => Queue.offer(queue, progress).pipe(Effect.asVoid),
         }).pipe(
           Effect.matchCauseEffect({

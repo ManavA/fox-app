@@ -1173,6 +1173,51 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
     }),
   );
 
+  it.effect("leaves chats archived in Codex out unless they are asked for", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+      yield* TestClock.setTime(nowMs);
+      const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+      const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+      const workspace = yield* makeTempDir("t3code-workspace-");
+      const id = "019a5f00-0000-7000-8000-0000000000aa";
+      yield* writeTranscript({
+        filePath: path.join(
+          codexHomePath,
+          "archived_sessions",
+          `rollout-2026-08-20T10-00-00-${id}.jsonl`,
+        ),
+        contents: [
+          encodeTranscriptRecord({ type: "session_meta", payload: { id, cwd: workspace } }),
+          encodeTranscriptRecord({
+            type: "event_msg",
+            timestamp: "2026-08-20T10:00:00.000Z",
+            payload: { type: "user_message", message: "Archived prompt" },
+          }),
+        ].join("\n"),
+        mtimeMs: nowMs,
+      });
+
+      yield* Effect.gen(function* () {
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+        for (const [includeArchived, count] of [
+          [undefined, 0],
+          [true, 1],
+          [false, 0],
+        ] as const) {
+          const period = { days: null, includeArchived };
+          const { candidates } = yield* scanner.scanPeriod(period);
+          expect(candidates).toHaveLength(count);
+          const outcomes = yield* scanner
+            .recentThreads(workspace, [], { period, onTotal: () => Effect.void })
+            .pipe(Stream.runCollect);
+          expect(outcomes.filter(({ _tag }) => _tag === "Importable")).toHaveLength(count);
+        }
+      }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+    }),
+  );
+
   describe("recentThreads", () => {
     it.effect("imports Codex conversations stored only as zstd-compressed rollouts", () =>
       Effect.gen(function* () {

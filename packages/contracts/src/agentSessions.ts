@@ -35,6 +35,8 @@ export type AgentSessionPeriodDays = typeof AgentSessionPeriodDays.Type;
 export const AgentSessionScanInput = Schema.Struct({
   /** Counts only sessions of this period, without the default scan limits. */
   days: Schema.optional(AgentSessionPeriodDays),
+  /** With `days`: also the chats archived in Codex. */
+  includeArchived: Schema.optional(Schema.Boolean),
 });
 export type AgentSessionScanInput = typeof AgentSessionScanInput.Type;
 
@@ -72,6 +74,7 @@ export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
 export const AgentSessionPeriodImportInput = Schema.Struct({
   ...AgentSessionImportInput.fields,
   days: AgentSessionPeriodDays,
+  includeArchived: Schema.optional(Schema.Boolean),
 });
 export type AgentSessionPeriodImportInput = typeof AgentSessionPeriodImportInput.Type;
 

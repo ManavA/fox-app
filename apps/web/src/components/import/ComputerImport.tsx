@@ -17,6 +17,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { DialogFooter, DialogPanel } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -66,9 +67,16 @@ export function ComputerImport({
   const gt = useGT();
   const m = useMessages();
   const [period, setPeriod] = useState(PERIODS[0]!);
-  const { count: sourceCount, label: sourcesLabel } = useImportSourcesLabel(environmentId);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const {
+    count: sourceCount,
+    label: sourcesLabel,
+    hasCodex,
+  } = useImportSourcesLabel(environmentId);
   const scan = useEnvironmentQuery(
-    sourceCount === 0 ? null : agentSessionScan({ environmentId, input: { days: period.days } }),
+    sourceCount === 0
+      ? null
+      : agentSessionScan({ environmentId, input: { days: period.days, includeArchived } }),
   );
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importPeriod = useAtomCommand(agentSessionPeriodImport, { reportFailure: false });
@@ -113,7 +121,12 @@ export function ComputerImport({
       await importPeriod(
         {
           environmentId,
-          input: { projectId, expectedWorkspaceRoot: candidate.path, days: period.days },
+          input: {
+            projectId,
+            expectedWorkspaceRoot: candidate.path,
+            days: period.days,
+            includeArchived,
+          },
           onValue: onProgress,
         },
         { signal },
@@ -247,6 +260,15 @@ export function ComputerImport({
                 ))}
               </ToggleGroup>
             </div>
+            {hasCodex ? (
+              <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm">
+                <Checkbox
+                  checked={includeArchived}
+                  onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+                />
+                <T>Include chats archived in Codex</T>
+              </label>
+            ) : null}
             {scan.error !== null ? (
               <Alert variant="error">{gt`Could not look for chats. ${{ error: scan.error }}`}</Alert>
             ) : scan.data === null ? (
@@ -259,7 +281,7 @@ export function ComputerImport({
                 <T>No chats found. Try going further back.</T>
               </p>
             ) : (
-              <fieldset className="space-y-1">
+              <fieldset className="min-w-0 space-y-1">
                 <legend className="sr-only">
                   <T>Projects to import</T>
                 </legend>

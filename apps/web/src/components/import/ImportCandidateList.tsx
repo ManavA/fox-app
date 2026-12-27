@@ -240,6 +240,7 @@ export function useImportSourcesLabel(environmentId: EnvironmentId) {
   );
   return {
     count: sources.length,
+    hasCodex: sources.includes("codex"),
     label: new Intl.ListFormat(useLocale(), { type: "conjunction" }).format(
       sources.map((source) => IMPORT_SOURCE_NAMES[source]),
     ),
