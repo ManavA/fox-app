@@ -107,7 +107,11 @@ it.effect("stores no text that an agent typed into an app, alone or in a batch",
           status,
           toolName: "mcp__t3-code__computer_act",
           input: { steps: [{ do: "type", text: "hunter2" }] },
-          output: { typed_into_a_password_field: [1] },
+          output: {
+            typed_into_a_password_field: [1],
+            changes: '~ e1 field "Name" = "hunter2"',
+            failed: { message: 'e2 has no option "hunter2".' },
+          },
         }),
       );
     yield* sink.write({ events: [threadCreatedEvent("created", makeThread(threadId, now))] });

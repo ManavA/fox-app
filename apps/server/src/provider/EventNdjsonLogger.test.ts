@@ -62,11 +62,14 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
               { params: { input: { steps }, arguments: JSON.stringify({ steps }) } },
               threadId,
             );
+          yield* store
+            .logger(stream)
+            .write({ result: [{ text: 'e1 field "Name" = "hunter2"' }] }, threadId);
         }
         yield* store.close();
         const written = NodeFS.readFileSync(ownedLogPath(basePath, "thread-typed"), "utf8");
         assert.notInclude(written, "hunter2");
-        assert.equal(written.split("[not recorded]").length - 1, 6);
+        assert.equal(written.split("[not recorded]").length - 1, 9);
       } finally {
         NodeFS.rmSync(tempDir, { recursive: true, force: true });
       }

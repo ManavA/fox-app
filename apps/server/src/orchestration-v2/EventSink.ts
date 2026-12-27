@@ -39,7 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
-import { withoutTypedText } from "../computerControl/typedText.ts";
+import { rememberTypedText } from "../computerControl/typedText.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
@@ -329,11 +329,14 @@ const reactorBatch = (
     : events.filter((stored) => reactorEventStreamIncludes(reactor, stored));
 
 /** Only tool calls: a message may quote such a call. */
-const withoutAgentTyping = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent =>
-  event.type === "turn-item.updated" &&
-  (event.payload.type === "dynamic_tool" || event.payload.type === "approval_request")
-    ? { ...event, payload: withoutTypedText(event.payload) }
-    : event;
+const makeWithoutAgentTyping = () => {
+  const withoutTypedText = rememberTypedText();
+  return (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent =>
+    event.type === "turn-item.updated" &&
+    (event.payload.type === "dynamic_tool" || event.payload.type === "approval_request")
+      ? { ...event, payload: withoutTypedText(event.payload.id, event.payload) }
+      : event;
+};
 
 export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>()(
   "t3/orchestration-v2/EventSink/EventSinkV2",
@@ -354,6 +357,7 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const withoutAgentTyping = makeWithoutAgentTyping();
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
