@@ -1,6 +1,6 @@
 // Watches one web page for you and starts no model while nothing changes. Start it with
 // `fox-app workflow watch <address>`, or ask an agent. It only reads: it presses nothing on the page.
-const { workflow, step, agent, ask, sleep, start, stop, subject, tags, title, readPage } = T3;
+const { workflow, step, agent, ask, sleep, skip, start, stop, subject, tags, title, readPage } = T3;
 
 const EVERY_MINUTES = 30;
 const LEAST_MINUTES = 5;
@@ -13,14 +13,16 @@ const DEFAULT_TRIES = 3;
 const OFTEN = 3;
 
 const KEEP = "Keep watching";
+const EACH = "Tell me each time";
 const LESS = "Check less often";
+const SEEN = "Got it";
 const STOP = "Stop watching";
 
 const PROBLEMS = {
   gone: "the page is gone",
   "sign-in": "the page asks for a sign-in, and Fox reads pages without an account",
   "robot-check": "the site asks whether a person is reading, and Fox does not answer that for you",
-  "no-part": "the watched part is no longer on the page",
+  "no-part": "the watched part is not on the page",
   unreachable: "the page could not be read",
   "no-price": "there is no price in the watched part",
   "many-prices":
@@ -93,37 +95,40 @@ const Known = Schema.Struct({
   lines: Schema.Array(Schema.String),
   told: Schema.NullOr(Schema.Number),
   shown: Schema.Boolean,
+  tell: Schema.Literals(["once", "each"]),
+  /** When it last told the person something, for the list. */
+  hitAt: Schema.String,
   failures: Schema.Number,
   changes: Schema.Number,
   minutes: Schema.Number,
 });
 const Check = Schema.Struct({
+  /** What the page shows now: the price, or the first line. The run prints a step's first field. */
+  saw: Schema.optionalKey(Schema.String),
+  /** Why the page gave no answer. */
+  problem: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.String),
   at: Schema.String,
-  /** Why the page gave no answer, or null. */
-  problem: Schema.NullOr(Schema.String),
-  detail: Schema.String,
-  /** What to show of the page now: the price, or the first line. */
-  now: Schema.String,
-  hit: Schema.NullOr(Schema.String),
+  hit: Schema.optionalKey(Schema.String),
   /** Only what differs from before is kept, so a check of an unchanged page stores next to nothing. */
   lines: Schema.optionalKey(Schema.Array(Schema.String)),
   amount: Schema.optionalKey(Schema.Number),
   shown: Schema.optionalKey(Schema.Boolean),
 });
 
+const spoken = (minutes) =>
+  minutes % 60 !== 0 ? `${minutes} minutes` : minutes === 60 ? "hour" : `${minutes / 60} hours`;
+
 const same = (left, right) =>
   left.length === right.length && left.every((line, index) => line === right[index]);
 
 const judge = (watch, known, page) => {
-  const at = new Date().toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const failed = (problem, detail = "") => ({ at, problem, detail, now: "", hit: null });
+  const now = new Date();
+  // The time comes first: a narrow list cuts off the end.
+  const at = `${now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}, ${now.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  const failed = (problem, detail = "") => ({ at, problem, ...(detail === "" ? {} : { detail }) });
   if (page.state !== "ok") return failed(page.state, page.detail ?? "");
-  const read = { at, problem: null, detail: "" };
+  const read = { at };
   const first = cut(lines(page.text)[0] ?? "", 80);
   if ("below" in watch.rule) {
     const prices = pricesIn(page.text);
@@ -135,9 +140,9 @@ const judge = (watch, known, page) => {
     const low = amount < watch.rule.below && (known.told === null || amount < known.told);
     return {
       ...read,
-      now: written,
+      saw: written,
       amount,
-      hit: low ? `is ${written} now, below ${watch.rule.below}` : null,
+      ...(low ? { hit: `is ${written} now, below ${watch.rule.below}` } : {}),
     };
   }
   if ("contains" in watch.rule) {
@@ -146,14 +151,14 @@ const judge = (watch, known, page) => {
     const shown = line !== undefined;
     return {
       ...read,
-      now: shown ? cut(line, 80) : first,
+      saw: shown ? cut(line, 80) : first,
       shown,
-      hit: shown && !known.shown ? `now says "${cut(line, 200)}"` : null,
+      ...(shown && !known.shown ? { hit: `now says "${cut(line, 200)}"` } : {}),
     };
   }
   const next = compared(page.text);
-  if (same(next, known.lines)) return { ...read, now: first, hit: null };
-  if (known.lines.length === 0) return { ...read, now: first, hit: null, lines: next };
+  if (same(next, known.lines)) return { ...read, saw: first };
+  if (known.lines.length === 0) return { ...read, saw: first, lines: next };
   const added = lines(page.text).filter((line) => {
     const plain = quiet(line);
     return !known.lines.includes(plain) && !known.lines.includes(line) && plain !== "";
@@ -165,7 +170,7 @@ const judge = (watch, known, page) => {
       : gone.length > 0
         ? `no longer says "${cut(gone.join(" / "), 200)}"`
         : "has its lines in another order";
-  return { ...read, now: first, hit: what, lines: next };
+  return { ...read, saw: first, hit: what, lines: next };
 };
 
 const watchPage = workflow(
@@ -181,6 +186,11 @@ const watchPage = workflow(
       part: Schema.optionalKey(Schema.String),
       rule: Rule,
       everyMinutes: Schema.optionalKey(Schema.Number),
+      /**
+       * "once" asks and waits for the answer. "each" tells every new hit and goes on by itself.
+       * Without it: "each" for any change, "once" for a price or a text.
+       */
+      tell: Schema.optionalKey(Schema.Literals(["once", "each"])),
       /** What an agent does once the rule is met, before you are told. */
       task: Schema.optionalKey(Schema.Struct({ project: Schema.String, brief: Schema.String })),
       known: Schema.optionalKey(Known),
@@ -193,6 +203,8 @@ const watchPage = workflow(
       lines: [],
       told: null,
       shown: false,
+      tell: watch.tell ?? ("change" in watch.rule ? "each" : "once"),
+      hitAt: "",
       failures: 0,
       changes: 0,
       minutes: Math.min(MOST_MINUTES, Math.max(LEAST_MINUTES, watch.everyMinutes ?? EVERY_MINUTES)),
@@ -203,41 +215,50 @@ const watchPage = workflow(
     yield* title(label);
 
     for (let n = 1; n <= CHECKS_PER_RUN; n++) {
+      // A question that ran out has used up the time until the next check.
+      let rested = false;
       const check = yield* step(
         `check ${n}`,
         { returns: Check },
         Effect.map(readPage(watch.url, { part: watch.part }), (page) => judge(watch, known, page)),
       );
 
-      if (check.problem !== null) {
-        const reason = `${PROBLEMS[check.problem]}${check.detail === "" ? "" : ` (${check.detail})`}`;
+      if (check.problem !== undefined) {
+        const reason = `${PROBLEMS[check.problem]}${check.detail === undefined ? "" : ` (${check.detail})`}`;
         // Whoever set it up is still there to choose another part or page.
         if (n === 1 && watch.known === undefined) {
           return yield* stop(`Not watching: ${reason}.`);
         }
         known.failures += 1;
         yield* title(`${label}: ${PROBLEMS[check.problem]} · checked ${check.at}`);
-        if (known.failures >= (TRIES[check.problem] ?? DEFAULT_TRIES)) {
+        const tries = TRIES[check.problem] ?? DEFAULT_TRIES;
+        const each = known.tell === "each";
+        if (each ? known.failures === tries : known.failures >= tries) {
           const answer = yield* ask(`trouble ${n}`, {
             kind: "trouble",
             title: `${label}: ${reason}.`,
             choices: [KEEP, STOP],
             links,
+            ...(each ? { timeout: `${known.minutes} minutes` } : {}),
           });
+          rested = Option.isNone(answer);
           if (Option.isSome(answer) && answer.value.choice === STOP) {
             return yield* stop("You stopped it.");
           }
-          known.failures = 0;
+          if (!each) known.failures = 0;
         }
       } else {
         known.failures = 0;
-        known.changes = check.hit === null ? 0 : known.changes + 1;
+        known.changes = check.hit === undefined ? 0 : known.changes + 1;
         if (check.lines !== undefined) known.lines = check.lines;
         if (check.shown !== undefined) known.shown = check.shown;
         if (check.amount !== undefined && !(check.amount < watch.rule.below)) known.told = null;
-        yield* title(`${label}: ${check.now} · checked ${check.at}`);
+        if (check.hit !== undefined) known.hitAt = check.at;
+        yield* title(
+          `${label}: ${check.saw} · checked ${check.at}${known.hitAt === "" ? "" : ` · told you ${known.hitAt}`}`,
+        );
 
-        if (check.hit !== null) {
+        if (check.hit !== undefined) {
           if (check.amount !== undefined) known.told = check.amount;
           let said = "";
           if (watch.task !== undefined) {
@@ -252,14 +273,23 @@ const watchPage = workflow(
                 : `\n\nThe agent did not finish: ${done.reason}`;
           }
           const often = "change" in watch.rule && known.changes >= OFTEN;
+          const each = known.tell === "each";
+          let note = "";
+          if (often) note = ` It changed at each of the last ${known.changes} checks.`;
+          if (often && each) {
+            known.minutes = Math.min(MOST_MINUTES, known.minutes * 4);
+            known.changes = 0;
+            note += ` Fox now checks every ${spoken(known.minutes)}.`;
+          }
           const answer = yield* ask(`found ${n}`, {
             kind: "found",
-            title: `${label} ${check.hit}.${
-              often ? ` It changed at each of the last ${known.changes} checks.` : ""
-            }${said}`,
-            choices: often ? [KEEP, LESS, STOP] : [KEEP, STOP],
+            title: `${label} ${check.hit}.${note}${said}`,
+            choices: each ? [SEEN, STOP] : [KEEP, EACH, ...(often ? [LESS] : []), STOP],
             links,
+            ...(each ? { timeout: `${known.minutes} minutes` } : {}),
           });
+          rested = Option.isNone(answer);
+          if (Option.isSome(answer) && answer.value.choice === EACH) known.tell = "each";
           if (Option.isSome(answer) && answer.value.choice === STOP) {
             return { found: check.hit };
           }
@@ -269,7 +299,7 @@ const watchPage = workflow(
           }
         }
       }
-      yield* sleep(`until check ${n + 1}`, `${known.minutes} minutes`);
+      if (!rested) yield* sleep(`until check ${n + 1}`, `${known.minutes} minutes`);
     }
 
     yield* step(
@@ -277,6 +307,6 @@ const watchPage = workflow(
       { returns: Schema.Void },
       Effect.asVoid(start(watchPage, { ...watch, known }, { key: `${run.id}/next` })),
     );
-    return yield* stop("It goes on in a new run.");
+    return yield* skip("It goes on in a new run.");
   }),
 );

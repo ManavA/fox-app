@@ -133,6 +133,25 @@ const asks = (threadId = CHAT): MilestoneEvent => ({
   kind: "approval",
 });
 
+const RUN = {
+  ...envelope("workflow"),
+  threadId: null,
+  projectId: null,
+  workflowRunId: "run-7",
+  workflow: "watch-page",
+  runTitle: "Shoes: $45.00",
+  parentWorkflowRunId: null,
+};
+const workflowAsks = (
+  event: { kind?: string; isSubagentChild?: boolean } = {},
+): MilestoneEvent => ({
+  ...RUN,
+  ...event,
+  type: "workflow.needs_input",
+  step: "found 2",
+  question: "Shoes is $45.00 now, below 50.",
+});
+
 /** A computer without the desktop app, which tells the server about power. */
 const layerUnknownPower = Layer.succeed(HostPowerMonitor.HostPowerMonitor, {
   snapshot: DateTime.now.pipe(
@@ -303,6 +322,69 @@ describe("PhoneAlerts", () => {
       yield* alerts.setOptions({ ...OPTIONS, showContents: true });
       yield* tell(settled());
       assert.strictEqual(open(pushService.sent[1]!).body, "Finished\nThe login page works again.");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("tells of a watched page and of every workflow question, and opens the run", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, open, sessionId, input } = yield* joinPhone;
+      yield* tell(workflowAsks({ kind: "found" }));
+      const first = open(pushService.sent[0]!);
+      assert.match(first.url!, /^\/workflows\?env=[\w-]+&run=run-7$/);
+      assert.strictEqual(first.title, "Shoes: $45.00");
+      assert.strictEqual(first.body, "Needs an answer", "a phone from before watches");
+
+      yield* alerts.turnOn(sessionId, {
+        ...input,
+        texts: { ...TEXTS, watch: "A page you watch changed" },
+      });
+      yield* alerts.setOptions({ ...OPTIONS, showContents: true, onlyWhenNeeded: true });
+      yield* tell(workflowAsks({ kind: "found" }));
+      assert.strictEqual(
+        open(pushService.sent[1]!).body,
+        "A page you watch changed\nShoes is $45.00 now, below 50.",
+      );
+      yield* tell(workflowAsks({ isSubagentChild: true }));
+      assert.match(open(pushService.sent[2]!).body!, /^Needs an answer/);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("stays silent about a workflow the person just answered, and in quiet hours", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts } = yield* joinPhone;
+      const answered = yield* Effect.forkChild(
+        alerts.handle({
+          ...RUN,
+          type: "workflow.input_resolved",
+          step: "found 2",
+          resolution: "answered",
+        }),
+        { startImmediately: true },
+      );
+      const ended: MilestoneEvent = {
+        ...RUN,
+        type: "workflow.run_ended",
+        outcome: "stopped",
+        detail: "You stopped it.",
+      };
+      const asking = yield* Effect.forkChild(alerts.handle(workflowAsks()), {
+        startImmediately: true,
+      });
+      yield* tell(ended);
+      yield* Fiber.join(asking);
+      assert.lengthOf(pushService.sent, 0);
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(answered);
+      yield* tell(ended);
+      assert.lengthOf(pushService.sent, 1, "it ended without an answer");
+      yield* alerts.setOptions({
+        ...OPTIONS,
+        quietHours: { start: "00:00", end: "23:59", timeZone: "UTC" },
+      });
+      yield* tell(workflowAsks());
+      assert.lengthOf(pushService.sent, 1);
     }).pipe(Effect.provide(layer));
   });
 

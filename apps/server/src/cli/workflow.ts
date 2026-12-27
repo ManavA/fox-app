@@ -132,6 +132,12 @@ const watchCommand = Command.make("watch", {
     Flag.withDescription("Minutes between checks, 5 to 1440. Default 30."),
     Flag.optional,
   ),
+  tell: Flag.Literals("tell", ["once", "each"]).pipe(
+    Flag.withDescription(
+      "once: ask the person and wait for the answer. each: tell every new hit and go on by itself. Default: once with --below or --contains, else each.",
+    ),
+    Flag.optional,
+  ),
   brief: Flag.String("then").pipe(
     Flag.withDescription(
       "What an agent does before the person is told. Only when they asked for that. Needs --project.",
@@ -167,6 +173,7 @@ const watchCommand = Command.make("watch", {
           detail: "The address starts with https:// or http://.",
         });
       }
+      const callingThread = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
       yield* withThreadTools(
         flags,
         Effect.fn("cli.workflow.watch")(function* (tools) {
@@ -174,6 +181,7 @@ const watchCommand = Command.make("watch", {
             "t3_workflow",
             {
               action: "watch",
+              ...(callingThread ? { threadId: callingThread } : {}),
               input: {
                 url: flags.url,
                 rule: Option.isSome(flags.below)
@@ -184,6 +192,7 @@ const watchCommand = Command.make("watch", {
                 ...(Option.isSome(flags.part) ? { part: flags.part.value } : {}),
                 ...(Option.isSome(flags.name) ? { name: flags.name.value } : {}),
                 ...(Option.isSome(flags.every) ? { everyMinutes: flags.every.value } : {}),
+                ...(Option.isSome(flags.tell) ? { tell: flags.tell.value } : {}),
                 ...(Option.isSome(flags.brief) && Option.isSome(flags.project)
                   ? { task: { project: flags.project.value, brief: flags.brief.value } }
                   : {}),

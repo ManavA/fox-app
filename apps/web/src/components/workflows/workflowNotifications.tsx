@@ -1,5 +1,4 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { WorkflowQuestion } from "@t3tools/contracts/workflow";
 import { workflowQuestionKey } from "@t3tools/contracts/workflow";
 import type { AnyRouter } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";
@@ -16,7 +15,7 @@ import {
   playNotificationSound,
 } from "../../threadNotifications";
 import { toastManager } from "../ui/toast";
-import { newQuestions } from "./workflowNotifications.logic";
+import { type NewQuestion, newQuestions } from "./workflowNotifications.logic";
 import { workflowEnvironmentIdsAtom } from "./useWorkflowEnvironmentIds";
 
 /** Tells the person when a workflow asks them something: they may not have opened its page for days. */
@@ -24,12 +23,19 @@ export function startWorkflowNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const watched = new Map<EnvironmentId, () => void>();
+  const subscriptions = new Map<EnvironmentId, () => void>();
+
+  /** Alerts that stay until the person has seen the Workflows page, which says the same. */
+  const waiting = new Set<string>();
+  const stopRouting = router.subscribe("onResolved", () => {
+    if (router.state.location.pathname !== "/workflows") return;
+    for (const toastId of waiting) toastManager.close(toastId);
+    waiting.clear();
+  });
 
   const present = async (
     environmentId: EnvironmentId,
-    question: WorkflowQuestion,
-    body: string,
+    { question, text: body, watched }: NewQuestion,
   ) => {
     const m = await getMessages();
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
@@ -43,11 +49,20 @@ export function startWorkflowNotifications(
         to: "/workflows",
         search: { env: environmentId, run: question.runId },
       });
-    const title = m(msg("A workflow has a question"));
-    if (document.visibilityState === "visible" && document.hasFocus()) {
-      if (!inAppNotificationsEnabled || router.state.location.pathname === "/workflows") return;
-      const toastId = toastManager.add({
+    const title = watched
+      ? m(msg("A page you watch changed"))
+      : m(msg("A workflow has a question"));
+    const inFront = document.visibilityState === "visible" && document.hasFocus();
+    const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
+    // The person asked Fox to tell them of a watched page, so it does with alerts off too.
+    const onDesktop =
+      !inFront && canNotify && (watched || hasDesktopNotifications(notificationMode));
+    const inApp = inFront ? watched || inAppNotificationsEnabled : watched && !onDesktop;
+    if (inApp && router.state.location.pathname !== "/workflows") {
+      const toastId: string = toastManager.add({
         type: "info",
+        // It waits for a person who is away.
+        ...(watched ? { timeout: 0, onRemove: () => void waiting.delete(toastId) } : {}),
         title,
         description: body,
         data: {
@@ -64,14 +79,9 @@ export function startWorkflowNotifications(
           },
         },
       });
-      return;
+      if (watched) waiting.add(toastId);
     }
-    if (
-      !hasDesktopNotifications(notificationMode) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
+    if (!onDesktop) return;
     try {
       const notification = new Notification(title, {
         body,
@@ -97,9 +107,7 @@ export function startWorkflowNotifications(
       (result) => {
         const snapshot = Option.getOrUndefined(AsyncResult.value(result));
         if (snapshot === undefined) return;
-        for (const { question, text } of newQuestions(known, snapshot)) {
-          void present(environmentId, question, text);
-        }
+        for (const asked of newQuestions(known, snapshot)) void present(environmentId, asked);
         known = new Set(snapshot.questions.map(workflowQuestionKey));
       },
       { immediate: true },
@@ -109,18 +117,19 @@ export function startWorkflowNotifications(
   const stop = registry.subscribe(
     workflowEnvironmentIdsAtom,
     (ids) => {
-      for (const [id, unsubscribe] of watched) {
+      for (const [id, unsubscribe] of subscriptions) {
         if (ids.includes(id)) continue;
         unsubscribe();
-        watched.delete(id);
+        subscriptions.delete(id);
       }
-      for (const id of ids) if (!watched.has(id)) watched.set(id, watch(id));
+      for (const id of ids) if (!subscriptions.has(id)) subscriptions.set(id, watch(id));
     },
     { immediate: true },
   );
   return () => {
     stop();
-    for (const unsubscribe of watched.values()) unsubscribe();
-    watched.clear();
+    stopRouting();
+    for (const unsubscribe of subscriptions.values()) unsubscribe();
+    subscriptions.clear();
   };
 }

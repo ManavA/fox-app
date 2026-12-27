@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import * as WorkflowOffers from "../../../workflows/WorkflowOffers.ts";
 import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -39,6 +40,7 @@ const handlersWith = (
   workflows: Partial<Workflows.Workflows["Service"]>,
   scope: Partial<McpInvocationContext.McpInvocationScope> = {},
   definitions: Partial<WorkflowRuntime.WorkflowDefinitions["Service"]> = {},
+  offer: WorkflowOffers.WorkflowOffers["Service"]["offer"] = () => Effect.succeed(false),
 ) =>
   McpToolAccess.HandlersLayer.layer(WorkflowHandlers.layer).pipe(
     Layer.provideMerge(
@@ -55,6 +57,7 @@ const handlersWith = (
           ...scope,
         }),
         Layer.succeed(WorkflowRuntime.WorkflowDefinitions, { ...emptyFolder, ...definitions }),
+        Layer.succeed(WorkflowOffers.WorkflowOffers, { offer }),
         Layer.succeed(
           Workflows.Workflows,
           Workflows.Workflows.of({ ...Workflows.disabled, ...workflows }),
@@ -248,6 +251,9 @@ it.effect(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provide(NodeCrypto.layer),
             Layer.provide(Layer.succeed(WorkflowRuntime.WorkflowDefinitions, emptyFolder)),
+            Layer.provide(
+              Layer.succeed(WorkflowOffers.WorkflowOffers, { offer: () => Effect.succeed(false) }),
+            ),
             Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provide(
               Layer.succeed(
@@ -322,4 +328,39 @@ it.effect("the first watch adds the recipe, and a later one keeps the person's f
       ["watch-page", input],
     ]);
   }),
+);
+
+it.effect(
+  "with workflows off, a chat's watch offers to turn them on; without a chat it says how",
+  () =>
+    Effect.gen(function* () {
+      const offered: Array<string> = [];
+      const watch = (threadId?: ThreadId) =>
+        call({
+          action: "watch",
+          input: { url: "https://example.com", rule: { change: true } },
+          ...(threadId === undefined ? {} : { threadId }),
+        }).pipe(
+          Effect.provide(
+            handlersWith(
+              Workflows.off,
+              {},
+              {
+                save: () =>
+                  Effect.succeed({ changed: false, problems: [{ message: Workflows.OFF }] }),
+              },
+              (id) =>
+                Effect.sync(() => {
+                  offered.push(id);
+                  return true;
+                }),
+            ),
+          ),
+        );
+      expect(yield* watch(ThreadId.make("chat"))).toMatchObject({
+        message: expect.stringContaining("a card in this chat"),
+      });
+      expect(yield* watch()).toMatchObject({ message: Workflows.OFF });
+      expect(offered).toEqual(["chat"]);
+    }),
 );

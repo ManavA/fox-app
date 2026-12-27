@@ -99,6 +99,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../workflows/WorkflowForge.ts";
+import * as WorkflowOffers from "../workflows/WorkflowOffers.ts";
 import * as WorkflowPages from "../workflows/WorkflowPages.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -310,6 +311,7 @@ const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPe
 
 const layerPeersAndHandoff = Layer.mergeAll(
   PeerLinkRequests.layer,
+  Layer.succeed(WorkflowOffers.WorkflowOffers, { offer: () => Effect.succeed(false) }),
   RemoteDelegation.layer,
   ThreadHandoff.layer,
   HandoffImport.layer,
