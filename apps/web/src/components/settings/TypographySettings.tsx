@@ -28,6 +28,7 @@ import {
   resolveTerminalFontSizePreference,
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "../../appearanceFonts";
+import { CODE_THEME_NAMES } from "../../lib/codeThemes";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { CodeFontPreview, PromptFontPreview, TerminalFontPreview } from "./SettingsFontPreviews";
 import { discoverInstalledFonts, FontFamilyPicker, useFontEnumeration } from "./FontFamilyPicker";
@@ -258,13 +259,6 @@ function FontSmoothingRow() {
   );
 }
 
-const CODE_THEME_NAMES: Record<CodeTheme, string> = {
-  fox: "Fox",
-  github: "GitHub",
-  one: "One",
-  catppuccin: "Catppuccin",
-  pierre: "Pierre",
-};
 const isCodeTheme = Schema.is(CodeTheme);
 
 function CodeThemeRow() {

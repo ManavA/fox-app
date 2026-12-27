@@ -231,6 +231,42 @@ export function readablePalette(theme: Exclude<CodeTheme, "pierre">, appearance:
   ) as unknown as CodePalette;
 }
 
+export const CODE_THEME_NAMES: Record<CodeTheme, string> = {
+  fox: "Fox",
+  github: "GitHub",
+  one: "One",
+  catppuccin: "Catppuccin",
+  pierre: "Pierre",
+};
+
+type CodePreviewRole = "text" | "comment" | "string" | "number" | "keyword" | "function";
+
+const PIERRE_PREVIEW: Record<Appearance, Record<CodePreviewRole, string>> = {
+  dark: {
+    text: "#fafafa",
+    comment: "#737373",
+    string: "#5ecc71",
+    number: "#68cdf2",
+    keyword: "#ff678d",
+    function: "#9d6afb",
+  },
+  light: {
+    text: "#0a0a0a",
+    comment: "#737373",
+    string: "#199f43",
+    number: "#1ca1c7",
+    keyword: "#d32a61",
+    function: "#693acf",
+  },
+};
+
+/** The main colours of a code theme, for a small drawing of it. */
+export const codePreviewColors = (
+  theme: CodeTheme,
+  appearance: Appearance,
+): Record<CodePreviewRole, string> =>
+  theme === "pierre" ? PIERRE_PREVIEW[appearance] : readablePalette(theme, appearance);
+
 type ZedTheme = NonNullable<DiffsTheme["zed"]>;
 
 function withPalette(base: ZedTheme, name: string, palette: CodePalette): ZedTheme {
