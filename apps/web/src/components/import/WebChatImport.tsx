@@ -92,6 +92,9 @@ export function WebChatImport({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the running import when the dialog unmounts
   useEffect(() => () => controllerRef.current?.abort(), []);
 
+  // An import that failed right after creating a project uses that project when tried again.
+  const createdProjectsRef = useRef(new Map<string, ProjectId>());
+
   const errorText = (cause: unknown) =>
     isExportError(cause)
       ? webChatExportErrorText(cause.code, m)
@@ -142,8 +145,14 @@ export function WebChatImport({
     let failure: string | null = null;
     onBusyChange(true);
     setStep({ type: "importing", totals });
-    const create = async (name: string) =>
-      commandValue(await createProject({ environmentId, input: { name } })).projectId;
+    const create = async (projectKey: string | null, name: string) => {
+      const createdKey = JSON.stringify([projectKey, name]);
+      const known = createdProjectsRef.current.get(createdKey);
+      if (known !== undefined) return { projectId: known, created: false };
+      const { projectId } = commandValue(await createProject({ environmentId, input: { name } }));
+      createdProjectsRef.current.set(createdKey, projectId);
+      return { projectId, created: true };
+    };
     try {
       totals = await importWebChats({
         source: opened.source,
@@ -151,13 +160,16 @@ export function WebChatImport({
         existing: opened.existing,
         separateProjects: choice.separateProjects,
         projectFor: async (projectKey) => {
-          if (projectKey === null) return choice.projectId ?? create(choice.newProjectName.trim());
-          const known = earlier.get(projectKey);
-          if (known !== undefined) return known;
+          const known = projectKey === null ? choice.projectId : earlier.get(projectKey);
+          if (known != null) return { projectId: known, created: false };
+          if (projectKey === null) return create(null, choice.newProjectName.trim());
           const index = unnamed.findIndex(({ key }) => key === projectKey) + 1;
-          return create(names.get(projectKey) ?? gt`ChatGPT project ${{ number: index }}`);
+          return create(
+            projectKey,
+            names.get(projectKey) ?? gt`ChatGPT project ${{ number: index }}`,
+          );
         },
-        send: async (projectId, chats) => {
+        send: async (projectId, chats, stopSignal) => {
           const modelSelection = newThreadModelSelection(scopeProjectRef(environmentId, projectId));
           return commandValue(
             await sendChats(
@@ -165,7 +177,7 @@ export function WebChatImport({
                 environmentId,
                 input: { projectId, chats, ...(modelSelection ? { modelSelection } : {}) },
               },
-              { signal },
+              stopSignal === undefined ? {} : { signal: stopSignal },
             ),
           );
         },

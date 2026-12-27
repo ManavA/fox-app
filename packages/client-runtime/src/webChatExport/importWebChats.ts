@@ -28,9 +28,16 @@ export function earlierImportProjects(
   return projects;
 }
 
+interface Batch {
+  readonly destination: { readonly projectId: ProjectId } | { readonly projectKey: string | null };
+  readonly chats: Array<WebChat>;
+  length: number;
+}
+
 /**
  * Sends the picked chats in small batches, so stopping keeps the ones already sent. A chat that
- * is already in Fox stays in its project; `projectFor` is asked once for each other destination.
+ * is already in Fox stays in its project; `projectFor` is asked once for each other destination,
+ * just before its first batch goes out.
  */
 export async function importWebChats(input: {
   readonly source: WebChatExport;
@@ -39,17 +46,21 @@ export async function importWebChats(input: {
   /** Keeps the export's own projects apart instead of putting every chat in one project. */
   readonly separateProjects: boolean;
   /** Null stands for the chats outside the export's projects. */
-  readonly projectFor: (projectKey: string | null) => Promise<ProjectId>;
+  readonly projectFor: (
+    projectKey: string | null,
+  ) => Promise<{ readonly projectId: ProjectId; readonly created: boolean }>;
+  /** Without a signal the batch has to go through: its project was created for it. */
   readonly send: (
     projectId: ProjectId,
     chats: ReadonlyArray<WebChat>,
+    signal: AbortSignal | undefined,
   ) => Promise<WebChatImportResult>;
   readonly onProgress: (totals: WebChatImportTotals) => void;
   readonly signal: AbortSignal;
 }): Promise<WebChatImportTotals> {
   const projectKeys = new Map(input.source.chats.map(({ key, projectKey }) => [key, projectKey]));
   const destinations = new Map<string | null, ProjectId>();
-  const batches = new Map<ProjectId, { chats: Array<WebChat>; length: number }>();
+  const batches = new Map<string, Batch>();
   let totals: WebChatImportTotals = {
     done: 0,
     total: input.picked.size,
@@ -58,22 +69,27 @@ export async function importWebChats(input: {
     skippedCount: 0,
   };
 
-  const destinationOf = async (key: string) => {
-    const existing = input.existing.get(key);
-    if (existing !== undefined) return existing;
-    const projectKey = input.separateProjects ? (projectKeys.get(key) ?? null) : null;
-    const known = destinations.get(projectKey);
-    if (known !== undefined) return known;
-    const created = await input.projectFor(projectKey);
-    destinations.set(projectKey, created);
-    return created;
+  const destinationOf = (key: string): Batch["destination"] => {
+    const projectId = input.existing.get(key);
+    return projectId === undefined
+      ? { projectKey: input.separateProjects ? (projectKeys.get(key) ?? null) : null }
+      : { projectId };
   };
-  const flush = async (projectId: ProjectId) => {
-    const batch = batches.get(projectId);
+  const resolve = async (destination: Batch["destination"]) => {
+    if ("projectId" in destination) return { projectId: destination.projectId, created: false };
+    const known = destinations.get(destination.projectKey);
+    if (known !== undefined) return { projectId: known, created: false };
+    const found = await input.projectFor(destination.projectKey);
+    destinations.set(destination.projectKey, found.projectId);
+    return found;
+  };
+  const flush = async (batchKey: string) => {
+    const batch = batches.get(batchKey);
     if (batch === undefined) return;
-    batches.delete(projectId);
+    batches.delete(batchKey);
     input.signal.throwIfAborted();
-    const result = await input.send(projectId, batch.chats);
+    const { projectId, created } = await resolve(batch.destination);
+    const result = await input.send(projectId, batch.chats, created ? undefined : input.signal);
     totals = {
       ...totals,
       done: totals.done + batch.chats.length,
@@ -85,21 +101,22 @@ export async function importWebChats(input: {
   };
 
   for await (const { key, chat } of readWebChats(input.source, input.picked, input.signal)) {
-    const projectId = await destinationOf(key);
+    const destination = destinationOf(key);
+    const batchKey = JSON.stringify(destination);
     const length = chat.messages.reduce((sum, { text }) => sum + text.length, 0);
-    const waiting = batches.get(projectId);
+    const waiting = batches.get(batchKey);
     if (waiting !== undefined && waiting.length + length > MAX_BATCH_TEXT_LENGTH) {
-      await flush(projectId);
+      await flush(batchKey);
     }
-    const batch = batches.get(projectId) ?? { chats: [], length: 0 };
+    const batch = batches.get(batchKey) ?? { destination, chats: [], length: 0 };
     batch.chats.push(chat);
     batch.length += length;
-    batches.set(projectId, batch);
-    if (batch.chats.length === WEB_CHATS_PER_IMPORT) await flush(projectId);
+    batches.set(batchKey, batch);
+    if (batch.chats.length === WEB_CHATS_PER_IMPORT) await flush(batchKey);
     // Many small projects would otherwise hold a batch each until the end.
     else if (batches.size > 20) await flush(batches.keys().next().value!);
   }
-  for (const projectId of batches.keys()) await flush(projectId);
+  for (const batchKey of batches.keys()) await flush(batchKey);
   // A picked chat the file no longer gives back counts as skipped, not as lost without a word.
   const missing = totals.total - totals.done;
   totals = { ...totals, done: totals.total, skippedCount: totals.skippedCount + missing };
