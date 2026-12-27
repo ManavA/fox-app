@@ -281,6 +281,7 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
+import { vendorFailureMessage, vendorKeyRejected } from "../../provider/claudeVendor.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -2856,7 +2857,8 @@ function canApplyClaudeSelectionLive(
   return (
     live.settings.alwaysThinkingEnabled === next.settings.alwaysThinkingEnabled &&
     (next.effort !== undefined || live.effort === undefined) &&
-    live.pinnedAlias === next.pinnedAlias
+    live.pinnedAlias === next.pinnedAlias &&
+    live.maxContextTokens === next.maxContextTokens
   );
 }
 
@@ -3169,9 +3171,17 @@ export function makeClaudeQueryOptions(input: {
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
-      ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
-      : input.environment;
+    input.environment === undefined
+      ? undefined
+      : {
+          ...input.environment,
+          ...(input.claudeInChrome === true && browserInstructions
+            ? { CLAUDE_CODE_ENABLE_CFC: "1" }
+            : {}),
+          ...(compiledSelection.maxContextTokens === undefined
+            ? {}
+            : { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(compiledSelection.maxContextTokens) }),
+        };
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -6043,6 +6053,7 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  vendorFailure?: string,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -6122,7 +6133,7 @@ function providerFailureFromResult(
           receivedAt,
         )
       : undefined;
-  const text = listedError ?? structuredError ?? failureHint ?? message.result;
+  const text = vendorFailure ?? listedError ?? structuredError ?? failureHint ?? message.result;
   return makeProviderFailure({
     message: text,
     quotedFrom:
@@ -7101,6 +7112,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const modelLedgers = new Map<string, ClaudeModelLedger>();
   // Idle release closes the runtime, but the resumed Claude session retains the same context.
   const adoptedCompactions = new Map<string, { inputTokens?: number }>();
+  const { vendor } = adapterOptions.settings;
   const claudeContextWindow = (
     modelSelection: ModelSelection,
     catalog = modelCatalog,
@@ -14255,10 +14267,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }
               }
               if (message.error === "authentication_failed") {
-                context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                  cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                });
+                context.authenticationFailureMessage =
+                  vendor === undefined
+                    ? claudeSignedOutMessage({
+                        configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                        cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
+                      })
+                    : vendorKeyRejected(vendor);
               }
             }
           }
@@ -15366,7 +15381,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            const vendorFailure =
+              vendor !== undefined && message.subtype === "success"
+                ? vendorFailureMessage(vendor, message.api_error_status)
+                : undefined;
             const usageLimited =
+              vendor === undefined &&
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
                 context.latestAssistantRateLimit !== null) &&
@@ -15421,6 +15441,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    vendorFailure,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;

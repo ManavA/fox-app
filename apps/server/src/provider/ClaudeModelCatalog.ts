@@ -33,6 +33,8 @@ export interface ClaudeCatalogModel {
   readonly compatibility: ClaudeCodeCompatibility;
   /** What to send Claude Code instead of the slug, from its own model list. */
   readonly apiModel?: string;
+  /** A window Claude Code can't work out from the model's name, set as it starts. */
+  readonly maxContextTokens?: number;
 }
 
 export interface ClaudeModelCatalog {

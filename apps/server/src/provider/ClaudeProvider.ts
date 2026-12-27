@@ -6,6 +6,7 @@ import type {
   ServerProviderModel,
   ServerProviderSlashCommand,
 } from "@t3tools/contracts/server";
+import { MODEL_VENDORS } from "@t3tools/contracts/modelVendor";
 import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -973,10 +974,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
+  const { vendor } = claudeSettings;
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
     modelCatalog,
     claudeSettings.customModels,
-    capabilities?.models,
+    // Claude Code lists its own models even where a vendor's are the only ones that work.
+    vendor === undefined ? capabilities?.models : undefined,
   );
   const models = capClaudeCatalogEffort(
     modelCatalog,
@@ -1010,6 +1013,33 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
             ? `Timed out after ${resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s while checking Claude account status.`
             : "Claude Agent CLI failed while checking account status."
           : "Could not verify Claude authentication status from initialization result.",
+      },
+    });
+  }
+
+  if (vendor !== undefined) {
+    const { label } = MODEL_VENDORS[vendor];
+    const hasKey = Boolean(resolvedEnvironment.ANTHROPIC_AUTH_TOKEN?.trim());
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models,
+      updateRequiredModels,
+      slashCommands: dedupedSlashCommands,
+      skills,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: hasKey ? "ready" : "error",
+        auth: hasKey
+          ? { status: "authenticated", type: "apiKey", label: `${label} API key` }
+          : { status: "unauthenticated" },
+        ...(hasKey
+          ? versionUpgradeMessage
+            ? { message: versionUpgradeMessage }
+            : {}
+          : { message: `Enter your ${label} key in this provider's settings.` }),
       },
     });
   }
