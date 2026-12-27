@@ -26,7 +26,7 @@ To change the key, open dsh in **Settings → Providers** and choose **Change** 
 - An approved command can reach the network, because dsh's sandbox limits only which files it can change.
 - dsh's subagents can't ask you. Outside **Full access**, what would need your approval is refused for them.
 - dsh's models read text only, so they can't see screenshots from the browser or computer control.
-- dsh opens no chat while one of your MCP servers fails to start. The message names the server; turn it off in **Settings → Tools**.
+- dsh opens no chat while one of your MCP servers fails to start. The message names the server and can take a minute to appear; turn it off in **Settings → Tools**.
 - Fox's checks and titles don't show up in dsh's own history. Your chats do.
 - You can use the phone app to chat with dsh, but add it on the computer or in the browser.
 
@@ -36,7 +36,7 @@ To change the key, open dsh in **Settings → Providers** and choose **Change** 
 2. In Fox, choose **Settings → Providers → Add provider → Set up manually → Run a local command**. Enter `/Volumes/Drive/dsh/bin/dsh` as the command and `acp` as its argument.
 3. Open the new provider and choose **Change** next to **DeepSeek API key**.
 
-On Windows the command is `dsh.cmd` in the folder you gave as the prefix. dsh keeps its chats and settings in `.dsh` in your home folder. To move those too, set `DSH_HOME` in the provider's **Environment variables**. While the drive isn't connected, dsh can't start.
+On Windows the command is `dsh.cmd` in the folder you gave as the prefix. dsh keeps its chats and settings in `.dsh` in your home folder. To move those too, set `DSH_HOME` in the provider's **Environment variables**. While the drive isn't connected, dsh can't start. On a Mac, use a drive formatted as APFS or Mac OS Extended; npm needs links that exFAT doesn't have.
 
 ## Installation and updates
 
