@@ -327,6 +327,47 @@ it.layer(services)("FoxdbInstall", (it) => {
     }),
   );
 
+  it.effect("never deletes the backup of a foxdb that the person installed", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ store: CURRENT_STORE });
+      yield* at.place(at.path.join(at.home, "bin"), "0.4.0", "my build");
+      yield* at.place(at.other, "0.3.0", "my other build");
+      yield* at.ship("build 2100", 2100);
+      const { backup } = yield* at.run((yield* at.prepare).update);
+      // A backup marked by the first version of this check, which did not compare the files.
+      const early = at.path.join(at.home, "backup/1969-01-01T00-00-00-000Z");
+      yield* at.place(early, "0.4.0", "my first build");
+      yield* at.fs.writeFileString(at.path.join(early, "made-by-fox-app"), "");
+      for (const year of [2101, 2102, 2103, 2104]) {
+        yield* TestClock.adjust("1 hour");
+        yield* at.ship(`build ${year}`, year);
+        yield* at.prepare;
+      }
+
+      expect(yield* at.fs.readFileString(at.path.join(backup, "fox"))).toContain("# my build");
+      expect(yield* at.fs.readFileString(at.path.join(backup, "other", at.other, "fox"))).toContain(
+        "# my other build",
+      );
+      expect(yield* at.fs.exists(early)).toBe(true);
+      expect(yield* at.fs.readDirectory(at.path.dirname(backup))).toHaveLength(4);
+
+      // The usual folder holds Fox's own files, but the other one does not.
+      yield* at.place(at.other, "0.3.0", "my third build");
+      yield* TestClock.adjust("1 hour");
+      yield* at.ship("build 2105", 2105);
+      const install = yield* at.prepare;
+      const { backup: mixed } = yield* at.run(install.update);
+      for (const year of [2106, 2107, 2108]) {
+        yield* TestClock.adjust("1 hour");
+        yield* at.ship(`build ${year}`, year);
+        yield* at.prepare;
+      }
+      expect(yield* at.fs.readFileString(at.path.join(mixed, "other", at.other, "fox"))).toContain(
+        "# my third build",
+      );
+    }),
+  );
+
   it.effect("does not offer a build older than the installed files", () =>
     Effect.gen(function* () {
       const at = yield* setup({ installed: "0.4.0", store: CURRENT_STORE });

@@ -27,9 +27,11 @@ import { pinPath } from "../process/PinnedPath.ts";
 
 const EXECUTABLES = ["fox", "foxd"] as const;
 
-/** Marks a backup that Fox made, and so may delete. */
+/**
+ * Marks a backup of nothing but files that Fox itself had installed, which Fox may delete. Holds
+ * their hashes: it is the install record of that time.
+ */
 const BACKUP_MARKER = "made-by-fox-app";
-const BACKUP_FILES: ReadonlySet<string> = new Set([...EXECUTABLES, "SKILL.md", BACKUP_MARKER]);
 
 /** What Fox itself last put in foxdb's folder. */
 const InstallRecord = Schema.fromJsonString(
@@ -204,10 +206,11 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   const packaged = Effect.forEach(EXECUTABLES, (name) => modified(path.join(bundle, name))).pipe(
     Effect.map((times) => Math.max(...times)),
   );
-  const readRecord = fs.readFileString(recordFile).pipe(
-    Effect.flatMap(decodeRecord),
-    Effect.orElseSucceed(() => undefined),
-  );
+  const readRecord = (file: string) =>
+    fs.readFileString(file).pipe(
+      Effect.flatMap(decodeRecord),
+      Effect.orElseSucceed(() => undefined),
+    );
   const writeRecord = Effect.gen(function* () {
     const text = yield* encodeRecord({
       packaged: yield* packaged,
@@ -227,12 +230,30 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     return true;
   });
 
+  /** Whether every fox, foxd and skill in the folder is the one in the record, and nothing else is there. */
+  const holdsOnly = Effect.fnUntraced(function* (
+    directory: string,
+    record: typeof InstallRecord.Type,
+  ) {
+    const hashes = new Map([
+      ["fox", record.fox],
+      ["foxd", record.foxd],
+      ["SKILL.md", record.skill],
+    ]);
+    for (const entry of yield* fs.readDirectory(directory, { recursive: true })) {
+      const file = path.join(directory, entry);
+      if (entry === BACKUP_MARKER || (yield* fs.stat(file)).type === "Directory") continue;
+      const hash = hashes.get(path.basename(entry));
+      if (hash === undefined || (yield* hashOf(file)) !== hash) return false;
+    }
+    return true;
+  });
+
   /** Keeps the files of these folders, and the skill, in a new folder and returns that. */
   const backUp = Effect.fnUntraced(function* (directories: Iterable<string>) {
     const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(/[:.]/g, "-");
     const backup = path.join(home, "backup", stamp);
     yield* fs.makeDirectory(backup, { recursive: true });
-    yield* fs.writeFileString(path.join(backup, BACKUP_MARKER), "");
     for (const directory of directories) {
       // The usual folder's files lie at the top; those of any other keep their folder's path.
       const target = directory === homeBin ? backup : path.join(backup, "other", directory);
@@ -243,19 +264,18 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       }
     }
     if (yield* fs.exists(skillFile)) yield* fs.copyFile(skillFile, path.join(backup, "SKILL.md"));
+    const record = yield* readRecord(recordFile);
+    if (record !== undefined && (yield* holdsOnly(backup, record))) {
+      yield* fs.copyFile(recordFile, path.join(backup, BACKUP_MARKER));
+    }
     return backup;
   });
 
-  /** Whether Fox made this backup and nothing was added to it since. */
   const isOwnBackup = Effect.fnUntraced(function* (backup: string) {
-    if (!(yield* fs.exists(path.join(backup, BACKUP_MARKER)))) return false;
-    for (const entry of yield* fs.readDirectory(backup, { recursive: true })) {
-      if (BACKUP_FILES.has(path.basename(entry))) continue;
-      if ((yield* fs.stat(path.join(backup, entry))).type !== "Directory") return false;
-    }
-    return true;
+    const record = yield* readRecord(path.join(backup, BACKUP_MARKER));
+    return record !== undefined && (yield* holdsOnly(backup, record));
   });
-  /** Deletes Fox's own backups except this new one and the newest before it. */
+  /** Deletes backups of Fox's own files except the two newest, and never this new one. */
   const pruneBackups = Effect.fnUntraced(
     function* (latest: string) {
       const directory = path.dirname(latest);
@@ -264,8 +284,9 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
         const backup = path.join(directory, name);
         if (backup !== latest && (yield* isOwnBackup(backup))) earlier.push(backup);
       }
+      const kept = (yield* isOwnBackup(latest)) ? 1 : 2;
       // The names are times, so the last is the newest.
-      for (const backup of earlier.toSorted().slice(0, -1)) {
+      for (const backup of earlier.toSorted().slice(0, -kept)) {
         yield* fs.remove(backup, { recursive: true });
       }
     },
@@ -385,7 +406,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     newest: { readonly fox: string; readonly file: string },
     others: boolean,
   ) {
-    const record = yield* readRecord;
+    const record = yield* readRecord(recordFile);
     const built = yield* packaged;
     if (record !== undefined && built <= record.packaged) return false;
     const directory = path.dirname(newest.file);
