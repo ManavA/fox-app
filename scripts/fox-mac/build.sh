@@ -36,7 +36,7 @@ T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=true node scripts/build-desktop-artifact.t
   --platform mac --target dir --arch arm64 --fox --output-dir release/fox-mac "$@"
 
 # A library bundled in the wrong form leaves a require of a file that is not there, and Fox cannot start.
-(cd apps/desktop/dist-electron && grep -ohE 'require\("\./[^"]+"\)' main.cjs | sort -u | cut -d'"' -f2 |
+(cd apps/desktop/dist-electron && { grep -ohE 'require\("\./[^"]+"\)' main.cjs || true; } | sort -u | cut -d'"' -f2 |
   while read -r file; do [[ -f $file ]] || { echo "main.cjs needs a missing file: $file" >&2; exit 1; }; done)
 
 "${ssh[@]}" "rm -rf '$FOX_MAC_DIR/Fox.app' '$FOX_MAC_DIR/apple-speech'"
