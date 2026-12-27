@@ -316,38 +316,52 @@ export function ProviderInstanceDetail({
   const usageSave = useSaveFeedback();
   const accountRows = account({
     signInKey: signInKey && { ...signInKey, onUse: () => setEnteringKey(true) },
-    keyRow:
-      signInKey && (enteringKey || keyVariable) ? (
-        <ProviderSignInKeyRow
-          signInKey={signInKey}
-          variable={keyVariable}
-          managedReason={
-            instanceLocks?.wholeEnvironment || instanceLocks?.environmentNames.has(signInKey.name)
-              ? instanceLocks.reason
-              : undefined
-          }
-          readOnly={readOnly}
-          secretSources={secretSources}
-          environmentId={environmentId}
-          onChange={(value) =>
-            updateEnvironment(
-              nextProviderEnvironmentWithFieldValue(instance.environment, signInKey, value),
-            )
-          }
-          onSecretChange={(secret) =>
-            updateEnvironment(
-              nextProviderEnvironmentWithFieldSecret(instance.environment, signInKey, secret),
-            )
-          }
-          onClose={() => {
-            setEnteringKey(false);
-            if (keyVariable === undefined) return;
-            return updateEnvironment(
-              providerEnvironmentWithoutNames(instance.environment, new Set([signInKey.name])),
-            );
-          }}
-        />
-      ) : undefined,
+    keyRow: vendor ? (
+      <SettingsRow
+        title={<T>Key and models</T>}
+        description={gt`Change your ${{ provider: MODEL_VENDORS[vendor].label }} key, or pick other models.`}
+        control={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={readOnly}
+            onClick={() => setChangingVendor(true)}
+          >
+            {gt({ context: "verb, changes a key or models" })`Change`}
+          </Button>
+        }
+      />
+    ) : signInKey && (enteringKey || keyVariable) ? (
+      <ProviderSignInKeyRow
+        signInKey={signInKey}
+        variable={keyVariable}
+        managedReason={
+          instanceLocks?.wholeEnvironment || instanceLocks?.environmentNames.has(signInKey.name)
+            ? instanceLocks.reason
+            : undefined
+        }
+        readOnly={readOnly}
+        secretSources={secretSources}
+        environmentId={environmentId}
+        onChange={(value) =>
+          updateEnvironment(
+            nextProviderEnvironmentWithFieldValue(instance.environment, signInKey, value),
+          )
+        }
+        onSecretChange={(secret) =>
+          updateEnvironment(
+            nextProviderEnvironmentWithFieldSecret(instance.environment, signInKey, secret),
+          )
+        }
+        onClose={() => {
+          setEnteringKey(false);
+          if (keyVariable === undefined) return;
+          return updateEnvironment(
+            providerEnvironmentWithoutNames(instance.environment, new Set([signInKey.name])),
+          );
+        }}
+      />
+    ) : undefined,
   });
   const inertWhenReadOnly = {
     inert: readOnly,
@@ -603,22 +617,6 @@ export function ProviderInstanceDetail({
       >
         {guidedSetup}
         {accountRows}
-        {vendor ? (
-          <SettingsRow
-            title={<T>Key and models</T>}
-            description={gt`Change your ${{ provider: MODEL_VENDORS[vendor].label }} key, or pick other models.`}
-            control={
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={readOnly}
-                onClick={() => setChangingVendor(true)}
-              >
-                {gt({ context: "verb, changes a key or models" })`Change`}
-              </Button>
-            }
-          />
-        ) : null}
         {driverOption && !vendor ? (
           <div {...inertWhenReadOnly} className={cn("empty:hidden", inertWhenReadOnly.className)}>
             <ProviderSettingsForm

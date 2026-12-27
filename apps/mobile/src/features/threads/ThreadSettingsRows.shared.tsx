@@ -67,7 +67,7 @@ export function ModelRowContent(
             {badge?.showBadge ? (
               <ProviderInstanceIcon
                 iconUrl={props.option.providerIconUrl}
-                provider={props.option.providerDriver}
+                provider={props.option.providerVendor ?? props.option.providerDriver}
                 displayName={badge.displayName}
                 accentColor={badge.accentColor}
                 badgeText={badge.initials}
@@ -78,7 +78,7 @@ export function ModelRowContent(
             ) : (
               <ProviderIcon
                 iconUrl={props.option.providerIconUrl}
-                provider={props.option.providerDriver}
+                provider={props.option.providerVendor ?? props.option.providerDriver}
                 size={20}
               />
             )}

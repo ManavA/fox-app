@@ -146,7 +146,7 @@ export function SettingsProviderAccountsRouteScreen() {
 function ProviderAccountIcon({ row }: { readonly row: ProviderAccountRow }) {
   return (
     <View>
-      <ProviderIcon provider={row.driver} iconUrl={row.iconUrl} size={22} />
+      <ProviderIcon provider={row.vendor ?? row.driver} iconUrl={row.iconUrl} size={22} />
       {row.accentColor === undefined ? null : (
         <View
           className="absolute -right-1 -bottom-1 size-2.5 rounded-full"

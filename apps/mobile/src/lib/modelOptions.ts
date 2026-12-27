@@ -36,6 +36,8 @@ export type ModelOption = {
   readonly providerKey: string;
   readonly providerLabel: string;
   readonly providerDriver: string;
+  /** The company whose models it runs, when its logo is not the driver's. */
+  readonly providerVendor?: string | undefined;
   readonly supportsAudioInput?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
@@ -418,6 +420,7 @@ function computeModelOptions(
     instanceId: provider.instanceId,
     displayName: resolveProviderInstanceDisplayName(provider),
     driverKind: provider.driver,
+    vendor: provider.vendor,
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
   }));
@@ -437,6 +440,7 @@ function computeModelOptions(
         displayName: snapshot?.displayName ?? instance?.displayName,
       }),
       driverKind: driver,
+      vendor: snapshot?.vendor,
       acpRegistryAgentId: registryAgentId(instanceId),
       enabled: snapshot?.enabled ?? instance?.enabled ?? false,
     };
@@ -489,6 +493,7 @@ function computeModelOptions(
         providerKey: provider.instanceId,
         providerLabel,
         providerDriver: provider.driver,
+        ...(provider.vendor ? { providerVendor: provider.vendor } : {}),
         ...(model.supportsAudioInput ? { supportsAudioInput: true } : {}),
         providerBadge,
         ...(provider.supportedRuntimeModes === undefined
@@ -557,6 +562,7 @@ function computeModelOptions(
         providerKey: fallbackModelSelection.instanceId,
         providerLabel,
         providerDriver,
+        ...(provider?.vendor ? { providerVendor: provider.vendor } : {}),
         providerBadge,
         isDefault: false,
         isLegacy: model?.isLegacy === true,
