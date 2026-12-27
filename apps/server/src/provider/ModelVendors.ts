@@ -10,6 +10,7 @@ import {
   type SaveModelVendorResult,
 } from "@t3tools/contracts/modelVendor";
 import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   ProviderInstanceId,
@@ -372,8 +373,18 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => notSaved));
     const replaceKey = input.key !== undefined || input.signIn !== undefined;
     const savedKey = existing?.environment?.find(({ name }) => name === KEY_VARIABLE);
+    // The same Claude Code the person uses, when theirs isn't the one on PATH.
+    const claude = settings.providerInstances[defaultInstanceIdForDriver(CLAUDE_DRIVER)];
+    const binaryPath = (claude?.config as { readonly binaryPath?: unknown } | undefined)
+      ?.binaryPath;
     const instance: ProviderInstanceConfig = {
-      ...(existing ?? { driver: CLAUDE_DRIVER, displayName: label, enabled: true }),
+      ...(existing ?? {
+        driver: CLAUDE_DRIVER,
+        displayName: label,
+        enabled: true,
+        // Usage reads Claude plans, which a vendor's key has none of.
+        usageAccess: "denied",
+      }),
       // The driver sets these again as it starts Claude Code. Saved too, so a terminal, or an
       // older version that doesn't know vendors, sends the key to the same host.
       environment: [
@@ -383,9 +394,11 @@ export const make = Effect.gen(function* () {
         { name: "ANTHROPIC_BASE_URL", value: baseUrl, sensitive: false },
         { name: "ANTHROPIC_API_KEY", value: "", sensitive: false },
         { name: "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", value: "1", sensitive: false },
+        { name: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", value: "1", sensitive: false },
       ],
       config: {
         ...(existing?.config as object | undefined),
+        ...(typeof binaryPath === "string" ? { binaryPath } : {}),
         homePath,
         vendor,
         vendorModels,

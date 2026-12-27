@@ -61,7 +61,8 @@ const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {
     const pick =
       allowed.find((provider) => provider.instanceId === driver && provider.driver === driver) ??
-      allowed.find((provider) => provider.driver === driver);
+      // OpenRouter and DeepSeek run in Claude Code too, but setting them up is not signing in to Claude.
+      allowed.find((provider) => provider.driver === driver && provider.vendor === undefined);
     return pick === undefined ? [] : [pick];
   });
 

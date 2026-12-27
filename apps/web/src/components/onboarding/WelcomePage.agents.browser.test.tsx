@@ -256,6 +256,7 @@ function setup(
     environment: { platform: { os: "darwin" } },
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
+    modelVendors: true,
   }).pipe(Atom.keepAlive);
   state.installs.clear();
   state.auths.clear();
@@ -882,4 +883,22 @@ it("says Antigravity is how to use Gemini, and replaces a CLI that is too old", 
   await click("Set up Antigravity");
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalled());
   expect(pageText()).toContain("Version 1.3.4 on this computer is too old");
+});
+
+it("offers the vendors not added yet, and never guides one as if it were Claude", async () => {
+  setup([
+    {
+      ...agent("claudeAgent", "OpenRouter"),
+      instanceId: ProviderInstanceId.make("openrouter"),
+      vendor: "openrouter",
+    },
+    agent("codex", "Codex"),
+  ]);
+  await using _screen = await mountWelcome();
+  await click("Add more agents");
+  expect(document.querySelector('button[aria-label="Add OpenRouter"]')).toBeNull();
+  await click("Add DeepSeek");
+  await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
+  expect(pageText()).toContain("apart from your Claude account");
+  expect(pageText()).not.toContain("Sign in with OpenRouter");
 });

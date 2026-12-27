@@ -1,6 +1,7 @@
 import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import * as Atom from "effect/reactivity/Atom";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -46,6 +47,14 @@ vi.mock(import("../../state/session"), async (original) => {
     ...(await original()),
     useEnvironmentScope: hasScope as never,
     readEnvironmentScope: hasScope as never,
+  };
+});
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  const config = Atom.make({ modelVendors: true });
+  return {
+    ...actual,
+    serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => config) as never },
   };
 });
 vi.mock(import("../ui/toast"), async (original) => {
@@ -162,6 +171,17 @@ describe("AddProviderInstanceDialog environment routing", () => {
         config: { setupMode: "existing" },
       },
     });
+  });
+
+  it("asks DeepSeek for a key instead of Claude's settings, and goes back to the list", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await choose("DeepSeek");
+    await click("Next");
+    expect(document.querySelector('input[type="password"]')).not.toBeNull();
+    expect(document.querySelector("#add-provider-instance-id")).toBeNull();
+    await click("Back");
+    expect(document.querySelectorAll('[role="radio"]').length).toBeGreaterThan(2);
   });
 
   // regression: #2813 the wizard advanced past an invalid instance id

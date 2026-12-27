@@ -104,6 +104,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         driverKind={props.entry.driverKind}
         displayName={props.entry.displayName}
         accentColor={props.entry.accentColor}
+        vendor={props.entry.vendor}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
         showBadge={showInstanceBadge}

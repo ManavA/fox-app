@@ -65,6 +65,7 @@ it.layer(NodeServices.layer)("vendor environment", (it) => {
         ANTHROPIC_BASE_URL: "https://openrouter.ai/api",
         ANTHROPIC_API_KEY: "",
         CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         ANTHROPIC_DEFAULT_OPUS_MODEL: "maker/coder",
         ANTHROPIC_DEFAULT_HAIKU_MODEL: "maker/large[1m]",
       });
@@ -131,9 +132,17 @@ describe("vendor models", () => {
     });
   });
 
-  it("sends an effort only once one is picked, when the vendor names no default", () => {
-    expect(compile("maker/coder").effort).toBeUndefined();
+  it("starts on the vendor's own effort, else on Claude Code's", () => {
+    expect(compile("maker/coder").effort).toBe("high");
     expect(compile("maker/coder", "low").effort).toBe("low");
+    expect(compile("maker/large").effort).toBeUndefined();
+    const lowByDefault = vendorModelCatalog([{ ...coder, defaultEffort: "low" }]);
+    expect(
+      compileClaudeModelSelection(
+        { instanceId: ProviderInstanceId.make("openrouter"), model: "maker/coder" },
+        lowByDefault,
+      ).effort,
+    ).toBe("low");
   });
 
   it("describes size and price", () => {

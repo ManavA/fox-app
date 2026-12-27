@@ -84,6 +84,7 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
     <ProviderInstanceIcon
       driverKind={instance.driver}
       displayName={providerInstanceName(instance)}
+      vendor={readProviderConfigText(instance.config, "vendor") ?? undefined}
       accentColor={accentColor}
       acpRegistryAgentId={
         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)

@@ -94,6 +94,8 @@ export function vendorClaudeEnvironment(
     ANTHROPIC_API_KEY: "",
     // Makes Claude Code ignore endpoints and credentials in every settings file, a project's too.
     CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    // Otherwise Claude Code also calls api.anthropic.com as it starts.
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   };
 }
 
@@ -122,9 +124,10 @@ export function vendorModelNotice(model: ModelVendorModel): string | undefined {
 function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalogModel {
   const notice = vendorModelNotice(model);
   const efforts = (model.efforts ?? []).filter((effort) => effort in EFFORT_LABELS);
-  const defaultEffort = efforts.includes(model.defaultEffort ?? "")
-    ? model.defaultEffort
-    : undefined;
+  // Claude Code asks for high when nothing is picked.
+  const defaultEffort = [model.defaultEffort, "high"].find(
+    (effort) => effort !== undefined && efforts.includes(effort),
+  );
   return {
     model: {
       slug: model.slug,
@@ -156,7 +159,7 @@ function catalogModel(model: ModelVendorModel, isDefault: boolean): ClaudeCatalo
       },
     },
     runtime: {
-      // "default" is not an effort: it sends none, and the vendor picks.
+      // "default" is not an effort, so nothing is asked of Claude Code.
       effortMap: { default: null },
       ...(model.contextWindowTokens === undefined
         ? {}

@@ -163,13 +163,14 @@ export function providerInstanceTabMetrics(iconSize: number) {
 
 interface ProviderInstanceBadgeEntry {
   readonly driverKind: ProviderDriverKind;
+  readonly vendor?: string | undefined;
   readonly acpRegistryAgentId?: string | undefined;
   readonly enabled: boolean;
 }
 
 /** Instances whose logos look alike, so only their badges tell them apart. */
 function isBadgeSibling(entry: ProviderInstanceBadgeEntry, candidate: ProviderInstanceBadgeEntry) {
-  if (candidate.driverKind !== entry.driverKind) return false;
+  if (candidate.driverKind !== entry.driverKind || candidate.vendor !== entry.vendor) return false;
   // Historical threads still need to distinguish accounts that are all disabled.
   if (entry.enabled && !candidate.enabled) return false;
   return (

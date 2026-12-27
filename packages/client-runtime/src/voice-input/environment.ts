@@ -156,7 +156,10 @@ export const setCloudSpeechKey = (
  * returns to the environment when it can reach it (https, or this machine); otherwise it shows a
  * code to finish with `finishOpenRouterSignIn`, and `pasteCode` is set.
  */
-export const startOpenRouterSignIn = (prepared: PreparedConnection) => {
+export const startOpenRouterSignIn = (
+  prepared: PreparedConnection,
+  purpose: "voice" | "provider" = "voice",
+) => {
   let callbackUrl: string | null = null;
   return request({
     group: "voice",
@@ -171,7 +174,7 @@ export const startOpenRouterSignIn = (prepared: PreparedConnection) => {
       return urls.startOpenRouterSignIn();
     },
     run: ({ client, headers }) =>
-      client.startOpenRouterSignIn({ headers, payload: { callbackUrl } }),
+      client.startOpenRouterSignIn({ headers, payload: { callbackUrl, purpose } }),
   }).pipe(Effect.map((signIn) => ({ ...signIn, pasteCode: callbackUrl === null })));
 };
 

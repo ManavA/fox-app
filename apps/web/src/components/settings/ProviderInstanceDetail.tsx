@@ -22,10 +22,12 @@ import {
   missingProviderProgram,
   signInKeyText,
 } from "@t3tools/client-runtime/provider-instance-settings";
+import { instanceModelVendor, instanceVendorModels } from "@t3tools/client-runtime/model-vendors";
 import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { MODEL_VENDORS } from "@t3tools/contracts/modelVendor";
 import {
   isProviderDriverKind,
   type ProviderInstanceConfig,
@@ -71,6 +73,7 @@ import {
   settleCustomModelSave,
 } from "./customModelSaves.logic";
 import { InlineCodeText } from "./InlineCodeText";
+import { ModelVendorDialog } from "./ModelVendorDialog";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import {
   ProviderSignInKeyRow,
@@ -188,6 +191,7 @@ function useCustomModelSaves(
 /** Everything about one provider: how it is doing, its account, how it starts, and its models. */
 export function ProviderInstanceDetail({
   environmentId,
+  environmentLabel,
   instanceId,
   instance,
   driverOption,
@@ -215,6 +219,7 @@ export function ProviderInstanceDetail({
   onModelOrderChange,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly instance: ProviderInstanceConfig;
   /** Undefined for a driver this build does not know: its configuration is only preserved. */
@@ -292,9 +297,14 @@ export function ProviderInstanceDetail({
     readInstanceCustomModels(instance),
     (next) => onUpdate(withCustomModels(instance, next)),
   );
-  const readsUsage = Object.values(PROVIDER_PRESENTATION).some(
-    (presentation) => presentation.driverKind === instance.driver,
-  );
+  // Its key, models and endpoint are set together, so Claude's own account rows don't apply.
+  const vendor = instanceModelVendor(instance);
+  const [changingVendor, setChangingVendor] = useState(false);
+  const readsUsage =
+    vendor === undefined &&
+    Object.values(PROVIDER_PRESENTATION).some(
+      (presentation) => presentation.driverKind === instance.driver,
+    );
   const signInKey = driverOption?.signInKey && signInKeyText(driverOption.signInKey, m);
   const keyVariable =
     signInKey && readProviderEnvironmentVariable(instance.environment, signInKey.name);
@@ -593,7 +603,23 @@ export function ProviderInstanceDetail({
       >
         {guidedSetup}
         {accountRows}
-        {driverOption ? (
+        {vendor ? (
+          <SettingsRow
+            title={<T>Key and models</T>}
+            description={gt`Change your ${{ provider: MODEL_VENDORS[vendor].label }} key, or pick other models.`}
+            control={
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={readOnly}
+                onClick={() => setChangingVendor(true)}
+              >
+                {gt({ context: "verb, changes a key or models" })`Change`}
+              </Button>
+            }
+          />
+        ) : null}
+        {driverOption && !vendor ? (
           <div {...inertWhenReadOnly} className={cn("empty:hidden", inertWhenReadOnly.className)}>
             <ProviderSettingsForm
               definition={driverOption}
@@ -633,65 +659,67 @@ export function ProviderInstanceDetail({
         ) : null}
       </SettingsSection>
 
-      <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
-        {managedRuntime ??
-          (driverOption ? (
-            <ProviderSettingsForm
-              definition={driverOption}
-              part="launch"
-              value={instance.config}
-              idPrefix={`provider-instance-${instanceId}`}
-              onChange={(config) => onUpdate(withProviderConfig(instance, config))}
-              managed={
-                instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
-              }
-              environmentId={environmentId}
-            />
-          ) : (
-            <SettingsRow
-              title={gt`Not supported`}
-              description={
-                (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
-                  <T>
-                    This provider uses{" "}
-                    <code className="text-foreground">
-                      <Var>{String(instance.driver)}</Var>
-                    </code>
-                    , which this version of Fox doesn't include. Its settings are kept.
-                  </T>
-                )
-              }
-            />
-          ))}
-        <div inert={instanceLocks?.wholeEnvironment}>
-          {instanceLocks?.wholeEnvironment ? (
-            <div className="px-3 pt-3 sm:px-4">
-              <ManagedNotice>{instanceLocks.reason}</ManagedNotice>
-            </div>
-          ) : null}
-          <div className={instanceLocks?.wholeEnvironment ? "opacity-50" : undefined}>
-            <ProviderEnvironmentSection
-              environment={providerEnvironmentWithoutNames(
-                instance.environment,
-                environmentFieldNames,
-              )}
-              onChange={(environment) =>
-                onUpdate(
-                  withGenericProviderEnvironment(instance, environmentFieldNames, environment),
-                )
-              }
-              secretSources={secretSources}
-              environmentId={environmentId}
-              managed={
-                instanceLocks && {
-                  names: instanceLocks.environmentNames,
-                  reason: instanceLocks.reason,
+      {vendor ? null : (
+        <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
+          {managedRuntime ??
+            (driverOption ? (
+              <ProviderSettingsForm
+                definition={driverOption}
+                part="launch"
+                value={instance.config}
+                idPrefix={`provider-instance-${instanceId}`}
+                onChange={(config) => onUpdate(withProviderConfig(instance, config))}
+                managed={
+                  instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
                 }
-              }
-            />
+                environmentId={environmentId}
+              />
+            ) : (
+              <SettingsRow
+                title={gt`Not supported`}
+                description={
+                  (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
+                    <T>
+                      This provider uses{" "}
+                      <code className="text-foreground">
+                        <Var>{String(instance.driver)}</Var>
+                      </code>
+                      , which this version of Fox doesn't include. Its settings are kept.
+                    </T>
+                  )
+                }
+              />
+            ))}
+          <div inert={instanceLocks?.wholeEnvironment}>
+            {instanceLocks?.wholeEnvironment ? (
+              <div className="px-3 pt-3 sm:px-4">
+                <ManagedNotice>{instanceLocks.reason}</ManagedNotice>
+              </div>
+            ) : null}
+            <div className={instanceLocks?.wholeEnvironment ? "opacity-50" : undefined}>
+              <ProviderEnvironmentSection
+                environment={providerEnvironmentWithoutNames(
+                  instance.environment,
+                  environmentFieldNames,
+                )}
+                onChange={(environment) =>
+                  onUpdate(
+                    withGenericProviderEnvironment(instance, environmentFieldNames, environment),
+                  )
+                }
+                secretSources={secretSources}
+                environmentId={environmentId}
+                managed={
+                  instanceLocks && {
+                    names: instanceLocks.environmentNames,
+                    reason: instanceLocks.reason,
+                  }
+                }
+              />
+            </div>
           </div>
-        </div>
-      </SettingsSection>
+        </SettingsSection>
+      )}
 
       <SettingsSection title={gt`Appearance`}>
         <SettingsRow
@@ -745,9 +773,20 @@ export function ProviderInstanceDetail({
         />
       ) : null}
 
+      {vendor && changingVendor ? (
+        <ModelVendorDialog
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          vendor={vendor}
+          instanceId={instanceId}
+          savedModels={instanceVendorModels(instance)}
+          onClose={() => setChangingVendor(false)}
+        />
+      ) : null}
+
       {driverOption !== undefined ? (
         <ProviderModelsSection
-          canManageCustomModels={!readOnly}
+          canManageCustomModels={!readOnly && !vendor}
           canWritePreferences={canWriteSettings}
           instanceId={instanceId}
           driverKind={isProviderDriverKind(instance.driver) ? instance.driver : null}

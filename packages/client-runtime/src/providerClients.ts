@@ -26,6 +26,27 @@ export const openRouterIcon: ProviderIcon = {
   ],
 };
 
+// A diving fin over a wave, drawn for Fox: DeepSeek's own whale is its trademark.
+export const deepSeekIcon: ProviderIcon = {
+  viewBox: "0 0 24 24",
+  fill: { light: "#3F5FE0", dark: "#8198FF" },
+  paths: [
+    { d: "M5 14C7.2 8.2 11.4 4.2 18 3C15.8 6.4 15.6 10.2 17.6 14Z" },
+    {
+      d: "M2 17.2C4 15.6 6 15.6 8 17.2C10 18.8 12 18.8 14 17.2C16 15.6 18 15.6 20 17.2L22 18.4V21C20.4 21 19.2 20.4 18 19.6C17 18.9 16 18.9 15 19.6C12.4 21.6 9.6 21.6 7 19.6C6 18.9 5 18.9 4 19.6L2 20.8Z",
+    },
+  ],
+};
+
+const MODEL_VENDOR_ICONS: Readonly<Record<string, ProviderIcon>> = {
+  openrouter: openRouterIcon,
+  deepseek: deepSeekIcon,
+};
+
+/** The mark of the company whose models an instance runs; undefined for a driver's own. */
+export const modelVendorIcon = (vendor: string | undefined): ProviderIcon | undefined =>
+  vendor === undefined ? undefined : MODEL_VENDOR_ICONS[vendor];
+
 // ElevenLabs' two-bar mark from https://elevenlabs.io/brand.
 export const elevenLabsIcon: ProviderIcon = {
   viewBox: "0 0 24 24",
