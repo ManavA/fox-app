@@ -278,6 +278,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribePreviewEvents]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeHtmlPreviewTheme]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDiscoveredLocalServers]: AuthOrchestrationReadScope,
+  // A client that may read chats may be told about them.
+  [WS_METHODS.phoneAlertsStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneAlertsAddress]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneAlertsTurnOn]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneAlertsSetOptions]: AuthSettingsWriteScope,
+  [WS_METHODS.phoneAlertsTest]: AuthOrchestrationReadScope,
   [WS_METHODS.computerControlStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,

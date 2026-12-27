@@ -946,6 +946,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound quiet completion finished approval input failure")],
   },
   {
+    id: "phone-alerts",
+    title: msg("Phone"),
+    to: "/settings/general",
+    searchTerms: [msg("phone notification push alert iphone android quiet hours lock screen")],
+  },
+  {
     id: "host-request-notifications",
     title: msg("T3 Connect join requests"),
     to: "/settings/general",

@@ -410,6 +410,16 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  PhoneAlertAddress,
+  PhoneAlertError,
+  PhoneAlertOptions,
+  PhoneAlertPhoneInput,
+  PhoneAlertSendResult,
+  PhoneAlertStatus,
+  PhoneAlertTurnOnInput,
+  PhoneAlertTurnOnResult,
+} from "./phoneAlerts.ts";
+import {
   ComputerControlError,
   ComputerControlStatus,
   ComputerControlTestResult,
@@ -701,6 +711,12 @@ export const WS_METHODS = {
   previewReportStatus: "preview.reportStatus",
   previewStopLocalServer: "preview.stopLocalServer",
 
+  phoneAlertsStatus: "phoneAlerts.status",
+  phoneAlertsAddress: "phoneAlerts.address",
+  phoneAlertsTurnOn: "phoneAlerts.turnOn",
+  phoneAlertsRemove: "phoneAlerts.remove",
+  phoneAlertsSetOptions: "phoneAlerts.setOptions",
+  phoneAlertsTest: "phoneAlerts.test",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -2620,6 +2636,42 @@ const WsComputerControlTestRpc = Rpc.make(WS_METHODS.computerControlTest, {
   error: Schema.Union([ComputerControlError, EnvironmentAuthorizationError]),
 });
 
+const WsPhoneAlertsStatusRpc = Rpc.make(WS_METHODS.phoneAlertsStatus, {
+  payload: Schema.Struct({}),
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsAddressRpc = Rpc.make(WS_METHODS.phoneAlertsAddress, {
+  payload: Schema.Struct({}),
+  success: PhoneAlertAddress,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPhoneAlertsTurnOnRpc = Rpc.make(WS_METHODS.phoneAlertsTurnOn, {
+  payload: PhoneAlertTurnOnInput,
+  success: PhoneAlertTurnOnResult,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsRemoveRpc = Rpc.make(WS_METHODS.phoneAlertsRemove, {
+  payload: PhoneAlertPhoneInput,
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsSetOptionsRpc = Rpc.make(WS_METHODS.phoneAlertsSetOptions, {
+  payload: PhoneAlertOptions,
+  success: PhoneAlertStatus,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneAlertsTestRpc = Rpc.make(WS_METHODS.phoneAlertsTest, {
+  payload: PhoneAlertPhoneInput,
+  success: PhoneAlertSendResult,
+  error: Schema.Union([PhoneAlertError, EnvironmentAuthorizationError]),
+});
+
 /** Asks the person in the desktop app; refused for every client but that app itself. */
 const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
   payload: Schema.Struct({}),
@@ -3398,6 +3450,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeHtmlPreviewThemeRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
+  WsPhoneAlertsStatusRpc,
+  WsPhoneAlertsAddressRpc,
+  WsPhoneAlertsTurnOnRpc,
+  WsPhoneAlertsRemoveRpc,
+  WsPhoneAlertsSetOptionsRpc,
+  WsPhoneAlertsTestRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,

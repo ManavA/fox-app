@@ -1,4 +1,6 @@
+import type { PhoneAlertAddress, PhoneAlertPhone } from "@t3tools/contracts/phoneAlerts";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -7,6 +9,7 @@ import "~/index.css";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
@@ -189,4 +192,46 @@ it("does not start the computer setup again while the next page loads", async ()
   await expect.element(page.getByRole("dialog")).toBeVisible();
   observer.disconnect();
   expect(again).toEqual([]);
+});
+
+it("sets up a phone: names what is missing, then shows the phone and its test turning green", async () => {
+  let address: PhoneAlertAddress = { state: "no-certificates", command: "tailscale serve" };
+  let phones: ReadonlyArray<PhoneAlertPhone> = [];
+  const phone = { id: "phone", label: "Safari, iOS", current: false, addedAt: "2026-01-01" };
+  using _environment = installFakeEnvironment([]);
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  using _address = answerRpc("phoneAlerts.address", () => Effect.sync(() => address));
+  using _status = answerRpc("phoneAlerts.status", () =>
+    Effect.sync(() => ({
+      publicKey: "key",
+      phones,
+      options: { chats: "all", onlyWhenNeeded: false, showContents: false, quietHours: null },
+    })),
+  );
+  using _test = answerRpc("phoneAlerts.test", () =>
+    Effect.sync(() => {
+      phones = [{ ...phone, confirmedAt: "2026-01-02" }];
+      return { result: "sent" };
+    }),
+  );
+  await using app = await openApp("/settings/general");
+  await app.getByRole("button", { name: "Set up", exact: true }).click();
+  const setup = page.getByRole("dialog");
+  await expect.element(setup.getByText(/turn on MagicDNS and HTTPS Certificates/)).toBeVisible();
+  await expect
+    .element(setup.getByRole("button", { name: "Show the code" }))
+    .not.toBeInTheDocument();
+
+  address = { state: "ready", url: "https://fox.example.ts.net/" };
+  await expect
+    .element(setup.getByRole("button", { name: "Show the code" }), { timeout: 10_000 })
+    .toBeVisible();
+  phones = [{ ...phone, confirmedAt: null }];
+  await expect.element(setup.getByText("Not tested yet"), { timeout: 10_000 }).toBeVisible();
+  await setup.getByRole("button", { name: "Send a test" }).click();
+  await expect
+    .element(setup.getByText("Works. The test message arrived."), { timeout: 10_000 })
+    .toBeVisible();
 });

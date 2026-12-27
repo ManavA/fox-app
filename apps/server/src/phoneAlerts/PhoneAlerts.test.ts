@@ -1,0 +1,450 @@
+import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  RpcClientId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { MilestoneId, type MilestoneEvent } from "@t3tools/contracts/milestones";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import type { PhoneAlertOptions } from "@t3tools/contracts/phoneAlerts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- plays the phone, which decrypts what Fox sent.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  makeMessage,
+  makeNode,
+  makeRun,
+  makeThread,
+  makeTurnItem,
+  messageUpdatedEvent,
+  nodeUpdatedEvent,
+  runEvent,
+  threadCreatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as PhoneAddress from "./PhoneAddress.ts";
+import * as PhoneAlerts from "./PhoneAlerts.ts";
+
+const CHAT = ThreadId.make("thread-chat");
+const TEXTS = {
+  completed: "Finished",
+  failed: "Failed",
+  limited: "Usage limit reached",
+  input: "Needs an answer",
+  approval: "Needs your approval",
+  guest: "Guest request",
+  test: "It works",
+};
+const OPTIONS: PhoneAlertOptions = {
+  chats: "all",
+  onlyWhenNeeded: false,
+  showContents: false,
+  quietHours: null,
+};
+
+function makePhone(endpoint = "https://web.push.apple.com/phone") {
+  const ecdh = NodeCrypto.createECDH("prime256v1");
+  const p256dh = ecdh.generateKeys("base64url");
+  const auth = NodeCrypto.randomBytes(16);
+  return {
+    subscription: { endpoint, keys: { p256dh, auth: auth.toString("base64url") } },
+    /** RFC 8291 from the receiving side. */
+    open(body: Uint8Array) {
+      const salt = body.subarray(0, 16);
+      const senderKey = body.subarray(21, 86);
+      const derive = (secret: Uint8Array, from: Uint8Array, info: Uint8Array, length: number) =>
+        new Uint8Array(NodeCrypto.hkdfSync("sha256", secret, from, info, length));
+      const secret = derive(
+        ecdh.computeSecret(senderKey),
+        auth,
+        Buffer.concat([Buffer.from("WebPush: info\0"), ecdh.getPublicKey(), senderKey]),
+        32,
+      );
+      const decipher = NodeCrypto.createDecipheriv(
+        "aes-128-gcm",
+        derive(secret, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16),
+        derive(secret, salt, Buffer.from("Content-Encoding: nonce\0"), 12),
+      );
+      decipher.setAuthTag(body.subarray(-16));
+      const text = Buffer.concat([decipher.update(body.subarray(86, -16)), decipher.final()]);
+      return JSON.parse(text.subarray(0, -1).toString()) as Record<string, string>;
+    },
+  };
+}
+
+const envelope = (id: string) => ({
+  id: MilestoneId.make(id),
+  occurredAt: "2026-01-01T00:00:00.000Z",
+  projectId: ProjectId.make("project"),
+  threadId: CHAT,
+  parentThreadId: null,
+  actor: { type: "agent" as const },
+  isSubagentChild: false,
+});
+const settled = (
+  outcome: "completed" | "interrupted" = "completed",
+  threadId = CHAT,
+): MilestoneEvent => ({
+  ...envelope(`settled:${outcome}`),
+  type: "thread.run_settled",
+  threadId,
+  isSubagentChild: threadId !== CHAT,
+  runId: RunId.make(`run:${threadId}`),
+  outcome,
+});
+const REQUEST = RuntimeRequestId.make("request");
+const asks = (threadId = CHAT): MilestoneEvent => ({
+  ...envelope("asks"),
+  type: "thread.needs_input",
+  threadId,
+  isSubagentChild: threadId !== CHAT,
+  requestId: REQUEST,
+  kind: "approval",
+});
+
+/** A computer without the desktop app, which tells the server about power. */
+const layerUnknownPower = Layer.succeed(HostPowerMonitor.HostPowerMonitor, {
+  snapshot: DateTime.now.pipe(
+    Effect.map((updatedAt) => ({
+      source: "unknown" as const,
+      idle: "unknown" as const,
+      idleSeconds: null,
+      locked: "unknown" as const,
+      suspended: false,
+      onBattery: "unknown" as const,
+      lowPowerMode: "unknown" as const,
+      thermalState: "unknown" as const,
+      stale: true,
+      updatedAt,
+    })),
+  ),
+  report: () => Effect.void,
+  streamChanges: Stream.never,
+});
+
+const setup = () => {
+  /** The network to the push service. */
+  const pushService = { status: 201, sent: [] as Array<Uint8Array> };
+  const layerDatabase = SqlitePersistence.layerMemory;
+  const layer = PhoneAlerts.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        MilestoneHub.layer,
+        SessionStore.layer,
+        BackgroundPolicy.layer,
+        EventSink.layer,
+      ),
+    ),
+    Layer.provide(Layer.merge(ProjectionStore.layer, EventStore.layer)),
+    Layer.provide(layerDatabase),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(PhoneAddress.PhoneAddress, {
+          resolve: Effect.succeed({
+            state: "ready" as const,
+            url: "https://fox.example.ts.net/",
+          }),
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.sync(() => {
+              if (request.body._tag === "Uint8Array") pushService.sent.push(request.body.body);
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(null, { status: pushService.status }),
+              );
+            }),
+          ),
+        ),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(layerUnknownPower, ServerEnvironment.layer).pipe(
+        Layer.provideMerge(Layer.merge(ServerSettings.layerTest(), ServerSecretStore.layer)),
+      ),
+    ),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "fox-phone-alerts-" })),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
+  );
+  return { pushService, layer };
+};
+
+/** Writes what the orchestrator would have written before the milestone. */
+const store = Effect.fnUntraced(function* (...events: ReadonlyArray<OrchestrationV2DomainEvent>) {
+  yield* (yield* EventSink.EventSinkV2).write({ events });
+});
+
+/** A chat whose only turn has just answered. */
+const finishedChat = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  overrides: Partial<OrchestrationV2AppThread> = {},
+) {
+  const now = yield* DateTime.now;
+  const thread = makeThread(threadId, now, overrides);
+  yield* store(
+    threadCreatedEvent(`created:${threadId}`, thread),
+    runEvent(
+      `run:${threadId}`,
+      "run.created",
+      makeRun(threadId, RunId.make(`run:${threadId}`), now),
+    ),
+    messageUpdatedEvent(
+      `answer:${threadId}`,
+      makeMessage(threadId, MessageId.make(`answer:${threadId}`), now, {
+        runId: RunId.make(`run:${threadId}`),
+        text: "The login page\n\nworks again.",
+      }),
+    ),
+  );
+  return thread;
+});
+
+const approval = Effect.fnUntraced(function* (threadId: ThreadId, status: "pending" | "resolved") {
+  const now = yield* DateTime.now;
+  const node = makeNode(threadId, NodeId.make(`node:${threadId}`), now);
+  yield* store(
+    nodeUpdatedEvent(`node:${threadId}:${status}`, node),
+    {
+      id: EventId.make(`request:${threadId}:${status}`),
+      type: "runtime-request.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: REQUEST,
+        nodeId: node.id,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status,
+        responseCapability: { type: "message" },
+        createdAt: now,
+        resolvedAt: status === "pending" ? null : now,
+      },
+    },
+    turnItemUpdatedEvent(
+      `item:${threadId}:${status}`,
+      makeTurnItem(threadId, TurnItemId.make(`item:${threadId}`), now, {
+        type: "approval_request",
+        nodeId: node.id,
+        requestId: REQUEST,
+        requestKind: "command",
+        prompt: "Run npm publish?",
+      }),
+    ),
+  );
+});
+
+/** A phone that signed in and turned alerts on. */
+const joinPhone = Effect.gen(function* () {
+  const alerts = yield* PhoneAlerts.PhoneAlerts;
+  const { sessionId } = yield* (yield* SessionStore.SessionStore).issue({ subject: "phone" });
+  const phone = makePhone();
+  const input = { subscription: phone.subscription, texts: TEXTS };
+  const { id } = yield* alerts.turnOn(sessionId, input);
+  const listed = alerts.status(sessionId).pipe(Effect.map((status) => status.phones));
+  return { alerts, id: id!, input, listed, open: phone.open, sessionId };
+});
+
+/** Lets the settle delay pass, and returns what the phone then shows. */
+const tell = Effect.fnUntraced(function* (event: MilestoneEvent) {
+  const alerts = yield* PhoneAlerts.PhoneAlerts;
+  const fiber = yield* Effect.forkChild(alerts.handle(event), { startImmediately: true });
+  yield* TestClock.adjust("5 seconds");
+  yield* Fiber.join(fiber);
+});
+
+describe("PhoneAlerts", () => {
+  it.effect("tells a phone once a chat finishes, with its title and state only", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      yield* finishedChat(CHAT, { title: "Fix the login page" });
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 0, "no phone yet");
+
+      const { alerts, open } = yield* joinPhone;
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 1);
+      const { url, ...message } = open(pushService.sent[0]!);
+      assert.deepEqual(message, { title: "Fix the login page", body: "Finished", tag: CHAT });
+      assert.match(url!, /^\/[\w-]+\/thread-chat$/);
+
+      yield* alerts.setOptions({ ...OPTIONS, showContents: true });
+      yield* tell(settled());
+      assert.strictEqual(open(pushService.sent[1]!).body, "Finished\nThe login page works again.");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("stays silent when the news is over, muted, or on screen", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const thread = yield* finishedChat(CHAT);
+      const { alerts, sessionId } = yield* joinPhone;
+      const now = yield* DateTime.now;
+      const silent = Effect.fnUntraced(function* (why: string, event: MilestoneEvent) {
+        yield* tell(event);
+        assert.lengthOf(pushService.sent, 0, why);
+        yield* alerts.setOptions(OPTIONS);
+      });
+      let changes = 0;
+      const change = (
+        type: "thread.archived" | "thread.snoozed" | "thread.unarchived" | "thread.unsnoozed",
+        payload: Partial<OrchestrationV2AppThread> = {},
+      ) =>
+        store({
+          id: EventId.make(`change:${++changes}`),
+          type,
+          threadId: CHAT,
+          occurredAt: now,
+          payload: { ...thread, ...payload },
+        });
+
+      yield* silent("the person stopped it", settled("interrupted"));
+      yield* approval(CHAT, "resolved");
+      yield* silent("the approval was answered", asks());
+      yield* change("thread.archived", { archivedAt: now });
+      yield* silent("the chat is archived", settled());
+      yield* change("thread.unarchived");
+      yield* change("thread.snoozed", {
+        snoozedAt: now,
+        snoozedUntil: DateTime.add(now, { hours: 1 }),
+      });
+      yield* silent("the chat is snoozed", settled());
+      yield* change("thread.unsnoozed");
+      yield* alerts.setOptions({ ...OPTIONS, onlyWhenNeeded: true });
+      yield* silent("only what needs the person", settled());
+      yield* alerts.setOptions({ ...OPTIONS, chats: "pinned" });
+      yield* silent("only pinned chats", settled());
+      yield* alerts.setOptions({
+        ...OPTIONS,
+        quietHours: { start: "00:00", end: "23:59", timeZone: "UTC" },
+      });
+      yield* silent("quiet hours", settled());
+
+      const policy = yield* BackgroundPolicy.BackgroundPolicy;
+      const look = (recentlyInteracted: boolean) =>
+        policy.reportClientActivity(sessionId, RpcClientId.make(1), {
+          clientId: "desktop",
+          clientKind: "web",
+          visible: true,
+          focused: true,
+          recentlyInteracted,
+          scopes: [{ type: "thread", threadId: CHAT }],
+          observedAt: now,
+        });
+      yield* look(true);
+      yield* silent("the person looks at the chat", settled());
+      yield* look(false);
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 1, "the chat is open, but the person left");
+
+      yield* store(
+        runEvent(
+          "run-2",
+          "run.created",
+          makeRun(CHAT, RunId.make("run-2"), now, { ordinal: 2, status: "running" }),
+        ),
+      );
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 1, "a queued message went on");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("tells of a subagent's question in the chat the person knows", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const child = ThreadId.make("thread-child");
+      yield* finishedChat(CHAT, { title: "Fix the login page" });
+      yield* finishedChat(child, {
+        title: "Subagent",
+        lineage: { parentThreadId: CHAT, relationshipToParent: "subagent", rootThreadId: CHAT },
+      });
+      yield* approval(child, "pending");
+      const { alerts, open } = yield* joinPhone;
+      yield* alerts.setOptions({ ...OPTIONS, showContents: true });
+      yield* tell(settled("completed", child));
+      yield* tell(asks(child));
+      assert.lengthOf(pushService.sent, 1);
+      const { title, body, tag } = open(pushService.sent[0]!);
+      assert.deepEqual(
+        [title, body, tag],
+        ["Fix the login page", "Needs your approval\nRun npm publish?", CHAT],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("confirms a phone when it reports the test message", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, id, listed, open } = yield* joinPhone;
+      assert.deepEqual(yield* alerts.test(id), { result: "sent" });
+      assert.isNull((yield* listed)[0]!.confirmedAt);
+      const { receipt } = open(pushService.sent[0]!);
+      assert.isTrue(yield* alerts.received(receipt!));
+      assert.isString((yield* listed)[0]!.confirmedAt);
+      assert.isFalse(yield* alerts.received(receipt!), "a receipt counts once");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("forgets a phone that is removed, gone, or signed out", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      yield* finishedChat(CHAT);
+      const { alerts, id, input, listed, sessionId } = yield* joinPhone;
+      yield* alerts.remove(id);
+      assert.deepEqual(yield* alerts.turnOn(sessionId, { ...input, id }), { id: null });
+      assert.lengthOf(yield* listed, 0, "an app start does not bring back a removed phone");
+
+      yield* alerts.turnOn(sessionId, input);
+      pushService.status = 410;
+      yield* tell(settled());
+      assert.lengthOf(yield* listed, 0);
+
+      pushService.sent.length = 0;
+      yield* alerts.turnOn(sessionId, input);
+      yield* (yield* SessionStore.SessionStore).revoke(sessionId);
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it("reads quiet hours in the person's time zone, past midnight too", () => {
+    const hours = { start: "22:00", end: "07:00", timeZone: "America/New_York" };
+    const quietAt = (iso: string) => PhoneAlerts.isQuietAt(hours, DateTime.makeUnsafe(iso));
+    assert.isTrue(quietAt("2026-01-10T03:00:00Z"));
+    assert.isTrue(quietAt("2026-01-10T11:59:00Z"));
+    assert.isFalse(quietAt("2026-01-10T12:00:00Z"));
+    assert.isFalse(quietAt("2026-01-10T02:59:00Z"));
+  });
+});

@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { PhoneAlertsSettings } from "./PhoneAlertsSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -929,6 +930,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <PhoneAlertsSettings />
         {isElectron ? (
           <SettingsRow
             {...setting("host-request-notifications")}
