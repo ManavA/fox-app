@@ -167,7 +167,8 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
       (options.managedSettings && hasPolicy(options.managedSettings)) ||
       options.strictMcpConfig ||
       options.settingSources !== undefined ||
-      options.plugins?.length ||
+      // Fox's own plugin holds only skills.
+      options.plugins?.some(({ path }) => path !== session.foxSkills?.plugin) ||
       // Launch flags arrive separately from the SDK options, including valueless flags.
       [
         "strict-mcp-config",
@@ -183,8 +184,8 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
       ].some((key) => Object.hasOwn(options.extraArgs ?? {}, key))
     )
       return;
-    const commands = (session.tools?.servers ?? []).flatMap(({ name, transport, eager }) =>
-      transport.type === "stdio" && !eager ? [{ name, transport }] : [],
+    const commands = (session.tools?.servers ?? []).flatMap(({ name, transport, eager, fromFox }) =>
+      transport.type === "stdio" && !eager ? [{ name, transport, fromFox }] : [],
     );
     if (commands.length === 0) return;
     const source = yield* claudeEnvironment(cwd, env, settings, options.managedSettings);
@@ -194,7 +195,7 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
     const toolMs = timeoutMs(source.environment.MCP_TOOL_TIMEOUT, 100_000_000);
     const servers: Record<string, McpServerConfig> = { ...mcpServers };
     const owned = new StdioRoutes();
-    for (const { name, transport } of commands) {
+    for (const { name, transport, fromFox } of commands) {
       const environment: NodeJS.ProcessEnv = {
         ...source.environment,
         CLAUDE_CODE_SESSION_ID: options.sessionId ?? options.resume,
@@ -248,7 +249,7 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
       };
       const id = "~" + NodeCrypto.randomUUID();
       const route = yield* openCatalogRoute({
-        server: { name, transport },
+        server: { name, transport, fromFox },
         session,
         directory,
         environment,

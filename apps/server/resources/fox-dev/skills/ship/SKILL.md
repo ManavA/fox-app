@@ -1,43 +1,41 @@
 ---
 name: ship
-description: Verify and finish a branch or release. Use for commits, PRs, merges and release cuts.
+description: Finishes a branch or release. Use for commits, PRs, merges and release cuts.
 ---
 
 # Ship
 
-Take a finished branch to merged, PR'd or parked, with nothing broken on the way.
+Take a finished branch to merged, PR'd or parked, with nothing broken on the way. The built-in `/ship` is a different command: it commits everything and pushes without this gate.
 
 ## 1. Evidence gate
 
-A claim of done, fixed or passing needs fresh output from a command that proves it, read in this turn.
+1. **Get the verdict** from [verify](../verify/SKILL.md): `fox ready`, or its steps without fox-db 0.4.0. Do not repeat a passing run on an unchanged tree; a commit does not change the tree. `blocked` stops shipping. For `unproven`, name what is missing and let the user decide.
+2. **Check the project's gates** from CLAUDE.md, AGENTS.md, CONTRIBUTING or CI config, and the commands the acceptance criteria name. Leave to CI what CI runs. Run the rest once, one heavy command at a time. For a local merge or a release, CI has not seen the work yet: run its test, lint and type gates once first, or name what did not run and let the user decide.
+3. **Scan the diff** (`git diff <base>...HEAD` plus pending changes) for deleted or skipped tests, loosened assertions, new lint or type suppressions, stubs standing in for behaviour, and swallowed errors. Justify each or remove it. Report each by `path:line`, not by quoting the line; for a removed line, give the base path and line, marked `(removed)`: a suppressed or TODO line often holds a secret-like value, and the report lands in logs and PR bodies.
 
-1. **Collect the project's gates** from CLAUDE.md, AGENTS.md, CONTRIBUTING or CI config, plus the test covering the change and the commands the spec's acceptance criteria name.
-2. **Check callers.** Skip this step for changes that leave interfaces and callers untouched. For a changed signature, rename or removal, if the CLI and index are available, run `fox check` from the project root for pending changes against HEAD. Inspect exit-3 findings and relevant guessed callers. Fix confirmed misses, rerun after fixes, and record why compatible callers need no edit. Inspect committed interface changes in `git diff <base>...HEAD` and trace their callers with the index or repo search. If `fox check` cannot run, report that and inspect pending changes the same way. Resolve confirmed misses before shipping.
-3. **Run the project gates now.** Skip a re-run only when nothing it covers changed since its last green run, and say so.
-4. **Read the output**: exit code, pass and fail counts, the assertion. No output is not success. An empty result is not an error and an error is not an empty result: check the exit code (`rg` exits 1 for no match, 2 for a failure).
-5. **Scan the diff** (`git diff <base>...HEAD`) for deleted or skipped tests, loosened assertions, new lint or type suppressions, stubs standing in for behaviour, and swallowed errors. Justify each or remove it. Report each by `path:line`, not by quoting the line; for a removed line, give the base path and line, marked `(removed)`: a suppressed or TODO line often holds a secret-like value, and the report lands in logs and PR bodies.
-6. **Claim only what the output shows**, quoting the command and result line. If a gate fails, report it; partial success is not done.
-
-A subagent's "tests pass" is a claim: read its diff and run its command yourself.
-
-If any gate fails, stop before committing or shipping.
+If a gate fails, report it and stop before committing or shipping.
 
 ## 2. Commits
 
 - Check the branch, the base (ask if unclear) and whether you are in a linked worktree; `git status` shows only the intended change.
+- Commit by path (`git add -- <paths>`, then `git commit -m <message> -- <paths>`), so nothing else already staged goes in. If a file is partly staged or a merge is in progress, check `git diff --cached` and commit the index instead.
 - Each commit is one logical change that builds on its own; messages say why. Project commit rules (no attribution lines, sign-off, formats) override defaults.
 
 ## 3. Offer the choice
 
-1. **Merge locally** into the base, re-run the suite, remove clean worktrees you created.
-2. **Push and open a PR**: `git fetch` first and re-verify if the base moved. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
+1. **Merge locally** into the base. If the base had moved, run `fox tests diff --run --base <base before the merge>` (or the affected tests) once on the merged result. Then remove worktrees you created, by the rule below.
+2. **Push and open a PR**: `git fetch` first and check again only if the base moved. If the base or another checkout moved since `fox ready`, run `fox radar --mine`; on exit 3 stop and show the rows. Without radar, compare changed files with the other open branches. Push by name: `git push -u <remote> HEAD:refs/heads/<branch>`. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
 3. **Keep the branch** and report its name and worktree path.
-
-Before removal, run `git status --porcelain` in the worktree. If it lists modified or untracked files, leave the worktree in place and report its path. Never force removal.
 
 Discarding work needs the user to confirm by name.
 
+### Remove a worktree
+
+`git worktree remove` deletes ignored files such as `.env` without a warning. List everything that was never committed first: `git status --porcelain --ignored`. Build output and installed dependencies can go. For anything else, leave the worktree in place, show the list and ask: commit, move, delete or keep. No answer means keep. Never clear the list yourself (`rm`, `git clean`, `git stash`, `git restore`, `--force`).
+
 ## 4. PR body
+
+Write it from `git log <base>..HEAD` and `git diff --stat <base>...HEAD`; if either holds other work, stop and fix the branch base. If the repo has a PR template, fill that in and fit these parts into it.
 
 ```markdown
 ## Summary
@@ -51,11 +49,15 @@ Discarding work needs the user to confirm by name.
 ## Merge danger
 
 **Door:** one-way | two-way. **Blast radius:** <who or what could break>
+
+## Deferred
+
+<findings left open, suites left to CI, and each `Ruling:` from the ledger; omit if none>
 ```
 
-A one-way door (data migration, deleted API, published format) states its rollback plan.
+A one-way door (data migration, deleted API, published format) states its rollback plan. A down migration restores the shape, not the data: back up what the change drops and test restoring it.
 
-Use the caller inventory from the checks above. If a shared interface still has unknown consumers, try `fox_graph target=<changed symbol> rel=impact` and confirm the call sites in source. Run `fox drift` only when the PR touches cited docs or the symbols they describe.
+Run `fox drift` only when the PR touches cited docs or the symbols they describe.
 
 ## 5. Releases
 

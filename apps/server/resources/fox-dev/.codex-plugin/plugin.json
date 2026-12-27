@@ -1,0 +1,22 @@
+{
+  "name": "fox-dev",
+  "version": "0.4.0",
+  "description": "Development workflow skills for shaping, planning, building, reviewing and shipping changes. Pairs with fox-db.",
+  "author": {
+    "name": "ManavA",
+    "url": "https://github.com/ManavA"
+  },
+  "homepage": "https://github.com/ManavA/fox-dev",
+  "repository": "https://github.com/ManavA/fox-dev",
+  "license": "MIT",
+  "keywords": ["skills", "workflow", "tdd", "code-review", "planning", "debugging", "foxdb"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "fox-dev",
+    "developerName": "ManavA",
+    "category": "Developer Tools",
+    "shortDescription": "One small skill pack for the development loop",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

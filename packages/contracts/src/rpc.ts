@@ -1,5 +1,5 @@
 import {
-  FoxAddToAgentsResult,
+  FoxAgent,
   FoxError,
   FoxMapInput,
   FoxMapResult,
@@ -596,7 +596,7 @@ export const WS_METHODS = {
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
-  foxAddToAgents: "fox.addToAgents",
+  foxAgents: "fox.agents",
   projectsListEntries: "projects.listEntries",
   projectsCodeGraph: "projects.codeGraph",
   projectsCheckCallers: "projects.checkCallers",
@@ -3124,10 +3124,10 @@ const WsFoxWhyRpc = Rpc.make(WS_METHODS.foxWhy, {
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
 });
 
-const WsFoxAddToAgentsRpc = Rpc.make(WS_METHODS.foxAddToAgents, {
+const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
   payload: Schema.Struct({}),
-  success: FoxAddToAgentsResult,
-  error: Schema.Union([FoxError, ServerSettingsError, EnvironmentAuthorizationError]),
+  success: Schema.Array(FoxAgent),
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 export const WsRpcGroup = RpcGroup.make(
@@ -3136,7 +3136,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
-  WsFoxAddToAgentsRpc,
+  WsFoxAgentsRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

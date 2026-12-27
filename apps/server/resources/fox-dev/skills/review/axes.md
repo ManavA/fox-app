@@ -10,9 +10,18 @@
 
 Review tests first: they show what the author thinks the change does.
 
+## Severity
+
+- **Critical**: loses or exposes data, opens a security hole, or breaks what users rely on. Blocks the merge.
+- **Required**: misses a spec line, breaks a documented rule or leaves a caller broken. Fix before the merge.
+- **Optional**: a real improvement the author may decline.
+- **Nit**: taste.
+
+Critical and Required name the rule broken, or the realistic input or state that triggers them. Rate a remote trigger lower, unless the result loses data or cannot be undone. If you could not check a finding, keep its severity and add `unverified` and what would settle it.
+
 ## Change size
 
-Around 100 changed lines reviews well; past roughly 1,000, ask for a split (by layer of the expand-contract sequence, by feature slice, or refactor first then behaviour).
+Past roughly 1,000 changed lines, ask for a split (by layer of the expand-contract sequence, by feature slice, or refactor first then behaviour).
 
 ## Smell baseline (Fowler, Refactoring ch. 3)
 
@@ -33,4 +42,4 @@ Always judgement calls, phrased as "possible <smell>". A documented repo rule ov
 
 ## Simplification pass
 
-When asked to simplify: preserve behaviour exactly, follow project conventions, prefer clarity to cleverness, and touch only what the change touched. Understand why code exists before removing it (Chesterton's fence). Apply one simplification at a time and re-run the tests after each. The built-in `/simplify` does this pass automatically.
+When asked to simplify, touch only what the change touched. Apply one simplification at a time and run the tests that cover it. The built-in `/simplify` does this pass automatically.

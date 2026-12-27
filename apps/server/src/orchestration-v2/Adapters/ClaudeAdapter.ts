@@ -250,8 +250,6 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { readClaudeFoxConfiguration } from "../../provider/claudeFoxConfiguration.ts";
-import { resolveFoxDevPluginPath } from "../../provider/foxDevPlugin.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -3377,6 +3375,11 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
 
+/** fox-db tools that only read, approved when Fox itself supplies the server. */
+const CLAUDE_FOXDB_ALLOWED_TOOLS = ["fox_find", "fox_graph", "fox_read"].map(
+  (tool) => `mcp__foxdb__${tool}`,
+);
+
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
@@ -3403,7 +3406,13 @@ export function claudeMcpQueryOverrides(input: {
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
-    allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
+    allowedTools: Array.from(
+      new Set([
+        ...(input.allowedTools ?? []),
+        ...mcpAllowedTools,
+        ...(session.foxdb ? CLAUDE_FOXDB_ALLOWED_TOOLS : []),
+      ]),
+    ),
     mcpServers: {
       ...claudeUserMcpServers(tools.servers),
       [CLAUDE_T3_MCP_SERVER]: {
@@ -7502,15 +7511,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
-        const foxDevPluginPath = yield* Effect.cached(
-          resolveFoxDevPluginPath(fileSystem, path).pipe(
-            Scope.provide(sessionScope),
-            Effect.tapError((error) =>
-              Effect.logWarning("Could not load Fox Dev for Claude", error),
-            ),
-            Effect.orElseSucceed(() => undefined),
-          ),
-        );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -16769,25 +16769,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          const foxDevEnabled = Option.isSome(serverSettings)
-            ? yield* serverSettings.value.getSettings.pipe(
-                Effect.map((settings) => settings.claudeFoxDevEnabled),
-                Effect.orElseSucceed(() => false),
-              )
-            : false;
-          const foxDevPath = foxDevEnabled
-            ? yield* readClaudeFoxConfiguration({
-                configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                cwd: turnInput.runtimePolicy.cwd,
-                listed: false,
-              }).pipe(
-                Effect.provideService(Path.Path, path),
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.flatMap((native) =>
-                  native.foxDev || native.foxDevDisabled ? Effect.undefined : foxDevPluginPath,
-                ),
-              )
-            : undefined;
+          const foxDevPath = mcpSession?.foxSkills?.plugin;
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );

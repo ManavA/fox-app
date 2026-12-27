@@ -70,6 +70,41 @@ function resolveOpenCodeConfigContent(
   );
 }
 
+const SkillConfig = Schema.fromJsonString(
+  Schema.StructWithRest(
+    Schema.Struct({
+      skills: Schema.optionalKey(
+        Schema.StructWithRest(
+          Schema.Struct({ paths: Schema.optionalKey(Schema.Array(Schema.String)) }),
+          [Schema.Record(Schema.String, Schema.Unknown)],
+        ),
+      ),
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)],
+  ),
+);
+const decodeSkillConfig = Schema.decodeUnknownOption(SkillConfig);
+const encodeSkillConfig = Schema.encodeSync(SkillConfig);
+
+/** Adds a skill folder to the config OpenCode is started with. One Fox can't read stays as it is. */
+export function withOpenCodeSkillFolder(
+  environment: NodeJS.ProcessEnv,
+  folder: string | undefined,
+): NodeJS.ProcessEnv {
+  if (folder === undefined) return environment;
+  const config = Option.getOrUndefined(
+    decodeSkillConfig(resolveOpenCodeConfigContent(environment)),
+  );
+  if (config === undefined) return environment;
+  return {
+    ...environment,
+    OPENCODE_CONFIG_CONTENT: encodeSkillConfig({
+      ...config,
+      skills: { ...config.skills, paths: [...(config.skills?.paths ?? []), folder] },
+    }),
+  };
+}
+
 export function resolveOpenCodeServerPassword(
   input: {
     readonly external: boolean;

@@ -1,6 +1,6 @@
 ---
 name: design
-description: Design module interfaces, seams and testability. Record ADRs or glossary terms.
+description: Designs module interfaces and seams. Use for testability, ADRs and glossary terms.
 ---
 
 # Design
@@ -22,26 +22,20 @@ Design **deep modules**: a lot of behaviour behind a small interface, placed at 
 1. **Deletion test.** Imagine deleting the module. If complexity vanishes, it was a pass-through. If it reappears across N callers, it earns its keep.
 2. **Interface is the test surface.** Tests and callers cross the same seam. Wanting to test past the interface means the module is the wrong shape.
 3. **One adapter is a hypothetical seam; two adapters make a real one.** Add a port only when something varies across it (usually production plus test).
-4. **Classify each dependency** before deepening: in-process (merge and test directly), local-substitutable (test with the stand-in), remote but owned (port plus in-memory adapter), true external (injected port, mock adapter). Detail in [DEEPENING.md](DEEPENING.md).
+4. **Classify each dependency** before deepening; the class decides how the module is tested. See [DEEPENING.md](DEEPENING.md).
 5. **Contract first.** Write the interface, its error semantics and an example call before the body. Validate input at the boundary, once.
-6. **Prefer addition over modification** for anything with callers you do not control. Name things predictably and consistently with the codebase.
-7. **Replace, don't layer, tests.** Once the deep module's interface has tests, delete the old unit tests on the shallow pieces it absorbed.
-
-## Designing for testability
-
-- Accept dependencies; do not construct them inside.
-- Return results instead of producing side effects where you can.
-- Keep the surface small: fewer methods and parameters mean fewer tests and simpler setup.
+6. **Prefer addition over modification** for anything with callers you do not control.
+7. **Testable by default.** Accept dependencies instead of constructing them, and return results instead of side effects where you can. Once the deep interface has tests, delete the tests on the shallow pieces it absorbed.
 
 ## Design it twice
 
-When the interface shape is genuinely open and the module has real leverage, produce 3 radically different interfaces before choosing (minimal entry points, maximum flexibility, optimised for the common caller, ports and adapters). Parallel read-only subagents work well for this. Compare on depth, locality and seam placement; present the comparison with a recommendation. Recipe in [DEEPENING.md](DEEPENING.md).
+When the interface shape is genuinely open and the module has real leverage, produce 3 radically different interfaces before choosing. Compare them and recommend one. Recipe in [DEEPENING.md](DEEPENING.md).
 
 ## Finding deepening opportunities
 
-Scope first. Look where the code changed recently (`git log --oneline`, hot files) or where the user points; a read-only subagent with a fresh context window can walk it. Note friction: one concept spread across many small modules, shallow wrappers, tests that mock internals, the same change touching many files, code that is hard to test through its current interface.
+Scope first. Look where the code changed recently (`git log --oneline`, hot files) or where the user points. Note friction: one concept spread across many small modules, shallow wrappers, tests that mock internals, one change touching many files.
 
-Present each candidate as: files, problem, proposed deepening (in plain words, no interface yet), benefits in terms of locality, leverage and tests, and a strength (strong, worth exploring, speculative). End with the one you would do first. Raise a candidate that contradicts an ADR only when the friction is real enough to reopen it, and say so. Let the user pick, then grill the chosen one with `fox-dev:shape`. If the user rejects a candidate for a reason a future review would need, offer an ADR so it is not suggested again.
+Present each candidate as: files, problem, proposed deepening (in plain words, no interface yet), benefits in terms of locality, leverage and tests, and a strength (strong, worth exploring, speculative). End with the one you would do first. Raise a candidate that contradicts an ADR only when the friction is real enough to reopen it, and say so. Let the user pick, then grill the chosen one with `fox-dev:shape`. If the user rejects a candidate for a lasting reason, offer an ADR.
 
 ## Recording decisions
 
@@ -55,24 +49,15 @@ When the conversation is about what the domain's words mean, work the model acti
 
 - **Challenge conflicts**: "the glossary says a cancellation is X, you seem to mean Y; which is it?"
 - **Sharpen fuzzy words**: "account" could be the Customer or the User; propose one precise term for each.
+- **Qualify generic nouns** (action, event, status, type) that would mean two things in one context with the concept that owns them: Message Action, not Action.
 - **Probe with scenarios**: invent concrete edge cases that force a boundary between two concepts.
 - **Cross-check the code**: when the user says how something works, check the code agrees and raise any contradiction.
-- Record each settled term as it settles, not in a batch at the end.
-
-## Common rationalizations
-
-| Thought                                  | Reality                                                                      |
-| ---------------------------------------- | ---------------------------------------------------------------------------- |
-| "An interface now keeps it flexible."    | One adapter is indirection. Wait for the second.                             |
-| "Many small functions are cleaner."      | Small and shallow moves complexity into every caller. Run the deletion test. |
-| "I'll test the private helper directly." | Test through the interface, or the interface is wrong.                       |
 
 ## With fox-db
 
-Read the current module and its tests first. Skip Fox for a local decision.
-When comparing changes to a shared interface, use `fox_graph target=<symbol> rel=callers`
-to identify consumers across modules. Use `rel=impact` only if changes could
-propagate through those consumers. Verify the important edges in source.
-If the index misses a dynamic call, trace it from the registration site.
+- `fox_graph target=<symbol> rel=callers` lists the consumers of a shared interface; `rel=impact` follows the change through them. Verify the important edges in source, and trace a dynamic call from its registration site.
+- `fox why <symbol>` (0.4.0) shows the commits and decisions behind a module before you reshape or remove it.
+
+Without it, use repository search, `git log` and `git blame`. A local decision needs neither.
 
 Derived from: mattpocock-skills codebase-design, improve-codebase-architecture, domain-modeling; superpowers writing-plans (file structure); agent-skills api-and-interface-design, documentation-and-adrs (MIT, see NOTICE.md).

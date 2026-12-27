@@ -175,6 +175,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
+import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
@@ -3490,6 +3491,7 @@ const layerWsRpc = (
         const foxdb = yield* Foxdb.Foxdb;
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
+        const foxAgents = yield* FoxAgents.FoxAgents;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
@@ -3760,7 +3762,7 @@ const layerWsRpc = (
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
-          [WS_METHODS.foxAddToAgents]: () => fox.addToAgents,
+          [WS_METHODS.foxAgents]: () => foxAgents.list,
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

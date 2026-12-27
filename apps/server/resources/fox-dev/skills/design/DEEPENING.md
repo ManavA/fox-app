@@ -20,11 +20,11 @@ Write tests at the deepened interface, assert on observable outcomes, then delet
 
 ## Design it twice (recipe)
 
-1. **Frame the problem** for the user: constraints any interface must satisfy, the dependencies and their categories, and a rough sketch that makes the constraints concrete (not a proposal). Show it and move on; the user reads while the next step runs.
-2. **Dispatch 3 or more read-only subagents in parallel**, each with a fresh context window and the same technical brief (paths, coupling, dependency categories, the vocabulary in SKILL.md and the project's glossary) and a different design goal:
+1. **Frame the problem** for the user: constraints any interface must satisfy, the dependencies and their categories, and a rough sketch that makes the constraints concrete (not a proposal). Show it and move on.
+2. **Design 3 interfaces yourself**, each for a different goal. Use read-only subagents, each with a fresh context window and the same brief, only when each design needs its own long read:
    - minimise the interface: 1 to 3 entry points, maximum leverage each;
    - maximise flexibility and extension;
    - make the most common caller trivial;
    - (if relevant) ports and adapters around cross-seam dependencies.
-3. Each returns: the interface (types, methods, invariants, ordering, error modes), a usage example, what the implementation hides, the dependency strategy, and trade-offs.
+3. For each, write down: the interface (types, methods, invariants, ordering, error modes), a usage example, what the implementation hides, the dependency strategy, and trade-offs.
 4. **Compare** in prose on depth, locality and seam placement, then recommend one (or a hybrid) and say why. The user decides.

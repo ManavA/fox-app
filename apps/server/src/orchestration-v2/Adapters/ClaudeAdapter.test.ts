@@ -969,6 +969,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("reads fox-db without asking only when Fox supplies it", () => {
+    const mcpSession = makeMcpSession(ThreadId.make("thread-claude-foxdb"));
+    const allowed = (foxdb: boolean) =>
+      ClaudeAdapter.claudeMcpQueryOverrides({
+        mcpSession: { ...mcpSession, foxdb },
+        readOnlySandbox: false,
+      }).allowedTools ?? [];
+    assert.include(allowed(true), "mcp__foxdb__fox_find");
+    assert.notInclude(allowed(true), "mcp__foxdb__fox_memory");
+    assert.notInclude(allowed(false), "mcp__foxdb__fox_find");
+  });
+
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = makeMcpSession(threadId);
