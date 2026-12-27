@@ -44,6 +44,8 @@ export function FoxAgentLines({
     off: gt`fox-db: off, because it is turned off in Settings`,
     missing: gt`fox-db: off, because this computer has no fox-db`,
     broken: gt`fox-db: off, because it does not answer. Restart Fox, then check again.`,
+    away: gt`fox-db: off, because its folder is missing, for example on a drive that is not connected`,
+    external: gt`fox-db: off, because this agent runs on your own OpenCode server`,
   };
   const skillText = ({ skills, skillPack = "", noSkills }: FoxAgentLine) => {
     if (noSkills || skills === "unsupported") {
@@ -52,6 +54,8 @@ export function FoxAgentLines({
     switch (skills) {
       case "fox":
         return gt`Fox skills: on`;
+      case "external":
+        return gt`Fox skills: off, because this agent runs on your own OpenCode server`;
       case "own":
         return gt`Fox skills: on, from the agent's own settings`;
       case "off":

@@ -129,6 +129,8 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const heavySlot = yield* Semaphore.make(1);
   const env = {
+    // A read can start an index run. Claude's own notes stay out of that one too.
+    FOXDB_NO_GLOBAL: "1",
     FOXDB_HOME: path.resolve(hostCwd, hostEnvironment.FOXDB_HOME ?? path.join(home, ".foxdb")),
     FOXDB_NO_DAEMON: "1",
     FOXDB_SESSION: "",

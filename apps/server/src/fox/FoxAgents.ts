@@ -15,9 +15,11 @@ import {
 import type { FoxSkillFolders } from "@t3tools/provider-core/server/mcpSession";
 import { isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { findDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,7 +33,13 @@ import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import { foxdbFromSettings } from "../mcp/foxdbFromSettings.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Foxdb from "../project/Foxdb.ts";
-import { type NativeFox, readNativeFox, takesFoxSkills } from "../provider/nativeFox.ts";
+import * as FoxdbInstall from "../project/FoxdbInstall.ts";
+import {
+  type NativeFox,
+  readNativeFox,
+  takesFoxSkills,
+  usesOwnServer,
+} from "../provider/nativeFox.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { writeFoxSkills } from "./foxSkills.ts";
@@ -68,6 +76,7 @@ export class FoxAgents extends Context.Service<
 
 const NOTHING: FoxForSession = { server: undefined, skills: undefined };
 const RETRY_AFTER_MS = 60_000;
+const ASK_AGAIN_AFTER_MS = 5 * 60_000;
 const PROMPT_MAX_CHARS = 8_000;
 
 const ASK_FOR_TOOLS = [
@@ -140,6 +149,9 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const install = yield* FoxdbInstall.FoxdbInstall;
+  // Without the notes that Claude keeps for itself: other agents, and their companies, could read them.
+  const foxEnv = { ...env, FOXDB_NO_GLOBAL: "1" };
   const fox = findExecutable("fox");
   const answers = Effect.fn("FoxAgents.answers")(function* (command: string) {
     const result = yield* runner
@@ -147,7 +159,7 @@ const make = Effect.gen(function* () {
         command,
         args: ["mcp"],
         cwd: stateDir,
-        env,
+        env: foxEnv,
         stdin: ASK_FOR_TOOLS,
         timeout: "5 seconds",
         maxOutputBytes: 262_144,
@@ -162,22 +174,39 @@ const make = Effect.gen(function* () {
     }
     return works;
   });
-  let checked:
-    | { readonly command: string; readonly works: boolean; readonly at: number }
-    | undefined;
+  let checked: { readonly works: boolean; readonly at: number } | undefined;
   const checking = yield* Semaphore.make(1);
-  const check = (again: boolean) =>
-    checking.withPermits(1)(
-      Effect.gen(function* () {
-        const command = yield* fox;
-        if (command === undefined) return { command, state: "missing" as const };
-        const now = yield* Clock.currentTimeMillis;
-        const fresh =
-          checked?.command === command && (checked.works || now - checked.at < RETRY_AFTER_MS);
-        if (again || !fresh) checked = { command, works: yield* answers(command), at: now };
-        return { command, state: checked?.works ? ("fox" as const) : ("broken" as const) };
-      }),
-    );
+  const ask = Effect.fnUntraced(function* (command: string) {
+    const works = yield* answers(command);
+    checked = { works, at: yield* Clock.currentTimeMillis };
+  });
+  const folderIsAway = Effect.gen(function* () {
+    if (install !== undefined) {
+      const { store, missingFolder } = yield* install.current;
+      if (missingFolder !== undefined || store === "separate") return missingFolder !== undefined;
+    }
+    const store = env.FOXDB_HOME ?? path.join(home, ".foxdb");
+    return (yield* findDisconnectedFolder(store).pipe(Effect.provide(files))) !== undefined;
+  });
+  /** Only the first call and `again` wait for fox-db. Later ones use what is known meanwhile. */
+  const check = Effect.fnUntraced(function* (again: boolean) {
+    if (yield* folderIsAway) return { command: undefined, state: "away" as const };
+    const command = yield* fox;
+    if (command === undefined) return { command, state: "missing" as const };
+    const known = checked;
+    if (again || known === undefined) {
+      yield* checking.withPermits(1)(
+        Effect.suspend(() => (again || checked === undefined ? ask(command) : Effect.void)),
+      );
+    } else {
+      const now = yield* Clock.currentTimeMillis;
+      if (now - known.at >= (known.works ? ASK_AGAIN_AFTER_MS : RETRY_AFTER_MS)) {
+        checked = { ...known, at: now };
+        yield* checking.withPermits(1)(ask(command)).pipe(Effect.forkIn(scope));
+      }
+    }
+    return { command, state: checked?.works ? ("fox" as const) : ("broken" as const) };
+  });
 
   const decide = Effect.fnUntraced(function* (
     settings: ServerSettings,
@@ -185,6 +214,12 @@ const make = Effect.gen(function* () {
     instance: ProviderInstanceConfig,
     again: boolean,
   ) {
+    if (usesOwnServer(instance)) {
+      return {
+        command: undefined,
+        agent: { instanceId, foxdb: "external", skills: "external" } satisfies FoxAgent,
+      };
+    }
     const native: NativeFox = yield* agentServers.list.pipe(
       Effect.flatMap(({ servers }) => readNativeFox({ instance, cwd, agentServers: servers })),
       Effect.provide(files),
@@ -229,35 +264,53 @@ const make = Effect.gen(function* () {
   const instanceOf = (settings: ServerSettings, instanceId: ProviderInstanceId) =>
     deriveProviderInstanceConfigMap(settings)[instanceId];
 
-  const indexed = new Set<string>();
+  /** The repository around a folder. Outside one nothing says which files belong to the project. */
+  const repositoryOf = Effect.fnUntraced(function* (cwd: string) {
+    let folder = yield* fs.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+    // Never one that holds the home folder.
+    while (path.relative(folder, home).startsWith("..")) {
+      const git = path.join(folder, ".git");
+      if (yield* fs.exists(git).pipe(Effect.orElseSucceed(() => false))) return folder;
+      folder = path.dirname(folder);
+    }
+    return undefined;
+  });
+  const indexAgainAt = new Map<string, number>();
   const indexing = yield* Semaphore.make(1);
   /** `fox mcp` would index on its first call too, but then the agent waits for it. */
   const indexInBackground = Effect.fn("FoxAgents.index")(function* (command: string, cwd: string) {
-    const root = yield* fs.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
-    const holdsHome = !path.relative(root, home).startsWith("..");
-    if (indexed.has(root) || holdsHome) return;
-    indexed.add(root);
-    // Outside a repository nothing says which files belong to the project.
-    if (!(yield* fs.exists(path.join(root, ".git")).pipe(Effect.orElseSucceed(() => false))))
-      return;
-    // Without the notes that Claude keeps for itself: other agents, and their companies, could read them.
+    const root = yield* repositoryOf(cwd);
+    if (root === undefined) return;
+    if ((yield* Clock.currentTimeMillis) < (indexAgainAt.get(root) ?? 0)) return;
+    indexAgainAt.set(root, Infinity);
     const args = ["index", root, "--quiet", "--no-global"];
-    const result = yield* indexing.withPermits(1)(
-      runner
-        .run({
-          ...(platform === "win32"
-            ? { command, args }
-            : { command: "nice", args: ["-n", "10", command, ...args] }),
-          cwd: root,
-          env: { ...env, RAYON_NUM_THREADS: "4" },
-          timeout: "10 minutes",
-          maxOutputBytes: 16_384,
-          outputMode: "truncate",
-        })
-        .pipe(Effect.orElseSucceed(() => undefined)),
+    const run = runner
+      .run({
+        ...(platform === "win32"
+          ? { command, args }
+          : { command: "nice", args: ["-n", "10", command, ...args] }),
+        cwd: root,
+        env: { ...foxEnv, RAYON_NUM_THREADS: "4" },
+        timeout: "10 minutes",
+        timeoutBehavior: "timedOutResult",
+        maxOutputBytes: 16_384,
+        outputMode: "truncate",
+      })
+      .pipe(Effect.orElseSucceed(() => undefined));
+    // One at a time, but a large project lets the next one start beside it.
+    const running = yield* indexing.withPermits(1)(
+      Effect.gen(function* () {
+        const fiber = yield* run.pipe(Effect.forkIn(scope));
+        yield* Fiber.await(fiber).pipe(Effect.timeoutOption("1 minute"));
+        return fiber;
+      }),
     );
-    if (result?.code !== 0) {
-      indexed.delete(root);
+    const result = yield* Fiber.join(running);
+    if (result?.timedOut) {
+      // It would take as long the next time.
+      yield* Effect.logWarning("A project is too large to index for fox-db in the background.");
+    } else if (result?.code !== 0) {
+      indexAgainAt.set(root, (yield* Clock.currentTimeMillis) + ASK_AGAIN_AFTER_MS);
       yield* Effect.logWarning("Could not index a project for fox-db.", { code: result?.code });
     }
   });
@@ -277,7 +330,12 @@ const make = Effect.gen(function* () {
             ? {
                 name: "foxdb",
                 fromFox: true,
-                transport: { type: "stdio" as const, command, args: ["mcp"], env: [] },
+                transport: {
+                  type: "stdio" as const,
+                  command,
+                  args: ["mcp"],
+                  env: [{ name: "FOXDB_NO_GLOBAL", value: "1", sensitive: false }],
+                },
               }
             : undefined,
         skills: agent.skills === "fox" ? yield* skillFolders : undefined,
@@ -298,13 +356,13 @@ const make = Effect.gen(function* () {
       if (cwd === null || command === undefined || !instance || !takesContext(instance)) {
         return undefined;
       }
-      const ask = (args: ReadonlyArray<string>, stdin?: string) =>
+      const run = (args: ReadonlyArray<string>, stdin?: string) =>
         runner
           .run({
             command,
             args,
             cwd,
-            env,
+            env: foxEnv,
             ...(stdin === undefined ? {} : { stdin }),
             timeout: "1500 millis",
             maxOutputBytes: 16_384,
@@ -318,7 +376,7 @@ const make = Effect.gen(function* () {
       const [note, found] = yield* Effect.all(
         [
           input.first && harness !== undefined
-            ? ask(
+            ? run(
                 ["hook", "session-start", "--harness", harness],
                 encodeHookInput({ session_id: input.threadId, cwd, source: "startup" }),
               ).pipe(
@@ -333,7 +391,7 @@ const make = Effect.gen(function* () {
           // A leading dash or slash is a flag or a command, not a question.
           prompt === "" || /^[-/]/u.test(prompt)
             ? Effect.succeed("")
-            : ask(["context", prompt, "--budget", "400"]),
+            : run(["context", prompt, "--budget", "400"]),
         ],
         { concurrency: "unbounded" },
       );

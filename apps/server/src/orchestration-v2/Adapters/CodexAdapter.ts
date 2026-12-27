@@ -1,4 +1,5 @@
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
+import { makeCodexFoxSkills } from "./codexFoxSkills.ts";
 import {
   recordCodexSteers,
   type CodexSteerState,
@@ -2936,17 +2937,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             Effect.orElseSucceed(() => false),
           ),
         );
-        let skillRoots: ReadonlyArray<string> = [];
-        /** One list for the whole process, so its threads share it. Codex before 0.176 has none. */
-        const offerFoxSkills = Effect.fnUntraced(function* (folder: string | undefined) {
-          if (folder === undefined || skillRoots.includes(folder)) return;
-          skillRoots = [folder];
-          yield* ensureInitialized.pipe(
-            Effect.andThen(client.request("skills/extraRoots/set", { extraRoots: skillRoots })),
-            Effect.timeout("5 seconds"),
-            Effect.catch(() => Effect.logWarning("Codex did not take Fox skills.")),
-          );
-        });
+        const offerFoxSkills = makeCodexFoxSkills((extraRoots) =>
+          ensureInitialized.pipe(
+            Effect.andThen(client.request("skills/extraRoots/set", { extraRoots })),
+          ),
+        );
         /** The session as Codex gets it. Only what builds a thread's config needs this one. */
         const readThreadMcpSession = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
@@ -2955,7 +2950,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           if (threadId === null) return undefined;
           const session = yield* mcpSessions.read(threadId);
-          yield* offerFoxSkills(session?.foxSkills && `${session.foxSkills.plugin}/skills`);
+          if (session !== undefined) {
+            yield* offerFoxSkills(session.foxSkills && `${session.foxSkills.plugin}/skills`);
+          }
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>

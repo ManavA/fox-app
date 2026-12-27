@@ -134,11 +134,15 @@ are on for new users, and Fox never writes to an agent's own configuration. Chan
 - **Other skill packs.** With superpowers, mattpocock-skills or agent-skills in an agent, Fox leaves
   its skills out there. **Use Fox skills too** adds them anyway.
 - **When FoxDB does not answer,** agents start without it. The agent's line says so, and Fox tries
-  again a minute later. **Check** asks at once.
+  again a minute later. **Check** asks at once. The line also says when the drive with FoxDB's folder is
+  away.
+- **Your own OpenCode server.** With a server address in OpenCode's settings, Fox adds neither, because
+  other programs use that server too.
 - **Callers after a signature change.** FoxDB's instructions ask the agent to run `fox check`. Fox does not
   run it by itself.
 - **Indexing.** Fox indexes a Git project at low priority when its first session starts. It leaves out the
-  memory notes that Claude Code keeps in its own folder.
+  memory notes that Claude Code keeps in its own folder. A project that takes longer than 10 minutes is
+  not tried again until Fox restarts.
 - **Matching code** comes with one-line questions such as "who calls parsePrice?" or "where do we send
   the invoice?".
 

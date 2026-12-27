@@ -311,11 +311,22 @@ export const FoxAgent = Schema.Struct({
   instanceId: ProviderInstanceId,
   /**
    * `fox`: Fox supplies fox-db. `settings`: a server in Fox's own list runs it. `own`: the agent's
-   * configuration has it. `broken`: it did not answer, so the agent runs without it.
+   * configuration has it. `broken`: it did not answer, so the agent runs without it. `away`: its
+   * folder is on a drive that is not connected. `external`: the agent runs on a server that Fox did
+   * not start, so Fox adds nothing.
    */
-  foxdb: Schema.Literals(["fox", "settings", "own", "off", "missing", "broken"]),
+  foxdb: Schema.Literals([
+    "fox",
+    "settings",
+    "own",
+    "off",
+    "missing",
+    "broken",
+    "away",
+    "external",
+  ]),
   /** `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out. */
-  skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported"]),
+  skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported", "external"]),
   skillPack: Schema.optionalKey(Schema.String),
 });
 export type FoxAgent = typeof FoxAgent.Type;

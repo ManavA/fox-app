@@ -107,7 +107,7 @@ it.layer(
           }
           expect(input).toMatchObject({
             command: "/usr/bin/fox",
-            args: ["index", "."],
+            args: ["index", ".", "--no-global"],
             cwd: "/work/a project",
             env: { FOXDB_HOME: "/home/fox/.foxdb", PATH: "/home/fox/.foxdb/bin:/usr/bin" },
           });

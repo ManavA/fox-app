@@ -262,7 +262,7 @@ const make = Effect.gen(function* () {
     const result = yield* runner
       .run({
         command: fox,
-        args: ["index", "."],
+        args: ["index", ".", "--no-global"],
         cwd: project.value.workspaceRoot,
         env: {
           ...env,
