@@ -186,13 +186,6 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       yield* fs.rename(path.join(to, `${name}.new`), path.join(to, name));
     }
   });
-  const copySkill = Effect.gen(function* () {
-    yield* fs.makeDirectory(path.dirname(skillFile), { recursive: true });
-    yield* replaceFile(skillFile, (temporary) =>
-      fs.copyFile(path.join(bundle, "skill/SKILL.md"), temporary),
-    );
-  });
-
   const hashOf = (file: string) =>
     fs.stream(file, { chunkSize: 1_048_576 }).pipe(
       Stream.runFold(
@@ -211,14 +204,13 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       Effect.flatMap(decodeRecord),
       Effect.orElseSucceed(() => undefined),
     );
-  const writeRecord = Effect.gen(function* () {
-    const text = yield* encodeRecord({
+  const recordText = Effect.gen(function* () {
+    return yield* encodeRecord({
       packaged: yield* packaged,
       fox: yield* hashOf(path.join(bundle, "fox")),
       foxd: yield* hashOf(path.join(bundle, "foxd")),
       skill: yield* hashOf(path.join(bundle, "skill/SKILL.md")),
     }).pipe(Effect.orDie);
-    yield* replaceFile(recordFile, (temporary) => fs.writeFileString(temporary, text));
   });
   const isBundled = Effect.fnUntraced(function* (directory: string) {
     for (const name of EXECUTABLES) {
@@ -249,11 +241,15 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     return true;
   });
 
-  /** Keeps the files of these folders, and the skill, in a new folder and returns that. */
-  const backUp = Effect.fnUntraced(function* (directories: Iterable<string>) {
+  const newBackup = Effect.gen(function* () {
     const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(/[:.]/g, "-");
     const backup = path.join(home, "backup", stamp);
-    yield* fs.makeDirectory(backup, { recursive: true });
+    let free = backup;
+    for (let count = 2; yield* fs.exists(free); count++) free = `${backup}-${count}`;
+    return free;
+  });
+  /** Fills an empty folder with the files of these folders, and the skill. */
+  const backUp = Effect.fnUntraced(function* (backup: string, directories: Iterable<string>) {
     for (const directory of directories) {
       // The usual folder's files lie at the top; those of any other keep their folder's path.
       const target = directory === homeBin ? backup : path.join(backup, "other", directory);
@@ -268,6 +264,71 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     if (record !== undefined && (yield* holdsOnly(backup, record))) {
       yield* fs.copyFile(recordFile, path.join(backup, BACKUP_MARKER));
     }
+  });
+
+  /**
+   * Puts the bundled files into these folders and returns the backup of the old ones. Writes and
+   * checks every new file before the backup, and replaces nothing before both are complete.
+   */
+  const putBundle = Effect.fnUntraced(function* (
+    directories: Iterable<string>,
+    options: { readonly skill: boolean },
+  ) {
+    const text = yield* recordText;
+    const files = [...directories].flatMap((directory) =>
+      EXECUTABLES.map((name) => ({
+        from: path.join(bundle, name),
+        to: path.join(directory, name),
+        mode: 0o755,
+      })),
+    );
+    if (options.skill) {
+      files.push({ from: path.join(bundle, "skill/SKILL.md"), to: skillFile, mode: 0o644 });
+    }
+    const hashIfAny = (file: string) => hashOf(file).pipe(Effect.orElseSucceed(() => undefined));
+    const before = yield* Effect.forEach(files, ({ to }) => hashIfAny(to));
+    const backup = yield* newBackup;
+    const staged: Array<string> = [];
+    let backupMade = false;
+
+    const cleanUp = Effect.gen(function* () {
+      for (const file of staged) yield* fs.remove(file, { force: true }).pipe(Effect.ignore);
+      if (!backupMade) return;
+      const now = yield* Effect.forEach(files, ({ to }) => hashIfAny(to));
+      if (now.every((hash, index) => hash === before[index])) {
+        yield* fs.remove(backup, { recursive: true });
+      }
+    }).pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not clean up a failed update.", cause)),
+    );
+
+    yield* Effect.gen(function* () {
+      for (const { from, to, mode } of files) {
+        const temporary = `${to}.new`;
+        yield* fs.makeDirectory(path.dirname(to), { recursive: true });
+        yield* fs.remove(temporary, { force: true });
+        staged.push(temporary);
+        yield* fs.copyFile(from, temporary);
+        yield* fs.chmod(temporary, mode);
+        if ((yield* hashOf(temporary)) !== (yield* hashOf(from))) {
+          return yield* new FoxdbUpdateFailure({ directory: path.dirname(to) });
+        }
+      }
+      const temporaryRecord = `${recordFile}.new`;
+      yield* fs.remove(temporaryRecord, { force: true });
+      staged.push(temporaryRecord);
+      yield* fs.writeFileString(temporaryRecord, text);
+      if (before.some((hash) => hash !== undefined)) {
+        yield* fs.makeDirectory(path.dirname(backup), { recursive: true });
+        yield* fs.makeDirectory(backup);
+        backupMade = true;
+        yield* backUp(backup, directories);
+      }
+      // A rename keeps a daemon that runs the old file going, and replaces a link itself, not the
+      // file it points to.
+      for (const { to } of files) yield* fs.rename(`${to}.new`, to);
+      yield* fs.rename(temporaryRecord, recordFile);
+    }).pipe(Effect.onError(() => cleanUp));
     return backup;
   });
 
@@ -422,12 +483,9 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     if (!untouched) return built > (yield* modified(newest.file));
     // The bundle would upgrade the store for good, under a copy that Fox does not replace here.
     if (others && (yield* wouldMigrate)) return true;
-    const backup = yield* backUp([homeBin]);
     const skillUntouched =
       (yield* hashOf(skillFile).pipe(Effect.orElseSucceed(() => ""))) === record.skill;
-    yield* copyExecutables(bundle, homeBin);
-    if (skillUntouched) yield* copySkill;
-    yield* writeRecord;
+    const backup = yield* putBundle([homeBin], { skill: skillUntouched });
     yield* Effect.logInfo("Replaced foxdb with the later build in this Fox.", { home, backup });
     yield* pruneBackups(backup);
     // Not awaited: it may take seconds, and the app waits for this server.
@@ -439,9 +497,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     const bundledVersion = yield* versionOf(path.join(bundle, "fox"));
     let [newest, ...others] = yield* installed;
     if (newest === undefined && (yield* find(path.join(homeBin, "foxd"))) === undefined) {
-      yield* copyExecutables(bundle, homeBin);
-      yield* copySkill;
-      yield* writeRecord;
+      yield* putBundle([homeBin], { skill: true });
       yield* Effect.logInfo("Installed the bundled foxdb.", { home });
       [newest] = yield* installed;
     }
@@ -503,11 +559,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
         Effect.mapError((cause) => new FoxdbUpdateFailure({ directory, cause })),
       );
     }
-    const backup = yield* backUp(directories);
-    // Replaces a link itself, not the file it points to.
-    for (const directory of directories) yield* copyExecutables(bundle, directory);
-    yield* copySkill;
-    yield* writeRecord;
+    const backup = yield* putBundle(directories, { skill: true });
     yield* pruneBackups(backup);
     yield* restartDaemon;
     yield* Ref.set(selection, yield* select);

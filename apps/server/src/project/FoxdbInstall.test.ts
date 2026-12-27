@@ -368,6 +368,47 @@ it.layer(services)("FoxdbInstall", (it) => {
     }),
   );
 
+  it.effect(
+    "leaves nothing behind when a replacement fails, and keeps a backup that is needed",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* setup({ store: CURRENT_STORE });
+        yield* at.prepare;
+        const bin = at.path.join(at.home, "bin");
+        const backups = at.path.join(at.home, "backup");
+        const fox = yield* at.fs.readFileString(at.path.join(bin, "fox"));
+        const attempts = [
+          // No new file can be written.
+          bin,
+          at.path.join(at.home, "skill"),
+          // The backup itself fails, after the new files were written.
+          backups,
+        ];
+        yield* at.fs.makeDirectory(backups);
+        yield* at.ship("second", 2100);
+        for (const closed of attempts) {
+          yield* TestClock.adjust("1 hour");
+          yield* at.fs.chmod(closed, 0o555);
+          const install = yield* at.prepare;
+          expect(yield* install.current).toMatchObject({ otherBuild: true });
+          yield* Effect.flip(at.run(install.update));
+          yield* at.fs.chmod(closed, 0o755);
+          expect(yield* at.fs.readFileString(at.path.join(bin, "fox"))).toBe(fox);
+          expect(yield* at.fs.readDirectory(backups)).toEqual([]);
+          const left = yield* at.fs.readDirectory(at.home, { recursive: true });
+          expect(left.filter((name) => name.endsWith(".new"))).toEqual([]);
+        }
+
+        // A folder in the record's place fails the last step, when the programs are replaced already.
+        const record = at.path.join(at.home, "fox-app.json");
+        yield* at.fs.remove(record);
+        yield* at.fs.makeDirectory(record);
+        yield* Effect.flip(at.run((yield* at.prepare).update));
+        const [kept] = yield* at.fs.readDirectory(backups);
+        expect(yield* at.fs.readFileString(at.path.join(backups, kept!, "fox"))).toBe(fox);
+      }),
+  );
+
   it.effect("does not offer a build older than the installed files", () =>
     Effect.gen(function* () {
       const at = yield* setup({ installed: "0.4.0", store: CURRENT_STORE });
