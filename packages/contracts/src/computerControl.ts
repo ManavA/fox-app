@@ -145,6 +145,8 @@ export const DesktopComputerCommand = Schema.Union([
   }),
   /** Names the app that is being controlled in the indicator. */
   Schema.Struct({ type: Schema.Literal("nameApp"), app: Schema.String }),
+  /** Fox waits while the person moves the pointer. */
+  Schema.Struct({ type: Schema.Literal("setPaused"), paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
   Schema.Struct({
     type: Schema.Literal("helpWithPermission"),
@@ -244,6 +246,12 @@ export const ComputerStep = Schema.Struct({
   ]),
   ...place,
   to: Schema.optional(Schema.Struct(place).annotate({ description: "drag: where to." })),
+  through: Schema.optional(
+    // Not a tuple: some providers reject its `prefixItems`.
+    Schema.Array(Schema.Array(Schema.Finite).check(Schema.isMinLength(2), Schema.isMaxLength(2)))
+      .check(Schema.isMaxLength(256))
+      .annotate({ description: "drag: pixels [x, y] to pass on the way, to draw." }),
+  ),
   text: Schema.optional(
     Schema.String.annotate({
       description:

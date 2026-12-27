@@ -77,6 +77,7 @@ interface World {
   blocked: Deferred.Deferred<void> | undefined;
   events: PubSub.PubSub<DesktopComputerEvent> | undefined;
   stopPresses: PubSub.PubSub<void> | undefined;
+  pauses: PubSub.PubSub<boolean> | undefined;
 }
 
 const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: true }) => {
@@ -96,6 +97,7 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
     blocked: undefined,
     events: undefined,
     stopPresses: undefined,
+    pauses: undefined,
     ...change,
   };
   const layerThreads = Layer.effect(
@@ -114,10 +116,14 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
   );
   const layerHelper = Layer.effect(
     ComputerHelper.ComputerHelper,
-    Effect.map(PubSub.unbounded<void>(), (stopPresses) => {
+    Effect.gen(function* () {
+      const stopPresses = yield* PubSub.unbounded<void>();
+      const pauses = yield* PubSub.unbounded<boolean>();
       world.stopPresses = stopPresses;
+      world.pauses = pauses;
       return ComputerHelper.ComputerHelper.of({
         stopPresses,
+        pauses,
         path: Effect.succeed("/helper"),
         stop: Effect.sync(() => {
           world.helperCalls.push("stop");
@@ -515,6 +521,20 @@ it.effect("names the app under control in the Stop window and in Settings", () =
       { type: "nameApp", app: "Mail" },
     ]);
     expect((yield* control.status).controller?.app).toBe("Mail");
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("says in the Stop window that Fox waits while the user moves the pointer", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    yield* call("computer_act", click);
+    yield* PubSub.publish(world.pauses!, true);
+    yield* PubSub.publish(world.pauses!, false);
+    yield* TestClock.adjust("1 second");
+    expect(world.commands.slice(-2)).toEqual([
+      { type: "setPaused", paused: true },
+      { type: "setPaused", paused: false },
+    ]);
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
 

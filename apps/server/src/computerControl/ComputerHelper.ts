@@ -63,6 +63,8 @@ export class ComputerHelper extends Context.Service<
     readonly cancel: Effect.Effect<void>;
     /** The user pressed the stop shortcut, where the helper owns it. */
     readonly stopPresses: PubSub.PubSub<void>;
+    /** Whether a call waits because the user moves the pointer. */
+    readonly pauses: PubSub.PubSub<boolean>;
     readonly stop: Effect.Effect<void>;
   }
 >()("t3/computerControl/ComputerHelper") {}
@@ -87,6 +89,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   const owner = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
   const stopPresses = yield* PubSub.unbounded<void>();
+  const pauses = yield* PubSub.unbounded<boolean>();
   let running: Running | undefined;
   let nextId = 0;
   let cancels = 0;
@@ -149,6 +152,9 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
                 );
           }
           if (event === "stop") yield* PubSub.publish(stopPresses, undefined);
+          if (event === "paused" || event === "resumed") {
+            yield* PubSub.publish(pauses, event === "paused");
+          }
           const waiting = id === undefined ? undefined : pending.get(id);
           if (id === undefined || waiting === undefined) return;
           pending.delete(id);
@@ -182,6 +188,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
     path: command.path,
     cancel,
     stopPresses,
+    pauses,
     stop: Effect.suspend(() => {
       const current = running;
       running = undefined;

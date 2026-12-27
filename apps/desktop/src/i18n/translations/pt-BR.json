@@ -63,6 +63,7 @@
   "bee84022401eda79": "O serviço em segundo plano já está em execução, então o Fox não pode iniciar o próprio servidor. O serviço continua em execução, e você pode se conectar a ele em Configurações → Ambientes.",
   "ef38662af2745542": "Desativar e abrir",
   "94d4edac4845ac31": ["O Fox está controlando ", ["app"]],
+  "92364f37f5b4bbbd": "Em pausa enquanto você usa o ponteiro",
   "cce9ab904d0b4fb0": "O Fox está controlando este computador",
   "5b9ca544d5e6ffae": "O modo superagente está ativado",
   "2fd93586f9793c41": "Para parar, clique em Parar ou pressione Ctrl+Shift+Esc.",

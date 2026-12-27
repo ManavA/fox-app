@@ -145,6 +145,8 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T> {
 pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Request) {
     cancel.begin(request.id);
     session.set_no_limits(request.no_limits);
+    session.on_pause =
+        |paused| emit(&json!({ "event": if paused { "paused" } else { "resumed" } }));
     let result = match request.method.as_str() {
         _ if !parent::is_fox() => Err(fail(
             "refused",

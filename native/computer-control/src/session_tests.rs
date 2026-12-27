@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::PermissionState;
+use crate::backend::{PermissionState, moves};
 use crate::image::Frame;
 use crate::keys::Chord;
 use crate::model::{App, Permission, RawNode};
@@ -37,6 +37,8 @@ struct World {
     drawn: Vec<(String, Rect)>,
     shade: u8,
     no_pictures: bool,
+    /// When the user last moves the pointer, which can be after now.
+    user_moved_at: Option<Instant>,
     /// Plays the app's reaction once this time has passed.
     late: Option<(Instant, Reaction)>,
 }
@@ -168,7 +170,20 @@ impl Backend for Fake {
     fn input_is_shared(&self) -> bool {
         self.0.borrow().shared
     }
-    fn pointer(&mut self, _: &Window, event: &Pointer, real: bool) -> Result<Via> {
+    fn pointer_idle(&mut self) -> Option<Duration> {
+        self.0
+            .borrow()
+            .user_moved_at
+            .map(|at| Instant::now().saturating_duration_since(at))
+    }
+    fn pointer(
+        &mut self,
+        _: &Window,
+        event: &Pointer,
+        real: bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Via> {
+        stopped()?;
         self.did(format!("{event:?}"));
         Ok(if real || self.input_is_shared() {
             Via::Pointer
@@ -479,6 +494,92 @@ fn says_when_the_real_pointer_was_used() {
         json!({"steps": [{"do": "click", "on": "New note", "foreground": true}]}),
     );
     assert_eq!(out["used_real_pointer"], true);
+}
+
+#[test]
+fn a_step_with_the_real_pointer_waits_until_the_user_rests() {
+    let until = Instant::now() + Duration::from_millis(300);
+    let (mut session, world) = setup(|world| world.user_moved_at = Some(until));
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "New note", "foreground": true}]}),
+    );
+    assert_eq!(out["done"], 1);
+    assert!(until.elapsed() >= POINTER_REST);
+    let waited = out["waited_for_user"].as_str().unwrap();
+    assert!(waited.contains("moving the pointer"), "{waited}");
+    assert_eq!(world.borrow().log.len(), 2);
+}
+
+#[test]
+fn a_step_in_the_background_goes_on_while_the_user_moves_the_pointer() {
+    let (mut session, _) = setup(|world| {
+        world.user_moved_at = Some(Instant::now() + Duration::from_secs(60));
+    });
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "New note"}]}),
+    );
+    assert_eq!(out["done"], 1);
+    assert!(out.get("waited_for_user").is_none());
+}
+
+#[test]
+fn stop_ends_the_wait_for_the_user() {
+    let (mut session, world) = setup(|world| {
+        world.user_moved_at = Some(Instant::now() + Duration::from_secs(60));
+    });
+    let cancelled = session.cancelled.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        cancelled.store(true, Ordering::Relaxed);
+    });
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "New note", "foreground": true}]}),
+    );
+    stopper.join().unwrap();
+    assert_eq!(out["failed"]["code"], "stopped");
+    assert!(world.borrow().log.is_empty());
+}
+
+#[test]
+fn a_drag_passes_the_points_on_its_way() {
+    let (mut session, world) = setup(|_| {});
+    session
+        .look(&serde_json::from_value(json!({"app": "Notes", "picture": "to draw"})).unwrap())
+        .unwrap();
+    let out = act(
+        &mut session,
+        json!({"app": "Notes", "picture": "drawing", "steps": [
+            {"do": "drag", "x": 100, "y": 100, "through": [[200, 100], [200, 200]], "to": {"x": 100, "y": 200}},
+        ]}),
+    );
+    assert_eq!(out["done"], 1, "{out}");
+    let log = world.borrow().log.join("\n");
+    assert_eq!(log.matches("Point {").count(), 4, "{log}");
+    let outside = act(
+        &mut session,
+        json!({"app": "Notes", "steps": [
+            {"do": "drag", "x": 100, "y": 100, "through": [[9_000, 100]], "to": {"x": 100, "y": 200}},
+        ]}),
+    );
+    assert_eq!(outside["failed"]["code"], "invalid", "{outside}");
+}
+
+#[test]
+fn a_path_keeps_its_corners_and_stays_short_enough() {
+    let at = |x: f64, y: f64| Point { x, y };
+    let line = moves(&[at(0.0, 0.0), at(120.0, 0.0)]);
+    assert_eq!(line.len(), 12);
+    let corner = moves(&[at(0.0, 0.0), at(100.0, 0.0), at(100.0, 50.0)]);
+    assert!(corner.contains(&at(100.0, 0.0)));
+    assert_eq!(corner.last(), Some(&at(100.0, 50.0)));
+    let long: Vec<_> = (0..258)
+        .map(|n| at(f64::from(n % 2) * 900.0, 0.0))
+        .collect();
+    assert!(moves(&long).len() <= 600);
+    assert!(Pointer::Drag { path: long }.points().len() <= 12);
 }
 
 #[test]

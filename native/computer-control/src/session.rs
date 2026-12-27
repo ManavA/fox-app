@@ -138,6 +138,9 @@ pub struct Step {
     #[serde(flatten)]
     pub at: Place,
     pub to: Option<Place>,
+    /// drag: pixels of the last picture to pass on the way.
+    #[serde(default)]
+    pub through: Vec<[f64; 2]>,
     pub text: Option<String>,
     #[serde(default, deserialize_with = "filled")]
     pub keys: Option<String>,
@@ -222,7 +225,17 @@ pub struct Session<B: Backend> {
     scanned: HashMap<String, Frame>,
     /// The current step typed into a password field.
     typed_secret: bool,
+    /// How long this batch has waited for the user to let go of the pointer.
+    gave_way: Duration,
+    /// Tells Fox when such a wait starts and ends.
+    pub on_pause: fn(bool),
 }
+
+/// The user counts as done with the pointer once it has been still this long.
+const POINTER_REST: Duration = Duration::from_secs(1);
+/// Some agents give up on a tool after a minute.
+const MOST_GIVING_WAY: Duration = Duration::from_secs(20);
+const MOST_THROUGH: usize = 256;
 
 /// What an agent wants a picture for, `None` without a wish, `Some(false)` for never.
 fn wants(picture: Option<&str>) -> Option<bool> {
@@ -256,7 +269,41 @@ impl<B: Backend> Session<B> {
             latest: None,
             scanned: HashMap::new(),
             typed_secret: false,
+            gave_way: Duration::ZERO,
+            on_pause: |_| {},
         }
+    }
+
+    /// Waits while the user moves the pointer that the next step would take. Returns whether it did.
+    fn give_way(&mut self) -> Result<bool> {
+        let start = Instant::now();
+        let busy = |backend: &mut B| {
+            backend
+                .pointer_idle()
+                .is_some_and(|idle| idle < POINTER_REST)
+        };
+        if !busy(&mut self.backend) {
+            return Ok(false);
+        }
+        (self.on_pause)(true);
+        let result = loop {
+            if let Err(error) = self.stopped() {
+                break Err(error);
+            }
+            if !busy(&mut self.backend) {
+                break Ok(true);
+            }
+            if self.gave_way + start.elapsed() > MOST_GIVING_WAY {
+                break Err(fail(
+                    "user_active",
+                    "The user is using the pointer, so this step did not run. Do what works without `foreground`, or ask them when you may use it.",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        self.gave_way += start.elapsed();
+        (self.on_pause)(false);
+        result
     }
 
     /// The title of the window Fox opens at the end of its setup. No agent's call leads here.
@@ -467,6 +514,7 @@ impl<B: Backend> Session<B> {
         }
         self.acted = None;
         self.repeats = repeat::Repeats::default();
+        self.gave_way = Duration::ZERO;
         self.meant = input
             .steps
             .iter()
@@ -515,6 +563,12 @@ impl<B: Backend> Session<B> {
             }
         }
         let mut out = json!({ "done": done, "of": input.steps.len() });
+        if !self.gave_way.is_zero() {
+            out["waited_for_user"] = json!(format!(
+                "{:.1} s, because the user was moving the pointer. They may have changed something.",
+                self.gave_way.as_secs_f64()
+            ));
+        }
         if !self.repeats.done.is_empty() {
             out["repeated"] = json!(self.repeats.done);
             if self.repeats.skipped {
@@ -1252,6 +1306,7 @@ impl<B: Backend> Session<B> {
         self.last_pid = Some(window.app.pid);
         self.backend.watch(&window);
         if step.foreground {
+            self.give_way()?;
             self.raise(&window)?;
             self.settle(Settle::between_steps(SETTLE_LIMIT));
         }
@@ -1305,7 +1360,25 @@ impl<B: Backend> Session<B> {
                     Spot::Point(point) => point,
                     Spot::Element(id, element) => center(&id, &element)?,
                 };
-                self.pointer(&window, &Pointer::Drag { from, to }, step.foreground, used)
+                if step.through.len() > MOST_THROUGH {
+                    return Err(fail(
+                        "invalid",
+                        format!("Pass at most {MOST_THROUGH} points in \"through\"."),
+                    ));
+                }
+                let mut path = vec![from];
+                for [x, y] in &step.through {
+                    let at = self.shot(&target)?.to_screen(*x, *y)?;
+                    if !window.rect.contains(at) {
+                        return Err(fail(
+                            "invalid",
+                            format!("[{x}, {y}] in \"through\" is outside the window."),
+                        ));
+                    }
+                    path.push(at);
+                }
+                path.push(to);
+                self.pointer(&window, &Pointer::Drag { path }, step.foreground, used)
             }
             Do::Menu => {
                 let path = step.path.as_deref().unwrap_or_default();
@@ -1857,6 +1930,17 @@ impl<B: Backend> Session<B> {
         used: &mut BTreeSet<&'static str>,
     ) -> Result<()> {
         if real || self.backend.input_is_shared() {
+            // They may have started since the step began, and brought another app to the front.
+            if self.give_way()? {
+                if self.window(&window.key)?.rect != window.rect {
+                    return Err(fail(
+                        "stale",
+                        "The user moved the window while Fox waited. Look again.",
+                    ));
+                }
+                self.raise(window)?;
+                self.settle(Settle::between_steps(SETTLE_LIMIT));
+            }
             for attempt in 0..2 {
                 let mut cover = None;
                 for point in event.points() {
@@ -1884,7 +1968,11 @@ impl<B: Backend> Session<B> {
             }
         }
         self.stopped()?;
-        note(used, self.backend.pointer(window, event, real)?);
+        let flag = self.cancelled.clone();
+        let via = self
+            .backend
+            .pointer(window, event, real, &|| not_stopped(&flag))?;
+        note(used, via);
         Ok(())
     }
 }

@@ -23,6 +23,11 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     say({ event: "stop" });
     say({ id, ok: {} });
   }
+  if (method === "wait") {
+    say({ event: "paused" });
+    say({ event: "resumed" });
+    say({ id, ok: {} });
+  }
   if (method === "die") process.exit(1);
 });`;
 
@@ -93,6 +98,16 @@ it.live("rejects a call that was waiting for the helper to start when the user s
     yield* helper.cancel;
     expect(yield* Fiber.join(waiting)).toMatchObject({ code: "stopped" });
     expect(yield* helper.call("echo", { n: 1 })).toEqual({ n: 1 });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("reports when a call waits for the user", () =>
+  Effect.gen(function* () {
+    const helper = yield* make;
+    const pauses = yield* PubSub.subscribe(helper.pauses);
+    yield* helper.call("wait");
+    expect(yield* PubSub.take(pauses)).toBe(true);
+    expect(yield* PubSub.take(pauses)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

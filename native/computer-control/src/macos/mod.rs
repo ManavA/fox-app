@@ -3,7 +3,7 @@ mod capture;
 mod keyboard;
 pub mod text;
 
-use crate::backend::{Backend, Button, ElementAction, PermissionState, Pointer};
+use crate::backend::{Backend, Button, ElementAction, PermissionState, Pointer, moves};
 use crate::image::Frame;
 use crate::keys::{Chord, Key, Modifiers};
 use crate::model::{
@@ -134,6 +134,8 @@ struct Mac {
     attributes: CFRetained<CFArray>,
     /// Apps that did not answer, and when. They are not asked again at once.
     silent: HashMap<i32, Instant>,
+    /// When Fox last moved the user's own pointer.
+    moved_pointer: Option<Instant>,
 }
 
 /// How long an app that did not answer is left out when every app is asked.
@@ -279,6 +281,25 @@ fn no_event() -> crate::model::Fail {
     fail("failed", "macOS could not create an input event.")
 }
 
+/// How far apart the system's time for an event and Fox's time for posting it can be.
+const OWN_EVENT_LAG: f64 = 0.05;
+
+fn pointer_place() -> Option<CGPoint> {
+    CGEvent::new(None).map(|event| CGEvent::location(Some(&event)))
+}
+
+/// Whether the pointer is where Fox left it. The system needs a moment to report the last move.
+fn stays_at(place: Point) -> bool {
+    (0..6).any(|_| {
+        let there =
+            pointer_place().is_some_and(|now| (now.x - place.x).hypot(now.y - place.y) <= 3.0);
+        if !there {
+            pause();
+        }
+        there
+    })
+}
+
 fn pause() {
     std::thread::sleep(Duration::from_millis(8));
 }
@@ -322,6 +343,7 @@ impl Mac {
             prepared: HashMap::new(),
             attributes: ax::names(ATTRIBUTES),
             silent: HashMap::new(),
+            moved_pointer: None,
         }
     }
 
@@ -1054,7 +1076,35 @@ impl Backend for Mac {
         false
     }
 
-    fn pointer(&mut self, window: &Window, event: &Pointer, real: bool) -> Result<Via> {
+    fn pointer_idle(&mut self) -> Option<Duration> {
+        let since = [
+            CGEventType::MouseMoved,
+            CGEventType::LeftMouseDragged,
+            CGEventType::RightMouseDragged,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+            CGEventType::ScrollWheel,
+        ]
+        .into_iter()
+        .map(|kind| {
+            CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, kind)
+        })
+        .fold(f64::INFINITY, f64::min);
+        // The system counts Fox's own events too.
+        let own = self.moved_pointer.map(|at| at.elapsed().as_secs_f64());
+        if own.is_some_and(|own| since + OWN_EVENT_LAG >= own) {
+            return None;
+        }
+        Duration::try_from_secs_f64(since).ok()
+    }
+
+    fn pointer(
+        &mut self,
+        window: &Window,
+        event: &Pointer,
+        real: bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Via> {
         need_accessibility()?;
         let number = self.window_ref(window).ok().and_then(|known| known.number);
         let pid = window.app.pid;
@@ -1086,10 +1136,9 @@ impl Backend for Mac {
         let mouse = |kind, at, button| {
             CGEvent::new_mouse_event(None, kind, cg(at), button).ok_or_else(no_event)
         };
-        let before = real
-            .then(|| CGEvent::new(None))
-            .flatten()
-            .map(|event| CGEvent::location(Some(&event)));
+        let before = real.then(pointer_place).flatten();
+        let mut last = event.points()[0];
+        let mut drawn = Ok(());
         match event {
             Pointer::Click {
                 at,
@@ -1144,20 +1193,21 @@ impl Backend for Mac {
                     ));
                 }
             }
-            Pointer::Drag { from, to } => {
+            Pointer::Drag { path } => {
                 let left = CGMouseButton::Left;
-                post(&*mouse(CGEventType::MouseMoved, *from, left)?);
-                post(&*mouse(CGEventType::LeftMouseDown, *from, left)?);
-                // The button is released even if a step between fails.
-                let release = mouse(CGEventType::LeftMouseUp, *to, left)?;
-                for step in 1..=12 {
-                    let part = f64::from(step) / 12.0;
-                    let at = Point {
-                        x: from.x + (to.x - from.x) * part,
-                        y: from.y + (to.y - from.y) * part,
-                    };
+                // Made first, so that nothing can keep the button from being released.
+                let release = mouse(CGEventType::LeftMouseUp, path[path.len() - 1], left)?;
+                post(&*mouse(CGEventType::MouseMoved, path[0], left)?);
+                post(&*mouse(CGEventType::LeftMouseDown, path[0], left)?);
+                for at in moves(path) {
+                    drawn = stopped();
+                    if drawn.is_err() {
+                        CGEvent::set_location(Some(&release), cg(last));
+                        break;
+                    }
                     if let Ok(event) = mouse(CGEventType::LeftMouseDragged, at, left) {
                         post(&event);
+                        last = at;
                     }
                 }
                 post(&release);
@@ -1179,12 +1229,18 @@ impl Backend for Mac {
                 post(&event);
             }
         }
+        // A user who moves the pointer meanwhile keeps it where they put it.
         if let Some(before) = before
+            && stays_at(last)
             && let Some(back) =
                 CGEvent::new_mouse_event(None, CGEventType::MouseMoved, before, CGMouseButton::Left)
         {
             CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&back));
         }
+        if real {
+            self.moved_pointer = Some(Instant::now());
+        }
+        drawn?;
         Ok(if real { Via::Pointer } else { Via::Background })
     }
 

@@ -40,24 +40,56 @@ pub enum Pointer {
         modifiers: Modifiers,
     },
     /// Lines: positive `down` scrolls towards the end.
-    Scroll {
-        at: Point,
-        right: i32,
-        down: i32,
-    },
-    Drag {
-        from: Point,
-        to: Point,
-    },
+    Scroll { at: Point, right: i32, down: i32 },
+    /// At least two points. The button is held from the first to the last.
+    Drag { path: Vec<Point> },
 }
+
+/// Longer paths would keep the pointer for more than a few seconds.
+const MOST_MOVES: usize = 600;
+const MOVES_IN_A_LINE: usize = 12;
+const MOVE_LENGTH: f64 = 20.0;
+const CHECKED_POINTS: usize = 10;
 
 impl Pointer {
     pub fn points(&self) -> Vec<Point> {
         match self {
             Self::Click { at, .. } | Self::Scroll { at, .. } => vec![*at],
-            Self::Drag { from, to } => vec![*from, *to],
+            // Asking what is at every point of a long drawing would take longer than drawing it.
+            Self::Drag { path } => {
+                let last = path.len() - 1;
+                let apart = last.div_ceil(CHECKED_POINTS).max(1);
+                let mut points: Vec<_> = path.iter().step_by(apart).copied().collect();
+                points.push(path[last]);
+                points
+            }
         }
     }
+}
+
+/// Every place the pointer passes on the way along `path`, after its first point.
+pub fn moves(path: &[Point]) -> Vec<Point> {
+    let lines = path.len().saturating_sub(1).max(1);
+    let most = (MOST_MOVES / lines).clamp(1, MOVES_IN_A_LINE);
+    path.windows(2)
+        .flat_map(|ends| {
+            let (from, to) = (ends[0], ends[1]);
+            let (x, y) = (to.x - from.x, to.y - from.y);
+            // Apps start a drag only after several moves, so one line always gets all of them.
+            let count = if lines == 1 {
+                MOVES_IN_A_LINE
+            } else {
+                ((x.hypot(y) / MOVE_LENGTH).ceil() as usize).clamp(1, most)
+            };
+            (1..=count).map(move |step| {
+                let part = step as f64 / count as f64;
+                Point {
+                    x: from.x + x * part,
+                    y: from.y + y * part,
+                }
+            })
+        })
+        .collect()
 }
 
 /// One operating system. Rules about what an agent may do live in `session`, not here.
@@ -111,7 +143,19 @@ pub trait Backend {
 
     /// Whether plain pointer and key input goes through the devices the user shares.
     fn input_is_shared(&self) -> bool;
-    fn pointer(&mut self, window: &Window, event: &Pointer, real: bool) -> Result<Via>;
+    /// A drag calls `stopped` at each point, and releases the button before it fails.
+    fn pointer(
+        &mut self,
+        window: &Window,
+        event: &Pointer,
+        real: bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Via>;
+    /// How long ago the user last moved the pointer, or `None` where that is not known or where the
+    /// last to move it was Fox.
+    fn pointer_idle(&mut self) -> Option<Duration> {
+        None
+    }
     fn key(&mut self, window: &Window, chord: Chord) -> Result<Via>;
     fn text(&mut self, window: &Window, text: &str) -> Result<Via>;
 
