@@ -85,6 +85,7 @@ import {
   resolveClaudeUpdateRequiredModels,
   withUltracodeToggle,
 } from "./ClaudeModelCatalog.ts";
+import { VendorTurnRefusedError, vendorVersionProblem } from "./claudeVendor.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
@@ -789,6 +790,30 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   return yield* spawnAndCollect(claudeSettings.binaryPath, command);
 });
 
+/** Checked as Claude Code starts, since it can be replaced by an older one at any time. */
+export const requireVendorClaudeVersion = Effect.fn("requireVendorClaudeVersion")(function* (
+  settings: ClaudeSettings,
+  environment: NodeJS.ProcessEnv,
+  cwd: string,
+) {
+  const { vendor } = settings;
+  if (vendor === undefined) return;
+  const version = yield* runClaudeCommand(
+    settings,
+    ["--version"],
+    providerProbeEnvironment(environment),
+    cwd,
+  ).pipe(
+    Effect.timeout(
+      resolveProviderProbeTimeoutMs("claude", CLAUDE_VERSION_CHECK_TIMEOUT_MS, environment),
+    ),
+    Effect.map((result) => parseCliVersionResult(result)),
+    Effect.orElseSucceed(() => null),
+  );
+  const message = vendorVersionProblem(vendor, version);
+  if (message !== undefined) return yield* new VendorTurnRefusedError({ message });
+});
+
 export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnapshot")(function* (
   claudeSettings: ClaudeSettings,
   machineSnapshot: ServerProvider,
@@ -804,9 +829,12 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   const fileSystem = yield* FileSystem.FileSystem;
   // A deleted worktree can never answer the probe. Pending would make clients rescan it forever.
   const cwdExists = yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true));
-  const probeResult = cwdExists
-    ? yield* probeClaudeCapabilities(claudeSettings, environment, cwd, false).pipe(Effect.result)
-    : undefined;
+  const versionProblem =
+    claudeSettings.vendor && vendorVersionProblem(claudeSettings.vendor, machineSnapshot.version);
+  const probeResult =
+    cwdExists && versionProblem === undefined
+      ? yield* probeClaudeCapabilities(claudeSettings, environment, cwd, false).pipe(Effect.result)
+      : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   return {
@@ -867,9 +895,11 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   // Started alongside `--version`; the scope interrupts it on the early returns below.
-  const probeFiber = resolveCapabilities
-    ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result, Effect.forkScoped)
-    : undefined;
+  // A vendor's waits for the version: an older Claude Code could send the key elsewhere.
+  const probeFiber =
+    resolveCapabilities && claudeSettings.vendor === undefined
+      ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result, Effect.forkScoped)
+      : undefined;
 
   const versionProbe = yield* runClaudeCommand(
     claudeSettings,
@@ -969,12 +999,34 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const updateRequiredModels = resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
   const versionUpgradeMessage = formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
 
-  const probeResult = probeFiber ? yield* Fiber.join(probeFiber) : undefined;
+  const { vendor } = claudeSettings;
+  const versionProblem = vendor && vendorVersionProblem(vendor, parsedVersion);
+  if (versionProblem !== undefined) {
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models: [],
+      updateRequiredModels,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: "error",
+        auth: { status: "unknown" },
+        message: versionProblem,
+      },
+    });
+  }
+
+  const probeResult = probeFiber
+    ? yield* Fiber.join(probeFiber)
+    : resolveCapabilities
+      ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
+      : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
-  const { vendor } = claudeSettings;
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
     modelCatalog,
     claudeSettings.customModels,

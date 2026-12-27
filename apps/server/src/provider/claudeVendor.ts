@@ -4,6 +4,9 @@ import {
   type ModelVendorModel,
 } from "@t3tools/contracts/modelVendor";
 import type { ClaudeSettings } from "@t3tools/contracts/settings";
+import { readCustomModelEntries } from "@t3tools/shared/model";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as Schema from "effect/Schema";
 
 import type { ClaudeCatalogModel, ClaudeModelCatalog } from "./ClaudeModelCatalog.ts";
 
@@ -200,4 +203,40 @@ export function vendorFailureMessage(
     default:
       return undefined;
   }
+}
+
+/** Fox started nothing, so the vendor got neither a key nor a prompt. */
+export class VendorTurnRefusedError extends Schema.TaggedError<VendorTurnRefusedError>()(
+  "VendorTurnRefusedError",
+  { message: Schema.String },
+) {}
+
+/** Why this Claude Code can't be trusted with a vendor's key, or undefined when it can. */
+export function vendorVersionProblem(
+  vendor: ModelVendorId,
+  version: string | null,
+): string | undefined {
+  const { label } = MODEL_VENDORS[vendor];
+  if (version === null) {
+    return `Fox can't read the version of Claude Code. ${label} needs v${MIN_CLAUDE_VERSION} or newer. Update Claude Code, then try again.`;
+  }
+  return compareSemverVersions(version, MIN_CLAUDE_VERSION) < 0
+    ? `Claude Code v${version} is too old for ${label}, which needs v${MIN_CLAUDE_VERSION} or newer. Update Claude Code, then try again.`
+    : undefined;
+}
+
+/** A model nobody picked, such as Claude's own default, would be billed without a choice. */
+export function vendorModelProblem(
+  settings: VendorSettings & Pick<ClaudeSettings, "customModels">,
+  model: string,
+): string | undefined {
+  const { vendor, vendorModels = [], customModels } = settings;
+  if (
+    vendor === undefined ||
+    vendorModels.some(({ slug }) => slug === model) ||
+    readCustomModelEntries(customModels).some(({ slug }) => slug === model)
+  ) {
+    return undefined;
+  }
+  return `${model} isn't one of your ${MODEL_VENDORS[vendor].label} models. Pick one in the chat's model menu, then send the message again.`;
 }

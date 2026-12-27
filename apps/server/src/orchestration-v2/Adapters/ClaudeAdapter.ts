@@ -281,7 +281,12 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
-import { vendorFailureMessage, vendorKeyRejected } from "../../provider/claudeVendor.ts";
+import {
+  vendorFailureMessage,
+  vendorKeyRejected,
+  vendorModelProblem,
+  VendorTurnRefusedError,
+} from "../../provider/claudeVendor.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -7064,6 +7069,8 @@ export interface ClaudeAdapterOptions {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** Fails before a process starts when Claude Code is too old for a vendor's key. */
+  readonly requireVendorVersion?: Effect.Effect<void, VendorTurnRefusedError>;
   readonly resolveSettings?: typeof resolveClaudeSettings;
 }
 
@@ -7434,6 +7441,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         Effect.orElseSucceed(() => Option.none<string>()),
       );
       if (Option.isNone(saved)) return yield* unavailable("no-session");
+      yield* (adapterOptions.requireVendorVersion ?? Effect.void).pipe(
+        Effect.mapError((cause) => unavailable("start-failed", cause)),
+      );
+      const modelProblem = vendorModelProblem(adapterOptions.settings, input.modelSelection.model);
+      if (modelProblem !== undefined) {
+        return yield* unavailable(
+          "start-failed",
+          new VendorTurnRefusedError({ message: modelProblem }),
+        );
+      }
       const launchArgSettings = yield* readClaudeLaunchArgSettings({
         settings: adapterOptions.settings,
         cwd: runtimePolicy.cwd,
@@ -16822,6 +16839,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }
             }
           }
+          const modelProblem = vendorModelProblem(
+            adapterOptions.settings,
+            turnInput.modelSelection.model,
+          );
+          if (modelProblem !== undefined) {
+            return yield* new VendorTurnRefusedError({ message: modelProblem });
+          }
           const reuseLaunchSettings =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
@@ -17088,6 +17112,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
+            Effect.andThen(adapterOptions.requireVendorVersion ?? Effect.void),
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
               queryRunner
@@ -19800,7 +19825,12 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterOptions,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "requireVendorVersion"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

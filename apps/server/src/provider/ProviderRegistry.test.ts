@@ -3708,6 +3708,31 @@ it.layer(
       }),
     );
 
+    it.effect.each([
+      { version: "2.1.221", says: "v2.1.221" },
+      { version: "claude dev build", says: "version" },
+    ])("asks for an update before a vendor runs on $version", ({ version, says }) =>
+      Effect.gen(function* () {
+        let probed = false;
+        const status = yield* checkClaudeProviderStatus(
+          { ...defaultClaudeSettings, vendor: "openrouter" },
+          () =>
+            Effect.sync(() => {
+              probed = true;
+            }).pipe(Effect.andThen(Effect.never)),
+          { ANTHROPIC_AUTH_TOKEN: "made-up-key" },
+          undefined,
+          vendorModelCatalog("openrouter", [{ slug: "maker/coder", name: "Coder" }]),
+        ).pipe(
+          Effect.provide(layerMockSpawner(() => ({ stdout: `${version}\n`, stderr: "", code: 0 }))),
+        );
+        assert.strictEqual(status.status, "error");
+        assert.include(status.message, says);
+        assert.include(status.message, "Update Claude Code");
+        assert.isFalse(probed);
+      }),
+    );
+
     it.effect("reports an unexecutable Claude launcher without disclosing its path", () =>
       Effect.gen(function* () {
         const spawner = ChildProcessSpawner.make(() =>

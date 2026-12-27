@@ -228,7 +228,8 @@ export function getDefaultProviderInstanceModel(
     entry.models.find((model) => model.isDefault && !model.isCustom)?.slug ??
     entry.models.find((model) => !model.isCustom)?.slug ??
     entry.models[0]?.slug ??
-    DEFAULT_MODEL_BY_PROVIDER[entry.driverKind]
+    // A vendor would bill for one of Claude's own models.
+    (entry.vendor === undefined ? DEFAULT_MODEL_BY_PROVIDER[entry.driverKind] : undefined)
   );
 }
 
