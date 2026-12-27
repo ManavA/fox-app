@@ -23,6 +23,8 @@ const LARGEST_PATCHES: usize = 4_784;
 const MAX_SEEN: usize = 150;
 /// How long an app that reports nothing may take to repaint.
 const REPAINT: Duration = Duration::from_millis(300);
+/// GTK presses a button a quarter of a second after it is told to.
+const LATE: Duration = Duration::from_millis(400);
 
 const REMOTE: &str = "This window shows another computer. Fox cannot tell there when a password or permission is asked for: leave those to the user, and ask before you do something that cannot be undone.";
 const READ_FROM_PICTURE: &str = "This window hides most of what it shows from other apps. The t… lines are text read from its picture. Click them like elements, and send several steps in one call.";
@@ -436,12 +438,14 @@ impl<B: Backend> Session<B> {
         let Some(target) = self.current.clone() else {
             return Ok(out);
         };
+        let mut acted = input.steps.iter().take(done);
+        let acted = acted.any(|step| step.action != Do::Wait);
         let mut pictured = input.screenshot != Some(true);
         match &target {
             Target::Window(key) => match self.window(key) {
                 Ok(window) if refuse::check(&window.app, &self.own).is_err() => return Ok(out),
                 Ok(window) => {
-                    match self.read(&window) {
+                    match self.read_changed(&window, acted) {
                         Ok(compact) => {
                             let before = self.seen.insert(key.clone(), compact.lines.clone());
                             let elements = match before {
@@ -480,6 +484,26 @@ impl<B: Backend> Session<B> {
             }
         }
         Ok(out)
+    }
+
+    /// Reads a window after a step. Some buttons act only a moment after they are pressed, so a
+    /// window that looks unchanged is read again until `LATE` has passed.
+    fn read_changed(&mut self, window: &Window, acted: bool) -> Result<Compact<B::Handle>> {
+        let start = Instant::now();
+        loop {
+            let compact = self.read(window)?;
+            let left = LATE.saturating_sub(start.elapsed());
+            let same = self
+                .seen
+                .get(&window.key)
+                .is_some_and(|before| tree::diff(before, &compact.lines).is_none());
+            if !acted || compact.poor || !same || left.is_zero() {
+                return Ok(compact);
+            }
+            if self.wait(left)? {
+                self.settle(Settle::between_steps(SETTLE_LIMIT));
+            }
+        }
     }
 
     fn stopped(&self) -> Result<()> {

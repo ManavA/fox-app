@@ -31,6 +31,8 @@ struct World {
     drawn: Vec<(String, Rect)>,
     shade: u8,
     no_pictures: bool,
+    /// Plays the app's reaction once this time has passed.
+    late: Option<(Instant, Reaction)>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -170,6 +172,10 @@ impl Backend for Fake {
     fn watch(&mut self, _: &Window) {}
     fn wait_event(&mut self, limit: Duration) -> bool {
         let mut world = self.0.borrow_mut();
+        if let Some((_, reaction)) = world.late.take_if(|(at, _)| *at <= Instant::now()) {
+            reaction(&mut world);
+            world.events += 1;
+        }
         if world.events > 0 {
             world.events -= 1;
             return true;
@@ -925,4 +931,28 @@ fn without_pictures_it_does_not_claim_to_have_seen_a_change() {
     assert_eq!(out["screenshot_failed"], "Off.");
     let changes = out["changes"].as_str().unwrap();
     assert!(changes.contains("cannot tell"), "{changes}");
+}
+
+#[test]
+fn a_button_that_acts_a_moment_later_is_not_reported_as_unchanged() {
+    let (mut session, _) = setup(|world| {
+        world.reactions.push((
+            "Press pin".into(),
+            Box::new(|world| {
+                let check: Reaction = Box::new(|world| {
+                    world.trees.get_mut("main").unwrap().children[3]
+                        .states
+                        .checked = Some(true);
+                });
+                world.late = Some((Instant::now() + Duration::from_millis(300), check));
+            }),
+        ));
+    });
+    session.look(&LookInput::default()).unwrap();
+    let out = act(
+        &mut session,
+        json!({"steps": [{"do": "click", "on": "Pin to top"}]}),
+    );
+    let changes = out["changes"].as_str().unwrap();
+    assert!(changes.contains("Pin to top"), "{changes}");
 }
