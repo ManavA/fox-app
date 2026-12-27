@@ -270,6 +270,7 @@ import {
   userFacingDatabaseErrorMessage,
   userFacingDispatchErrorMessage,
 } from "./orchestration-v2/UserFacingErrors.ts";
+import * as ModelVendors from "./provider/ModelVendors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
@@ -2488,6 +2489,7 @@ export const layerServerConfigWsRpc = (options: {
           secretRequestReferences: true,
           pastedSecretFiles: true,
           pastedSecretReferences: true,
+          modelVendors: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
           },
@@ -3569,6 +3571,7 @@ const layerWsRpc = (
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const textGenerators = yield* TextGenerators.TextGenerators;
+        const modelVendors = yield* ModelVendors.ModelVendors;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
         const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
@@ -4492,6 +4495,8 @@ const layerWsRpc = (
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
+          [WS_METHODS.serverCheckModelVendor]: (input) => modelVendors.check(input),
+          [WS_METHODS.serverSaveModelVendor]: (input) => modelVendors.save(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,

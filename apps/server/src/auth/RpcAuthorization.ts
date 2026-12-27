@@ -383,6 +383,10 @@ const requiredScopesForRpcCall = (
     ];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  // Each sends or saves a provider's key, as a saved setting would.
+  if (method === WS_METHODS.serverCheckModelVendor || method === WS_METHODS.serverSaveModelVendor) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
   // These send the credential they are given to a URL the caller names, as a saved setting would.
   if (
     (method === WS_METHODS.deviceSimlockIdentity ||

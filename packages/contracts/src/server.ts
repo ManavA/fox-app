@@ -294,6 +294,8 @@ export const ServerProvider = Schema.Struct({
   // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,
   driver: ProviderDriverKind,
+  /** The company whose models this instance runs, when it is not the driver's own. */
+  vendor: Schema.optionalKey(TrimmedNonEmptyString),
   displayName: Schema.optional(TrimmedNonEmptyString),
   accentColor: Schema.optional(TrimmedNonEmptyString),
   // Validate driver-supplied remote icons against the driver's trusted origin.
@@ -1257,6 +1259,8 @@ export const ServerConfig = Schema.Struct({
   pastedSecretFiles: Schema.optionalKey(Schema.Boolean),
   /** `secrets.storePasted` may read the key through a secret provider reference. */
   pastedSecretReferences: Schema.optionalKey(Schema.Boolean),
+  /** Adds OpenRouter and DeepSeek as providers. */
+  modelVendors: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   newProjectsRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /**

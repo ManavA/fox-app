@@ -1,6 +1,7 @@
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
@@ -339,11 +340,12 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             cloudSpeechCredentials: { openrouter: "key" },
           }))
             yield* requireEnvironmentScope(scope);
-          const { callbackUrl } = args.payload;
+          const { callbackUrl, purpose } = args.payload;
+          if (purpose === "provider") yield* requireEnvironmentScope(AuthProvidersManageScope);
           if (callbackUrl !== null && !isOpenRouterCallback(callbackUrl))
             return yield* failEnvironmentInvalidRequest("invalid_command");
           const { label } = yield* environment.getDescriptor;
-          return yield* openRouter.start({ callbackUrl, label: `Fox (${label})` });
+          return yield* openRouter.start({ callbackUrl, label: `Fox (${label})`, purpose });
         }),
       )
       .handle(

@@ -48,6 +48,7 @@
     "./milestones": "./src/milestones.ts",
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
+    "./modelVendor": "./src/modelVendor.ts",
     "./orchestrationDispatch": "./src/orchestrationDispatch.ts",
     "./orchestrationProject": "./src/orchestrationProject.ts",
     "./orchestrationV2": "./src/orchestrationV2.ts",
