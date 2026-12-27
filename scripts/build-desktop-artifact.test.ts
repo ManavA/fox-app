@@ -396,6 +396,26 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("names the Fox disk image volume Fox", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.37",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        [],
+        true,
+      );
+
+      assert.propertyVal(config.dmg, "title", "Fox");
+    }),
+  );
+
   it.effect("packages Fox Linux releases with MIT attribution and no upstream update feed", () =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(

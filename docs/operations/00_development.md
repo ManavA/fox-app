@@ -117,6 +117,19 @@ Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
+### Fox DMG for other people
+
+`scripts/fox-mac/build.sh` builds the unsigned `Fox.app` on Linux and copies it to a Mac with `release-mac.sh`. That script signs a copy, has Apple notarize it and makes the DMG. It needs a **Developer ID Application** certificate in the keychain and an App Store Connect key:
+
+```sh
+export FOX_NOTARY_KEY=<path of the .p8 file> FOX_NOTARY_KEY_ID=<key id> FOX_NOTARY_ISSUER=<issuer id>
+./release-mac.sh --identity "Developer ID Application" Fox.app out
+```
+
+Run it in Terminal on the Mac, because a session over SSH cannot use the keychain. `--test` with any certificate makes a DMG that only this Mac should open.
+
+macOS ties permissions to the certificate. A Mac that ran a build signed with an Apple Development certificate asks for Accessibility and Screen Recording again after the first Developer ID build. Later Developer ID builds from the same team keep them.
+
 ### Windows installer prerequisites
 
 Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:
