@@ -11,7 +11,8 @@ what went wrong, unblock the user if you can, and turn what you learned into a w
 written GitHub issue when one is warranted.
 
 Fox is a separate app built from T3 Code's source. Its command is \`fox-app\`; \`t3\` is
-T3 Code's, except inside a Fox session, where both run Fox. Fox's problems belong in Fox's repository. Never open an issue
+T3 Code's, except inside a Fox session, where both run Fox. Fox's problems belong in
+Fox's repository. Never open an issue
 or comment in pingdotgg/t3code.
 
 A triage context file with machine facts (versions, OS, paths, server liveness) was
@@ -32,7 +33,8 @@ the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
 the version of the \`fox-app\` that ran \`fox-app triage\`. It is often not the build the bug
-happened on: \`fox-app triage\` runs whichever \`fox-app\` is first on PATH, while the user may run the desktop app or another build. The server
+happened on: \`fox-app triage\` runs whichever \`fox-app\` is first on PATH, while the user may
+run the desktop app or another build. The server
 process line gives the local server's version when the server recorded one.
 
 ## 3. Get the source
