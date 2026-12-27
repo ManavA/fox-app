@@ -227,7 +227,10 @@ fn setup(change: impl FnOnce(&mut World)) -> (Session<Fake>, Rc<RefCell<World>>)
     }
     change(&mut world);
     let world = Rc::new(RefCell::new(world));
-    let own = Own { pids: vec![40] };
+    let own = Own {
+        pids: vec![40],
+        ..Own::default()
+    };
     let stop = world.borrow().stop.clone();
     let session = Session::new(Fake(world.clone()), own, stop);
     (session, world)
@@ -486,7 +489,33 @@ fn a_typed_password_is_not_echoed() {
         json!({"steps": [{"do": "set", "on": "Lock code", "text": "hunter2"}]}),
     );
     assert_eq!(out["done"], 1);
+    assert_eq!(out["typed_into_a_password_field"], json!([1]));
     assert!(!out.to_string().contains("hunter2"));
+}
+
+#[test]
+fn without_limits_a_sign_in_window_can_be_used_and_the_limit_comes_back() {
+    let (mut session, world) = setup(|world| {
+        world.windows[0] = window("main", 10, "com.apple.SecurityAgent", "Sign in");
+    });
+    let step = json!({"steps": [{"do": "set", "on": "Lock code", "text": "hunter2"}]});
+    let input = || serde_json::from_value(step.clone()).unwrap();
+    assert!(session.look(&LookInput::default()).is_err());
+    session.set_no_limits(true);
+    let seen = session.look(&LookInput::default()).unwrap();
+    assert!(
+        seen["note"]
+            .as_str()
+            .unwrap()
+            .contains("only from a person")
+    );
+    let out = session.act(&input()).unwrap();
+    assert_eq!(out["done"], 1);
+    assert!(!out.to_string().contains("hunter2"));
+    world.borrow_mut().log.clear();
+    session.set_no_limits(false);
+    assert_eq!(session.act(&input()).unwrap()["failed"]["code"], "refused");
+    assert!(world.borrow().log.is_empty());
 }
 
 #[test]

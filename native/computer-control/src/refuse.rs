@@ -100,6 +100,8 @@ const TERMINALS: &[&str] = &[
 #[derive(Debug, Clone, Default)]
 pub struct Own {
     pub pids: Vec<i32>,
+    /// The person turned on Super agent mode, so only Fox itself is off limits.
+    pub no_limits: bool,
 }
 
 fn any_name(app: &App, test: impl Fn(&str) -> bool) -> bool {
@@ -110,7 +112,7 @@ fn any_name(app: &App, test: impl Fn(&str) -> bool) -> bool {
     })
 }
 
-fn is_access_dialog(app: &App) -> bool {
+pub fn is_access_dialog(app: &App) -> bool {
     any_name(app, |name| {
         ACCESS_DIALOGS.contains(&name)
             || ACCESS_FAMILIES.iter().any(|start| name.starts_with(start))
@@ -168,7 +170,7 @@ pub fn check(app: &App, own: &Own) -> Result<()> {
             "Fox does not let an agent control Fox's own windows. Ask the user to do this step.",
         ));
     }
-    if is_access_dialog(app) {
+    if !own.no_limits && is_access_dialog(app) {
         return Err(fail(
             "refused",
             format!(
@@ -184,7 +186,7 @@ pub fn check(app: &App, own: &Own) -> Result<()> {
 pub fn check_act(app: &App, own: &Own) -> Result<()> {
     check(app, own)?;
     // A terminal may hold another agent's approval prompt.
-    if any_name(app, |name| TERMINALS.contains(&name)) {
+    if !own.no_limits && any_name(app, |name| TERMINALS.contains(&name)) {
         return Err(fail(
             "refused",
             format!(
@@ -211,7 +213,10 @@ mod tests {
 
     #[test]
     fn refuses_fox_by_process_and_by_id() {
-        let own = Own { pids: vec![40] };
+        let own = Own {
+            pids: vec![40],
+            ..Own::default()
+        };
         assert_eq!(
             check(&app(40, "x", "Fox"), &own).unwrap_err().code,
             "refused"
@@ -275,6 +280,26 @@ mod tests {
         ] {
             assert!(check_act(&app(1, id, id), &own).is_ok(), "{id}");
         }
+    }
+
+    #[test]
+    fn without_limits_only_fox_stays_off_limits() {
+        let own = Own {
+            pids: vec![40],
+            no_limits: true,
+        };
+        for id in [
+            "com.apple.systempreferences",
+            "com.apple.SecurityAgent",
+            "com.apple.keychainaccess",
+            "polkit-kde-authentication-agent-1",
+            "com.apple.Terminal",
+        ] {
+            assert!(check_act(&app(41, id, ""), &own).is_ok(), "{id}");
+        }
+        assert!(check(&app(40, "x", "Fox"), &own).is_err());
+        assert!(check(&app(41, "com.foxapp.desktop", "Fox"), &own).is_err());
+        assert!(check(&app(41, "com.t3tools.t3code", "T3 Code"), &own).is_err());
     }
 
     #[test]
