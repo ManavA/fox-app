@@ -91,7 +91,7 @@ const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 /**
  * Puts the newer of the bundled and the installed foxdb first on PATH, for this server, its agents
  * and its terminals. That folder's path never changes, so a saved MCP entry follows a later choice.
- * The bundled copy runs from the state directory, because an AppImage's files vanish when it quits.
+ * The bundled copy runs where it is, except from an AppImage, whose files vanish when it quits.
  */
 export const make = Effect.fn("FoxdbInstall.make")(function* ({
   stateDir,
@@ -443,7 +443,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     }
   });
 
-  /** Whether the bundled foxdb would change the shared store, which older tools still use. */
+  /** Whether the bundled foxdb would create or change the shared store. */
   const wouldMigrate = run(path.join(bundle, "fox"), [
     "status",
     "--workspace",
@@ -497,12 +497,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
 
   const select = Effect.gen(function* () {
     const bundledVersion = yield* versionOf(path.join(bundle, "fox"));
-    let [newest, ...others] = yield* installed;
-    if (newest === undefined && (yield* find(path.join(homeBin, "foxd"))) === undefined) {
-      yield* putBundle([homeBin], { skill: true });
-      yield* Effect.logInfo("Installed the bundled foxdb.", { home });
-      [newest] = yield* installed;
-    }
+    const [newest, ...others] = yield* installed;
     if (
       newest?.version != null &&
       (bundledVersion === null || compareSemverVersions(newest.version, bundledVersion) >= 0)
@@ -529,14 +524,20 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       } satisfies FoxdbSelection;
     }
     const store = (yield* wouldMigrate) ? "separate" : "shared";
-    yield* copyBundle;
+    // Only an AppImage's own process has this.
+    const directory = env.APPIMAGE === undefined ? bundle : copy;
+    if (directory === copy) yield* copyBundle;
+    else yield* fs.remove(copy, { recursive: true, force: true });
     if (store === "separate") yield* fs.makeDirectory(separateStore, { recursive: true });
-    yield* activate({ fox: path.join(copy, "fox"), foxd: path.join(copy, "foxd") }, store);
+    yield* activate(
+      { fox: path.join(directory, "fox"), foxd: path.join(directory, "foxd") },
+      store,
+    );
     return {
       source: "bundled",
       store,
       version: bundledVersion,
-      outdated: newest?.version ?? "unknown",
+      outdated: newest === undefined ? null : (newest.version ?? "unknown"),
     } satisfies FoxdbSelection;
   });
 
