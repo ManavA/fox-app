@@ -7,7 +7,12 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { openCommandPalette } from "~/commandPaletteBus";
 import * as primaryAuth from "~/environments/primary/auth";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import type { SetupStep } from "~/onboarding/setupSteps.logic";
+import { setupStepKey } from "~/onboarding/welcomeState";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
   answerRpc,
@@ -277,4 +282,71 @@ it("saves a chat as a skill only after the draft was read, and shows what it rep
   await expect.element(dialog).not.toBeInTheDocument();
   expect(saved).toEqual([{ projectId: null, ...old, instructions: "New steps, corrected." }]);
   expect(drafts).toBe(1);
+});
+
+async function openSetup(path: string, step: SetupStep, firstRun = false) {
+  await using stack = new AsyncDisposableStack();
+  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify(step));
+  stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
+  stack.use(installFakeEnvironment([]));
+  stack.use(
+    vi
+      .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+      .mockResolvedValue({ status: "authenticated" }),
+  );
+  await page.viewport(1280, 800);
+  const screen = stack.use(
+    await openApp(path, () => {
+      if (firstRun) __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }),
+  );
+  return { app: stack.move(), screen, title: screen.getByRole("heading", { level: 1 }) };
+}
+
+it("opens from the command palette, and Close goes back without finishing", async () => {
+  const { app, screen, title } = await openSetup("/settings/about", "look");
+  await using _app = app;
+  await expect.element(screen.getByText("Welcome page")).toBeVisible();
+  openCommandPalette();
+  await userEvent.fill(page.getByRole("combobox"), "tour");
+  await page.getByRole("option", { name: /Open setup/ }).click();
+  await expect.element(title).toHaveTextContent("Choose your look");
+
+  await screen.getByRole("button", { name: "Close setup" }).click();
+  await vi.waitFor(() => expect(screen.router.state.location.pathname).toBe("/settings/about"));
+  // Opened again, setup starts over.
+  expect(localStorage.getItem(setupStepKey(ENVIRONMENT_ID))).toBeNull();
+});
+
+it("comes back to the open step from the computer control page", async () => {
+  const { app, screen, title } = await openSetup(`/welcome#agents:${ENVIRONMENT_ID}`, "look");
+  await using _app = app;
+  await expect.element(title).toHaveTextContent("Choose your look");
+  await screen.router.navigate({
+    to: "/setup/computer",
+    search: { machine: ENVIRONMENT_ID, from: "welcome" },
+  });
+  await screen.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(title).toHaveTextContent("Choose your look");
+  expect(screen.router.history.canGoBack()).toBe(false);
+});
+
+it("lands the icon on the last step, and keeps it still with reduced motion", async () => {
+  const { app, screen } = await openSetup("/welcome", "ready", true);
+  await using _app = app;
+  await expect.element(screen.getByText("Good to know")).toBeVisible();
+  // The first run has no thread list.
+  expect(screen.getByRole("combobox", { name: "Search threads" }).query()).toBeNull();
+  const animation = () =>
+    getComputedStyle(document.querySelector('img[src="/icon-192x192.png"]')!).animationName;
+  expect(animation()).toBe("setup-land");
+
+  const setMotion = async (value: string) => {
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+  };
+  await setMotion("reduce");
+  await using _motion = { [Symbol.asyncDispose]: () => setMotion("") };
+  await vi.waitFor(() => expect(animation()).toBe("none"));
 });
