@@ -2,11 +2,15 @@ export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"]
 
 /** What a person sees who never chose a theme. */
 export const BASIC_THEME_ID = "fox-basic";
+export const FOX_THEME_ID = "fox-default";
+export const HACKER_THEME_ID = "fox-hacker";
 
 /** The themes of themes/themeCollection.ts. The prefix keeps them apart from a theme that a person
     imported under the plain name. */
 export const COLLECTION_THEME_IDS = [
+  FOX_THEME_ID,
   BASIC_THEME_ID,
+  HACKER_THEME_ID,
   "fox-t3-code",
   "fox-catppuccin",
   "fox-tokyo-night",
@@ -36,7 +40,12 @@ export const COLLECTION_THEME_IDS = [
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
 /** The mobile themes that are palettes of their own, apart from the stock look. */
-export const MOBILE_PALETTE_THEME_IDS = [BASIC_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
+export const MOBILE_PALETTE_THEME_IDS = [
+  FOX_THEME_ID,
+  BASIC_THEME_ID,
+  HACKER_THEME_ID,
+  ...BUILT_IN_THEME_IDS,
+] as const;
 export type MobilePaletteThemeId = (typeof MOBILE_PALETTE_THEME_IDS)[number];
 
 export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...MOBILE_PALETTE_THEME_IDS] as const;

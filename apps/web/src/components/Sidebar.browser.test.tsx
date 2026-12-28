@@ -146,7 +146,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
@@ -173,10 +173,10 @@ it("lists a project that has no threads by default", async () => {
 
   await expect.element(screen.getByRole("button", { name: "empty", exact: true })).toBeVisible();
   expect(screen.getByTestId("sidebar-project-folder").elements()).toHaveLength(1);
-  await expect.element(screen.getByRole("button", { name: "Start a thread" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "New chat in empty" })).toBeVisible();
 });
 
-it("opens the add-project flow from the New project button", async () => {
+it("opens the add-project flow from the Add project button", async () => {
   vi.mocked(openCommandPalette).mockClear();
   await using screen = await render(
     <SidebarProvider>
@@ -184,7 +184,7 @@ it("opens the add-project flow from the New project button", async () => {
     </SidebarProvider>,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "New project", exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "Add project", exact: true }));
 
   expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
 });

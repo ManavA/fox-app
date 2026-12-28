@@ -129,7 +129,7 @@ function KeySymbols({
           </ul>
           {module.symbols > symbols.length ? (
             <p className="text-xs">
-              {gt`${{ shown: symbols.length }} of ${{ count: module.symbols }} symbols, the most important first. Use Code to look up the others.`}
+              {gt`${{ shown: symbols.length }} of ${{ count: module.symbols }} symbols`}
             </p>
           ) : null}
         </>
@@ -138,7 +138,7 @@ function KeySymbols({
       ) : focused.isPending ? (
         <p role="status">{gt`Loading symbols…`}</p>
       ) : (
-        <p>{gt`Fox lists only the most important symbols of a project, and none of them is in this module. Use Code to look one up.`}</p>
+        <p>{gt`No symbols listed`}</p>
       )}
     </FoxSection>
   );

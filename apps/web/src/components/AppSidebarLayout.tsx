@@ -1,4 +1,5 @@
 import { navigateHistory } from "../navigationHistory";
+import { SuperAgentBanners } from "./superAgent/SuperAgent";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -522,7 +523,10 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        {children}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {children}
+          <SuperAgentBanners />
+        </div>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <AgentPeek />

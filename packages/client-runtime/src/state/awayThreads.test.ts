@@ -1,5 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import { advanceFoxActivity, selectAwayThreads } from "./awayThreads.ts";
+import { advanceFoxActivity, awayThreadCandidate, selectAwayThreads } from "./awayThreads.ts";
+
+import type { EnvironmentThreadShell } from "./models.ts";
 
 const start = Date.parse("2026-12-27T12:00:00Z");
 const returnAt = start + 30 * 60_000;
@@ -35,3 +37,38 @@ it("shows the latest unseen event in the away window once per chat", () => {
     ["ready", "ready"],
   ]);
 });
+
+it.each([undefined, null, "failing", "pending", "passing"] as const)(
+  "requires passing checks for away summary readiness (%s)",
+  (checksState) => {
+    const shell: Pick<EnvironmentThreadShell, "pullRequests"> = {
+      pullRequests: [
+        {
+          source: "manual",
+          host: "example.com",
+          repository: "example/repo",
+          number: 1,
+          url: "https://example.com/example/repo/pull/1",
+          linkedAt: during,
+          stack: null,
+          snapshot: {
+            state: "open",
+            isDraft: false,
+            mergeability: "mergeable",
+            title: "Review changes",
+            headBranch: "change",
+            baseBranch: "main",
+            updatedAt: during,
+            syncedAt: during,
+            ...(checksState !== undefined ? { checksState } : {}),
+          },
+        },
+      ],
+    };
+    const source: Partial<EnvironmentThreadShell["source"]> = { pendingRuntimeRequest: null };
+    const input = { ...shell, source: source as EnvironmentThreadShell["source"] };
+    expect(awayThreadCandidate(input as EnvironmentThreadShell, "chat").readyToMerge).toBe(
+      checksState === "passing",
+    );
+  },
+);

@@ -4,7 +4,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { part, plural, T, useGT } from "gt-react";
-import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
+import {
+  CheckIcon,
+  EllipsisIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  ListFilterIcon,
+  SettingsIcon,
+} from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -78,6 +85,11 @@ export interface SidebarProjectScopeMenuProps {
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
   readonly onToggleProjectScopeKey: (key: string) => void;
+  readonly onOpenProjectActions?: (
+    project: SidebarProjectSnapshot,
+    position: { x: number; y: number },
+    source: "mouse" | "keyboard",
+  ) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
 }
@@ -100,6 +112,7 @@ export function SidebarProjectScopeMenu({
   keybindings,
   onSetProjectScopeKeys,
   onToggleProjectScopeKey,
+  onOpenProjectActions,
   onOpenProjectSettings,
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
@@ -200,7 +213,16 @@ export function SidebarProjectScopeMenu({
     suppressNextScopeChangeRef.current = true;
     combobox.clearHighlight();
     dispatchMenu({ type: "project-settings-opened" });
-    onOpenProjectSettings(projectGroup);
+    if (!onOpenProjectActions) {
+      onOpenProjectSettings(projectGroup);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    onOpenProjectActions(
+      projectGroup,
+      { x: rect.left, y: rect.bottom },
+      "key" in event || event.detail === 0 ? "keyboard" : "mouse",
+    );
   };
 
   const commitKeySelection = (key: string) => {
@@ -469,7 +491,11 @@ export function SidebarProjectScopeMenu({
                           handleProjectSettings(event, project);
                         }}
                       >
-                        <SettingsIcon className="size-3.5" />
+                        {onOpenProjectActions ? (
+                          <EllipsisIcon className="size-3.5" />
+                        ) : (
+                          <SettingsIcon className="size-3.5" />
+                        )}
                       </Button>
                     }
                   />

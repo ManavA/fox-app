@@ -209,6 +209,36 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+.workspace-titlebar {
+  background-image: linear-gradient(var(--input), var(--input));
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+}
+
+.workspace-pane {
+  position: relative;
+}
+
+.workspace-pane[data-focused-workspace-pane]::after {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  border: 2px solid var(--ring);
+  pointer-events: none;
+  content: "";
+}
+
+html[data-theme-id="fox-hacker"] body {
+  font-family: var(--font-mono);
+}
+
+@media (pointer: fine) {
+  html[data-theme-id="fox-hacker"] .workspace-tabs-scroll [role="tab"] {
+    min-height: 28px;
+  }
+}
+
 .workspace-tabs-scroll {
   scrollbar-width: none;
   mask-image: linear-gradient(
@@ -1405,7 +1435,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --secondary: var(--color-zinc-50);
   --secondary-foreground: var(--color-zinc-800);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --muted-foreground: var(--color-zinc-600);
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
@@ -1423,7 +1453,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
   --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
+  --input: #858589;
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
@@ -1490,7 +1520,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --tool-error-icon: #fca5a5;
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
     --border: --alpha(var(--color-white) / 8%);
-    --input: --alpha(var(--color-white) / 11%);
+    --input: #77777d;
     --info-foreground: var(--color-blue-400);
     --inline-code: #ffb59b;
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
@@ -1526,9 +1556,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --accent: var(--color-zinc-100);
   --accent-foreground: var(--color-zinc-900);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --muted-foreground: var(--color-zinc-600);
   --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
+  --input: #858589;
   --sidebar: var(--color-zinc-50);
   --sidebar-foreground: var(--color-zinc-900);
   --sidebar-muted-foreground: var(--color-zinc-500);
@@ -1751,18 +1781,18 @@ html[data-theme-token-probe] *::after {
 /* Workspace actions use a small, separate chrome hierarchy. Keeping these
    roles explicit prevents the thread toolbar from falling back to the default
    dark-mode whites while preserving the same theme file across clients. */
-html[data-theme-id] [data-chat-header] {
-  background-color: var(--toolbar-background);
-  color: var(--contrast-toolbar-foreground);
+[data-chat-header] {
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
-html[data-theme-id] [data-chat-header] [data-slot="button"],
-html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"],
-html[data-theme-id] [data-chat-header] [data-toolbar-control] {
-  --control-icon-color: var(--contrast-toolbar-control-foreground);
-  background-color: var(--toolbar-control);
-  border-color: var(--contrast-toolbar-border);
-  color: var(--contrast-toolbar-control-foreground);
+[data-chat-header] [data-slot="button"],
+[data-chat-header] [data-slot="menu-trigger"],
+[data-chat-header] [data-toolbar-control] {
+  --control-icon-color: currentColor;
+  background-color: var(--card);
+  border-color: var(--input);
+  color: var(--foreground);
 }
 
 /* The panel layout toggles stay ghost: they render both inside the header and
@@ -1790,16 +1820,16 @@ html[data-theme-id] [data-workspace-titlebar-controls] [data-slot="tooltip-trigg
   color: color-mix(in oklab, var(--contrast-toolbar-foreground) 55%, var(--toolbar-background));
 }
 
-html[data-theme-id] [data-chat-header] [data-slot="button"]:hover,
-html[data-theme-id] [data-chat-header] [data-slot="button"][data-pressed],
-html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"]:hover,
-html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"][data-pressed],
-html[data-theme-id] [data-chat-header] [data-toolbar-control]:hover,
-html[data-theme-id] [data-chat-header] [data-toolbar-control][data-pressed] {
-  background-color: var(--toolbar-control-hover);
+[data-chat-header] [data-slot="button"]:hover,
+[data-chat-header] [data-slot="button"][data-pressed],
+[data-chat-header] [data-slot="menu-trigger"]:hover,
+[data-chat-header] [data-slot="menu-trigger"][data-pressed],
+[data-chat-header] [data-toolbar-control]:hover,
+[data-chat-header] [data-toolbar-control][data-pressed] {
+  background-color: var(--accent);
 }
 
-html[data-theme-id] [data-chat-header] [data-slot="separator"] {
+[data-chat-header] [data-slot="separator"] {
   background-color: var(--contrast-toolbar-border);
 }
 

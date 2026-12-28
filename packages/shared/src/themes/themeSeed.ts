@@ -185,6 +185,42 @@ export function readableOnAll(color: string, surfaces: ReadonlyArray<string>, co
     .reduce((readable, surface) => readableThemeColorOn(readable, surface, contrast), color);
 }
 
+function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
+  const { canvas, sidebar, surface, surfaceOverlay, accentSurface } = colors;
+  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface];
+  const sidebarSurfaces = [sidebar, colors.sidebarRowSelected];
+  return {
+    ...colors,
+    text: readableOnAll(colors.text, surfaces, 4.5),
+    mutedForeground: readableOnAll(colors.mutedForeground, surfaces, 4.5),
+    sidebarForeground: readableOnAll(colors.sidebarForeground, sidebarSurfaces, 4.5),
+    sidebarMutedForeground: readableOnAll(colors.sidebarMutedForeground, sidebarSurfaces, 4.5),
+    toolbarControlForeground: readableOnAll(
+      colors.toolbarControlForeground,
+      [colors.toolbarControl, colors.toolbarControlHover],
+      4.5,
+    ),
+    input: readableOnAll(colors.input, surfaces, 3),
+    focus: readableOnAll(colors.focus, surfaces, 3),
+    iconMuted: readableOnAll(colors.iconMuted, surfaces, 3),
+  };
+}
+
+export function readableWorkspaceTheme(theme: ThemeDefinition): ThemeDefinition {
+  const light = theme.variants?.light;
+  const dark = theme.variants?.dark;
+  return {
+    ...theme,
+    colors: readableWorkspaceColors(theme.colors),
+    ...(theme.variants && {
+      variants: {
+        ...(light && { light: readableWorkspaceColors(light) }),
+        ...(dark && { dark: readableWorkspaceColors(dark) }),
+      },
+    }),
+  };
+}
+
 export function seedSyntax(
   code: ThemeSeed["code"],
   states: ThemeStates,

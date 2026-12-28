@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  BASIC_THEME_ID,
+  FOX_THEME_ID,
   BUILT_IN_THEME_IDS,
   COLLECTION_THEME_IDS,
   getThemeColorsForAppearance,
@@ -134,11 +134,11 @@ const misses = (pairs: ReadonlyArray<Pair>, limit: number) => [
 ];
 
 describe("the theme collection", () => {
-  it("has every reserved id once, with Basic first", () => {
+  it("has every reserved id once, with Fox first", () => {
     expect(APP_THEMES.map(({ id }) => id).toSorted()).toEqual(
       [...COLLECTION_THEME_IDS, ...BUILT_IN_THEME_IDS].toSorted(),
     );
-    expect(APP_THEMES[0]?.id).toBe(BASIC_THEME_ID);
+    expect(APP_THEMES[0]?.id).toBe(FOX_THEME_ID);
   });
 
   it("gives every own and published theme 16 terminal colours for each of its sides", () => {
@@ -149,6 +149,34 @@ describe("the theme collection", () => {
       }
     }
   });
+});
+
+it("keeps workspace text, outlines and state marks readable in every bundled theme", () => {
+  const failures: string[] = [];
+  for (const theme of APP_THEMES) {
+    for (const mode of ["light", "dark"] as const) {
+      const colors = getThemeColorsForAppearance(theme, mode);
+      if (!colors) continue;
+      const { canvas, sidebar, surface, surfaceOverlay, accentSurface } = colors;
+      const sides = [canvas, sidebar, surface, surfaceOverlay, accentSurface];
+      for (const [role, backgrounds, limit] of [
+        ["text", sides, 4.5],
+        ["mutedForeground", sides, 4.5],
+        ["sidebarForeground", [sidebar, colors.sidebarRowSelected], 4.5],
+        ["sidebarMutedForeground", [sidebar, colors.sidebarRowSelected], 4.5],
+        ["toolbarControlForeground", [colors.toolbarControl, colors.toolbarControlHover], 4.5],
+        ["input", sides, 3],
+        ["focus", sides, 3],
+        ["iconMuted", sides, 3],
+      ] as const) {
+        const lowest = Math.min(
+          ...backgrounds.map((surface) => themeContrast(colors[role], surface)),
+        );
+        if (lowest < limit) failures.push(`${theme.id} ${mode}: ${role} ${lowest.toFixed(2)}`);
+      }
+    }
+  }
+  expect(failures.join("\n")).toBe("");
 });
 
 it("distinguishes the main syntax scopes on each themed chat and code surface", () => {

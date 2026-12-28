@@ -1,7 +1,7 @@
 import * as Function from "effect/Function";
 import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { BASIC_THEME_ID } from "@t3tools/shared/themePalettes";
+import { BASIC_THEME_ID, FOX_THEME_ID } from "@t3tools/shared/themePalettes";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import {
@@ -43,7 +43,7 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: BASIC_THEME_ID,
+  theme: FOX_THEME_ID,
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -155,7 +155,7 @@ function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boole
     onReadFailure?.();
   }
 
-  return theme === "system" || theme === BASIC_THEME_ID;
+  return theme === "system" || theme === BASIC_THEME_ID || theme === FOX_THEME_ID;
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {
@@ -198,7 +198,7 @@ function writeAppearanceModePreference(appearanceMode: ThemePreferenceMode): voi
  */
 function themeOfNoChoice(): Theme {
   const halves = readStoredThemeHalvesRaw();
-  return halves.light === undefined && halves.dark === undefined ? BASIC_THEME_ID : "system";
+  return halves.light === undefined && halves.dark === undefined ? FOX_THEME_ID : "system";
 }
 
 export function readThemePreference(): Theme {

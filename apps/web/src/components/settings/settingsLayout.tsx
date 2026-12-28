@@ -270,7 +270,7 @@ export function SettingsSection({
             <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
           ) : null}
           {description ? (
-            <p className="w-full text-xs text-muted-foreground">{description}</p>
+            <div className="w-full text-xs text-muted-foreground">{description}</div>
           ) : null}
         </div>
       )}

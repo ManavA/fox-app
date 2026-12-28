@@ -1,4 +1,4 @@
-import { BASIC_THEME_ID } from "@t3tools/shared/themePalettes";
+import { FOX_THEME_ID } from "@t3tools/shared/themePalettes";
 import {
   STOCK_TERMINAL_PALETTES,
   THEME_GROUP_IDS,
@@ -34,13 +34,10 @@ const choiceOf = (theme: ThemeDefinition): ThemeChoice => ({
   label: theme.label,
   theme,
 });
-const STOCK_CHOICE: ThemeChoice = { id: null, label: "Fox", theme: null };
 
 const GROUP_CHOICES = THEME_GROUP_IDS.map((id) => ({
   id,
-  choices: THEME_GROUPS[id].flatMap((theme) =>
-    theme.id === BASIC_THEME_ID ? [choiceOf(theme), STOCK_CHOICE] : [choiceOf(theme)],
-  ),
+  choices: THEME_GROUPS[id].map(choiceOf),
 }));
 
 /** Every theme to choose from, in the order all pickers show them. */
@@ -62,7 +59,15 @@ export function useThemeGroups(): ReadonlyArray<ThemeChoiceGroup> {
     ...environmentThemes.filter(({ id }) => !customThemes.some((theme) => theme.id === id)),
   ];
   return [
-    ...GROUP_CHOICES.map((group) => ({ ...group, label: labels[group.id] })),
+    ...GROUP_CHOICES.map((group) => ({
+      ...group,
+      label: labels[group.id],
+      choices: group.choices.flatMap((choice) =>
+        choice.id === FOX_THEME_ID
+          ? [choice, { id: null, label: gt`Classic`, theme: null }]
+          : [choice],
+      ),
+    })),
     ...(own.length > 0
       ? [{ id: "own" as const, label: gt`Your themes`, choices: own.map(choiceOf) }]
       : []),

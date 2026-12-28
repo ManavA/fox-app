@@ -42,7 +42,10 @@ export function SplitMenu({
   const m = useMessages();
   return (
     <Menu>
-      <MenuTrigger ref={triggerRef} render={<Button type="button" variant="ghost" size="sm" />}>
+      <MenuTrigger
+        ref={triggerRef}
+        render={<Button type="button" variant="outline" size="sm-touch" />}
+      >
         <Columns2Icon />
         <T>Split</T>
       </MenuTrigger>

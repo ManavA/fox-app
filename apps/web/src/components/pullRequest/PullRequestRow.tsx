@@ -3,7 +3,7 @@ import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-r
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { T, useMessages } from "gt-react";
-import { EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { CircleHelpIcon, EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestStackPopover } from "./PullRequestStackPopover";
 import {
@@ -92,7 +92,7 @@ function PullRequestRowStatusWord({
 
 /**
  * What an open pull request waits on, in words: failing checks first, then conflicts, requested
- * changes, a draft, your review, running checks, a missing review, and last ready or passing.
+ * changes, a draft, your review, running checks, a missing review, then readiness or the known check status.
  * Null when there is nothing to say, so the row keeps its time-only layout.
  */
 function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: MessageResolver) {
@@ -155,16 +155,22 @@ function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: Messa
       </PullRequestRowStatusWord>
     );
   }
-  if (review && entry.reviewDecision === "approved") {
-    return (
-      checks(<T>Ready to merge</T>) ?? (
-        <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-          {resolve(review.label)}
-        </PullRequestRowStatusWord>
-      )
+  if (entry.checksState === "passing") {
+    return checks(
+      entry.reviewDecision === "approved" &&
+        entry.mergeability === "mergeable" &&
+        entry.rebaseRequired !== true ? (
+        <T>Ready to merge</T>
+      ) : (
+        <T>Checks passed</T>
+      ),
     );
   }
-  return checks(<T>Checks passing</T>);
+  return (
+    <PullRequestRowStatusWord Icon={CircleHelpIcon}>
+      <T>Checks not known</T>
+    </PullRequestRowStatusWord>
+  );
 }
 
 export type PullRequestRowTarget = Pick<

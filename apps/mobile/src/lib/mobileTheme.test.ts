@@ -56,7 +56,7 @@ describe("mobile themes", () => {
     for (const appearance of ["light", "dark"] as const) {
       const theme = APP_THEMES.find((candidate) => candidate.id === themeId);
       const colors = theme
-        ? getThemeColorsForAppearance(theme, appearance)!
+        ? (getThemeColorsForAppearance(theme, appearance) ?? theme.colors)
         : appearance === "dark"
           ? T3_CODE_DARK_THEME_COLORS
           : T3_CODE_LIGHT_THEME_COLORS;
@@ -203,13 +203,13 @@ describe("mobile themes", () => {
       resolveMobileThemeIds({ themeId: "grove", lightThemeId: "iris", darkThemeId: "ocean" }),
     ).toEqual({ light: "iris", dark: "ocean" });
     expect(resolveMobileThemeIds({ themeId: "grove", lightThemeId: "missing" })).toEqual({
-      light: "fox-basic",
+      light: "fox-default",
       dark: "grove",
     });
   });
 
-  it("starts with Basic, and keeps the stock look for a person who chose it", () => {
-    expect(resolveMobileThemeIds({})).toEqual({ light: "fox-basic", dark: "fox-basic" });
+  it("starts with Fox, and keeps the stock look for a person who chose it", () => {
+    expect(resolveMobileThemeIds({})).toEqual({ light: "fox-default", dark: "fox-default" });
     expect(resolveMobileThemeIds({ themeId: DEFAULT_MOBILE_THEME_ID })).toEqual({
       light: DEFAULT_MOBILE_THEME_ID,
       dark: DEFAULT_MOBILE_THEME_ID,

@@ -2128,7 +2128,7 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   const firstTab = strip.getByRole("tab", { name: first.title });
-  const draft = strip.getByRole("tab", { name: "New thread", exact: true });
+  const draft = strip.getByRole("tab", { name: "New chat", exact: true });
   await expect.element(firstTab).toBeVisible();
 
   await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
@@ -2238,7 +2238,7 @@ it("keeps both draft sessions when New Thread reuses an earlier empty tab", asyn
   using _environment = installFakeEnvironment([first], { acceptCommands: true });
   await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
-  const drafts = strip.getByRole("tab", { name: "New thread", exact: true });
+  const drafts = strip.getByRole("tab", { name: "New chat", exact: true });
   await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
   await expect.element(drafts).toBeVisible();
   const firstRoute = app.router.state.location.pathname;
@@ -2291,7 +2291,7 @@ it("turns a sent draft into a chat in the same tab", async () => {
       workspaceExplicit: true,
     });
   await app.router.navigate({ to: "/draft/$draftId", params: { draftId } });
-  const draft = strip.getByRole("tab", { name: "New thread", exact: true });
+  const draft = strip.getByRole("tab", { name: "New chat", exact: true });
   await expect.element(draft).toHaveAttribute("aria-selected", "true");
   const tabId = draft.element().id;
   const editor = page.getByTestId("composer-editor");
@@ -2322,7 +2322,7 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   const second = threadWithHistory("workspace-second", 1);
   using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
   await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
-  await expect.element(page.getByRole("list", { name: "Spaces" })).toBeVisible();
+  await expect.element(page.getByRole("list", { name: "Spaces" })).not.toBeInTheDocument();
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   const firstTab = strip.getByRole("tab", { name: first.title });
   const secondTab = strip.getByRole("tab", { name: second.title });
@@ -2759,7 +2759,7 @@ it("the Fox map leads from a module to its symbols' callers and to the thread th
   await using app = await openFoxMap(here.id);
 
   await expect.element(page.getByText("This project has 2 modules.")).toBeVisible();
-  const tiles = page.getByRole("group", { name: "Modules, the most important first" });
+  const tiles = page.getByRole("group", { name: "Modules" });
   await tiles.getByRole("button", { name: /^src/ }).click();
   await userEvent.keyboard("{ArrowRight}{Enter}");
   await expect
@@ -2804,9 +2804,7 @@ it("the Fox map says how many modules of a large project are not shown and lists
   );
   await using _app = await openFoxMap(thread.id);
 
-  await expect
-    .element(page.getByText("The 60 most important of 200 modules. 140 are not shown."))
-    .toBeVisible();
+  await expect.element(page.getByText("Showing 60 of 200 modules.")).toBeVisible();
   await page.getByRole("button", { name: /^List \d+ more modules/ }).click();
   await expect.element(page.getByRole("button", { name: /src\/module60/ })).toBeInTheDocument();
 });

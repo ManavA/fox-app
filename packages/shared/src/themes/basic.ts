@@ -1,3 +1,4 @@
+import { BASIC_THEME_ID, FOX_THEME_ID } from "../themePalettes.ts";
 import { seedTheme, type ThemeSeed } from "./themeSeed.ts";
 
 const LIGHT: ThemeSeed = {
@@ -78,4 +79,25 @@ const DARK: ThemeSeed = {
   },
 };
 
-export const BASIC_THEME = seedTheme("fox-basic", "Basic", { light: LIGHT, dark: DARK });
+export const BASIC_THEME = seedTheme(BASIC_THEME_ID, "OLED", { light: LIGHT, dark: DARK });
+
+export const FOX_THEME = seedTheme(FOX_THEME_ID, "Fox", {
+  light: {
+    ...LIGHT,
+    canvas: "#fafafa",
+    sidebar: "#ededee",
+    panel: "#ffffff",
+    line: "#929295",
+    terminal: { ...LIGHT.terminal, background: "#ffffff" },
+  },
+  dark: {
+    ...DARK,
+    canvas: "#1c1d20",
+    sidebar: "#131416",
+    panel: "#28292d",
+    raised: "#34363b",
+    line: "#666970",
+    message: "#28292d",
+    terminal: { ...DARK.terminal, background: "#000000" },
+  },
+});

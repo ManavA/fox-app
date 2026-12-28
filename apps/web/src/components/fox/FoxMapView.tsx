@@ -89,7 +89,7 @@ function Summary({ map }: { readonly map: FoxMapResult }) {
     <div className="flex flex-col gap-1 text-sm">
       <p>
         {total > shown
-          ? gt`The ${{ shown }} most important of ${{ total }} modules. ${{ count: total - shown }} are not shown.`
+          ? gt`Showing ${{ shown }} of ${{ total }} modules.`
           : gt`${plural(
               { count: total },
               {

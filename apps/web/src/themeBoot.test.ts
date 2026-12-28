@@ -190,16 +190,16 @@ describe("index.html boot script", () => {
   });
 
   it.each([
-    { name: "light", prefersDark: false, background: "#ffffff" },
-    { name: "dark", prefersDark: true, background: "#000000" },
-  ])("starts with Basic when nobody chose a theme, in $name", ({ prefersDark, background }) => {
+    { name: "light", prefersDark: false, background: "#fafafa" },
+    { name: "dark", prefersDark: true, background: "#1c1d20" },
+  ])("starts with Fox when nobody chose a theme, in $name", ({ prefersDark, background }) => {
     const boot = runBootScript({ storage: {}, prefersDark });
-    expect(boot.themeId).toBe("fox-basic");
+    expect(boot.themeId).toBe("fox-default");
     expect(boot.backgroundColor).toBe(background);
     expect(boot.metaContent).toBe(background);
     expect(boot.bootVariables["--boot-background"]).toBe(background);
     expect(runtimeChoice({}, prefersDark)).toEqual({
-      theme: "fox-basic",
+      theme: "fox-default",
       appearance: prefersDark ? "dark" : "light",
     });
   });
@@ -207,6 +207,8 @@ describe("index.html boot script", () => {
   it.each([
     { name: "the stock look", storage: { [THEME_STORAGE_KEY]: "system" }, theme: "system" },
     { name: "the stock look in dark", storage: { [THEME_STORAGE_KEY]: "dark" }, theme: "dark" },
+    { name: "OLED", storage: { [THEME_STORAGE_KEY]: "fox-basic" }, theme: "fox-basic" },
+
     { name: "another theme", storage: { [THEME_STORAGE_KEY]: "grove" }, theme: "grove" },
     {
       name: "a theme for dark alone, over the stock look",
@@ -216,7 +218,7 @@ describe("index.html boot script", () => {
   ])("keeps $name for a person who chose it", ({ storage, theme }) => {
     expect(runtimeChoice(storage, false).theme).toBe(theme);
     expect(runBootScript({ storage, prefersDark: false }).themeId).toBe(
-      theme === "grove" ? "grove" : undefined,
+      theme === "grove" || theme === "fox-basic" ? theme : undefined,
     );
   });
 

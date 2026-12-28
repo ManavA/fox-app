@@ -1,3 +1,5 @@
+import { BASIC_THEME_ID, FOX_THEME_ID, HACKER_THEME_ID } from "@t3tools/shared/themePalettes";
+import { updateClientSettings } from "../../hooks/useSettings";
 import {
   CheckIcon,
   CopyIcon,
@@ -801,7 +803,17 @@ export function ThemeLibrary({
 
   const chooseTheme = ({ id, theme: definition }: Pick<ThemeChoice, "id" | "theme">) => {
     if (side === "both") {
-      persistTheme(id ?? appearanceMode);
+      if (!persistTheme(id ?? appearanceMode)) return;
+      const look =
+        id === HACKER_THEME_ID ||
+        id === "fox-amber" ||
+        id === "fox-green-phosphor" ||
+        id === "fox-paper"
+          ? "terminal"
+          : id === FOX_THEME_ID || id === BASIC_THEME_ID
+            ? "standard"
+            : null;
+      if (look) void updateClientSettings({ look }).catch(notifyThemeSaveFailure);
       return;
     }
     if (definition !== null && getThemeColorsForMode(definition, side) === null) {

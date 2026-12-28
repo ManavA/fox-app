@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -56,6 +56,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   onDropProject: (group: SidebarProjectSnapshot) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
+  showProjectActions?: boolean;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
@@ -207,19 +208,36 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
-              onClick={() => props.onNewThread(group)}
+              aria-label={
+                props.showProjectActions
+                  ? gt`Project actions`
+                  : gt`New chat in ${{ project: group.displayName }}`
+              }
+              onClick={(event) => {
+                if (!props.showProjectActions) {
+                  props.onNewThread(group);
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                props.onContextMenu(
+                  group,
+                  { x: rect.left, y: rect.bottom },
+                  event.detail === 0 ? "keyboard" : "mouse",
+                );
+              }}
             />
           }
           label={
-            <>
+            props.showProjectActions ? (
+              gt`Project actions`
+            ) : (
               <T>
-                New thread in <Var>{group.displayName}</Var>
+                New chat in <Var>{group.displayName}</Var>
               </T>
-            </>
+            )
           }
         >
-          <PlusIcon aria-hidden />
+          {props.showProjectActions ? <EllipsisIcon aria-hidden /> : <PlusIcon aria-hidden />}
         </SharedTooltipTrigger>
       </span>
     </li>

@@ -1,6 +1,10 @@
 [
+  "fox-default-light",
+  "fox-default-dark",
   "fox-basic-light",
   "fox-basic-dark",
+  "fox-hacker-light",
+  "fox-hacker-dark",
   "t3-chat-light",
   "t3-chat-dark",
   "grove-light",

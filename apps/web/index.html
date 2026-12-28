@@ -20,6 +20,7 @@
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const BASIC_THEME_ID = "fox-basic";
+        const FOX_THEME_ID = "fox-default";
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -126,6 +127,13 @@
         };
         // Background, text, accent and chrome of the theme collection, as in themeCollection.ts.
         const COLLECTION_THEME_PALETTES = {
+          "fox-default": {
+            light: "#fafafa #171717 #2f5f9e #fafafa",
+            dark: "#1c1d20 #ededed #8fb0d9 #1c1d20",
+          },
+          "fox-hacker": {
+            dark: "#000000 #86ffa6 #35ff6e #000000",
+          },
           "fox-basic": {
             light: "#ffffff #171717 #2f5f9e #ffffff",
             dark: "#000000 #ededed #8fb0d9 #000000",
@@ -324,7 +332,7 @@
               window.localStorage.getItem(THEME_HALVES_STORAGE_KEY) ?? "",
             )
               ? "system"
-              : BASIC_THEME_ID);
+              : FOX_THEME_ID);
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
@@ -368,7 +376,7 @@
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system" || theme === BASIC_THEME_ID
+                : theme === "system" || theme === BASIC_THEME_ID || theme === FOX_THEME_ID
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides

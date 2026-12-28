@@ -1,16 +1,25 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isWebUrl } from "@t3tools/shared/url";
 import { T, useGT } from "gt-react";
 import { EyeIcon } from "lucide-react";
+import { useState } from "react";
 
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useProjects } from "../../state/entities";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
 import { useTurnOnWorkflows } from "./useTurnOnWorkflows";
 
-/** Opens a chat with the request written out: an agent finds the right part of the page and starts it. */
 export function WatchPageButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
   const { on, lockedBy, turningOn, turnOn } = useTurnOnWorkflows(environmentId);
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const here = useProjects().find(
@@ -23,26 +32,101 @@ export function WatchPageButton({ environmentId }: { readonly environmentId: Env
         ? null
         : scopeProjectRef(here.environmentId, here.id);
   if (project === null || lockedBy !== undefined) return null;
-  const open = () =>
-    void handleNewThread(project, {
-      prompt: gt`Watch this page with ${{ command: "`fox-app workflow watch`" }} and tell me when the price is below 50: `,
-    });
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      {...(on ? { "aria-label": gt`Watch a page` } : {})}
-      disabled={turningOn}
-      onClick={() => (on ? open() : turnOn(open))}
+    <WatchPageDialog
+      on={on}
+      turningOn={turningOn}
+      turnOn={turnOn}
+      onOpenDraft={(prompt) => void handleNewThread(project, { prompt })}
+    />
+  );
+}
+
+export function WatchPageDialog({
+  on,
+  turningOn,
+  turnOn,
+  onOpenDraft,
+}: {
+  on: boolean;
+  turningOn: boolean;
+  turnOn: (next: () => void) => void;
+  onOpenDraft: (prompt: string) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [condition, setCondition] = useState("");
+  const address = url.trim();
+  const rule = condition.trim();
+  const canContinue = isWebUrl(address) && rule !== "" && !turningOn;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (turningOn) return;
+        setOpen(next);
+        if (!next) {
+          setUrl("");
+          setCondition("");
+        }
+      }}
     >
-      <EyeIcon />
-      {on ? (
-        <span className="hidden sm:inline">
-          <T>Watch a page</T>
-        </span>
-      ) : (
-        <T>Turn on and watch a page</T>
-      )}
-    </Button>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>
+        <EyeIcon />
+        <T>Watch a page</T>
+      </DialogTrigger>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Watch a page</T>
+          </DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!canContinue) return;
+            const openDraft = () => {
+              setOpen(false);
+              setUrl("");
+              setCondition("");
+              onOpenDraft(
+                gt`Set up a workflow to watch ${{ address }}. Notify me when the following condition is met. ${{ rule }}`,
+              );
+            };
+            if (on) openDraft();
+            else turnOn(openDraft);
+          }}
+        >
+          <div className="flex flex-col gap-4 px-6 pb-6">
+            <label className="flex flex-col gap-2 text-sm font-medium">
+              <T>Page URL</T>
+              <Input
+                type="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                disabled={turningOn}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-2 text-sm font-medium">
+              <T>Condition</T>
+              <Input
+                value={condition}
+                onChange={(event) => setCondition(event.target.value)}
+                disabled={turningOn}
+                required
+              />
+            </label>
+          </div>
+          <DialogFooter>
+            <Button type="submit" disabled={!canContinue}>
+              {on ? <T>Open draft</T> : <T>Turn on Workflows and open draft</T>}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
   );
 }

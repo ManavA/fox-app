@@ -132,6 +132,7 @@ export function WorkspaceView({
   const tabPane = tab?.panes.beside;
   const paneKey = tab ? workspaceTabFocus(tab).paneId : "chat";
   const singlePane = compact || tab?.zoomed === true;
+  const showPaneFocus = !singlePane && tab !== undefined && typeof tab.root !== "string";
   const kind = tabPane?.kind === "chat" ? null : (tabPane?.kind ?? null);
   const selectedSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, thread),
@@ -488,7 +489,7 @@ export function WorkspaceView({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className={cn(
-          "relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-center border-b border-border bg-background whitespace-nowrap",
+          "workspace-titlebar relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-end gap-1 bg-sidebar whitespace-nowrap",
           isElectron && "drag-region",
         )}
       >
@@ -610,7 +611,7 @@ export function WorkspaceView({
           workspaceId={workspaceId}
           tabId={active}
           ref={measure}
-          className="min-h-0 min-w-0 flex-1"
+          className="min-h-0 min-w-0 flex-1 bg-background"
         >
           <PaneSplit
             layout={{ root: tab?.root ?? "chat", zoomed: singlePane }}
@@ -632,7 +633,8 @@ export function WorkspaceView({
                   tabIndex={-1}
                   role="region"
                   aria-label={m(msg("Chat"))}
-                  className="flex h-full min-h-0 min-w-0 flex-col"
+                  data-focused-workspace-pane={(showPaneFocus && paneKey === pane) || undefined}
+                  className="workspace-pane flex h-full min-h-0 min-w-0 flex-col"
                   onPointerDownCapture={(event) => {
                     if (event.currentTarget.contains(event.target as Node)) focusPane("chat");
                   }}
@@ -645,6 +647,7 @@ export function WorkspaceView({
               ) : tab?.panes[pane]?.kind === "chat" ? (
                 <WorkspaceChatPane
                   thread={tab.panes[pane].thread}
+                  focused={showPaneFocus && paneKey === pane}
                   onFocusPane={() => focusPane(pane)}
                   onClose={() => closeExtraPane(pane)}
                 >
@@ -657,9 +660,10 @@ export function WorkspaceView({
                   aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
                   onPointerDownCapture={() => focusPane(pane)}
                   onFocusCapture={() => focusPane(pane)}
-                  className="flex h-full min-h-0 min-w-0 flex-col border-s border-border"
+                  data-focused-workspace-pane={(showPaneFocus && paneKey === pane) || undefined}
+                  className="workspace-pane flex h-full min-h-0 min-w-0 flex-col border-s border-border"
                 >
-                  <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
+                  <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs font-medium">
                     {m(WORKSPACE_SPLIT_PANES[kind].label)}
                     <div className="flex items-center gap-1">
                       {!compact ? (
@@ -673,7 +677,7 @@ export function WorkspaceView({
                         type="button"
                         onClick={() => void closePane()}
                         aria-label={m(msg("Close pane"))}
-                        className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+                        className="grid size-7 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
                       >
                         <XIcon aria-hidden className="size-3.5" />
                       </button>

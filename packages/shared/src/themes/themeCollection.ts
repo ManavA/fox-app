@@ -7,10 +7,10 @@ import {
   type ThemeTerminalPalette,
 } from "../themePalettes.ts";
 import * as accessible from "./accessible.ts";
-import { BASIC_THEME } from "./basic.ts";
+import { BASIC_THEME, FOX_THEME } from "./basic.ts";
 import * as classics from "./classics.ts";
 import * as terminal from "./terminal.ts";
-import { seedSyntax, type ThemeSeed } from "./themeSeed.ts";
+import { readableWorkspaceTheme, seedSyntax, type ThemeSeed } from "./themeSeed.ts";
 import * as vivid from "./vivid.ts";
 
 const T3_CODE_STATES = {
@@ -118,11 +118,10 @@ export const THEME_GROUP_IDS = [
 ] as const;
 export type ThemeGroupId = (typeof THEME_GROUP_IDS)[number];
 
-/** The themes that come with the app, by group, in the order of the pickers. The stock look of Fox
-    is no theme here: pickers show it after Basic. */
+/** The bundled themes in picker order. */
 export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefinition>>> = {
-  fox: [BASIC_THEME],
-  "t3-code": [T3_CODE_THEME, ...BUILT_IN_THEMES],
+  fox: [FOX_THEME, BASIC_THEME].map(readableWorkspaceTheme),
+  "t3-code": [T3_CODE_THEME, ...BUILT_IN_THEMES].map(readableWorkspaceTheme),
   classics: [
     classics.CATPPUCCIN_THEME,
     classics.TOKYO_NIGHT_THEME,
@@ -134,7 +133,7 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     classics.KANAGAWA_THEME,
     classics.ROSE_PINE_THEME,
     classics.VESPER_THEME,
-  ],
+  ].map(readableWorkspaceTheme),
   vivid: [
     vivid.SYNTHWAVE_THEME,
     vivid.CANDY_THEME,
@@ -143,13 +142,18 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     vivid.GAMING_THEME,
     vivid.RETRO_GAMING_THEME,
     vivid.FUTURISTIC_THEME,
-  ],
-  terminal: [terminal.AMBER_THEME, terminal.GREEN_PHOSPHOR_THEME, terminal.PAPER_THEME],
+  ].map(readableWorkspaceTheme),
+  terminal: [
+    terminal.AMBER_THEME,
+    terminal.GREEN_PHOSPHOR_THEME,
+    terminal.PAPER_THEME,
+    terminal.HACKER_THEME,
+  ].map(readableWorkspaceTheme),
   accessible: [
     accessible.RED_GREEN_SAFE_THEME,
     accessible.BLUE_YELLOW_SAFE_THEME,
     accessible.HIGH_CONTRAST_THEME,
-  ],
+  ].map(readableWorkspaceTheme),
 };
 
 export const APP_THEMES: ReadonlyArray<ThemeDefinition> = THEME_GROUP_IDS.flatMap(

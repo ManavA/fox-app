@@ -11,7 +11,7 @@ import {
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { useGT, useMessages } from "gt-react";
-import { GripVerticalIcon } from "lucide-react";
+import { ChevronRightIcon, GripVerticalIcon } from "lucide-react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePortalContainer } from "../ui/portal-container";
@@ -179,6 +179,17 @@ export function ThreadDetailsBlocks(props: {
               >
                 {group === null ? (
                   rows
+                ) : group === "workspace" ? (
+                  <details className="group/workspace">
+                    <summary className="flex min-h-7 cursor-pointer list-none items-center gap-2 px-3 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+                      <ChevronRightIcon
+                        aria-hidden
+                        className="size-3.5 group-open/workspace:rotate-90"
+                      />
+                      {groupTitles.workspace}
+                    </summary>
+                    <div className="flex flex-col">{rows}</div>
+                  </details>
                 ) : (
                   <ThreadDetailsSection
                     headingId={`thread-details-${run[0]!.id}-group-heading`}

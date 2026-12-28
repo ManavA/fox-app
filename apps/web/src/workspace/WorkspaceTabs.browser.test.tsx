@@ -1,10 +1,10 @@
 import "~/index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
-import { EMPTY_WORKSPACE_LAYOUT, openWorkspaceTab } from "./workspaceLayout";
+import { EMPTY_WORKSPACE_LAYOUT, openWorkspaceTab, type WorkspaceTab } from "./workspaceLayout";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 
 const environmentId = EnvironmentId.make("local");
@@ -62,3 +62,32 @@ it.each([
     });
   },
 );
+
+it("closes the tab reached by keyboard without using its close button", async () => {
+  const tabs: WorkspaceTab[] = ["first", "second"].map((id) => ({
+    id,
+    thread: { environmentId: EnvironmentId.make("test"), threadId: ThreadId.make(id) },
+    root: "chat",
+    panes: {},
+    focusedPane: "chat",
+  }));
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  await using screen = await render(
+    <WorkspaceTabs
+      workspaceId="example"
+      tabs={tabs}
+      active={tabs[0]!.id}
+      canReopen={false}
+      onSelect={onSelect}
+      onClose={onClose}
+      onReopen={vi.fn()}
+      onMove={vi.fn()}
+    />,
+  );
+  (screen.getByRole("tab", { selected: true }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(onSelect).toHaveBeenCalledWith(tabs[1]);
+  await userEvent.keyboard("{Delete}");
+  expect(onClose).toHaveBeenCalledWith(tabs[1]);
+});

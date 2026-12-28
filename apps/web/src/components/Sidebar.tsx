@@ -1,4 +1,4 @@
-import { SpaceList } from "../workspace/SpaceList";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { SidebarListSwitch } from "./sidebar/SidebarListSwitch";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -175,6 +175,7 @@ import {
 } from "../state/environments";
 import {
   readThreadShell,
+  readThreadShells,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
@@ -1478,53 +1479,6 @@ export default function Sidebar({
     const target = entry?.targetProject ?? group;
     void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
   });
-  const handleProjectFolderContextMenu = useStableCallback(
-    (
-      group: SidebarProjectSnapshot,
-      position: { x: number; y: number },
-      source: ContextMenuSource,
-    ) => {
-      const api = readLocalApi();
-      if (!api) return;
-      void (async () => {
-        const clicked = await settlePromise(() =>
-          api.contextMenu.show(
-            [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
-              ...(canPinProject(group)
-                ? [
-                    group.pinned
-                      ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
-                      : { id: "pin", label: gt`Pin project`, icon: "pin" },
-                  ]
-                : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
-            ],
-            position,
-            source,
-          ),
-        );
-        if (clicked._tag === "Failure") return;
-        switch (clicked.value) {
-          case "new-thread":
-            startThreadInProjectFolder(group);
-            return;
-          case "copy-path":
-            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
-            return;
-          case "pin":
-          case "unpin":
-            setProjectGroupPinned(group, clicked.value === "pin");
-            return;
-          case "project-settings":
-            openProjectSettings(group);
-            return;
-        }
-      })();
-    },
-  );
-
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1790,6 +1744,92 @@ export default function Sidebar({
       ...(state ? { state } : {}),
     });
   };
+  const openProjectTabs = useStableCallback((project: ScopedProjectRef) => {
+    const space = workspaceLayoutStore
+      .getState()
+      .layout.spaces.find(
+        ({ project: candidate }) =>
+          candidate.environmentId === project.environmentId &&
+          candidate.projectId === project.projectId,
+      );
+    const tab = space?.tabs.find(({ id }) => id === space.activeTab);
+    if (tab?.draftId !== undefined) {
+      void navigateToDraft(tab.draftId);
+      return;
+    }
+    const thread = readThreadShells().find(
+      (candidate) =>
+        candidate.environmentId === project.environmentId &&
+        candidate.projectId === project.projectId &&
+        candidate.deletedAt == null,
+    );
+    const target = tab?.thread ?? (thread && scopeThreadRef(thread.environmentId, thread.id));
+    if (target) void navigateToThread(target);
+    else void handleNewThread(project);
+  });
+  const handleProjectFolderContextMenu = useStableCallback(
+    (
+      group: SidebarProjectSnapshot,
+      position: { x: number; y: number },
+      source: ContextMenuSource,
+    ) => {
+      const api = readLocalApi();
+      if (!api) return;
+      const members = group.memberProjects.filter(({ archivedAt }) => archivedAt == null);
+      const tabActions = workspaceTabs
+        ? members.map((project, index) => ({
+            id: `project-tabs-${index}`,
+            label:
+              members.length === 1
+                ? gt`Open tabs`
+                : gt`Open tabs on ${{ computer: environmentLabelById.get(project.environmentId) ?? project.title }}`,
+            project,
+          }))
+        : [];
+      void (async () => {
+        const clicked = await settlePromise(() =>
+          api.contextMenu.show(
+            [
+              ...tabActions.map(({ id, label }) => ({ id, label })),
+              { id: "new-thread", label: gt`New chat` },
+              { id: "copy-path", label: gt`Copy path` },
+              ...(canPinProject(group)
+                ? [
+                    group.pinned
+                      ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
+                      : { id: "pin", label: gt`Pin project`, icon: "pin" },
+                  ]
+                : []),
+              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+            ],
+            position,
+            source,
+          ),
+        );
+        if (clicked._tag === "Failure") return;
+        const tabAction = tabActions.find(({ id }) => id === clicked.value);
+        if (tabAction) {
+          openProjectTabs(scopeProjectRef(tabAction.project.environmentId, tabAction.project.id));
+          return;
+        }
+        switch (clicked.value) {
+          case "new-thread":
+            startThreadInProjectFolder(group);
+            return;
+          case "copy-path":
+            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+            return;
+          case "pin":
+          case "unpin":
+            setProjectGroupPinned(group, clicked.value === "pin");
+            return;
+          case "project-settings":
+            openProjectSettings(group);
+            return;
+        }
+      })();
+    },
+  );
 
   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
     const location =
@@ -3913,6 +3953,9 @@ export default function Sidebar({
                   keybindings={keybindings}
                   onSetProjectScopeKeys={setProjectScopeKeys}
                   onToggleProjectScopeKey={toggleProjectScopeKey}
+                  {...(workspaceTabs
+                    ? { onOpenProjectActions: handleProjectFolderContextMenu }
+                    : {})}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
                 />
@@ -4465,33 +4508,12 @@ export default function Sidebar({
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              showProjectActions={workspaceTabs}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
                           for (const thread of folder.threads) {
                             items.push(renderThreadRow(thread, "active", folderRow));
-                          }
-                          if (
-                            !folder.collapsed &&
-                            folder.threads.length + folder.hiddenThreads.length === 0
-                          ) {
-                            items.push(
-                              <li
-                                key={`project-folder-empty:${folder.group.projectKey}`}
-                                className="list-none"
-                              >
-                                <button
-                                  type="button"
-                                  data-sidebar-row={`${folderRow}:empty`}
-                                  data-sidebar-parent={folderRow}
-                                  onClick={() => startThreadInProjectFolder(folder.group)}
-                                  className={REVEAL_ROW_CLASS_NAME}
-                                >
-                                  <PlusIcon aria-hidden className="size-4 shrink-0" />
-                                  {gt`Start a thread`}
-                                </button>
-                              </li>,
-                            );
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(
@@ -4681,13 +4703,6 @@ export default function Sidebar({
             </DndContext>
           ) : null}
         </SidebarGroup>
-        {workspaceTabs && agentsByState ? (
-          <SpaceList
-            projects={projects}
-            environmentLabels={environmentLabelById}
-            onOpenEmpty={(ref) => void handleNewThread(ref)}
-          />
-        ) : null}
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>

@@ -663,9 +663,9 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "window-layout",
-    title: msg("Window layout"),
+    title: msg("Tabs"),
     to: "/settings/chat",
-    searchTerms: [msg("Classic"), msg("Tabs")],
+    searchTerms: [msg("Window layout"), msg("Classic")],
   },
   {
     id: "pin-workspace-pane",
@@ -1247,7 +1247,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "terminal-close-confirmation",
     title: msg("Terminal close confirmation"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("Confirmations"), "ask before delete stop process shell console history"],
   },
   {
@@ -1324,41 +1324,41 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "terminal-input-highlighting",
     title: msg("Highlight terminal input"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     scope: "environment-defaults",
     searchTerms: [msg("shell command syntax colors")],
   },
   {
     id: "terminal-command-marks",
     title: msg("Command marks"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     scope: "environment-defaults",
     searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
   },
   {
     id: "terminal-history",
     title: msg("Terminal history"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     scope: "environment-defaults",
     searchTerms: [msg("scrollback lines limit buffer output")],
   },
   {
     id: "terminal-paste-confirmation",
     title: msg("Paste confirmation"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     searchTerms: [msg("terminal clipboard multiple lines warn unsafe bracketed")],
   },
   {
     id: "terminal-option-as-alt",
     title: msg("Option as Alt"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     searchTerms: [msg("terminal meta key macOS keyboard accents")],
     macOnly: true,
   },
   {
     id: "quick-terminal",
     title: msg("Quick terminal"),
-    to: "/settings/threads",
+    to: "/settings/appearance",
     searchTerms: [msg("global shortcut hotkey drop down terminal over any app quake")],
     desktopOnly: true,
   },

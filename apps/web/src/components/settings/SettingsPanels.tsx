@@ -42,7 +42,7 @@ import {
   type ResponseStreamingMode,
   type QuitConfirmationMode,
 } from "@t3tools/contracts/settings";
-import { BASIC_THEME_ID } from "@t3tools/shared/themePalettes";
+import { FOX_THEME_ID } from "@t3tools/shared/themePalettes";
 import {
   managedUpdatesDenial,
   managedUpdatesMessage,
@@ -144,12 +144,6 @@ import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
-import { QuickTerminalRow } from "./QuickTerminalRow";
-import {
-  TerminalHistoryRow,
-  TerminalOptionAsAltRow,
-  TerminalPasteRow,
-} from "./TerminalInputSettings";
 import { QuitActionSetting } from "./QuitActionSetting";
 import { SwarmLimitSettings } from "./SwarmLimitSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
@@ -509,7 +503,7 @@ export function useSettingsRestore(onRestored?: () => void) {
 
   const changedSettingLabels = [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
-    ...(theme !== BASIC_THEME_ID ? [gt`Theme`] : []),
+    ...(theme !== FOX_THEME_ID ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
@@ -705,7 +699,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       previousTheme = readThemePreference();
     } catch {}
     const liveHalves = readThemeHalves();
-    const needsThemeReset = previousTheme !== BASIC_THEME_ID;
+    const needsThemeReset = previousTheme !== FOX_THEME_ID;
     const needsMixReset = liveHalves !== null;
     const needsFollowSystemReset = readAppearanceModePreference(previousTheme) !== "system";
     const notifyThemeRestoreFailure = () => {
@@ -724,7 +718,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       if (previousHalves?.light) setThemeHalf("light", previousHalves.light);
       if (previousHalves?.dark) setThemeHalf("dark", previousHalves.dark);
     };
-    if (needsThemeReset && !setTheme(BASIC_THEME_ID)) {
+    if (needsThemeReset && !setTheme(FOX_THEME_ID)) {
       notifyThemeRestoreFailure();
       return;
     }
@@ -1129,31 +1123,6 @@ export function GeneralSettingsPanel() {
                 updateSettings({ confirmThreadDelete: Boolean(checked) })
               }
               aria-label={gt`Confirm thread deletion`}
-            />
-          }
-        />
-        <SettingsRow
-          {...setting("terminal-close-confirmation")}
-          description={<T>Ask before closing a terminal while a program runs in it.</T>}
-          resetAction={
-            settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset terminal close confirmation to default`}
-                onClick={() =>
-                  updateSettings({
-                    confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.confirmTerminalClose}
-              onCheckedChange={(checked) =>
-                updateSettings({ confirmTerminalClose: Boolean(checked) })
-              }
-              aria-label={gt`Confirm terminal closing`}
             />
           }
         />
@@ -1624,23 +1593,13 @@ export function ChatSettingsPanel() {
         <SettingsRow
           {...setting("window-layout")}
           control={
-            <Select
-              value={settings.windowLayout}
-              onValueChange={(value) => {
-                if (value === "classic" || value === "tabs")
-                  updateSettings({ windowLayout: value });
-              }}
-            >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Window layout`}>
-                <SelectValue>
-                  {settings.windowLayout === "classic" ? gt`Classic` : gt`Tabs`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem value="classic">{gt`Classic`}</SelectItem>
-                <SelectItem value="tabs">{gt`Tabs`}</SelectItem>
-              </SelectPopup>
-            </Select>
+            <Switch
+              aria-label={gt`Tabs`}
+              checked={settings.windowLayout === "tabs"}
+              onCheckedChange={(checked) =>
+                updateSettings({ windowLayout: checked ? "tabs" : "classic" })
+              }
+            />
           }
         />
         {settings.windowLayout === "tabs" ? (
@@ -2148,66 +2107,6 @@ function PromptSuggestionsRow() {
             updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
           }
           aria-label={gt`Suggest next prompt`}
-        />
-      }
-    />
-  );
-}
-
-function TerminalInputHighlightingRow() {
-  const setting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...setting("terminal-input-highlighting")}
-      settingKeys={["terminalInputHighlighting"]}
-      control={
-        <ScopedSwitch
-          settingKeys={["terminalInputHighlighting"]}
-          checked={settings.terminalInputHighlighting}
-          onCheckedChange={(checked) =>
-            updateSettings({ terminalInputHighlighting: Boolean(checked) })
-          }
-          aria-label={gt`Highlight terminal input`}
-        />
-      }
-    />
-  );
-}
-
-function TerminalCommandMarksRow() {
-  const setting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const mixed = useScopedSettingsMixed(["terminalCommandMarks"]);
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...setting("terminal-command-marks")}
-      settingKeys={["terminalCommandMarks"]}
-      description={gt`Mark each command as passed or failed, jump between commands, and copy one command's output. Works in zsh, bash and fish. Your shell files stay as they are. New terminals follow a change.`}
-      resetAction={
-        mixed || settings.terminalCommandMarks !== DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset command marks to default`}
-            onClick={() =>
-              updateSettings({
-                terminalCommandMarks: DEFAULT_UNIFIED_SETTINGS.terminalCommandMarks,
-              })
-            }
-          />
-        ) : null
-      }
-      control={
-        <ScopedSwitch
-          settingKeys={["terminalCommandMarks"]}
-          checked={settings.terminalCommandMarks}
-          onCheckedChange={(checked) => updateSettings({ terminalCommandMarks: Boolean(checked) })}
-          aria-label={gt`Command marks`}
         />
       }
     />
@@ -2733,15 +2632,6 @@ export function ThreadsSettingsPanel() {
             }
           />
         </AdvancedSettings>
-      </SettingsSection>
-
-      <SettingsSection id="terminal" title={gt`Terminal`}>
-        <TerminalCommandMarksRow />
-        <TerminalInputHighlightingRow />
-        <TerminalHistoryRow />
-        <TerminalPasteRow />
-        {isMacPlatform(navigator.platform) ? <TerminalOptionAsAltRow /> : null}
-        {isElectron ? <QuickTerminalRow /> : null}
       </SettingsSection>
     </SettingsPageContainer>
   );
