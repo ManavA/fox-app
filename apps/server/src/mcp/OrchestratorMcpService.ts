@@ -149,6 +149,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -243,7 +244,15 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpDelegateTaskInput,
+    input: OrchestratorMcpDelegateTaskInput & {
+      /** The task waited in a queue, so the run that asked for it may have ended. */
+      readonly afterParentRun?: true;
+    },
+  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  /** `taskStatus` that leaves the result undelivered, so the parent is still woken by it. */
+  readonly peekTask: (
+    scope: McpInvocationScope,
+    taskId: NodeId,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
@@ -2007,6 +2016,12 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const latestExecutedParentRun = (threadId: ThreadId) =>
+    loadThreadRecords(threadId, ["runs"], {
+      runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
+      includeLatestExecutedRun: true,
+    }).pipe(Effect.map(({ runs }) => followUpOwnerRun(runs) ?? undefined));
+
   const loadReadableThread = Effect.fn("OrchestratorMcpService.loadReadableThread")(function* (
     scope: McpInvocationScope,
     threadId: ThreadId,
@@ -3568,7 +3583,10 @@ const make = Effect.gen(function* () {
       }
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
+        (yield* backgroundSubagentRun(scope, parent.thread.id)) ??
+        (input.afterParentRun === true
+          ? yield* latestExecutedParentRun(parent.thread.id)
+          : undefined);
       if (
         parentRun === undefined ||
         parentRun.rootNodeId === null ||
@@ -3713,6 +3731,7 @@ const make = Effect.gen(function* () {
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
               completionWake: input.mode === "wait" ? "settled_only" : "always",
+              ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
             })
             .pipe(
               Effect.mapError((error) =>
@@ -3761,6 +3780,10 @@ const make = Effect.gen(function* () {
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");
       return yield* readTask(scope, taskId, false, true);
+    }),
+    peekTask: Effect.fn("OrchestratorMcpService.peekTask")(function* (callerScope, taskId) {
+      const scope = yield* requireThreadScope(callerScope, "peek_task");
+      return yield* readTask(scope, taskId);
     }),
     cancelTask: Effect.fn("OrchestratorMcpService.cancelTask")(function* (callerScope, input) {
       const scope = yield* requireThreadScope(callerScope, "task_cancel");
