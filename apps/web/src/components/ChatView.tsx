@@ -1,3 +1,4 @@
+import { terminalRunSummaries } from "./chat/terminalSession.logic";
 import { ThreadDetailsTasks } from "./chat/ThreadDetailsTasks";
 import { useOptionalSidebar } from "./ui/sidebar";
 import { resolveDisplayedThreadPr } from "./ThreadStatusIndicators";
@@ -73,7 +74,7 @@ import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { LiveChatActivity, LiveChatActivitySummary } from "./chat/ThreadStatusLine";
-import { ChatDetailMenu, cycleChatDetail } from "./chat/ChatDetailMenu";
+import { cycleChatDetail } from "./chat/ChatDetailMenu";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
@@ -159,7 +160,7 @@ import {
   selectThreadStartCheckpointInFullHistory,
   selectThreadStartCheckpointInPagedHistory,
 } from "./chat/threadSelections";
-import { useChatShortcuts } from "./chat/useChatShortcuts";
+import { useChatShortcuts, type ChatShortcutHandler } from "./chat/useChatShortcuts";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
@@ -664,7 +665,7 @@ function TerminalWorkingChats({ threadRef }: { threadRef: ScopedThreadRef | null
         chat.runtime?.status === "preparing"),
   ).length;
   return count === 0 ? null : (
-    <span>{gt`${plural(
+    <span data-terminal-working-chats>{gt`${plural(
       { count },
       {
         one: gtPart`${{ count }} other chat working`,
@@ -687,7 +688,7 @@ function TerminalChatsToggle({ shortcut }: { shortcut: string | null }) {
       className="hover:underline"
       onClick={sidebar.toggleSidebar}
     >
-      {shortcut ? gt`${{ shortcut }} chats` : gt`Chats`}
+      {shortcut ? gt`${{ shortcut: shortcut.toLowerCase() }} chats` : gt`Chats`}
     </button>
   );
 }
@@ -3076,6 +3077,14 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
+  const toggleTerminalCheckSearch = useStableCallback(() => {
+    if (!foxSurfaceAvailable || !activeThreadRef) return;
+    if (activeRightPanelSurface?.kind === "fox" && rightPanelOpen) {
+      rightPanelStore.getState().close(activeThreadRef);
+    } else {
+      addFoxSurfaceStable();
+    }
+  });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -3572,6 +3581,13 @@ export default function ChatView(props: ChatViewProps) {
         !event.isComposing &&
         event.keyCode !== 229 &&
         turnNavigationRef.current?.step("next") === true,
+      ...(terminalLook && foxSurfaceAvailable
+        ? {
+            "chat.checkAndSearch": (({ event }) => {
+              if (!event.repeat) toggleTerminalCheckSearch();
+            }) satisfies ChatShortcutHandler,
+          }
+        : {}),
       "chat.cycleDetail": ({ event }) => {
         if (!event.repeat) cycleChatDetail();
       },
@@ -4550,9 +4566,9 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {!embedded && workspaceTitlebar !== null
+      {!embedded && (!terminalLook || rightPanelMaximized) && workspaceTitlebar !== null
         ? createPortal(panelLayoutControls, workspaceTitlebar)
-        : rightPanelControlsAtRoot && !embedded
+        : rightPanelControlsAtRoot && !embedded && (!terminalLook || rightPanelMaximized)
           ? panelLayoutControls
           : null}
       <div
@@ -4566,7 +4582,11 @@ export default function ChatView(props: ChatViewProps) {
         data-terminal-session-chat={terminalLook ? "" : undefined}
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height": terminalLook
+              ? "1lh"
+              : embedded
+                ? "0px"
+                : "var(--workspace-topbar-height)",
           } as CSSProperties
         }
         inert={rightPanelMaximized}
@@ -4574,21 +4594,18 @@ export default function ChatView(props: ChatViewProps) {
       >
         <div className="contents" data-terminal-session-header={terminalLook ? "" : undefined}>
           {terminalLook ? (
-            <div data-terminal-topline className="flex min-w-0 flex-wrap items-center">
+            <header
+              data-terminal-topline
+              className={cn("flex min-w-0 items-center", isElectron && "drag-region")}
+            >
               {activeProject === null ? null : contextToolbar()}
               <TerminalWorkingChats threadRef={activeThreadRef} />
-              {embedded && isServerThread && activeThreadRef ? (
-                <ChatDetailMenu
-                  threadRef={activeThreadRef}
-                  shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}
-                />
-              ) : null}
               <TerminalChatsToggle
                 shortcut={shortcutLabelForCommand(keybindings, "sidebar.toggle")}
               />
-            </div>
+            </header>
           ) : null}
-          {embedded ? null : (
+          {embedded || terminalLook ? null : (
             <header
               data-chat-header
               className={cn(
@@ -4830,6 +4847,11 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   listRef={legendListRef}
                   runs={serverProjection?.runs ?? []}
+                  terminalRunSummaries={
+                    terminalLook && serverProjection
+                      ? terminalRunSummaries(serverProjection.runs, serverProjection.providerTurns)
+                      : undefined
+                  }
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
                   detailBehindShell={detailBehindShell}
@@ -4874,7 +4896,7 @@ export default function ChatView(props: ChatViewProps) {
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
                   emptyPlaceholderInset={composerReservedHeight}
-                  topFadeEnabled={!hasTimelineTopBanner}
+                  topFadeEnabled={!terminalLook && !hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
                     ? {}
                     : { historyControls: threadHistoryControls })}
@@ -4969,7 +4991,6 @@ export default function ChatView(props: ChatViewProps) {
                         {...(terminalLook
                           ? {
                               terminal: true,
-                              usedTokens: activeThreadLiveTokenUsage?.usedTokens,
                               onStop: canInterruptRunningThread ? onInterruptStable : undefined,
                             }
                           : {})}
@@ -5128,9 +5149,28 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
-                                terminalStatus={{
-                                  contextUsed: activeContextWindow?.usedPercentage,
-                                }}
+                                terminalStatus={
+                                  terminalLook
+                                    ? {
+                                        contextUsed: activeContextWindow?.usedPercentage,
+                                        commands: {
+                                          check: foxSurfaceAvailable
+                                            ? toggleTerminalCheckSearch
+                                            : undefined,
+                                          detail: isServerThread ? cycleChatDetail : undefined,
+                                          info: !embedded ? toggleThreadPanelStable : undefined,
+                                          shell:
+                                            !embedded && activeProject
+                                              ? toggleTerminalVisibilityStable
+                                              : undefined,
+                                          panel:
+                                            !embedded && activeProject
+                                              ? toggleRightPanelStable
+                                              : undefined,
+                                        },
+                                      }
+                                    : undefined
+                                }
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
                                 }

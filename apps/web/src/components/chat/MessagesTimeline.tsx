@@ -1,3 +1,5 @@
+import type { terminalRunSummaries } from "./terminalSession.logic";
+import { TerminalTurnSummary } from "./TimelineAssistantRows";
 import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -392,6 +394,7 @@ interface MessagesTimelineProps {
   showWorkspaceName?: boolean;
   skills?: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  terminalRunSummaries?: ReturnType<typeof terminalRunSummaries> | undefined;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorOverflow?: (followToEnd: boolean) => void;
@@ -517,6 +520,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   showWorkspaceName = true,
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
+  terminalRunSummaries,
   anchorMessageId,
   onAnchorReady,
   onAnchorOverflow,
@@ -1704,6 +1708,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const sharedState: TimelineRowSharedState = {
     chatDetail,
+    terminalRunSummaries,
     ...(clashesByRow === undefined ? {} : { clashesByRow }),
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
@@ -1799,7 +1804,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     />
   );
   const listHeaderLeadingContent =
-    parentThreadLink === null ? (
+    parentThreadLink === null && terminalSession ? (
+      <div className="h-[1lh]" />
+    ) : parentThreadLink === null ? (
       topFadeEnabled ? (
         TIMELINE_LIST_FADE_HEADER
       ) : (
@@ -2222,7 +2229,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       ref={minimapRef}
                       scrollNode={timelineScrollNode}
                       items={minimapItems}
-                      hasPersistentGutter={minimapHasPersistentGutter}
+                      hasPersistentGutter={!terminalSession && minimapHasPersistentGutter}
                       hitStrip={minimapHitStrip}
                       stripMap={minimapStripMap}
                       onSelect={(item) => {
@@ -2393,6 +2400,7 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  const terminalSession = use(TerminalSessionContext);
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2435,6 +2443,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           ? "group/assistant"
           : null,
       )}
+      data-terminal-timeline-row={terminalSession ? "" : undefined}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
       data-message-id={
@@ -2476,6 +2485,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+      {terminalSession &&
+      (row.kind === "assistant-meta" ||
+        (row.kind === "message" && row.message.role === "assistant" && row.showAssistantMeta)) ? (
+        <TerminalTurnSummary runId={row.message.runId} />
+      ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
@@ -2647,9 +2661,18 @@ function WorkHistorySkeleton() {
 
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
+  const terminalSession = use(TerminalSessionContext);
+  const gt = useGT();
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
+  if (terminalSession && row.expanded && !loading && !error) {
+    return (
+      <button type="button" data-terminal-fold="turn" aria-expanded onClick={toggle}>
+        {gt`Fold turn`}
+      </button>
+    );
+  }
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2659,7 +2682,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           loading={loading}
           onToggle={toggle}
           agents={row.agents}
-          label={error ? `${row.label} · ${error}` : row.label}
+          label={error ? `${row.label} · ${error}` : terminalSession ? gt`Work` : row.label}
         />
         <TimelineRowTimestamp
           createdAt={row.createdAt}

@@ -1,6 +1,6 @@
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -29,7 +29,7 @@ import {
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { matchesPullRequestQuery } from "@t3tools/shared/pullRequestComposerTrigger";
 
-import type { ComposerTrigger } from "../../composer-logic";
+import type { ComposerSlashCommand, ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
@@ -69,6 +69,13 @@ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+const TERMINAL_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | string>> = {
+  check: msg("Check & search"),
+  detail: msg("Chat: Change Detail"),
+  info: msg("Info"),
+  shell: msg("Shell"),
+  panel: msg("Panel"),
+};
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
@@ -288,13 +295,16 @@ export function useComposerMenuItems({
     }
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [
-        ...(terminalCommands ?? []).map((command) => ({
-          id: `slash:${command}`,
-          type: "slash-command" as const,
-          command,
-          label: `/${command}`,
-          description: "",
-        })),
+        ...(terminalCommands ?? []).map((command) => {
+          const description = TERMINAL_COMMAND_DESCRIPTIONS[command];
+          return {
+            id: `slash:${command}`,
+            type: "slash-command" as const,
+            command,
+            label: `/${command}`,
+            description: description === undefined ? "" : messages(description),
+          };
+        }),
 
         {
           id: "slash:model",

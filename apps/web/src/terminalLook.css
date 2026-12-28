@@ -426,8 +426,42 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
 [data-terminal-session-chat] [data-terminal-topline] {
   padding-inline: var(--terminal-gutter);
   column-gap: 1ch;
-  min-block-size: 1lh;
+  block-size: 1lh;
+  white-space: nowrap;
+  overflow: hidden;
   color: var(--muted-foreground);
+}
+
+[data-terminal-topline] > * {
+  min-inline-size: 0;
+  flex: 0 1 auto;
+}
+
+[data-terminal-topline] [data-sidebar="trigger"] {
+  flex: none;
+}
+
+[data-terminal-topline]
+  > :not([data-look-folder], [data-terminal-working-chats], [data-sidebar="trigger"]) {
+  flex-shrink: 0;
+  max-inline-size: min(18ch, 30%);
+}
+
+[data-terminal-topline] [data-terminal-working-chats] {
+  flex-shrink: 4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-terminal-topline] [data-look-folder] {
+  max-inline-size: min(36ch, 32vw);
+}
+
+[data-terminal-topline] button {
+  min-block-size: 1lh;
+  block-size: 1lh;
+  padding-block: 0;
+  color: inherit;
 }
 
 [data-terminal-session-chat] [data-chat-header] {
@@ -453,8 +487,24 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
   font-weight: normal;
 }
 
-[data-terminal-session-chat] [data-timeline-row-kind="message"] {
-  padding-block: 0.5lh;
+[data-terminal-timeline-row] {
+  padding: 0 0 1lh;
+}
+
+[data-terminal-timeline-row]:empty,
+[data-terminal-timeline-row]:has([data-terminal-fold]),
+[data-terminal-timeline-row][data-timeline-row-kind="assistant-meta"] {
+  padding: 0;
+}
+
+[data-terminal-timeline-row] > [data-work-log-block] {
+  margin: 0;
+  padding: 0;
+}
+
+[data-terminal-timeline-row][data-timeline-row-kind="turn-fold"] > div {
+  border: 0;
+  padding: 0;
 }
 
 [data-terminal-session-chat] [data-terminal-speech] {
@@ -468,12 +518,26 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
   user-select: none;
 }
 
-[data-terminal-session-chat] .chat-markdown-reply :is(p, ul, ol, blockquote) {
+html[data-app-look="terminal"]
+  [data-terminal-session-chat]
+  .chat-markdown-reply
+  :is(p, ul, ol, blockquote, pre, .chat-markdown-table-container) {
   margin-block: 0 1lh;
 }
 
-[data-terminal-session-chat] .chat-markdown-reply > :last-child {
+html[data-app-look="terminal"]
+  [data-terminal-session-chat]
+  .chat-markdown-reply
+  :is(li > p, li > ul, li > ol, :last-child) {
   margin-block-end: 0;
+}
+
+[data-terminal-session-chat] [data-terminal-assistant-actions] {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  margin: 0;
+  background: var(--look-canvas);
 }
 
 [data-terminal-session-chat] [data-terminal-step] {
@@ -605,15 +669,17 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
 }
 
 [data-terminal-activity] {
+  display: flex;
+  gap: 1ch;
+  min-inline-size: 0;
   min-block-size: 1lh;
-  color: var(--primary);
+  color: var(--app-theme-accent, var(--primary));
   overflow-wrap: anywhere;
 }
 
 [data-terminal-activity-mark]::before {
-  content: "✻ " / "";
+  content: "*" / "";
   display: inline-block;
-  margin-inline-end: 1ch;
   user-select: none;
 }
 
@@ -694,7 +760,6 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
   border: 0;
   padding: 0;
   gap: 1ch;
-  flex-wrap: wrap;
 }
 
 [data-terminal-session-chat] [data-look-status] button {
@@ -705,10 +770,12 @@ html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
 
 [data-terminal-permissions] {
   margin-inline-end: auto;
+  color: var(--app-theme-accent, var(--primary));
 }
 
 [data-terminal-model] {
   display: flex;
+  align-items: center;
   gap: 1ch;
   min-inline-size: 0;
 }
@@ -865,12 +932,49 @@ html[data-app-look="terminal"] [data-terminal-session-chat] [data-look-prompt]::
   inset-inline-start: 0;
 }
 
-[data-terminal-session-chat] [data-terminal-command-hint]:not([data-terminal-command-hint="mark"]) {
-  inset-inline-start: 3ch;
+[data-terminal-session-chat] [data-terminal-command-hint] {
+  inset-inline-start: 2ch;
+}
+
+[data-terminal-session-chat] [data-terminal-command-hint="mark"] {
+  inset-inline-start: 0;
+  z-index: 1;
+  inline-size: 1ch;
+  block-size: 1lh;
+}
+
+[data-terminal-command-hint="mark"]::before {
+  content: ">" / "";
 }
 
 [data-terminal-session-chat] [data-look-prompt]:has([data-terminal-command-hint="mark"])::before {
   content: none;
+}
+
+[data-terminal-session-chat]
+  [data-terminal-empty-prompt]:focus-within
+  [data-terminal-command-hint=""] {
+  visibility: hidden;
+}
+
+[data-terminal-session-chat] [data-terminal-empty-prompt]:has(.composer-tiptap:focus)::after {
+  content: "" / "";
+  position: absolute;
+  inset-inline-start: 2ch;
+  inset-block-start: 0;
+  inline-size: 1ch;
+  block-size: 1lh;
+  background: var(--app-theme-terminal-cursor, var(--look-text));
+  pointer-events: none;
+}
+
+[data-terminal-session-chat] [data-terminal-empty-prompt] .composer-tiptap:focus {
+  caret-color: transparent;
+}
+
+[data-terminal-session-chat] .composer-tiptap {
+  margin: 0;
+  padding: 0;
 }
 
 [data-terminal-session-chat] [data-timeline-row-kind="assistant-meta"] {
@@ -986,8 +1090,8 @@ html[data-app-look="terminal"] [data-terminal-task="completed"]::before {
   max-inline-size: 120ch;
 }
 
-[data-terminal-session-chat] [data-testid="timeline-minimap"]:not(:hover, :focus-within) {
-  opacity: 0;
+[data-terminal-session-chat] [data-minimap-strip] {
+  visibility: hidden;
 }
 
 [data-terminal-session-chat] [data-terminal-step] > div:first-child {
@@ -1035,16 +1139,6 @@ html[data-app-look="terminal"] [data-terminal-task="completed"]::before {
   user-select: text;
 }
 
-[data-terminal-session-chat] [data-timeline-row-kind="work"]:has([data-terminal-step]) {
-  padding-block-start: 0.5lh;
-}
-
-[data-terminal-session-chat]
-  [data-timeline-row-kind="assistant-meta"]
-  + [data-timeline-row-kind="message"] {
-  padding-block-start: 1lh;
-}
-
 @media (width < 40rem) {
   html[data-app-look="terminal"] [data-terminal-session-chat] .chat-markdown :is(th, td) {
     min-inline-size: 14ch;
@@ -1070,15 +1164,80 @@ html[data-app-look="terminal"] [data-terminal-task="completed"]::before {
   mask-image: none;
 }
 
+[data-terminal-test-summary] {
+  color: var(--muted-foreground);
+}
+
+[data-terminal-diff] .terminal-diff-addition {
+  background: color-mix(in srgb, var(--diff-addition) 22%, var(--look-canvas));
+}
+
+[data-terminal-diff] .terminal-diff-deletion {
+  background: color-mix(in srgb, var(--diff-deletion) 22%, var(--look-canvas));
+}
+
+[data-terminal-diff] .terminal-diff-word-addition {
+  background: color-mix(in srgb, var(--diff-addition) 10%, transparent);
+}
+
+[data-terminal-diff] .terminal-diff-word-deletion {
+  background: color-mix(in srgb, var(--diff-deletion) 10%, transparent);
+}
+
+[data-terminal-turn-summary] {
+  color: var(--muted-foreground);
+}
+
+[data-terminal-timeline-row][data-timeline-row-kind="message"] [data-terminal-turn-summary] {
+  margin-block-start: 1lh;
+}
+
 [data-terminal-session-chat]
-  [data-look-prompt]:not(:focus-within)
-  [data-terminal-command-hint=""]::before {
-  content: "" / "";
+  [data-timeline-row-kind="assistant-meta"]:has([data-terminal-turn-summary]) {
+  height: auto;
+  padding-block-end: 1lh;
+}
+
+[data-terminal-timeline-row]:has([data-terminal-fold]) {
+  position: relative;
+  overflow: visible;
+  z-index: 1;
+}
+
+[data-terminal-fold] {
   position: absolute;
-  inset-inline-start: -1ch;
   inset-block-start: 0;
-  inline-size: 1ch;
-  block-size: 1lh;
-  background: var(--app-theme-terminal-cursor, var(--look-text));
-  pointer-events: none;
+  inset-inline-end: 0;
+  padding-inline: 1ch;
+  color: var(--muted-foreground);
+  background: var(--look-canvas);
+  opacity: 0;
+}
+
+[data-terminal-fold="work"] {
+  inset-inline-end: 12ch;
+}
+
+[data-terminal-fold]:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+[data-terminal-session-chat] [data-look-status] [data-terminal-permissions] button {
+  color: inherit;
+}
+
+[data-terminal-session-chat] [data-terminal-topline] button svg {
+  display: none;
+}
+
+[data-terminal-session-chat] .chat-markdown-table-container {
+  position: relative;
+}
+
+[data-terminal-session-chat] .chat-markdown-table-container > div:last-child {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  margin: 0;
+  background: var(--look-canvas);
 }

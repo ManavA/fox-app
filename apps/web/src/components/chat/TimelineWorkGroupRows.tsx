@@ -411,6 +411,7 @@ export function WorkDisclosure({
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const { onToggleWorkGroup } = use(TimelineRowCtx);
+  const terminalSession = use(TerminalSessionContext);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
@@ -427,6 +428,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <T>Working...</T>
   );
   const agents = row.agents;
+  if (terminalSession && !agents && !backgroundWorktreeSetup) return null;
   return (
     <div className="border-b border-border/60 pb-2 pt-1 select-none">
       <div
@@ -867,7 +869,24 @@ export function WorkGroupToggleTimelineRow({
   row: Extract<TimelineRow, { kind: "work-toggle" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const terminalSession = use(TerminalSessionContext);
+  const gt = useGT();
   const serverIcon = useMcpServerIcon(row.toolSourceKey);
+  if (terminalSession) {
+    const toggle = () => ctx.onToggleWorkGroup(row.groupId, row.id);
+    return row.expanded ? (
+      <button type="button" data-terminal-fold="work" aria-expanded onClick={toggle}>
+        {gt`Fold work`}
+      </button>
+    ) : (
+      <WorkDisclosure
+        expanded={false}
+        agents={undefined}
+        label={row.hasFailure ? gt`Tool call failed` : gt`Work`}
+        onToggle={toggle}
+      />
+    );
+  }
   return (
     <WorkGroupHeader
       label={row.summary}

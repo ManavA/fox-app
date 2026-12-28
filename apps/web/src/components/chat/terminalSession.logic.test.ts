@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   terminalChoiceIndex,
   terminalOutputPreview,
+  terminalTestOutput,
   terminalWorkVerb,
 } from "./terminalSession.logic";
 
@@ -18,6 +19,26 @@ describe("terminal session", () => {
   it("keeps three output lines and counts the rest", () => {
     expect(terminalOutputPreview("a\nb\nc\nd\ne\n")).toEqual({ head: "a\nb\nc", hidden: 2 });
     expect(terminalOutputPreview("a\n\nb")).toEqual({ head: "a\n\nb", hidden: 0 });
+  });
+
+  it("uses the runner timing when the test summary is below the preview", () => {
+    const preview = "✓ joins words";
+    expect(
+      terminalTestOutput(
+        preview,
+        `${preview}\nTests  1 passed (1)\nDuration  1.23s (transform 40ms)`,
+        "npm test",
+        { passed: 1, failed: 0 },
+      ),
+    ).toEqual({ passed: 1, failed: 0, duration: "1.23s", output: preview });
+    expect(
+      terminalTestOutput(
+        preview,
+        `${preview}\nℹ pass 1\nℹ fail 0\nℹ duration_ms 34.5`,
+        "node --test",
+        { passed: 1, failed: 0 },
+      ),
+    ).toEqual({ passed: 1, failed: 0, duration: "34.5 ms", output: preview });
   });
 
   it("moves among available numbered choices without submitting", () => {

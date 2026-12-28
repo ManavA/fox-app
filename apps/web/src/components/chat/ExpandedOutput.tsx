@@ -9,7 +9,15 @@ import {
   type OutputView,
 } from "@t3tools/client-runtime/work-log/output-view";
 import { useGT, useMessages } from "gt-react";
-import { Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  Suspense,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -24,6 +32,7 @@ import { InlineButton } from "../ui/button";
 import { CommandOutputText } from "./CommandOutputText";
 import { HighlightedTokens } from "./HighlightedTokens";
 import { useSyntaxVisibility } from "./useSyntaxVisibility";
+import { TerminalSessionContext } from "./timelineRowContext";
 import { markdownUrlTransform } from "./markdownUrlTransform";
 
 type LinkContext = Pick<ComponentProps<typeof ChatMarkdown>, "cwd" | "threadRef">;
@@ -275,11 +284,34 @@ function MarkedText({
   palette: Palette;
   context: LinkContext;
 }) {
+  const terminalSession = use(TerminalSessionContext);
   const parts: ReactNode[] = [];
   let offset = 0;
   for (const mark of outputTextMarks(text)) {
-    parts.push(text.slice(offset, mark.start));
+    const prefix = text.slice(offset, mark.start);
     const label = text.slice(mark.start, mark.end);
+    const tally =
+      terminalSession && /^(?:passed|failed)$/iu.test(label)
+        ? /\b(\d+)[ \t]+$/u.exec(prefix)
+        : null;
+    if (tally) {
+      parts.push(prefix.slice(0, tally.index));
+      const tone =
+        Number(tally[1]) === 0
+          ? "text-muted-foreground"
+          : mark.role === "success"
+            ? "text-success"
+            : "text-destructive";
+      parts.push(
+        <span key={mark.start} className={tone}>
+          {tally[0]}
+          {label}
+        </span>,
+      );
+      offset = mark.end;
+      continue;
+    }
+    parts.push(prefix);
     if (mark.role === "url" || mark.role === "path") {
       const href =
         mark.role === "path" && !/^(?:[./~]|[A-Za-z]:)/u.test(label) ? `./${label}` : label;
@@ -289,7 +321,10 @@ function MarkedText({
         error: palette.removed,
         warning: palette.flag,
         success: palette.added,
-        info: palette.number,
+        info:
+          terminalSession && text.trim() === label && /^[\d.]+ ?ms$/u.test(label)
+            ? "var(--muted-foreground)"
+            : palette.number,
       }[mark.role];
       parts.push(
         <span key={mark.start} style={{ color }}>

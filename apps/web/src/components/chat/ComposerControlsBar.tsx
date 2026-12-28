@@ -43,6 +43,7 @@ const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-for
 
 export function ComposerControlsBar(props: {
   terminalLook?: boolean;
+  terminalContextUsed?: number | null | undefined;
   environmentId: EnvironmentId;
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
@@ -95,6 +96,7 @@ export function ComposerControlsBar(props: {
 }) {
   const {
     terminalLook,
+    terminalContextUsed,
     environmentId,
     routeKind,
     routeThreadRef,
@@ -296,24 +298,36 @@ export function ComposerControlsBar(props: {
       <div data-terminal-model>
         <div ref={terminalModelControl}>{composerModelPicker}</div>
         {effort.detail ? (
-          <ComposerControl
-            type="button"
-            size="xs"
-            aria-label={gt`Reasoning effort: ${{ effort: effort.detail }}`}
-            disabled={composerControlsHidden || providerCatalogPending || isSendBusy}
-            data-composer-shortcut="composer.effort"
-            onClick={() => {
-              const trigger = terminalModelControl.current?.querySelector<HTMLButtonElement>(
-                "[data-chat-provider-model-picker]",
-              );
-              if (!trigger) return;
-              markOpenToEffort(trigger);
-              trigger.click();
-            }}
-          >
-            {effort.detail}
-          </ComposerControl>
+          <>
+            <span aria-hidden>·</span>
+            <ComposerControl
+              type="button"
+              size="xs"
+              aria-label={gt`Reasoning effort: ${{ effort: effort.detail }}`}
+              disabled={composerControlsHidden || providerCatalogPending || isSendBusy}
+              data-composer-shortcut="composer.effort"
+              onClick={() => {
+                const trigger = terminalModelControl.current?.querySelector<HTMLButtonElement>(
+                  "[data-chat-provider-model-picker]",
+                );
+                if (!trigger) return;
+                markOpenToEffort(trigger);
+                trigger.click();
+              }}
+            >
+              {effort.detail}
+            </ComposerControl>
+          </>
         ) : null}
+        {terminalContextUsed == null ? null : (
+          <>
+            <span aria-hidden>·</span>
+            <span aria-hidden className="sm:hidden">{`${Math.round(terminalContextUsed)}%`}</span>
+            <span className="sr-only sm:not-sr-only">
+              {gt`${{ percent: Math.round(terminalContextUsed) }}% context`}
+            </span>
+          </>
+        )}
       </div>
     </>
   ) : (

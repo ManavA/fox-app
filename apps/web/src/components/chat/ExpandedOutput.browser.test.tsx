@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import "../../index.css";
 import { ExpandedOutput } from "./ExpandedOutput";
+import { TerminalSessionContext } from "./timelineRowContext";
 
 it("renders sections, decoded JSON and a raw view", async () => {
   const text = '--- Notes\n# Result\n\n**Ready**\n--- Record\n{"type":"result","text":"one\\ntwo"}';
@@ -62,4 +63,19 @@ it("wraps long command output while keeping the original text", async () => {
   const column = screen.container.firstElementChild!;
   expect(column.scrollWidth).toBe(column.clientWidth);
   expect(column.textContent).toContain(text);
+});
+
+it("colors the full test counts when terminal output is expanded", async () => {
+  await using screen = await render(
+    <TerminalSessionContext value>
+      <ExpandedOutput text={"1 passed, 0 failed\n2 passed, 1 failed"} command="npm test" />
+    </TerminalSessionContext>,
+  );
+  await expect.element(screen.getByText("1 passed", { exact: true })).toHaveClass("text-success");
+  await expect
+    .element(screen.getByText("0 failed", { exact: true }))
+    .toHaveClass("text-muted-foreground");
+  await expect
+    .element(screen.getByText("1 failed", { exact: true }))
+    .toHaveClass("text-destructive");
 });

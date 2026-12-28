@@ -1,3 +1,6 @@
+import { formatContextWindowTokens } from "../../lib/contextWindow";
+import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { AssistantTurnProof } from "../proof/ThreadProofs";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
@@ -15,7 +18,7 @@ import {
   agentGitDirectories,
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
@@ -57,7 +60,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     <>
       <div
         data-timeline-answer
-        className="relative min-w-0 px-1 py-2 text-foreground app-terminal-look:py-0.5"
+        className="relative min-w-0 px-1 py-2 text-foreground app-terminal-look:p-0"
       >
         <MessageAuthorHeading>Fox</MessageAuthorHeading>
         {finalAnswer ? (
@@ -306,6 +309,13 @@ function AssistantMessageMeta({
 
   return (
     <div
+      data-terminal-assistant-actions={
+        !alwaysVisible &&
+        !message.streaming &&
+        (projectedItem == null || projectedItem.item.status === "completed")
+          ? ""
+          : undefined
+      }
       className={cn(
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible
@@ -527,5 +537,26 @@ export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "
         onFullscreenChange={(fullscreen) => ctx.onAppFullscreenChange(row.id, fullscreen)}
       />
     </div>
+  );
+}
+
+export function TerminalTurnSummary({ runId }: { runId: RunId | null | undefined }) {
+  const { chatDetail, terminalRunSummaries } = use(TimelineRowCtx);
+  const messages = useMessages();
+  const gt = useGT();
+  const locale = useLocale();
+  const summary = runId == null ? undefined : terminalRunSummaries?.get(runId);
+  if (chatDetail !== "everything" || !summary) return null;
+  return (
+    <p data-terminal-turn-summary="">
+      <span aria-hidden>* </span>
+      {formatWholeSecondsDuration(summary.elapsedMs, messages)}
+      {summary.tokens === undefined ? null : (
+        <>
+          {" · "}
+          {gt`${{ tokens: formatContextWindowTokens(summary.tokens, locale) }} tokens`}
+        </>
+      )}
+    </p>
   );
 }

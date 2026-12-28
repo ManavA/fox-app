@@ -23,6 +23,7 @@ export function WorkLogBlock({
 }) {
   return (
     <div
+      data-work-log-block=""
       className={cn(
         "ms-4 min-w-0 border-s border-border bg-foreground/5 ps-1 font-mono app-terminal-look:ms-0 app-terminal-look:border-s-0 app-terminal-look:bg-transparent [&_[data-work-entry-id]_p]:text-xs",
         !continues && "mb-2 pb-0.5",

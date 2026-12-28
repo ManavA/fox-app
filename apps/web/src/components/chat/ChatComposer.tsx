@@ -140,6 +140,7 @@ import {
   isPathSuggestionCurrent,
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
+  type ComposerSlashCommand,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
@@ -606,9 +607,14 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
-  terminalStatus?: {
-    readonly contextUsed: number | null | undefined;
-  };
+  terminalStatus?:
+    | {
+        readonly contextUsed: number | null | undefined;
+        readonly commands: Readonly<
+          Partial<Record<ComposerSlashCommand, (() => void) | undefined>>
+        >;
+      }
+    | undefined;
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
@@ -1681,9 +1687,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
       primaryRunsInWsl: false,
     }) !== "remote";
+  const terminalActions = props.terminalStatus?.commands;
+  const terminalPanelCommands = (
+    Object.keys(terminalActions ?? {}) as ComposerSlashCommand[]
+  ).filter((command) => terminalActions?.[command] !== undefined);
   const terminalCommands =
     terminalLook && !activePendingProgress
       ? ([
+          ...terminalPanelCommands,
           ...(fileStagingLimit !== null ? (["attach"] as const) : []),
           ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
           ...(canRace && canWriteRace && activeThreadId !== null ? (["race"] as const) : []),
@@ -2830,6 +2841,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "slash-command") {
+      const terminalAction = terminalActions?.[item.command];
+      if (terminalAction) {
+        if (
+          applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+            focusEditorAfterReplace: false,
+          })
+        ) {
+          setComposerHighlightedItemId(null);
+          terminalAction();
+        }
+        return;
+      }
       if (
         item.command === "attach" ||
         item.command === "attach-folder" ||
@@ -3701,6 +3725,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar
           terminalLook={terminalLook}
+          terminalContextUsed={props.terminalStatus?.contextUsed}
           onRace={canChooseRace ? () => setRacePickerOpen(true) : undefined}
           raceCount={raceAgents.length}
           environmentId={environmentId}
@@ -5562,6 +5587,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               <div
                 data-look-prompt=""
+                data-terminal-empty-prompt={
+                  terminalLook &&
+                  !prompt &&
+                  !activePendingProgress &&
+                  !isComposerApprovalState &&
+                  !projectSelectionRequired &&
+                  !showProviderUnavailable
+                    ? ""
+                    : undefined
+                }
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
@@ -5676,17 +5711,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 !activePendingProgress &&
                 !isComposerApprovalState &&
                 !projectSelectionRequired &&
-                !showProviderUnavailable &&
-                !composerSuggestionsVisible ? (
+                !showProviderUnavailable ? (
                   <button
                     type="button"
-                    data-terminal-command-hint={prompt ? "mark" : ""}
+                    data-terminal-command-hint="mark"
                     aria-label={gt`/ for commands`}
                     onClick={() =>
                       editPromptFromTraitsStable((draft) => (draft ? `${draft} /` : "/"))
                     }
+                  />
+                ) : null}
+                {terminalLook &&
+                activeThreadRuns.length === 0 &&
+                !prompt &&
+                !activePendingProgress &&
+                !isComposerApprovalState &&
+                !projectSelectionRequired &&
+                !showProviderUnavailable &&
+                !composerSuggestionsVisible ? (
+                  <button
+                    type="button"
+                    data-terminal-command-hint=""
+                    tabIndex={-1}
+                    onClick={() => editPromptFromTraitsStable(() => "/")}
                   >
-                    {prompt ? ">" : gt`/ for commands`}
+                    {gt`/ for commands`}
                   </button>
                 ) : null}
                 {showMobilePendingAnswerActions ? (
@@ -5890,11 +5939,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {terminalLook ? (
         <div data-look-status="" data-testid="terminal-status">
           {composerControls}
-          {props.terminalStatus?.contextUsed != null ? (
-            <span>
-              · {gt`${{ percent: Math.round(props.terminalStatus.contextUsed) }}% context`}
-            </span>
-          ) : null}
         </div>
       ) : null}
     </form>

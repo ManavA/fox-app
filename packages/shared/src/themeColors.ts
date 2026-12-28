@@ -303,8 +303,13 @@ export function readableThemeColorOn(color: string, surface: string, minContrast
   return themeRgbToHexColor(themeOklchToRgb(solved));
 }
 
-export function readableTerminalPalette(palette: readonly string[], background: string): string[] {
-  return palette.map((color) => readableThemeColorOn(color, background, 4.5));
+export function readableTerminalPalette<Palette extends readonly string[]>(
+  palette: Palette,
+  background: string,
+) {
+  return palette.map((color) => readableThemeColorOn(color, background, 4.5)) as {
+    -readonly [Index in keyof Palette]: string;
+  };
 }
 
 const STANDARD_STATUS_COLORS = {
