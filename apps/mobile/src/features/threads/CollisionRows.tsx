@@ -27,12 +27,10 @@ export function CollisionRows({
   environmentId,
   threadId,
   group = false,
-  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
-  readonly workerThreadIds?: ReadonlyArray<ThreadId>;
 }) {
   const { data } = useEnvironmentQuery(
     orchestrationEnvironment.swarm.subscribe({
@@ -47,7 +45,7 @@ export function CollisionRows({
           <T>Clash scan incomplete</T>
         </Text>
       ) : null}
-      {clashesForThread(data, threadId, group, workerThreadIds).map((clash) => (
+      {clashesForThread(data, threadId, group).map((clash) => (
         <CollisionRow
           key={clash.id}
           environmentId={environmentId}
@@ -59,7 +57,7 @@ export function CollisionRows({
   );
 }
 
-function CollisionRow({
+export function CollisionRow({
   environmentId,
   threadId,
   clash,

@@ -3536,28 +3536,36 @@ export const layerSwarmWsRpc = (
                 );
               }
               const clashChanges = yield* guard.changes;
-              const current = guard.snapshot.pipe(
-                Effect.map(({ clashes, pendingThreadIds }) => {
-                  const pending =
-                    threadId === undefined
-                      ? pendingThreadIds
-                      : pendingThreadIds.filter((id) => id === threadId);
-                  return {
-                    clashes:
-                      threadId === undefined
-                        ? clashes
-                        : clashes.filter(
-                            ({ left, right }) =>
-                              left.threadIds.includes(threadId) ||
-                              right.threadIds.includes(threadId),
-                          ),
-                    ...(pending.length === 0 ? {} : { clashScanPendingThreadIds: pending }),
-                  };
-                }),
-              );
+              const snapshot = guard.snapshot;
+              const clashRows = (
+                { clashes, pendingThreadIds }: Effect.Success<typeof snapshot>,
+                workerThreadIds?: ReadonlySet<ThreadId>,
+              ) => {
+                const pending = pendingThreadIds.filter(
+                  (id) => threadId === undefined || id === threadId || workerThreadIds?.has(id),
+                );
+                const direct =
+                  threadId === undefined
+                    ? clashes
+                    : clashes.filter(
+                        ({ left, right }) =>
+                          left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
+                      );
+                return {
+                  ...(direct.length === 0 ? {} : { clashes: direct }),
+                  ...(pending.length === 0
+                    ? {}
+                    : { clashScanPendingThreadIds: threadId === undefined ? pending : [threadId] }),
+                };
+              };
               if (clashesOnly === true) {
-                const list = current.pipe(
-                  Effect.map((snapshot) => ({ ...snapshot, swarms: [], running: 0, limit: 0 })),
+                const list = snapshot.pipe(
+                  Effect.map((current) => ({
+                    ...clashRows(current),
+                    swarms: [],
+                    running: 0,
+                    limit: 0,
+                  })),
                 );
                 return Stream.fromEffect(list).pipe(
                   Stream.concat(clashChanges.pipe(Stream.mapEffect(() => list))),
@@ -3566,12 +3574,18 @@ export const layerSwarmWsRpc = (
               const groupChanges = yield* swarms.subscribeChanges(includeActivity);
               const list = Effect.all({
                 groups: swarms.list(scope, threadId, { includeActivity }),
-                clashes: current,
+                snapshot,
               }).pipe(
-                Effect.map(({ groups, clashes: { clashes, ...scan } }) => ({
+                Effect.map(({ groups, snapshot: current }) => ({
                   ...groups,
-                  ...scan,
-                  ...(clashes.length === 0 ? {} : { clashes }),
+                  ...clashRows(
+                    current,
+                    new Set(
+                      groups.swarms.flatMap(({ workers }) =>
+                        workers.flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
+                      ),
+                    ),
+                  ),
                 })),
               );
               return Stream.fromEffect(list).pipe(

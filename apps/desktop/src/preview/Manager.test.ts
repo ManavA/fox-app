@@ -1445,13 +1445,21 @@ describe("PreviewManager", () => {
   effectIt.effect("captures proof from an existing preview without saving an artifact", () =>
     withManager((manager) =>
       Effect.gen(function* () {
-        expect(yield* manager.captureProofImage("missing").pipe(Effect.option)).toEqual(
-          Option.none(),
-        );
+        expect(
+          yield* manager.captureProofImage("missing", "https://example.com").pipe(Effect.option),
+        ).toEqual(Option.none());
         const { capturePage } = yield* setupStill(manager);
-        expect(Buffer.from(yield* manager.captureProofImage("tab_still")).toString()).toBe(
-          "fresh-png",
-        );
+        expect(
+          yield* manager
+            .captureProofImage("tab_still", "https://other.example")
+            .pipe(Effect.option),
+        ).toEqual(Option.none());
+        expect(capturePage).not.toHaveBeenCalled();
+        expect(
+          Buffer.from(
+            yield* manager.captureProofImage("tab_still", "https://example.com"),
+          ).toString(),
+        ).toBe("fresh-png");
         expect(capturePage).toHaveBeenCalled();
         expect(writeFile).not.toHaveBeenCalled();
       }),

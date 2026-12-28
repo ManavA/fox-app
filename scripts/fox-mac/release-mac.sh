@@ -20,13 +20,14 @@ while [[ ${1:-} == --* ]]; do
   esac
 done
 [[ $# == 2 && -n $identity ]] || die "$(sed -n '3,6s/^# *//p' "$0")"
+source=$1
+[[ -d $source/Contents ]] || die "$source is not an app."
+python3 "$here/check-permissions.py" "$source" "$here/entitlements.plist"
+
 if [[ -z $test ]]; then
   : "${FOX_NOTARY_KEY:?}" "${FOX_NOTARY_KEY_ID:?}" "${FOX_NOTARY_ISSUER:?}"
   [[ -r $FOX_NOTARY_KEY ]] || die "FOX_NOTARY_KEY names no readable file."
 fi
-source=$1
-[[ -d $source/Contents ]] || die "$source is not an app."
-
 found=$(security find-identity -v -p codesigning | grep -F -- "$identity" | head -1 || true)
 [[ -n $found ]] || die "This certificate is not in the keychain."
 if [[ -z $test && $found != *'"Developer ID Application: '* ]]; then

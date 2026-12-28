@@ -1,5 +1,4 @@
 import { useTrackFoxActivity } from "../components/proof/foxActivity";
-import { ProofCaptureHost } from "../components/proof/ProofCapture";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
 import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
@@ -252,7 +251,6 @@ function RootRouteBranch() {
       {isElectron ? <QuickTerminalHost /> : null}
       <FoxActivityHost />
       <AttentionPanelHost />
-      {isElectron ? <ProofCaptureHost /> : null}
     </CommandPalette>
   );
 

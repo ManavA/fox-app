@@ -526,6 +526,25 @@ type DispatchCommand =
   | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
   | RunInterruptCommand;
 
+export class IdleMessageNotReady extends Schema.TaggedError<IdleMessageNotReady>()(
+  "IdleMessageNotReady",
+  {},
+) {
+  override get message(): string {
+    return "The notice is no longer ready to deliver.";
+  }
+}
+
+export const isIdleMessageNotReady = Schema.is(IdleMessageNotReady);
+
+export const IdleMessageDelivery = Context.Reference<
+  | {
+      readonly commandId: CommandId;
+      readonly current: Effect.Effect<boolean>;
+    }
+  | undefined
+>("t3/IdleMessageDelivery", { defaultValue: () => undefined });
+
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
@@ -8823,6 +8842,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? undefined
         : projection.messages.find((message) => message.id === command.messageId)
             ?.askingProviderThreadId);
+    const idleDelivery = yield* IdleMessageDelivery;
+    if (
+      idleDelivery?.commandId === command.commandId &&
+      (projection.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+        !(yield* idleDelivery.current))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: new IdleMessageNotReady(),
+      });
+    }
     const askingSession = askingScheduledSession(projection, askedOn);
     const askingProviderThreadId = askingSession?.id;
     const launchNotice = isLaunchCompletion(command);
@@ -9794,6 +9825,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchMode.type === "defer_start" ||
       dispatchMode.type === "start_immediately" ||
       dispatchMode.type === "queue_after_active";
+    if (queueBehindRun !== undefined && idleDelivery?.commandId === command.commandId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: new IdleMessageNotReady(),
+      });
+    }
     const shouldQueue = queueBehindRun !== undefined && startsOrQueuesRun;
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
     // restart command that stops the active run goes first, so nothing queued applies before it.
@@ -20104,7 +20142,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            (cause._tag === "OrchestratorDispatchError" && isIdleMessageNotReady(cause.cause))
           ) {
             return yield* cause;
           }

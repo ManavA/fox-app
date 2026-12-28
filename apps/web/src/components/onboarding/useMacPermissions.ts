@@ -1,10 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { MacPermissionStatus } from "@t3tools/contracts/computerControl";
+import type { MacPermissionId, MacPermissionStatus } from "@t3tools/contracts/computerControl";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { enableNeedsYouAlerts } from "../../alertSettings";
+import { markMacPermissionsSeen } from "../../onboarding/firstRun";
 import { computerControlEnvironment } from "../../state/computerControl";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -57,6 +58,10 @@ export function macPermissionCount({ permissions }: MacPermissionStatus) {
   };
 }
 
+export async function openMacPermissionCard(start: MacPermissionId | null) {
+  if (await window.desktopBridge?.openMacPermissions?.(start)) markMacPermissionsSeen();
+}
+
 /** Turns computer control on for this computer. The page with the button says what agents can do. */
 export function useTurnOnComputerControlHere() {
   const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
@@ -105,7 +110,7 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
         return;
       }
     }
-    if (next !== null) await window.desktopBridge?.openMacPermissions?.(next);
+    await openMacPermissionCard(next);
   };
   return {
     isReady,
@@ -124,6 +129,6 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
       ? { label: gt`Turn on computer control`, run: open }
       : next !== null
         ? { label: gt`Grant`, run: open }
-        : { label: gt`Show`, run: () => window.desktopBridge?.openMacPermissions?.(null) },
+        : { label: gt`Show`, run: () => openMacPermissionCard(null) },
   };
 }

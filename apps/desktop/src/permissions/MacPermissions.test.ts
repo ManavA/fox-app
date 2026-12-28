@@ -18,7 +18,7 @@ if (process.argv[2] === "--permissions") {
     if (first) console.log(JSON.stringify({ event: "read", id: start, granted: true }));
     if (type === "start") {
       console.log(JSON.stringify({ event: "read", id, granted: true }));
-      console.log(JSON.stringify({ event: "end", done: true }));
+      console.log(JSON.stringify({ event: "end", done: false }));
       process.exit(0);
     }
     first = false;
@@ -26,7 +26,7 @@ if (process.argv[2] === "--permissions") {
 }
 `;
 
-it.live("keeps one card and says at once what it learned", () =>
+it.live("keeps one card, reports grants and clears restart progress on dismissal", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -34,6 +34,7 @@ it.live("keeps one card and says at once what it learned", () =>
     const helper = path.join(folder, "helper");
     yield* fileSystem.writeFileString(helper, HELPER, { mode: 0o755 });
     const told = yield* Queue.unbounded<ReadonlyArray<string>>();
+    const ended = yield* Queue.unbounded<boolean>();
     const permissions = yield* MacPermissions.makeWith({
       bundle: "/Applications/Fox.app",
       helper: Effect.succeed(helper),
@@ -50,7 +51,7 @@ it.live("keeps one card and says at once what it learned", () =>
           told,
           list.flatMap(({ id, granted }) => (granted ? [id] : [])),
         ),
-      returnTo: () => () => undefined,
+      returnTo: () => (done) => void Queue.offerUnsafe(ended, done),
       restart: () => undefined,
     });
     expect((yield* permissions.read)?.permissions[0]).toEqual({
@@ -62,6 +63,8 @@ it.live("keeps one card and says at once what it learned", () =>
     expect(yield* Queue.take(told)).toEqual(["accessibility", "microphone", "screen-recording"]);
     expect(yield* permissions.openCard("full-disk-access")).toBe(true);
     expect(yield* Queue.take(told)).toContain("full-disk-access");
+    expect(yield* Queue.take(ended)).toBe(false);
+    expect(yield* fileSystem.exists(path.join(folder, "permission-card-open"))).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

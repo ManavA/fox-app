@@ -3,6 +3,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   type AuthSessionState,
 } from "@t3tools/contracts/auth";
@@ -42,6 +43,8 @@ const state = vi.hoisted(() => ({
   computer: null as unknown,
   turnOnComputerControl: vi.fn(),
 }));
+
+vi.mock(import("../../env"), () => ({ isElectron: true }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
   const actual = await original();
@@ -249,6 +252,7 @@ const ANTIGRAVITY_ON = {
 function setup(
   providers: ReadonlyArray<ServerProvider>,
   providerInstances: object = ANTIGRAVITY_ON,
+  extraScopes: AuthSessionState["scopes"] = [],
 ) {
   const session: AuthSessionState = {
     authenticated: true,
@@ -257,6 +261,7 @@ function setup(
       AuthOrchestrationOperateScope,
       AuthProvidersManageScope,
       AuthTerminalOperateScope,
+      ...extraScopes,
     ],
     auth: {
       policy: "remote-reachable",
@@ -321,6 +326,35 @@ async function mountWelcome() {
     </RegistryContext.Provider>,
   );
 }
+
+it("offers the native permission card during first setup on a Mac", async () => {
+  setup([], undefined, [AuthSettingsWriteScope]);
+  state.computer = Atom.make(
+    AsyncResult.success({ availability: "ready", platform: "darwin", approved: true }),
+  );
+  const openMacPermissions = vi.fn(async () => true);
+  vi.stubGlobal("desktopBridge", {
+    readMacPermissions: async () => ({
+      permissions: [{ id: "accessibility", granted: false, optional: false }],
+      needsRestart: false,
+    }),
+    openMacPermissions,
+  });
+  using _bridge = {
+    [Symbol.dispose]: () => {
+      vi.unstubAllGlobals();
+      localStorage.removeItem("t3code:mac-permissions-seen");
+    },
+  };
+  await using screen = await mountWelcome();
+  await expect
+    .element(screen.getByRole("heading", { name: "Permissions of this Mac" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Grant: Permissions of this Mac" }).click();
+  await vi.waitFor(() =>
+    expect(openMacPermissions).toHaveBeenCalledExactlyOnceWith("accessibility"),
+  );
+});
 
 const claudeBrowser = (acceptsCallback: boolean): Partial<ProviderAuthState> => ({
   methods: [

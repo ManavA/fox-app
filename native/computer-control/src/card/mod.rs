@@ -37,6 +37,7 @@ pub struct RowText {
 pub struct Text {
     pub title: String,
     pub grant: String,
+    pub not_now: String,
     pub granted: String,
     pub drag: String,
     pub plus: String,

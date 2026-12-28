@@ -2886,11 +2886,39 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
 
   const captureProofImage = Effect.fn("PreviewManager.captureProofImage")(function* (
     tabId: string,
+    origin: string,
   ) {
     const wc = yield* requireWebContents(tabId);
     const context = { operation: "captureProofImage", tabId, webContentsId: wc.id };
-    const image = yield* captureStillImage(context, tabId, wc);
+    let navigated = false;
+    const navigationStarted = (
+      event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+    ) => {
+      if (event.isMainFrame && !event.isSameDocument) navigated = true;
+    };
+    const assertOrigin = () => {
+      const url = URL.parse(wc.getURL());
+      if (
+        navigated ||
+        url === null ||
+        (url.protocol !== "http:" && url.protocol !== "https:") ||
+        url.origin !== origin
+      )
+        throw new Error("The preview origin changed.");
+    };
+    const image = yield* Effect.acquireUseRelease(
+      attempt(context, () => {
+        assertOrigin();
+        wc.on("did-start-navigation", navigationStarted);
+      }),
+      () => captureStillImage(context, tabId, wc),
+      () =>
+        attempt(context, () => wc.off("did-start-navigation", navigationStarted)).pipe(
+          Effect.ignore,
+        ),
+    );
     return yield* attempt(context, () => {
+      assertOrigin();
       const { width, height } = image.getSize();
       const scale = Math.min(1, 960 / width, 720 / height);
       const fitted =
@@ -4256,7 +4284,10 @@ export class PreviewManager extends Context.Service<
     readonly captureScreenshot: (
       tabId: string,
     ) => Effect.Effect<DesktopPreviewScreenshotArtifact, PreviewManagerError>;
-    readonly captureProofImage: (tabId: string) => Effect.Effect<Uint8Array, PreviewManagerError>;
+    readonly captureProofImage: (
+      tabId: string,
+      origin: string,
+    ) => Effect.Effect<Uint8Array, PreviewManagerError>;
     readonly revealArtifact: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly copyArtifactToClipboard: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly readArtifact: (

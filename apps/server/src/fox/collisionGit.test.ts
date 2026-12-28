@@ -92,6 +92,35 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
         assert.isTrue(incomplete.changes.some(({ path }) => path === "other.txt"));
         yield* fs.writeFileString(large, "a".repeat(60_000));
         assert.isFalse((yield* git.changes(main, largeBase, largeBase)).partial);
+
+        yield* run(main, "switch", "-c", "integration", base);
+        yield* run(main, "merge", "--squash", "left");
+        yield* fs.writeFileString(paths.join(main, "lib.rs"), rust.replace(" x", " x * 3"));
+        yield* run(main, "add", "lib.rs");
+        yield* run(main, "commit", "--no-edit");
+        const squashed = (yield* run(main, "rev-parse", "HEAD")).stdout.trim();
+        assert.deepEqual(yield* git.changes(left, base, squashed), { changes: [], partial: false });
+        assert.isNotEmpty((yield* git.changes(right, base, squashed)).changes);
+
+        yield* run(right, "add", ".");
+        yield* run(right, "commit", "-m", "Change other worker functions");
+        yield* driver.execute({
+          cwd: main,
+          args: ["merge", "--squash", "right"],
+          operation: "test.collisionGit",
+          allowNonZeroExit: true,
+        });
+        yield* fs.writeFileString(paths.join(main, "lib.rs"), rust.replace(" x", " x * 4"));
+        yield* run(main, "add", ".");
+        yield* run(main, "commit", "--no-edit");
+        const resolved = (yield* run(main, "rev-parse", "HEAD")).stdout.trim();
+        assert.deepEqual(yield* git.changes(left, base, resolved), { changes: [], partial: false });
+        assert.deepEqual(yield* git.changes(right, base, resolved), {
+          changes: [],
+          partial: false,
+        });
+        yield* fs.writeFileString(paths.join(left, "lib.rs"), rust.replace(" x", " x + 5"));
+        assert.isNotEmpty((yield* git.changes(left, base, resolved)).changes);
       }),
     ),
   );
