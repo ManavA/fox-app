@@ -501,3 +501,9 @@ it("keeps legacy choices alongside explicit Fox skill pack choices", () => {
     foxSkillsByAgent,
   );
 });
+
+it("defaults math rendering on and preserves a saved Off", () => {
+  expect(decodeClientSettings({}).mathRenderingEnabled).toBe(true);
+  const saved = encodeClientSettings(decodeClientSettings({ mathRenderingEnabled: false }));
+  expect(decodeClientSettings(saved).mathRenderingEnabled).toBe(false);
+});

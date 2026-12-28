@@ -1,3 +1,4 @@
+import { prepareMarkdownTex } from "@t3tools/shared/markdownMath";
 import { mayShareUnfinishedHtmlTag } from "@t3tools/shared/markdownNativeAutolinks";
 import { createMarkdownBlockFold } from "@t3tools/shared/markdownStreamBlocks";
 import {
@@ -34,6 +35,7 @@ export function wholeNativeMarkdown(
   { fileLink, math, fileEmbedLabel }: NativeMarkdownOptions,
   documentChecks?: FileLinkChecks,
 ): NativeMarkdown {
+  if (math) markdown = prepareMarkdownTex(markdown)?.markdown ?? markdown;
   if (!fileLink || !fileEmbedLabel) {
     const rendered = markdownForNativeRendering(markdown, fileLink, documentChecks);
     return { markdown: markdownWithTextDirection(rendered, math), fileHrefs: NO_FILE_HREFS };

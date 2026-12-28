@@ -11209,6 +11209,7 @@
   "02ae34c0ca4240e6": "Återblick",
   "89029e69269f5026": ["Tillbaka till: ", ["title"]],
   "e60b02cf6546b6f4": ["Framåt till: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Inställningar, ", ["count"], " verktygsserver misslyckades"], "other": ["Inställningar, ", ["count"], " verktygsservrar misslyckades"] }]],
   "caf9dab7c6bc4634": "Den här hemligheten sparades för den gamla URL:en. Välj en annan, eller ta bort källan och lägg till den igen.",
   "cafb1572aed1f86a": "Köa meddelande",
   "cafc2ce42bda1f8e": [

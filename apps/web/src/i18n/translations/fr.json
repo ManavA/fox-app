@@ -11440,6 +11440,7 @@
   "02ae34c0ca4240e6": "Rétrospective",
   "89029e69269f5026": ["Retour à : ", ["title"]],
   "e60b02cf6546b6f4": ["Avancer vers : ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Paramètres, ", ["count"], " serveur d’outils en échec"], "other": ["Paramètres, ", ["count"], " serveurs d’outils en échec"] }]],
   "caf9dab7c6bc4634": "Ce secret a été enregistré pour l’ancienne URL. Choisissez-en un autre, ou supprimez cette source puis ajoutez-la à nouveau.",
   "cafb1572aed1f86a": "Mettre le message en file d’attente",
   "cafc2ce42bda1f8e": [

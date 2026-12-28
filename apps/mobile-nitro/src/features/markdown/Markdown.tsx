@@ -1,3 +1,4 @@
+import { prepareMarkdownTex } from "@t3tools/shared/markdownMath";
 import { msg } from "gt-i18n";
 import { T3MarkdownView } from "app-t3markdown";
 import { memo, type ReactNode, useCallback, useLayoutEffect, useState } from "react";
@@ -84,10 +85,11 @@ function preparedForRenderer(
   variant: MarkdownStyleVariant | undefined,
   windowsDrivePaths: boolean | undefined,
 ) {
+  const source = variant === "userBubble" ? text : (prepareMarkdownTex(text)?.markdown ?? text);
   const preparedText =
     variant === "forge"
-      ? markdownWithoutFileLinks(text, Platform.OS === "ios")
-      : preparedMarkdown(text, Platform.OS === "ios", windowsDrivePaths);
+      ? markdownWithoutFileLinks(source, Platform.OS === "ios")
+      : preparedMarkdown(source, Platform.OS === "ios", windowsDrivePaths);
   return {
     preparedText,
     fileLinks: variant === "forge" ? "" : markdownLinksJson(preparedText, fileLinkColor(theme)),

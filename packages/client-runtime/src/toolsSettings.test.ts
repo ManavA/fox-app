@@ -3,9 +3,18 @@ import {
   type AgentMcpServer,
   type McpServerConfig,
 } from "@t3tools/contracts/agentTools";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderThreadId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { McpStartupFailure } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isAgentMcpServerInT3 } from "./toolsSettings.ts";
+import { isAgentMcpServerInT3, mcpFailureNotice, mcpServerFailures } from "./toolsSettings.ts";
 
 const transport = { type: "http", url: "https://tracker.example/mcp", headers: [] } as const;
 const agentServer = (
@@ -68,4 +77,68 @@ describe("isAgentMcpServerInT3", () => {
       ).toBe(expected);
     }
   });
+});
+
+it("lists startup failures for enabled servers", () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const projectId = ProjectId.make("project");
+  const startup = (
+    name: string,
+    definedBy: McpStartupFailure["definedBy"] = "agent",
+    project: ProjectId | null = null,
+  ): McpStartupFailure => ({
+    name,
+    definedBy,
+    projectId: project,
+    canDisable: true,
+  });
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    disabledAgentMcpServers: ["agent-off"],
+    mcpServers: { "server-off": { ...saved, enabled: false }, inherited: saved },
+    projectSettingsOverrides: { [projectId]: { mcpServers: { inherited: { enabled: false } } } },
+  };
+  const failures = mcpServerFailures(settings, [
+    {
+      enabled: true,
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex",
+      mcpStartupFailures: [
+        startup("agent-off"),
+        startup("server-off", "settings"),
+        startup("inherited", "settings", projectId),
+        startup("broken"),
+        {
+          ...startup("sign-in"),
+          signIn: {
+            threadId: ThreadId.make("thread"),
+            providerThreadId: ProviderThreadId.make("provider-thread"),
+          },
+        },
+      ],
+    },
+  ]);
+  expect(failures.map(({ name, provider }) => [name, provider])).toEqual([
+    ["broken", "Codex"],
+    ["sign-in", "Codex"],
+  ]);
+  expect(
+    mcpFailureNotice([
+      {
+        environmentId: EnvironmentId.make("machine"),
+        label: "Machine",
+        failures,
+      },
+    ]),
+  ).toMatchObject({ count: 1, first: { failure: { name: "broken" } } });
+  expect(
+    mcpFailureNotice([
+      {
+        environmentId: EnvironmentId.make("machine"),
+        label: "Machine",
+        failures: failures.filter(({ name }) => name === "sign-in"),
+      },
+    ]),
+  ).toEqual({ count: 0, first: undefined });
 });

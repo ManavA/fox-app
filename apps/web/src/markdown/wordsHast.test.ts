@@ -800,3 +800,41 @@ it("renders agent definitions with formatted descriptions", () => {
     wordsHtml("Cache key\n: A **stable** ID.", { extensions: { definitionLists: true } }),
   ).toContain("<dl");
 });
+
+it("keeps escaped TeX out of link labels, paths, and regular expressions", () => {
+  const source = String.raw`[Read \(this\)](https://example.com) C:\Temp\(draft\)\file.txt /\(foo\)/g \\[1\\] and \(x_1\).`;
+  const html = wordsHtml(source, { math: true });
+  expect(html).toContain('<a href="https://example.com">Read (this)</a>');
+  expect(html).toContain(String.raw`>C:\Temp\(draft\)\file.txt</a>`);
+  expect(html).toContain(String.raw`/\(foo\)/g`);
+  expect(html.match(/<svg /g)).toHaveLength(1);
+});
+
+it("shows the unfinished formula source", () => {
+  const source = String.raw`Energy \(\text{rate} + x_i`;
+  expect(wordsHtml(source, { math: true })).toContain(source);
+});
+
+it("keeps authored delimiters and whitespace for selected copy", () => {
+  const inline = "$x  +  y$";
+  const display = "\\[\n  y^2\n\\]";
+  const html = wordsHtml(`${inline}\n\n${display}`, { math: true });
+  expect(html).toContain(`data-markdown-copy="${inline}"`);
+  expect(html).toContain(`data-markdown-copy="${display}\n\n"`);
+});
+
+it("preserves an unfinished formula with internal parentheses and renders the next closed one", () => {
+  const pending = String.raw`Energy \(f(x) + _x_`;
+  const source = `${pending}\n\nThen \\(y^2\\).`;
+  const html = wordsHtml(source, { math: true });
+  expect(html).toContain(pending);
+  expect(html.match(/<svg /g)).toHaveLength(1);
+});
+
+it("keeps escaped bracket prose literal and renders display TeX in file preview blocks", () => {
+  const source = "See \\[draft notes\\].\n\n\\[\n  \\frac{1}{x}\n\\]";
+  const file = wordsBlocks(source, true);
+  const html = toHtml(file.hast(0, file.blocks.length));
+  expect(html).toContain("See [draft notes].");
+  expect(html.match(/<svg /g)).toHaveLength(1);
+});

@@ -4,6 +4,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { unified } from "unified";
+import { ascendingRangeLookup } from "./markdownRanges.ts";
 import { literalFileLinkLabel } from "./markdownLinks.ts";
 
 const mathParser = unified()
@@ -41,6 +42,142 @@ export function parseMarkdownWithMath(
   };
   visit(tree);
   return tree;
+}
+
+const plainParser = unified().use(remarkParse).use(remarkGfm).freeze();
+const TEX_DELIMITER = /(?<!\\)(?:\\\\)*\\([()[\]])/g;
+const LITERAL_TEX_CONTEXT =
+  /(?:\b[A-Za-z]:[\\/]|\\\\[^\s\\]+\\)[^\s`<>]*|\/(?:\\.|[^/\s\\])+\/[a-z]*(?=$|[\s,.;:)])|\^\\[([][^\s]*\$/g;
+
+/** Leave these escapes to Markdown as literal text while retaining source offsets for math. */
+export function prepareMarkdownTex(source: string) {
+  if (!source.includes("\\(") && !source.includes("\\[")) return null;
+
+  const protectedRanges: Array<readonly [number, number]> = [];
+  const linkLabels: Array<readonly [number, number]> = [];
+  // Only Markdown can tell a link label from an escaped bracket in prose.
+  if (/[`<]|(?:^|\n)(?: {4}|\t| {0,3}~~~)|\]\s*[([:]|\n[> +*-]/.test(source)) {
+    const bom = source.startsWith("\uFEFF") ? 1 : 0;
+    const visit = (node: Root | Root["children"][number]) => {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      switch (node.type) {
+        case "link":
+        case "linkReference": {
+          const labelEnd = node.children.at(-1)?.position?.end.offset;
+          if (labelEnd === undefined || source[start + bom] !== "[") {
+            protectedRanges.push([start + bom, end + bom]);
+          } else {
+            node.children.forEach(visit);
+            linkLabels.push([start + bom, labelEnd + bom]);
+            protectedRanges.push([labelEnd + bom, end + bom]);
+          }
+          return;
+        }
+        case "code":
+        case "inlineCode":
+        case "definition":
+        case "html":
+        case "image":
+        case "imageReference":
+          protectedRanges.push([start + bom, end + bom]);
+          return;
+      }
+      if ("children" in node) node.children.forEach(visit);
+    };
+    visit(plainParser.parse(source));
+  }
+
+  const literal = ascendingRangeLookup(
+    Array.from(
+      source.matchAll(LITERAL_TEX_CONTEXT),
+      (match) => [match.index, match.index + match[0].length] as const,
+    ),
+  );
+  const ordered = (ranges: Array<readonly [number, number]>) => ranges.sort(([a], [b]) => a - b);
+  const protectedAt = ascendingRangeLookup(ordered(protectedRanges));
+  const labelAt = ascendingRangeLookup(ordered(linkLabels));
+  const edits: Array<{ start: number; end: number; value: string }> = [];
+  const pending = new Map<string, number>();
+  const unfinished: Array<{ delimiter: string; start: number; limit: number }> = [];
+  const literalDelimiter = (start: number, delimiter: string, preserveSlash = false) => {
+    const entity = `&#${delimiter.charCodeAt(0)};`;
+    edits.push({ start, end: start + 2, value: preserveSlash ? `&#92;${entity}` : entity });
+  };
+  for (const match of source.matchAll(TEX_DELIMITER)) {
+    const start = match.index + match[0].length - 2;
+    const delimiter = match[1]!;
+    if (protectedAt(start)) continue;
+    if (labelAt(start)) {
+      literalDelimiter(start, delimiter);
+    } else if (literal(start)) {
+      literalDelimiter(start, delimiter, true);
+    } else if (delimiter === "(" || delimiter === "[") {
+      const previous = pending.get(delimiter);
+      if (previous !== undefined) unfinished.push({ delimiter, start: previous, limit: start });
+      pending.set(delimiter, start);
+    } else {
+      const opener = delimiter === ")" ? "(" : "[";
+      const open = pending.get(opener);
+      if (open === undefined) continue;
+      pending.delete(opener);
+      const body = source.slice(open + 2, start);
+      if (/\r?\n[ \t]*\r?\n/.test(body)) {
+        unfinished.push({ delimiter: opener, start: open, limit: start });
+      } else if (opener === "[" && /^[ \t]*[\p{L}]{2,}(?:[ \t]+[\p{L}]+)*[ \t]*$/u.test(body)) {
+        literalDelimiter(open, opener);
+        literalDelimiter(start, delimiter);
+      }
+    }
+  }
+  for (const [delimiter, start] of pending)
+    unfinished.push({ delimiter, start, limit: source.length });
+
+  // Preserve the pending formula without letting Markdown interpret partial TeX as markup.
+  const textAt = ascendingRangeLookup(ordered([...protectedRanges, ...linkLabels]));
+  let previousEnd = 0;
+  for (const { delimiter, start, limit } of unfinished.sort((a, b) => a.start - b.start)) {
+    if (start < previousEnd) continue;
+    const stop = delimiter === "(" ? /[\r\n]/ : /\r?\n[ \t]*\r?\n/;
+    const tail = source.slice(start + 2, limit);
+    const end = start + 2 + (stop.exec(tail)?.index ?? tail.length);
+    if (delimiter === "[" && /^[ \t]*[\p{L}\p{N} ,.-]+\]/u.test(tail)) continue;
+    previousEnd = end;
+    for (const match of source.slice(start, end).matchAll(/[\\`*_~<&$[\]]/g)) {
+      const offset = start + match.index;
+      if (textAt(offset)) break;
+      edits.push({ start: offset, end: offset + 1, value: `&#${match[0].charCodeAt(0)};` });
+    }
+  }
+
+  if (!edits.length) return null;
+  edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  const offsets: Array<{ end: number; extra: number }> = [];
+  let cursor = 0;
+  let extra = 0;
+  for (const { start, end, value } of edits) {
+    if (start < cursor) continue;
+    parts.push(source.slice(cursor, start), value);
+    cursor = end;
+    extra += value.length - (end - start);
+    offsets.push({ end: end + extra, extra });
+  }
+  parts.push(source.slice(cursor));
+  return {
+    markdown: parts.join(""),
+    toOriginal(offset: number) {
+      let low = 0;
+      let high = offsets.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (offsets[middle]!.end <= offset) low = middle + 1;
+        else high = middle;
+      }
+      return offset - (offsets[low - 1]?.extra ?? 0);
+    },
+  };
 }
 
 /** Closed, parser-owned formulas with authored source for editors. */

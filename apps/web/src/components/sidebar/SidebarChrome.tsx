@@ -9,7 +9,8 @@ import {
   GiftIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
+import { mcpFailureRowId } from "@t3tools/client-runtime/tools-settings";
 import { memo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
@@ -25,7 +26,7 @@ import {
   useNavigationDestinations,
   type HistoryDirection,
 } from "../../navigationHistory";
-import { hasMcpFailuresAtom } from "../../state/presentation";
+import { mcpFailureNoticeAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
@@ -266,11 +267,13 @@ function SidebarUtilityItem({
   icon,
   label,
   terminalLabel = label,
+  attention = false,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
   terminalLabel?: string;
+  attention?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -288,6 +291,12 @@ function SidebarUtilityItem({
             <span aria-hidden className="hidden app-terminal-look:inline">
               {terminalLabel}
             </span>
+            {attention ? (
+              <span
+                aria-hidden
+                className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+              />
+            ) : null}
           </SidebarMenuButton>
         }
         label={label}
@@ -304,7 +313,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const { count, first } = useAtomValue(mcpFailureNoticeAtom);
+  const settingsLabel = gt`Settings`;
+  const settingsNoticeLabel =
+    count === 0
+      ? settingsLabel
+      : gt`${plural(
+          { count },
+          {
+            one: part`Settings, ${{ count }} tool server failed`,
+            other: part`Settings, ${{ count }} tool servers failed`,
+          },
+        )}`;
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
@@ -327,7 +347,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
-    if (!focusWorkWindow("settings")) void navigate({ to: "/settings" });
+    if (first) {
+      void navigate({
+        to: "/settings/tools",
+        search: { machine: first.environmentId, project: undefined, checkout: undefined },
+        hash: mcpFailureRowId(first.failure),
+        hashScrollIntoView: false,
+      });
+    } else if (!focusWorkWindow("settings")) {
+      void navigate({ to: "/settings" });
+    }
   };
 
   const handleUsageClick = () => {
@@ -362,18 +391,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : (
         <>
           <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
-                {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Settings`}
+            icon={<SettingsIcon />}
+            attention={count > 0}
+            label={settingsNoticeLabel}
+            terminalLabel={settingsLabel}
             onClick={handleSettingsClick}
           />
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (

@@ -66,6 +66,7 @@ import {
   isAgentMcpServerInT3,
   MCP_SERVER_GROUP_LABELS,
   mcpFailureKey,
+  mcpFailureRowId,
   mcpFailureSettingPath,
   mcpFailureSource,
   mcpFailuresInScope,
@@ -194,6 +195,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             return (
               <SettingsRow
                 key={mcpFailureKey(failure)}
+                id={mcpFailureRowId(failure)}
                 title={
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <span className="flex min-w-0 items-center gap-2">

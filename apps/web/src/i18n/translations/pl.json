@@ -12083,6 +12083,7 @@
   "02ae34c0ca4240e6": "Podsumowanie",
   "89029e69269f5026": ["Wstecz do: ", ["title"]],
   "e60b02cf6546b6f4": ["Dalej do: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Ustawienia, ", ["count"], " serwer narzędzi nie uruchomił się"], "other": ["Ustawienia, ", ["count"], " serwerów narzędzi nie uruchomiło się"], "few": ["Ustawienia, ", ["count"], " serwery narzędzi nie uruchomiły się"] }]],
   "caf9dab7c6bc4634": "Ten sekret zapisano dla starego adresu URL. Wybierz inny albo usuń to źródło i dodaj je ponownie.",
   "cafb1572aed1f86a": "Dodaj wiadomość do kolejki",
   "cafc2ce42bda1f8e": [
