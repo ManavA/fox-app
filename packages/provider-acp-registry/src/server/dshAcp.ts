@@ -327,40 +327,62 @@ function singleFilePatch(patch: string) {
 
 /** The change a dsh edit asked for. Its result is only a sentence saying that it worked. */
 function dshEdit(tool: AcpToolCallState) {
-  const input = tool.data.rawInput;
+  const { title, rawInput: input } = tool.data;
   if (typeof input !== "object" || input === null) return undefined;
   const args = input as Record<string, unknown>;
-  if (tool.title === "apply_patch") {
+  if (title === "apply_patch") {
     return typeof args.input === "string" && toolText(tool).startsWith("Success.")
       ? singleFilePatch(args.input)
       : undefined;
   }
   if (typeof args.file_path !== "string") return undefined;
   const path = args.file_path;
-  if (tool.title === "edit" && typeof args.old_string === "string") {
+  if (title === "edit" && typeof args.old_string === "string") {
     return typeof args.new_string === "string"
       ? { path, oldText: args.old_string, newText: args.new_string }
       : undefined;
   }
   // An overwritten file's old text is unknown, so only a new file has a change to show.
-  return tool.title === "write" &&
+  return title === "write" &&
     typeof args.content === "string" &&
     /^Created file$/mu.test(toolText(tool))
     ? { path, newText: args.content }
     : undefined;
 }
 
-/** Puts what dsh sends only as text where Fox looks: file lines, exit codes and changes. */
+function dshCommandResult(tool: AcpToolCallState) {
+  const text = toolText(tool);
+  const marker =
+    /(?:^|\r?\n)\[(?:exit code: (-?\d+)|Command finished with exit code (-?\d+))\]\s*$/u.exec(text);
+  if (marker)
+    return { exitCode: Number(marker[1] ?? marker[2]), output: text.slice(0, marker.index) };
+
+  const title = tool.data.title;
+  // Foreground dsh only marks nonzero exits, and reports background handoffs as completed too.
+  if (
+    tool.status === "completed" &&
+    (title === "bash" || title === "pwsh") &&
+    text.trim() &&
+    !/^\[(?:still running|stopped:|timed out|command timed out|(?:shell )?killed|shell exited|sandbox:)/imu.test(
+      text,
+    )
+  ) {
+    return { exitCode: 0, output: text };
+  }
+}
+
 export function normalizeDshToolCall(tool: AcpToolCallState): AcpToolCallState {
   if (
     (tool.status === "completed" || tool.status === "failed") &&
     tool.kind === "execute" &&
     tool.data.rawOutput === undefined
   ) {
-    const [marker, exitCode] = /\n?\[exit code: (-?\d+)\]\s*$/u.exec(toolText(tool)) ?? [];
-    if (marker === undefined) return tool;
-    const output = toolText(tool).slice(0, -marker.length);
-    return { ...tool, data: { ...tool.data, rawOutput: { exitCode: Number(exitCode), output } } };
+    const rawOutput = dshCommandResult(tool);
+    if (rawOutput === undefined) return tool;
+    return {
+      ...tool,
+      data: { ...tool.data, rawOutput, ...(rawOutput.output === "" ? { content: [] } : {}) },
+    };
   }
   if (tool.status !== "completed") return tool;
   if (tool.kind === "read" && tool.data.rawOutput === undefined) {
@@ -370,12 +392,21 @@ export function normalizeDshToolCall(tool: AcpToolCallState): AcpToolCallState {
       ) ?? [];
     return lines === undefined ? tool : { ...tool, data: { ...tool.data, rawOutput: lines } };
   }
-  const edit = tool.kind === "edit" ? dshEdit(tool) : undefined;
+  if (
+    tool.kind !== "edit" ||
+    (Array.isArray(tool.data.content) && tool.data.content.some((entry) => entry?.type === "diff"))
+  )
+    return tool;
+  const edit = dshEdit(tool);
   if (edit === undefined) return tool;
   const diff = {
     type: "diff",
     ...edit,
     ...("oldText" in edit ? { patch: { format: "snippet" } } : {}),
   };
-  return { ...tool, data: { ...tool.data, content: [diff] } };
+  return {
+    ...tool,
+    changedPaths: tool.changedPaths ?? [edit.path],
+    data: { ...tool.data, content: [diff] },
+  };
 }

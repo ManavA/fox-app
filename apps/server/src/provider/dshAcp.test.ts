@@ -119,6 +119,30 @@ const openThread = Effect.fn("openThread")(function* (
 });
 
 describe("DeepSeek Harness (dsh)", () => {
+  it.live("projects a patch and shell exit codes from completed ACP tool updates", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh();
+      const harness = yield* openThread(dsh, "full-access");
+      const thread = yield* harness.ensureThread();
+      const { turn: patch } = yield* thread.turn("please patch a.txt");
+      const change = harness.turnItems(patch).findLast((item) => item.type === "file_change");
+      assert.equal(change?.status, "completed");
+      assert.equal(change?.operation, "create");
+      assert.include(change?.diffStr ?? "", "+x");
+
+      for (const [command, exitCode] of [
+        ["true", 0],
+        ["false", 1],
+      ] as const) {
+        const { turn } = yield* thread.turn(`please run ${command}`);
+        const item = harness.turnItems(turn).findLast((item) => item.type === "command_execution");
+        assert.equal(item?.status, "completed");
+        assert.equal(item?.exitCode, exitCode);
+        assert.notInclude(item?.output ?? "", "[exit code:");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.live("checks dsh and writes titles without adding to its history", () =>
     Effect.gen(function* () {
       const dsh = yield* installDsh();

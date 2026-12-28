@@ -200,6 +200,7 @@ async function tool(
   input: Json,
   needsMode: string,
   act: () => void,
+  result = "done",
 ) {
   const toolCallId = NodeCrypto.randomUUID();
   const mode = session.pinned["sandbox/mode"] ?? launchMode;
@@ -242,7 +243,7 @@ async function tool(
     sessionUpdate: "tool_call_update",
     toolCallId,
     status: allowed ? "completed" : "failed",
-    content: [{ type: "content", content: { type: "text", text: allowed ? "done" : "denied" } }],
+    content: [{ type: "content", content: { type: "text", text: allowed ? result : "denied" } }],
   });
 }
 
@@ -284,10 +285,18 @@ async function answer(session: Session, text: string): Promise<void> {
       { input: ["*** Begin Patch", ...lines, "*** End Patch"].join("\n") },
       "workspace-write",
       () => note("patched", { files }),
+      ["Success. Updated the following files:", ...files.map((file) => `A ${file}`)].join("\n"),
     );
   }
   if (command === "run") {
-    await tool(session, "bash", { command: target }, "read-only", () => note("ran", { target }));
+    await tool(
+      session,
+      "bash",
+      { command: target },
+      "read-only",
+      () => note("ran", { target }),
+      target === "false" ? "(no output)\n[exit code: 1]" : "done",
+    );
   }
   say(session.id, command === "title" ? '{"title":"A short title"}' : `${session.model} finished`);
   update(session.id, { sessionUpdate: "usage_update", used: 1200, size: 128000 });

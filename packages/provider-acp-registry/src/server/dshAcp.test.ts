@@ -13,7 +13,7 @@ const done = (
   title,
   kind,
   status: "completed",
-  data: { rawInput, content: [{ type: "content", content: { type: "text", text } }] },
+  data: { title, rawInput, content: [{ type: "content", content: { type: "text", text } }] },
 });
 
 describe("normalizeDshToolCall", () => {
@@ -21,7 +21,26 @@ describe("normalizeDshToolCall", () => {
     const tool = done("bash", "execute", { command: "tsc" }, "1 error\n[exit code: 2]");
     expect(normalizeDshToolCall(tool).data.rawOutput).toEqual({ exitCode: 2, output: "1 error" });
     const fine = done("bash", "execute", { command: "tsc" }, "ok");
-    expect(normalizeDshToolCall(fine)).toBe(fine);
+    expect(normalizeDshToolCall(fine).data.rawOutput).toEqual({ exitCode: 0, output: "ok" });
+  });
+
+  it("reads the persistent shell's final exit marker", () => {
+    const tool = done(
+      "bash",
+      "execute",
+      { command: "npm test" },
+      "failed\n[Command finished with exit code 1]",
+    );
+    expect(normalizeDshToolCall(tool).data.rawOutput).toEqual({ exitCode: 1, output: "failed" });
+  });
+
+  it.each([
+    "[still running after 100ms; moved to background job 1]",
+    "[killed by signal: SIGTERM]",
+    "[timed out after 100ms]",
+  ])("does not infer success from a completed tool with %s", (marker) => {
+    const tool = done("bash", "execute", { command: "npm test" }, marker);
+    expect(normalizeDshToolCall(tool)).toBe(tool);
   });
 
   it("normalizes the exit marker on a failed Bash update", () => {
@@ -64,8 +83,28 @@ describe("normalizeDshToolCall", () => {
       },
     ],
   ])("shows the change %s asked for", (title, input, text, diff) => {
-    const { data } = normalizeDshToolCall(done(title, "edit", input, text));
+    const { data } = normalizeDshToolCall({
+      ...done(title, "edit", input, text),
+      title: "Changed files",
+    });
     expect(data.content).toEqual([{ type: "diff", ...diff }]);
+  });
+
+  it("preserves native ACP diffs", () => {
+    const tool = done(
+      "edit",
+      "edit",
+      { file_path: "a.ts", old_string: "one", new_string: "two" },
+      "",
+    );
+    const native = {
+      ...tool,
+      data: {
+        ...tool.data,
+        content: [{ type: "diff", path: "a.ts", oldText: "full file", newText: "updated file" }],
+      },
+    };
+    expect(normalizeDshToolCall(native)).toBe(native);
   });
 
   it("keeps the reason of an edit that failed", () => {
