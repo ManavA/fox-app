@@ -1,0 +1,129 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  SkillImprovementAction,
+  SkillImprovementMode,
+  SkillImprovementView,
+} from "@t3tools/contracts/savedSkills";
+import { useMessages } from "gt-react";
+import {
+  skillLearningLabels,
+  skillLearningMode,
+  skillLearningModes,
+  skillLearningRows,
+} from "@t3tools/client-runtime/state/saved-skills";
+
+import { useEnvironmentQuery } from "../../state/query";
+import { skillLearningEnvironment } from "../../state/savedSkills";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Button } from "../ui/button";
+import { SettingsRow } from "./settingsLayout";
+
+export function SkillLearning({
+  environmentId,
+  readOnly,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly readOnly: boolean;
+}) {
+  const view = useEnvironmentQuery(skillLearningEnvironment.view({ environmentId, input: {} }));
+  const setMode = useAtomCommand(skillLearningEnvironment.setMode);
+  const act = useAtomCommand(skillLearningEnvironment.act);
+  const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope) && !readOnly;
+  if (view.data === null) return null;
+
+  return (
+    <SkillLearningRows
+      view={view.data}
+      disabled={!canChange}
+      onMode={async (mode) => {
+        await setMode({ environmentId, input: { mode } });
+        view.refresh();
+      }}
+      onAction={async (input) => {
+        await act({ environmentId, input });
+        view.refresh();
+      }}
+    />
+  );
+}
+
+export function SkillLearningRows({
+  view,
+  disabled = false,
+  onMode,
+  onAction,
+}: {
+  readonly view: SkillImprovementView;
+  readonly disabled?: boolean;
+  readonly onMode: (mode: SkillImprovementMode) => void;
+  readonly onAction: (action: SkillImprovementAction) => void;
+}) {
+  const m = useMessages();
+  const labels = skillLearningLabels(m, view.unavailable);
+  const entries = skillLearningRows(view, m);
+  return (
+    <>
+      <SettingsRow
+        title={labels.title}
+        description={labels.description}
+        control={
+          <select
+            aria-label={labels.title}
+            className="rounded-md border bg-background px-2 py-1 text-sm"
+            value={view.mode}
+            disabled={disabled}
+            onChange={(event) => {
+              const mode = skillLearningMode(event.currentTarget.value);
+              if (mode) onMode(mode);
+            }}
+          >
+            {skillLearningModes.map((mode) => (
+              <option key={mode} value={mode}>
+                {labels.modes[mode]}
+              </option>
+            ))}
+          </select>
+        }
+      />
+      {view.mode !== "off" && (
+        <SettingsRow title={labels.learned}>
+          {entries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{labels.empty}</p>
+          ) : (
+            <ul className="divide-y">
+              {entries.map(({ id, change, proof, acts }) => (
+                <li
+                  id={`skill-learning-${id}`}
+                  key={id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <div>
+                    <p className="text-sm">{change}</p>
+                    {proof !== undefined && (
+                      <p className="text-xs text-muted-foreground">{proof}</p>
+                    )}
+                  </div>
+                  <div className="flex gap-1">
+                    {acts.map(({ action, disabled: unavailable }) => (
+                      <Button
+                        key={action}
+                        size="xs"
+                        variant={action === "dismiss" ? "ghost" : "outline"}
+                        disabled={disabled || unavailable}
+                        onClick={() => onAction({ id, action })}
+                      >
+                        {labels.actions[action]}
+                      </Button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsRow>
+      )}
+    </>
+  );
+}

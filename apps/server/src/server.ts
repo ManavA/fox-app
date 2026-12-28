@@ -14,6 +14,7 @@ import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQ
 import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
+import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -1054,7 +1055,7 @@ const layerFoxProjectQueries = Layer.mergeAll(
   FoxCodeGraph.layer,
   FoxCheck.layer,
 ).pipe(
-  Layer.provide(FoxWorkspace.layer),
+  Layer.provideMerge(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
 );
@@ -1071,7 +1072,15 @@ const layerPhoneAlerts = Layer.effectDiscard(
 
 const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
 
-const layerRuntimeDependencies = Layer.merge(layerPhoneAlerts, layerSavedSkills).pipe(
+const layerRuntimeDependencies = Layer.merge(
+  layerPhoneAlerts,
+  SkillLearning.layer.pipe(
+    Layer.provideMerge(layerSavedSkills),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(ProcessRunner.layer),
+    Layer.provide(layerHostPowerMonitor),
+  ),
+).pipe(
   Layer.provideMerge(layerFoxProjectQueries),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),

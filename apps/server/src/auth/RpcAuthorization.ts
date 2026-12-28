@@ -295,6 +295,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.phoneAlertsSetOptions]: AuthSettingsWriteScope,
   [WS_METHODS.phoneAlertsTest]: AuthOrchestrationReadScope,
   [WS_METHODS.savedSkillsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.skillLearningView]: AuthOrchestrationReadScope,
+  [WS_METHODS.skillLearningSuggestion]: AuthOrchestrationReadScope,
   [WS_METHODS.savedSkillsDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsRemove]: AuthOrchestrationOperateScope,

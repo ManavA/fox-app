@@ -310,6 +310,7 @@ import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
+import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -2985,6 +2986,9 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
       const analytics = yield* AnalyticsService.AnalyticsService;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+      const stopLearning =
+        Option.getOrUndefined(yield* Effect.serviceOption(SkillLearning.SkillLearning))?.stop ??
+        Effect.void;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
@@ -3019,6 +3023,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
                 input,
               ),
             ),
+            Effect.andThen(input.recentlyInteracted ? stopLearning : Effect.void),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
           Stream.unwrap(
@@ -3459,7 +3464,10 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
           ),
         ),
       [WS_METHODS.terminalWrite]: (input, metadata) =>
-        terminalManager.write(input, terminalViewerId(metadata)),
+        Effect.serviceOption(SkillLearning.SkillLearning).pipe(
+          Effect.flatMap((learning) => Option.getOrUndefined(learning)?.stop ?? Effect.void),
+          Effect.andThen(terminalManager.write(input, terminalViewerId(metadata))),
+        ),
       [WS_METHODS.terminalResize]: (input, metadata) =>
         terminalManager.resize(input, terminalViewerId(metadata)),
       [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
@@ -3715,6 +3723,7 @@ const layerWsRpc = (
         const computerControl = yield* ComputerControl.ComputerControl;
         const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
@@ -5410,6 +5419,11 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
+          [WS_METHODS.skillLearningView]: () => skillLearning.view,
+          [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
+          [WS_METHODS.skillLearningAct]: skillLearning.act,
+          [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>
+            skillLearning.suggestion(projectId),
           [WS_METHODS.computerControlStatus]: () => computerControl.status,
           [WS_METHODS.computerControlRequestPermission]: ({ permission, help }) =>
             computerControl.requestPermission(permission, help),

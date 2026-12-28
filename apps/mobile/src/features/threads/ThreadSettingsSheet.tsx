@@ -1,4 +1,9 @@
 import {
+  createSkillLearningEnvironmentAtoms,
+  skillLearningNotice,
+} from "@t3tools/client-runtime/state/saved-skills";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
@@ -286,6 +291,8 @@ function SwitchRow(props: {
   );
 }
 
+const skillLearning = createSkillLearningEnvironmentAtoms(connectionAtomRuntime);
+
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
@@ -315,6 +322,7 @@ type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly suggestion: ModelSelection | null;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
   readonly toggleFavorite: (option: ModelOption) => void;
@@ -349,6 +357,14 @@ function ThreadSettingsSessionProvider(
   const gt = useGT();
   const messages = useMessages();
   const registry = use(RegistryContext);
+  const suggestion = useEnvironmentQuery(
+    props.environmentId && props.projectId
+      ? skillLearning.suggestion({
+          environmentId: props.environmentId,
+          input: { projectId: props.projectId },
+        })
+      : null,
+  ).data;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = props.environmentId ? configs.get(props.environmentId) : undefined;
@@ -580,6 +596,7 @@ function ThreadSettingsSessionProvider(
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
   const value = {
+    suggestion,
     environmentId,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
@@ -677,7 +694,16 @@ function ThreadSettingsModelListRow(props: {
   readonly showProvider?: boolean | undefined;
 }) {
   const session = useThreadSettingsSession();
+  const m = useMessages();
   const onPress = () => session.pressModel(props.option);
+  const { selection, notice } = props.option;
+  const suggestedNotice = skillLearningNotice(
+    session.suggestion,
+    selection.instanceId,
+    selection.model,
+    notice,
+    m,
+  );
 
   return (
     <ModelRow
@@ -685,7 +711,9 @@ function ThreadSettingsModelListRow(props: {
       isFavorite={session.favoriteKeys.has(props.option.key)}
       favoritesLoaded={session.favoritesLoaded}
       onToggleFavorite={() => session.toggleFavorite(props.option)}
-      option={props.option}
+      option={
+        suggestedNotice !== undefined ? { ...props.option, notice: suggestedNotice } : props.option
+      }
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
     />

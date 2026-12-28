@@ -1,3 +1,4 @@
+import { SkillLearningSection } from "./SkillLearningSection";
 import { newProviderEnvironments, newProviderOptions } from "@t3tools/client-runtime/new-provider";
 import { useMessages, T, useGT } from "gt-react-native";
 import {
@@ -117,6 +118,9 @@ export function SettingsProviderAccountsRouteScreen() {
           online={online}
           hidden={online.length === 0 || projectSelected}
         />
+        {!projectSelected && online.length === 1 && online[0] && (
+          <SkillLearningSection environmentId={online[0].environmentId} />
+        )}
         {projectSelected ? null : <ProvidersAdvancedSection online={online} />}
       </ScreenScrollView>
       {adding ? (

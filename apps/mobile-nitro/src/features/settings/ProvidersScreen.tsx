@@ -1,3 +1,4 @@
+import { SkillLearningSection } from "./SkillLearningSection.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   CHATGPT_ACCOUNT_HINT,
@@ -175,6 +176,9 @@ export function ProvidersScreen() {
         )}
         {online.length === 0 || projectSelected ? null : (
           <TextGeneratorsSection key="generators" environments={environments} online={online} />
+        )}
+        {!projectSelected && online.length === 1 && online[0] && (
+          <SkillLearningSection environmentId={online[0].environmentId} />
         )}
         {projectSelected ? null : <ProvidersAdvancedSection key="advanced" online={online} />}
       </SettingsPage>

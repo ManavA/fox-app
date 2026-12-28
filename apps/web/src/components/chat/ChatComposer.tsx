@@ -3730,6 +3730,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           raceCount={raceAgents.length}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
+          projectId={activeProjectId}
           routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
           routeThreadRef={routeThreadRef}
           draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}

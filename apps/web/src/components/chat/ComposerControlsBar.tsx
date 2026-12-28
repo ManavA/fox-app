@@ -14,7 +14,7 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -48,6 +48,7 @@ export function ComposerControlsBar(props: {
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
   workspaceCwd: string | null;
+  projectId: ProjectId | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
   draftId: ChatComposerProps["draftId"];
@@ -200,6 +201,7 @@ export function ComposerControlsBar(props: {
     <ComposerModelPicker
       environmentId={environmentId}
       workspaceCwd={props.workspaceCwd}
+      projectId={props.projectId}
       compact={false}
       isComposerOwned
       // The trigger grows away from this edge when its model or effort label changes.
