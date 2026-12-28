@@ -1868,6 +1868,12 @@ export function summarizeT3ToolCalls(
         : resolve(msg`Fox tried to control ${{ app: names }}`);
       break;
     }
+    case "swarm": {
+      label = done
+        ? resolve(msg`Directed an agent group`)
+        : resolve(msg`Tried to direct an agent group`);
+      break;
+    }
     case "terminal": {
       label = done ? resolve(msg`Used a terminal`) : resolve(msg`Tried to use a terminal`);
       break;

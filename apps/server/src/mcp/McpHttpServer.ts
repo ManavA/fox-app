@@ -32,6 +32,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { AuthSessionId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { ComputerControlError } from "@t3tools/contracts/computerControl";
+import { DEFAULT_SWARM_DEPTH } from "@t3tools/contracts/swarm";
 import { DeviceToolError } from "@t3tools/contracts/device";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
@@ -46,6 +47,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
+import * as Swarms from "../swarm/Swarms.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -128,6 +130,8 @@ import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as ComputerHandlers from "./toolkits/computer/handlers.ts";
 import { ComputerToolkit } from "./toolkits/computer/tools.ts";
 import * as TerminalHandlers from "./toolkits/terminal/handlers.ts";
+import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
+import { SwarmToolkit } from "./toolkits/swarm/tools.ts";
 import { TerminalToolkit } from "./toolkits/terminal/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
@@ -384,12 +388,33 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
   });
+  const callerFacts = Effect.fnUntraced(
+    function* (thread: McpInvocationContext.McpThreadCaller, depthLimit: number) {
+      if (Option.isNone(projections)) return {};
+      const store = projections.value;
+      const own = yield* store.getThread(thread.threadId);
+      let depth = 0;
+      let above = own;
+      while (
+        thread.subagent === true &&
+        depth < depthLimit &&
+        above.lineage.relationshipToParent === "subagent" &&
+        above.lineage.parentThreadId !== null
+      ) {
+        depth += 1;
+        above = yield* store.getThread(above.lineage.parentThreadId);
+      }
+      return { fullAccess: own.runtimeMode === "full-access", deepestWorker: depth >= depthLimit };
+    },
+    Effect.orElseSucceed(() => ({})),
+  );
   const settingsFlags = Effect.all([serverSettings.getSettings, superAgent.active]).pipe(
     Effect.map(([saved, active]) => SuperAgentMode.withComputerControl(saved, active)),
     Effect.map((settings) => ({
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      swarmDepthLimit: settings.swarmDepthLimit,
       computerControl: (thread: McpInvocationContext.McpThreadCaller) =>
         ComputerControl.isOfferedTo(settings, thread.providerInstanceId),
     })),
@@ -397,6 +422,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      swarmDepthLimit: DEFAULT_SWARM_DEPTH,
       computerControl: () => false,
     })),
   );
@@ -523,7 +549,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups, computerControl } = yield* settingsFlags;
+    const { agentFeedback, workflows, threadGroups, swarmDepthLimit, computerControl } =
+      yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -547,6 +574,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       computerControl:
         limited.thread !== undefined && computerControl(limited.thread) && !ownComputerControl,
       ownComputerControl,
+      ...(limited.thread === undefined ? {} : yield* callerFacts(limited.thread, swarmDepthLimit)),
       superAgent:
         limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId)),
       origin,
@@ -1875,6 +1903,10 @@ export const layerTerminalToolkit = servedToolkitRegistration(
   TerminalHandlers.layer,
 );
 
+export const layerSwarmToolkit = servedToolkitRegistration(SwarmToolkit, SwarmHandlers.layer).pipe(
+  Layer.provide(Swarms.layer),
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1923,6 +1955,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerComputerToolkit,
   layerTerminalToolkit,
+  layerSwarmToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
 );

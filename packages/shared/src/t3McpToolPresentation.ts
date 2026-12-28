@@ -8,6 +8,7 @@ export interface T3McpToolPresentation {
 export type T3McpToolSummaryAction =
   | "capabilities"
   | "delegate"
+  | "swarm"
   | "task-status"
   | "task-cancel"
   | "schedule-run"
@@ -439,6 +440,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_terminal_open: tool(["Open", "Opening", "Opened", "a terminal"], "terminal"),
   t3_terminal_read: tool(["Read", "Reading", "Read", "a terminal"], "terminal"),
   t3_terminal_type: tool(["Type in", "Typing in", "Typed in", "a terminal"], "terminal"),
+  t3_swarm: tool(["Direct", "Directing", "Directed", "an agent group"], "swarm"),
   t3_terminal_wait: tool(["Wait for", "Waiting for", "Waited for", "a terminal"], "terminal"),
   t3_environment_read: tool(
     ["Read", "Reading", "Read", "environment preferences"],

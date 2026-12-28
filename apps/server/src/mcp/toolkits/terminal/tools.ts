@@ -66,7 +66,7 @@ const TerminalListTool = Tool.make("t3_terminal_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutFullAccess);
 
 const TerminalOpenTool = Tool.make("t3_terminal_open", {
   ...shared,
@@ -75,7 +75,7 @@ const TerminalOpenTool = Tool.make("t3_terminal_open", {
   success: TerminalRow,
 })
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutFullAccess);
 
 const TerminalReadTool = Tool.make("t3_terminal_read", {
   ...shared,
@@ -86,7 +86,7 @@ const TerminalReadTool = Tool.make("t3_terminal_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutFullAccess);
 
 const TerminalTypeTool = Tool.make("t3_terminal_type", {
   ...shared,
@@ -113,7 +113,7 @@ const TerminalTypeTool = Tool.make("t3_terminal_type", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutFullAccess);
 
 const TerminalWaitTool = Tool.make("t3_terminal_wait", {
   ...shared,
@@ -136,7 +136,7 @@ const TerminalWaitTool = Tool.make("t3_terminal_wait", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutFullAccess);
 
 export const TerminalToolkit = Toolkit.make(
   TerminalListTool,

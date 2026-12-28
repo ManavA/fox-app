@@ -1,0 +1,128 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
+import * as Effect from "effect/Effect";
+
+import * as Swarms from "../../../swarm/Swarms.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { SWARM_READ_ACTIONS, SwarmToolkit } from "./tools.ts";
+
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const required = <A>(value: A | undefined, name: string) =>
+  value === undefined
+    ? Effect.fail(invalid(`This action needs \`${name}\`.`))
+    : Effect.succeed(value);
+const isRead = (action: string) => (SWARM_READ_ACTIONS as ReadonlyArray<string>).includes(action);
+
+const workerRow = (worker: SwarmWorker) => ({
+  worker: worker.workerId,
+  title: worker.title,
+  state: worker.state,
+  ...(worker.threadId === null ? {} : { threadId: worker.threadId }),
+  ...(worker.branch === null ? {} : { branch: worker.branch }),
+  ...(worker.reason === null ? {} : { reason: worker.reason }),
+  ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
+});
+
+/** Agents read short rows; the person's clients get the whole group. */
+const groupResult = (
+  scope: McpInvocationContext.McpInvocationScope,
+  swarm: Swarm,
+  results: ReadonlyArray<Swarms.WorkerResult> = [],
+) => {
+  if (scope.thread === undefined) return { group: swarm.swarmId, swarms: [swarm] };
+  return {
+    group: swarm.swarmId,
+    counts: swarm.counts,
+    ...(swarm.waitingFor === null ? {} : { waitingFor: swarm.waitingFor }),
+    workers: swarm.workers.map((worker) => {
+      const result = results.find(({ workerId }) => workerId === worker.workerId);
+      return {
+        ...workerRow(worker),
+        ...(result === undefined ? {} : { result: result.text }),
+        ...(result?.cut === true ? { resultCut: true as const } : {}),
+      };
+    }),
+  };
+};
+
+/** A worker's own turn is its report, so it must not end it while its workers still wait. */
+const nextAfterStart = (scope: McpInvocationContext.McpInvocationScope, swarm: Swarm) =>
+  scope.thread?.subagent === true && swarm.counts.queued > 0
+    ? "You are a worker yourself. Call wait until none of your workers is queued before you end your turn."
+    : "Do not poll. Continue other work, or end your turn; results wake you.";
+
+export const layer = McpToolAccess.toLayer(SwarmToolkit, {
+  t3_swarm: McpToolAccess.either(
+    (input) => isRead(input.action),
+    McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const listed = yield* (yield* Swarms.Swarms).list(scope, input.threadId);
+        if (scope.thread === undefined) return listed;
+        const swarm = listed.swarms.find(
+          ({ swarmId }) => input.group === undefined || swarmId === input.group,
+        );
+        return {
+          ...(swarm === undefined ? { workers: [] } : groupResult(scope, swarm)),
+          running: listed.running,
+          limit: listed.limit,
+        };
+      }),
+    ),
+    McpToolAccess.directsWorkers((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const swarms = yield* Swarms.Swarms;
+        switch (input.action) {
+          case "start": {
+            const tasks = yield* required(input.tasks, "tasks");
+            const swarm = yield* swarms.start(scope, {
+              leadThreadId: scope.thread?.threadId ?? (yield* required(input.threadId, "threadId")),
+              tasks,
+              title: input.title,
+            });
+            return {
+              ...groupResult(scope, swarm),
+              ...(scope.thread === undefined ? {} : { next: nextAfterStart(scope, swarm) }),
+            };
+          }
+          case "send": {
+            const worker = yield* swarms.send(scope, {
+              workerId: yield* required(input.worker, "worker"),
+              message: yield* required(input.message, "message"),
+            });
+            return { workers: [workerRow(worker)] };
+          }
+          case "read": {
+            const { worker, result } = yield* swarms.read(
+              scope,
+              yield* required(input.worker, "worker"),
+            );
+            return { workers: [{ ...workerRow(worker), ...(result === null ? {} : { result }) }] };
+          }
+          case "stop":
+            if (scope.thread === undefined && input.worker === undefined) {
+              yield* required(input.group, "group");
+            }
+            return groupResult(
+              scope,
+              yield* swarms.stop(scope, { workerId: input.worker, swarmId: input.group }),
+            );
+          default: {
+            if (scope.thread === undefined) yield* required(input.group, "group");
+            const { swarm, results, timedOut } = yield* swarms.wait(scope, {
+              swarmId: input.group,
+              until: input.until ?? "any",
+            });
+            return {
+              ...groupResult(scope, swarm, results),
+              ...(timedOut ? { timedOut: true as const } : {}),
+            };
+          }
+        }
+      }),
+    ),
+  ),
+});
