@@ -1,5 +1,13 @@
-import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -10,6 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
+  dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
@@ -38,6 +47,7 @@ vi.mock(import("~/state/server"), async (original) => {
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
     { key: "mod+;", command: "agent.nextNeedsYou" },
+    { key: "mod+shift+;", command: "agent.peekNextNeedsYou" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
@@ -150,4 +160,72 @@ it("lists agents by state, says what each one asks, and goes through them with o
   await expect
     .element(page.getByRole("button", { name: "Write failing test, Working" }))
     .not.toBeInTheDocument();
+});
+
+it("answers an approval from a peek and stays on the page", async () => {
+  const asking = threadWithHistory("Rename the column", 1);
+  const requestId = RuntimeRequestId.make("request-20:01");
+  const sessionId = ProviderSessionId.make("session");
+  const approval: OrchestrationV2TurnItem = {
+    id: TurnItemId.make("approval"),
+    threadId: asking.id,
+    runId: asking.runs[0]!.id,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 2,
+    title: null,
+    startedAt: at("20:01"),
+    updatedAt: at("20:01"),
+    completedAt: null,
+    status: "waiting",
+    type: "approval_request",
+    requestId,
+    requestKind: "command",
+    prompt: "pnpm db:migrate",
+  };
+  using _environment = installFakeEnvironment(
+    [
+      agent("Old question", {}),
+      {
+        ...asking,
+        title: "Rename the column",
+        shell: request("command", "pnpm db:migrate", "20:01"),
+        runs: [{ ...asking.runs[0]!, status: "waiting", completedAt: null }],
+        items: [...asking.items, approval],
+        runtimeRequests: [
+          {
+            id: requestId,
+            nodeId: NodeId.make("node-approval"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "live", providerSessionId: sessionId },
+            createdAt: at("20:01"),
+            resolvedAt: null,
+          },
+        ],
+      },
+    ],
+    { acceptCommands: true },
+  );
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await page.viewport(1400, 900);
+  await using app = await openAgents("Old question");
+  await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
+
+  await userEvent.keyboard("{Control>}{Shift>};{/Shift}{/Control}");
+  const peek = page.getByTestId("agent-peek");
+  await peek.getByRole("button", { name: "Approve" }).click();
+  await expect
+    .poll(() => dispatchedCommands().map((command) => command.type))
+    .toContain("runtime-request.respond");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(peek).not.toBeInTheDocument();
+  expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
+    `/${ENVIRONMENT_ID}/Old question`,
+  );
 });

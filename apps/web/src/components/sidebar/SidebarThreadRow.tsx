@@ -59,6 +59,7 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
+  EyeIcon,
 } from "lucide-react";
 import {
   memo,
@@ -955,6 +956,8 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  /** Agent rows: shows the thread over the present page. */
+  onPeek?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -2157,6 +2160,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         environmentId={thread.environmentId}
                         onDismissWoke={handleDismissWoke}
                       />
+                    ) : null}
+                    {agent && props.onPeek && !props.isActive ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        label={<T>Peek at this thread</T>}
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt`Peek at this thread`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onPeek?.(threadRef);
+                            }}
+                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                      >
+                        <EyeIcon className="size-3.5" />
+                      </SharedTooltipTrigger>
                     ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger

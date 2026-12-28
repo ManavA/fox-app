@@ -87,6 +87,8 @@ Pinned threads stay on top, and **Snoozed** and **Settled** stay below. Rows kee
 
 Press `mod+;` to open the next agent that needs you, in any layout. It covers every project, also those the sidebar filter hides.
 
+To answer without leaving your page, point at a row and choose the eye button, or press `mod+shift+;`. The thread opens over the right side with its chat, approvals, and composer. **Next** goes to the next agent that needs you, **Open** shows the thread as a page, and `Esc` closes it.
+
 This list replaces project folders, thread groups, and your own order while it is on. Turn it off to get them back unchanged. The phone apps do not have it yet.
 
 ### Group threads by project (beta)

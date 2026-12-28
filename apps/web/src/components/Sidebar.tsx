@@ -12,6 +12,7 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
+import { useAgentPeekStore } from "../agentPeekStore";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import {
   describeAgentRow,
@@ -1751,6 +1752,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const peekThread = useAgentPeekStore((state) => state.peek);
   const openNextAgentNeedingYou = useStableCallback(() => {
     const next = readNextAgentNeedingYou(routeThreadRef);
     if (next !== null) void navigateToThread(next);
@@ -4241,6 +4243,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
+                          onPeek={peekThread}
                           onFileDropThreads={handleFileDrop}
                         />
                       );
