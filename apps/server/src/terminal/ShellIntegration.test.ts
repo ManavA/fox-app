@@ -58,6 +58,7 @@ const runShell = Effect.fn("runShell")(function* (input: {
   readonly args?: string[];
   readonly startup: Readonly<Record<string, string>>;
   readonly env?: Record<string, string>;
+  readonly integrate?: boolean;
   readonly lines: ReadonlyArray<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -67,14 +68,12 @@ const runShell = Effect.fn("runShell")(function* (input: {
     yield* fs.writeFileString(`${home}/${name}`, text);
   }
   const directory = `${home}/integration`;
-  yield* writeShellIntegration(directory);
   const base = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home, TERM: "xterm-256color" };
   const env = { ...base, ...input.env };
-  const candidate = withShellIntegration(
-    { shell: input.shell, ...(input.args ? { args: input.args } : {}) },
-    directory,
-    env,
-  );
+  const shell = { shell: input.shell, ...(input.args ? { args: input.args } : {}) };
+  if (input.integrate !== false) yield* writeShellIntegration(directory);
+  const candidate =
+    input.integrate === false ? { ...shell, env: {} } : withShellIntegration(shell, directory, env);
   const adapter = yield* PtyAdapter.PtyAdapter;
   const pty = yield* adapter.spawn({
     shell: candidate.shell,
@@ -251,23 +250,43 @@ it.live("fish takes out its own data folder and keeps what startup files added",
     const fs = yield* FileSystem.FileSystem;
     const shell = "/usr/bin/fish";
     if (!(yield* fs.exists(shell))) return skip("fish is not installed");
-    const run = (env: Record<string, string>) =>
+    const run = (xdgDataDirs: string | undefined, integrate: boolean) =>
       runShell({
         shell,
         args: ["-C", "function fish_prompt; echo -n 'READY> '; end; set -g fish_greeting"],
-        env: { fish_features: "no-query-term", ...env },
+        integrate,
+        env: {
+          fish_features: "no-query-term",
+          ...(xdgDataDirs === undefined ? {} : { XDG_DATA_DIRS: xdgDataDirs }),
+        },
         // The same file name as one of the person's own must not hide ours.
-        startup: { ".config/fish/conf.d/fox.fish": "set -gx XDG_DATA_DIRS $XDG_DATA_DIRS:/mine" },
-        lines: ["env | string match -r '^(?:XDG_DATA_DIRS|FOX_).*'"],
+        startup: {
+          // Fish otherwise launches a detached writer that can outlive the temporary home.
+          ".cache/fish/generated_completions/.keep": "",
+          ".config/fish/conf.d/fox.fish": "set -gxa --path XDG_DATA_DIRS /mine",
+        },
+        lines: [
+          `env | string match -r '^(?:XDG_DATA_DIRS|FOX_).*' | string replace -a -- "$HOME" '<home>'`,
+        ],
       }).pipe(
-        Effect.map((output) => (output.match(/(?:XDG_DATA_DIRS|FOX_\w+)=\S*/g) ?? []).join(" ")),
+        Effect.map((output) => {
+          const entries = output.match(/(?:XDG_DATA_DIRS|FOX_\w+)=[^\r\n]*/g) ?? [];
+          assert.lengthOf(entries, 1);
+          assert.match(entries[0]!, /^XDG_DATA_DIRS=/);
+          return entries[0]!.slice("XDG_DATA_DIRS=".length).split(":");
+        }),
       );
-    const given = yield* run({ XDG_DATA_DIRS: "/a:/b" });
-    assert.include(given, "/a:/b:/mine");
-    assert.notInclude(given, "integration/");
-    const defaults = yield* run({});
-    assert.include(defaults, "/usr/local/share:/usr/share:/mine");
-    assert.notInclude(defaults, "FOX_");
+
+    // Use the same starting dirs in native fish, including the defaults the integration supplies.
+    for (const [given, initial] of [
+      ["/a:/b", "/a:/b"],
+      [undefined, "/usr/local/share:/usr/share"],
+    ] as const) {
+      const native = yield* run(initial, false);
+      const integrated = yield* run(given, true);
+      assert.include(native, "/mine");
+      assert.deepEqual(integrated, native);
+    }
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

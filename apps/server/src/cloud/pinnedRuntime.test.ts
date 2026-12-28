@@ -572,10 +572,11 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
       return { baseDir, versionsDir, install };
     });
 
-    it.effect("keeps a reused runtime between preflight and launcher handoff", () =>
+    it.effect("keeps a cached downgrade between preflight and launcher handoff", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const version = "2.0.0-beta.1";
         const { baseDir } = yield* setup([version]);
         const paths = yield* ensurePinnedRuntimeInstalled({
           baseDir,
@@ -588,7 +589,7 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
           httpClient: releaseHttpClient(""),
           validate: () => Effect.void,
         });
-        yield* prunePinnedRuntimes({ baseDir, keep: ["1.2.4"] }).pipe(
+        yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
           Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("p42\nftxt\nn/bin/sh\n")),
           Effect.provideService(HostProcess.Platform, "darwin"),
           Effect.provideService(HostProcess.Environment, {}),
