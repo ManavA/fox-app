@@ -72,33 +72,35 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* HostProcess.HomeDirectory;
   const path = yield* Path.Path;
-  const setup = yield* Effect.gen(function* () {
+  const setupLearning = Effect.fn("SkillLearning.setup")(function* () {
     if (platform !== "linux" && platform !== "darwin") return { reason: "platform" } as const;
-    const temp = yield* fs
-      .makeTempDirectoryScoped()
-      .pipe(Effect.flatMap(fs.realPath), Effect.option);
-    if (temp._tag === "None") return { reason: "trial-storage" } as const;
-    const cwd = temp.value;
-    const probe = yield* runner
-      .run({
-        ...trialCommand(platform, { kind: "judge", cwd, home, temp: cwd, writable: false }, [
-          "/bin/sh",
-          "-c",
-          "command -v node >/dev/null || exit 127; exec node --version",
-        ]),
-        cwd,
-        timeout: "3 seconds",
-      })
-      .pipe(Effect.option);
-    if (probe._tag === "Some" && probe.value.code === 127) return { reason: "node" } as const;
-    if (probe._tag === "None" || probe.value.code !== 0) {
-      return { reason: platform === "linux" ? "bubblewrap" : "mac-sandbox" } as const;
-    }
     const codex = yield* makeCodexImprovement(stateDir).pipe(Effect.option);
-    return codex._tag === "Some"
-      ? ({ codex: codex.value } as const)
-      : ({ reason: "trial-storage" } as const);
-  }).pipe(Effect.scoped);
+    if (codex._tag === "None") return { reason: "trial-storage" } as const;
+    const reason = yield* Effect.gen(function* () {
+      const temp = yield* fs
+        .makeTempDirectoryScoped()
+        .pipe(Effect.flatMap(fs.realPath), Effect.option);
+      if (temp._tag === "None") return "trial-storage" as const;
+      const cwd = temp.value;
+      const probe = yield* runner
+        .run({
+          ...trialCommand(platform, { kind: "judge", cwd, home, temp: cwd, writable: false }, [
+            "/bin/sh",
+            "-c",
+            "command -v node >/dev/null || exit 127; exec node --version",
+          ]),
+          cwd,
+          timeout: "3 seconds",
+        })
+        .pipe(Effect.option);
+      if (probe._tag === "Some" && probe.value.code === 127) return "node" as const;
+      if (probe._tag === "None" || probe.value.code !== 0) {
+        return platform === "linux" ? ("bubblewrap" as const) : ("mac-sandbox" as const);
+      }
+    }).pipe(Effect.scoped);
+    return reason ? ({ reason } as const) : ({ codex: codex.value } as const);
+  });
+  const setup = yield* setupLearning();
   const codex = setup.codex;
   let requested: string | undefined;
 
@@ -211,6 +213,7 @@ const make = Effect.gen(function* () {
       Effect.sync(() =>
         activeCases.filter(({ hidden }) => !hidden).flatMap((task) => task.evidence),
       ),
+    prepareTrial: (startsRound) => codex?.prepareTrial(startsRound) ?? Effect.succeed(false),
     propose: ({ skill, evidence }) => codex?.propose(skill, evidence) ?? Effect.undefined,
     replay: ({ task, skill }) => {
       const recorded = activeCases.find(({ id }) => id === task.id);
@@ -360,9 +363,10 @@ const make = Effect.gen(function* () {
     view: Effect.gen(function* () {
       const view = yield* loop.view;
       const { reason } = yield* account;
+      const unavailable = codex?.signInRequired() ? "codex-sign-in" : reason;
       return {
         ...view,
-        ...(reason === undefined ? {} : { unavailable: reason }),
+        ...(unavailable === undefined ? {} : { unavailable }),
         ...(requested === undefined ? {} : { requestedId: requested }),
       };
     }),

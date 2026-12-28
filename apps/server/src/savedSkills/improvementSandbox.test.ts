@@ -48,10 +48,8 @@ it("starts macOS Codex without a second sandbox and uses a temporary home", () =
     {
       kind: "agent",
       cwd,
-      home,
       temp,
       writable: true,
-      auth: `${home}/.codex/auth.json`,
       path: "/opt/bin",
     },
     args,

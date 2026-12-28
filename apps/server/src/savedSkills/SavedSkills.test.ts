@@ -270,6 +270,7 @@ it.live(
               { id: "holdout", hidden: true },
               { id: "public-2", hidden: false },
             ]),
+          prepareTrial: () => Effect.succeed(true),
           propose: ({
             visibleCases,
           }: {

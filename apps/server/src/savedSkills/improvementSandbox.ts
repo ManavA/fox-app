@@ -4,9 +4,7 @@ type TrialProcess =
   | {
       readonly kind: "agent";
       readonly cwd: string;
-      readonly home: string;
       readonly temp: string;
-      readonly auth: string;
       readonly writable: boolean;
       readonly path?: string | undefined;
     }
@@ -120,16 +118,14 @@ export function trialCommand(
         ...mounts,
         "--tmpfs",
         "/tmp",
-        "--tmpfs",
-        trial.temp,
         "--bind",
-        trial.auth,
-        `${trial.temp}/auth.json`,
+        trial.temp,
+        trial.temp,
         trial.writable ? "--bind" : "--ro-bind",
         cwd,
         cwd,
       );
-      env = { PATH: `/usr/local/bin:${linuxPath}`, HOME: trial.home, CODEX_HOME: trial.temp };
+      env = { PATH: `/usr/local/bin:${linuxPath}`, HOME: trial.temp, CODEX_HOME: trial.temp };
       break;
     case "judge":
       chdir = "/work";

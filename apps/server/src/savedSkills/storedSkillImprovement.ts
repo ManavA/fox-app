@@ -14,7 +14,7 @@ import {
 
 export type SkillImprovementEvaluator<E> = Pick<
   SkillImprovementHost<E>,
-  "readiness" | "evidence" | "cases" | "propose" | "replay"
+  "readiness" | "evidence" | "cases" | "prepareTrial" | "propose" | "replay"
 >;
 
 const StateJson = Schema.fromJsonString(ImprovementState);

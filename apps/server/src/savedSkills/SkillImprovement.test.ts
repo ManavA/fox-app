@@ -32,6 +32,8 @@ const fixture = Effect.gen(function* () {
   let caseEpoch = 0;
   let reserve = Effect.void;
   let runReplay = Effect.void;
+  let signedIn = true;
+  const preparation: boolean[] = [];
   const visits: string[] = [];
   const proposals: string[][] = [];
   const regressions = new Set<string>();
@@ -67,6 +69,11 @@ const fixture = Effect.gen(function* () {
           id: caseEpoch === 0 ? task.id : `${task.id}:${caseEpoch}`,
         })),
       ),
+    prepareTrial: (startsRound: boolean) =>
+      Effect.sync(() => {
+        preparation.push(startsRound);
+        return signedIn;
+      }),
     propose: ({ skill, evidence, visibleCases }) =>
       Effect.sync(() => {
         proposals.push(visibleCases.map(({ id }) => id));
@@ -115,6 +122,10 @@ const fixture = Effect.gen(function* () {
     },
     visits,
     proposals,
+    preparation,
+    setSignedIn(value: boolean) {
+      signedIn = value;
+    },
     gains,
     regressions,
     setReadiness(value: typeof readiness) {
@@ -132,6 +143,23 @@ const fixture = Effect.gen(function* () {
     },
   };
 });
+
+it.effect(
+  "blocks a round without confirmed sign-in and renews before a separate replay round",
+  () =>
+    Effect.gen(function* () {
+      const { loop, setSignedIn, proposals, visits, preparation } = yield* fixture;
+      yield* loop.setMode("ask");
+      setSignedIn(false);
+      expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
+      expect(proposals).toEqual([]);
+      setSignedIn(true);
+      expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+      expect(yield* loop.tryProposal("1")).toMatchObject({ status: "ready" });
+      expect(preparation).toEqual([true, true, true, ...Array<boolean>(11).fill(false)]);
+      expect(visits).toHaveLength(12);
+    }),
+);
 
 it.effect(
   "keeps a skill only after paired project checks, then restores its previous version",

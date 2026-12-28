@@ -76,6 +76,7 @@ export interface SkillImprovementHost<E> {
     name: string,
   ) => Effect.Effect<ReadonlyArray<SkillImprovementEvidence>, E>;
   readonly cases: (project: ProjectId) => Effect.Effect<ReadonlyArray<ReplayCase>, E>;
+  readonly prepareTrial: (startsRound: boolean) => Effect.Effect<boolean, E>;
   readonly propose: (input: {
     readonly project: ProjectId;
     readonly speed: "standard";
@@ -144,14 +145,14 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
 ) {
   const lock = yield* Semaphore.make(1);
   let offRequests = 0;
-  let active: Deferred.Deferred<void> | undefined;
+  let active: { stop: Deferred.Deferred<void>; started: boolean } | undefined;
   const stop = Effect.suspend(() =>
-    active ? Deferred.succeed(active, undefined).pipe(Effect.asVoid) : Effect.void,
+    active ? Deferred.succeed(active.stop, undefined).pipe(Effect.asVoid) : Effect.void,
   );
   const withTrial = <A>(work: Effect.Effect<A, E>) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        active = yield* Deferred.make<void>();
+        active = { stop: yield* Deferred.make<void>(), started: false };
         return yield* work.pipe(
           Effect.ensuring(
             Effect.sync(() => {
@@ -161,7 +162,9 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
         );
       }),
     );
-  const stopped = Effect.suspend(() => (active ? Deferred.isDone(active) : Effect.succeed(false)));
+  const stopped = Effect.suspend(() =>
+    active ? Deferred.isDone(active.stop) : Effect.succeed(false),
+  );
   const turningOff = () => offRequests > 0;
   const load = host.load.pipe(Effect.map((state) => state ?? INITIAL));
 
@@ -288,13 +291,20 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       !(yield* available(project))
     )
       return undefined;
+    const round = active;
+    if (!round) return undefined;
+    const stopWaiting = Deferred.await(round.stop);
+    const prepared = yield* Effect.raceFirst(
+      host.prepareTrial(!round.started),
+      stopWaiting.pipe(Effect.as(false)),
+    );
+    if (!prepared) return undefined;
+    if (turningOff() || (yield* stopped) || !(yield* available(project))) return undefined;
     yield* host.store({ ...state, launches: [...launches, now] });
     if (turningOff() || (yield* stopped) || !(yield* available(project))) return undefined;
-    const cancellation = active;
+    round.started = true;
     const task = work().pipe(Effect.timeoutOption("2 minutes"));
-    const result = yield* cancellation
-      ? Effect.raceFirst(task, Deferred.await(cancellation).pipe(Effect.as(Option.none<A>())))
-      : task;
+    const result = yield* Effect.raceFirst(task, stopWaiting.pipe(Effect.as(Option.none<A>())));
     return Option.getOrUndefined(result);
   });
 

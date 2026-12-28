@@ -44,6 +44,9 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
       Effect.mapError(filesError),
     );
 
+  const temporaryDirectory = fs
+    .makeTempDirectoryScoped({ directory: root, prefix: "trial-" })
+    .pipe(Effect.flatMap(fs.realPath), Effect.mapError(filesError));
   const checkout = Effect.fn("SkillImprovement.checkout")(function* <A, E, R>(
     source: string,
     commit: string,
@@ -52,9 +55,7 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
     if (!path.isAbsolute(source) || !commitId.test(commit)) {
       return yield* filesError("Missing absolute repository path or recorded commit.");
     }
-    const rootForTrial = yield* fs
-      .makeTempDirectoryScoped({ directory: root, prefix: "trial-" })
-      .pipe(Effect.flatMap(fs.realPath), Effect.mapError(filesError));
+    const rootForTrial = yield* temporaryDirectory;
     const directory = path.join(rootForTrial, "checkout");
     const repository = path.join(rootForTrial, "objects");
     const git = Effect.fn("SkillImprovement.git")(function* (args: ReadonlyArray<string>) {
@@ -94,7 +95,7 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
     return yield* work(directory);
   }, Effect.scoped);
 
-  return { checkout };
+  return { checkout, temporaryDirectory };
 });
 
 const gitProcess = [
