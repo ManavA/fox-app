@@ -9,6 +9,7 @@ import {
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import { threadKey as threadEntityKey } from "./entities.ts";
+import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { OlderSettledScope } from "./olderSettledThreads.ts";
 import {
@@ -212,6 +213,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
+  readonly raceStatus?: ((threadKey: string) => RaceStatus | undefined) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSections?: ThreadListSectionSorters<T> | undefined;
@@ -266,8 +268,12 @@ export function partitionThreadList<T extends PartitionableThread>(
       );
       continue;
     }
+    const race = input.raceStatus?.(key);
     const isSnoozed = effectiveSnoozed(thread, { now: input.now });
-    const isSettled = thread.settledOverride === "settled" && queuedThreadKeys?.has(key) !== true;
+    const isSettled =
+      race === undefined &&
+      thread.settledOverride === "settled" &&
+      queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
@@ -280,7 +286,7 @@ export function partitionThreadList<T extends PartitionableThread>(
         !isPinned &&
         workingShelfEnabled &&
         !thread.group &&
-        checkWorking(thread),
+        (race === "working" || checkWorking(thread)),
     });
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
   }

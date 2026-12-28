@@ -1,6 +1,6 @@
 import { EnvironmentId, MessageId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
-import { RaceEvidence, SwarmTask } from "@t3tools/contracts/swarm";
+import { RaceEffort, RaceEvidence, type RaceStatus, SwarmTask } from "@t3tools/contracts/swarm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,6 +32,7 @@ const RaceResult = Schema.NullOr(
   Schema.Struct({
     tree: Schema.String,
     evidence: RaceEvidence,
+    checkOutput: Schema.optionalKey(Schema.String),
   }),
 );
 export type RaceResult = typeof RaceResult.Type;
@@ -53,7 +54,7 @@ export interface SwarmRow {
 }
 
 export interface WorkerRow {
-  readonly raceTarget: OrchestratorMcpTarget | null;
+  readonly raceTarget: RaceTarget | null;
   readonly raceResult: RaceResult | undefined;
   readonly workerId: string;
   readonly swarmId: string;
@@ -112,6 +113,14 @@ interface WorkerRecord {
 }
 
 const TaskJson = Schema.fromJsonString(SwarmTask);
+const RaceTarget = OrchestratorMcpTarget.mapFields((fields) => ({
+  ...fields,
+  effort: Schema.optionalKey(RaceEffort),
+}));
+type RaceTarget = typeof RaceTarget.Type;
+const RaceTargetJson = Schema.fromJsonString(RaceTarget);
+const encodeRaceTarget = Schema.encodeSync(RaceTargetJson);
+const decodeRaceTarget = Schema.decodeUnknownSync(RaceTargetJson);
 const TargetJson = Schema.fromJsonString(OrchestratorMcpTarget);
 const encodeTarget = Schema.encodeSync(TargetJson);
 const decodeTarget = Schema.decodeUnknownSync(TargetJson);
@@ -127,7 +136,7 @@ const swarmOf = (row: SwarmRecord): SwarmRow => ({
   stoppedAt: row.stopped_at,
 });
 const workerOf = (row: WorkerRecord): WorkerRow => ({
-  raceTarget: row.race_target_json == null ? null : decodeTarget(row.race_target_json),
+  raceTarget: row.race_target_json == null ? null : decodeRaceTarget(row.race_target_json),
   raceResult: row.race_result_json == null ? undefined : decodeRaceResult(row.race_result_json),
   workerId: row.worker_id,
   swarmId: row.swarm_id,
@@ -174,7 +183,7 @@ const make = Effect.gen(function* () {
         Pick<
           WorkerRow,
           "workerId" | "swarmId" | "parentThreadId" | "depth" | "environmentId" | "task"
-        > & { readonly raceTarget?: OrchestratorMcpTarget }
+        > & { readonly raceTarget?: RaceTarget }
       >,
     ) =>
       Effect.flatMap(now, (at) =>
@@ -188,7 +197,7 @@ const make = Effect.gen(function* () {
               ) VALUES (
                 ${worker.workerId}, ${worker.swarmId}, ${worker.parentThreadId}, ${worker.depth},
                 ${worker.environmentId}, ${encodeTask(worker.task)}, 'queued', ${at},
-                ${worker.raceTarget === undefined ? null : encodeTarget(worker.raceTarget)}
+                ${worker.raceTarget === undefined ? null : encodeRaceTarget(worker.raceTarget)}
               )
             `,
             { discard: true },
@@ -223,6 +232,33 @@ const make = Effect.gen(function* () {
           )
         ORDER BY created_at DESC, rowid DESC LIMIT 20
       `.pipe(Effect.map((rows) => rows.map(swarmOf))),
+    raceStatuses: sql<{ readonly thread_id: string; readonly status: RaceStatus }>`
+      SELECT s.lead_thread_id AS thread_id,
+        CASE WHEN MAX(s.stopped_at IS NULL AND w.state IN ('queued', 'starting', 'running')) THEN 'working' ELSE 'choose' END AS status
+      FROM swarms AS s
+      JOIN swarm_workers AS w ON w.swarm_id = s.swarm_id
+      JOIN orchestration_v2_projection_threads AS lead ON lead.thread_id = s.lead_thread_id
+      WHERE s.race_json IS NOT NULL AND lead.deleted_at IS NULL AND lead.archived_at IS NULL
+        AND (json_extract(s.race_json, '$.kept') IS NULL OR json_extract(s.race_json, '$.undone') = 1)
+      GROUP BY s.lead_thread_id
+      HAVING MAX(s.stopped_at IS NULL AND w.state IN ('queued', 'starting', 'running')) OR MAX(
+        w.state = 'done' AND (
+          (s.stopped_at IS NULL AND w.race_result_json IS NULL) OR (
+            json_extract(w.race_result_json, '$.evidence.files') > 0
+            AND json_extract(w.race_result_json, '$.evidence.checkReason') IS NOT 'checkout-changed'
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_threads AS child
+              WHERE child.thread_id = w.thread_id AND child.deleted_at IS NULL AND child.archived_at IS NULL
+            )
+          )
+        )
+      )
+      ORDER BY thread_id
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map(({ thread_id, status }) => ({ threadId: ThreadId.make(thread_id), status })),
+      ),
+    ),
     recent: sql<SwarmRecord>`
       SELECT * FROM swarms ORDER BY created_at DESC, rowid DESC LIMIT 50
     `.pipe(Effect.map((rows) => rows.map(swarmOf))),
@@ -238,6 +274,11 @@ const make = Effect.gen(function* () {
       sql<WorkerRecord>`
         SELECT * FROM swarm_workers WHERE environment_id = ${environmentId} AND thread_id = ${threadId}
       `.pipe(Effect.map((rows) => workers(rows)[0])),
+    racerThreadIds: (environmentId: EnvironmentId) =>
+      sql<{ readonly thread_id: string }>`
+        SELECT thread_id FROM swarm_workers
+        WHERE environment_id = ${environmentId} AND thread_id IS NOT NULL AND race_target_json IS NOT NULL
+      `.pipe(Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id)))),
     /** Queued, starting and running workers, in the order they were asked for. */
     open: sql<WorkerRecord>`
       SELECT * FROM swarm_workers WHERE state IN ('queued', 'starting', 'running') ORDER BY position

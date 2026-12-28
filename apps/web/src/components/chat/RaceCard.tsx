@@ -32,7 +32,42 @@ export function RaceCard({
   const reasons = {
     "checks-passed": gt`Passed checks`,
     "fewer-callers": gt`Fewer callers missed`,
-    "smallest-change": gt`Smallest change`,
+  };
+  const finished = group.counts.queued + group.counts.working + group.counts.blocked === 0;
+  const completed = group.workers.filter(({ state }) => state === "done");
+  const durations = completed
+    .flatMap(({ workerId, startedAt, endedAt }) =>
+      startedAt === null || endedAt === null
+        ? []
+        : [{ workerId, duration: Date.parse(endedAt) - Date.parse(startedAt) }],
+    )
+    .toSorted((a, b) => a.duration - b.duration);
+  const [fastest, nextFastest] = durations;
+  const changes = completed
+    .flatMap(({ workerId }) => {
+      const evidence = race.results[workerId];
+      return evidence && evidence.files > 0 ? [{ workerId, ...evidence }] : [];
+    })
+    .toSorted((a, b) => a.lines - b.lines || a.files - b.files);
+  const [smallest, nextSmallest] = changes;
+  const fastestId =
+    finished && fastest && nextFastest && fastest.duration < nextFastest.duration
+      ? fastest.workerId
+      : null;
+  const smallestId =
+    finished &&
+    completed.every(({ workerId }) => race.results[workerId] !== undefined) &&
+    smallest &&
+    nextSmallest &&
+    (smallest.lines !== nextSmallest.lines || smallest.files !== nextSmallest.files)
+      ? smallest.workerId
+      : null;
+  const checkReasons = {
+    "no-test-command": gt`No test command`,
+    "cannot-start": gt`Could not run tests`,
+    "timed-out": gt`Tests timed out`,
+    "needs-permission": gt`Tests need permission`,
+    "checkout-changed": gt`Tests changed the checkout`,
   };
   return (
     <section
@@ -57,49 +92,91 @@ export function RaceCard({
               : null;
           const reason =
             race.suggestion?.workerId === worker.workerId ? race.suggestion.reason : null;
+          const detail = (
+            worker.reason ??
+            worker.lastActivity?.text ??
+            worker.lastLine
+          )?.replaceAll(/\s+/g, " ");
+          const active =
+            worker.state === "queued" || worker.state === "working" || worker.state === "blocked";
+          const showChanges =
+            worker.threadId !== null &&
+            (canSelect || selected) &&
+            (evidence?.files ?? worker.changedFiles?.count ?? 0) > 0;
+          const showCleanup = selected && race.cleanupPending && canKeep;
+          const showKeep =
+            canKeep &&
+            evidence &&
+            evidence.files > 0 &&
+            evidence.checkReason !== "checkout-changed" &&
+            canSelect;
           return (
             <li key={worker.workerId} className="space-y-1.5 px-3 py-2">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="font-medium">{worker.title}</span>
-                <span className="text-muted-foreground">{states[worker.state]}</span>
+              <div
+                className={
+                  active
+                    ? "flex items-baseline gap-x-2"
+                    : "flex flex-wrap items-baseline gap-x-2 gap-y-1"
+                }
+              >
+                <span className={active ? "max-w-[50%] truncate font-medium" : "font-medium"}>
+                  {worker.title}
+                  {worker.effort ? ` · ${worker.effort.label}` : null}
+                </span>
+                <span className="shrink-0 text-muted-foreground">{states[worker.state]}</span>
+                {active && detail ? (
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>
+                ) : null}
                 {seconds !== null ? (
                   <span className="text-muted-foreground">{gt`${{ seconds }} s`}</span>
+                ) : null}
+                {fastestId === worker.workerId ? (
+                  <span>
+                    <T>Fastest</T>
+                  </span>
+                ) : null}
+                {smallestId === worker.workerId ? (
+                  <span>
+                    <T>Smallest change</T>
+                  </span>
                 ) : null}
                 {selected && !race.undone ? (
                   <span>
                     <T>Kept</T>
                   </span>
-                ) : reason && race.kept === null && !race.undone ? (
+                ) : reason && race.kept === null && !race.undone && reason !== "smallest-change" ? (
                   <span className="inline-flex items-center gap-1">
                     <CheckIcon className="size-3.5" />
                     {reasons[reason]}
                   </span>
                 ) : null}
               </div>
-              {(worker.reason ?? worker.lastActivity?.text ?? worker.lastLine) ? (
-                <p className="text-muted-foreground [overflow-wrap:anywhere]">
-                  {worker.reason ?? worker.lastActivity?.text ?? worker.lastLine}
-                </p>
+              {!active && detail ? (
+                <p className="truncate text-muted-foreground">{detail}</p>
               ) : null}
               {evidence ? (
                 <p className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
                   <span>
-                    {evidence.checks === "passed"
+                    {evidence.checkReason
                       ? evidence.checkCommands?.length
-                        ? gt`Checks passed: ${{ commands: evidence.checkCommands.join(", ") }}`
-                        : gt`Checks passed`
-                      : evidence.checks === "failed"
-                        ? gt`Checks failed: ${{ names: evidence.failedChecks.join(", ") }}`
-                        : evidence.checks === "none"
-                          ? gt`No checks found`
-                          : gt`Checks unavailable`}
+                        ? gt`${{ reason: checkReasons[evidence.checkReason] }}: ${{ commands: evidence.checkCommands.join(", ") }}`
+                        : checkReasons[evidence.checkReason]
+                      : evidence.checks === "passed"
+                        ? evidence.checkCommands?.length
+                          ? gt`Checks passed: ${{ commands: evidence.checkCommands.join(", ") }}`
+                          : gt`Checks passed`
+                        : evidence.checks === "failed"
+                          ? gt`Checks failed: ${{ names: evidence.failedChecks.join(", ") }}`
+                          : evidence.checks === "none"
+                            ? gt`No checks found`
+                            : gt`Could not run tests`}
                   </span>
                   <span>
                     {evidence.files === 1
                       ? gt`1 file, ${{ lines: evidence.lines }} lines changed`
                       : gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}
                   </span>
-                  {evidence.callers === null ? null : (
+                  {!evidence.callers ? null : (
                     <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>
                   )}
                 </p>
@@ -108,36 +185,38 @@ export function RaceCard({
                   {evidence === null ? gt`Comparison unavailable` : gt`Waiting for checks`}
                 </p>
               ) : null}
-              <div className="flex flex-wrap gap-1">
-                {worker.threadId !== null && (canSelect || selected) ? (
-                  <Button size="xs" variant="outline" onClick={() => onSeeChanges(worker)}>
-                    <T>See changes</T>
-                  </Button>
-                ) : null}
-                {selected && race.cleanupPending && canKeep ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      onAction({ type: "keep", workerId: worker.workerId, discard: false })
-                    }
-                  >
-                    <T>Try cleanup again</T>
-                  </Button>
-                ) : null}
-                {canKeep && evidence && evidence.files > 0 && canSelect ? (
-                  <Button
-                    size="xs"
-                    disabled={busy}
-                    onClick={() =>
-                      onAction({ type: "keep", workerId: worker.workerId, discard: false })
-                    }
-                  >
-                    <T>Keep this one</T>
-                  </Button>
-                ) : null}
-              </div>
+              {showChanges || showCleanup || showKeep ? (
+                <div className="flex flex-wrap gap-1">
+                  {showChanges ? (
+                    <Button size="xs" variant="outline" onClick={() => onSeeChanges(worker)}>
+                      <T>See changes</T>
+                    </Button>
+                  ) : null}
+                  {showCleanup ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        onAction({ type: "keep", workerId: worker.workerId, discard: false })
+                      }
+                    >
+                      <T>Try cleanup again</T>
+                    </Button>
+                  ) : null}
+                  {showKeep ? (
+                    <Button
+                      size="xs"
+                      disabled={busy}
+                      onClick={() =>
+                        onAction({ type: "keep", workerId: worker.workerId, discard: false })
+                      }
+                    >
+                      <T>Keep this one</T>
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
             </li>
           );
         })}

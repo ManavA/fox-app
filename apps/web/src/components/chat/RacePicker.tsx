@@ -12,11 +12,17 @@ import {
 } from "../ui/dialog";
 
 type RaceAgent = RaceStart["agents"][number];
-export interface RaceAgentOption extends RaceAgent {
+export interface RaceAgentOption extends Omit<RaceAgent, "effort"> {
   readonly name: string;
   readonly preferred: boolean;
+  readonly route?: string;
+  readonly effort?: {
+    readonly id: string;
+    readonly defaultValue: string;
+    readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  };
 }
-export const raceAgentKey = ({ instanceId, model }: RaceAgent) =>
+export const raceAgentKey = ({ instanceId, model }: Pick<RaceAgent, "instanceId" | "model">) =>
   JSON.stringify([instanceId, model]);
 
 export function RacePicker({
@@ -32,6 +38,25 @@ export function RacePicker({
 }) {
   const gt = useGT();
   const [ids, setIds] = useState(() => new Set(initial.map(raceAgentKey)));
+  const [efforts, setEfforts] = useState(
+    () =>
+      new Map(
+        initial.flatMap((agent) =>
+          agent.effort ? [[raceAgentKey(agent), agent.effort.value]] : [],
+        ),
+      ),
+  );
+  const nameCounts = new Map<string, number>();
+  const routeCounts = new Map<string, number>();
+  for (const { name, route } of options) {
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    const key = JSON.stringify([name, route]);
+    routeCounts.set(key, (routeCounts.get(key) ?? 0) + 1);
+  }
+  const selected = options.filter((option) => ids.has(raceAgentKey(option)));
+  const ordered = options.toSorted(
+    (a, b) => Number(ids.has(raceAgentKey(b))) - Number(ids.has(raceAgentKey(a))),
+  );
   return (
     <Dialog
       open
@@ -46,41 +71,85 @@ export function RacePicker({
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="max-h-56 space-y-1 overflow-y-auto">
-            {options.map((option) => {
+          <div className="max-h-[min(65dvh,36rem)] space-y-1 overflow-y-auto">
+            {ordered.map((option) => {
               const key = raceAgentKey(option);
+              const route =
+                (nameCounts.get(option.name) ?? 0) > 1
+                  ? (routeCounts.get(JSON.stringify([option.name, option.route])) ?? 0) > 1
+                    ? `${option.route ?? ""} ${option.instanceId}`.trim()
+                    : (option.route ?? option.instanceId)
+                  : null;
+              const name = route === null ? option.name : `${option.name} · ${route}`;
               return (
-                <label key={key} className="flex items-center gap-2 px-1 py-1 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={ids.has(key)}
-                    disabled={ids.size >= 4 && !ids.has(key)}
-                    onChange={(event) => {
-                      const next = new Set(ids);
-                      if (event.currentTarget.checked) next.add(key);
-                      else next.delete(key);
-                      setIds(next);
-                    }}
-                  />
-                  {option.name}
-                </label>
+                <div key={key} className="flex items-center gap-2 px-1 py-1 text-sm">
+                  <label className="flex min-w-0 flex-1 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={ids.has(key)}
+                      disabled={selected.length >= 4 && !ids.has(key)}
+                      onChange={(event) => {
+                        const next = new Set(ids);
+                        if (event.currentTarget.checked) next.add(key);
+                        else next.delete(key);
+                        setIds(next);
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate">{option.name}</span>
+                      {route === null ? null : (
+                        <span className="block break-all text-xs text-muted-foreground">
+                          {route}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  {ids.has(key) && option.effort ? (
+                    <select
+                      aria-label={gt`Effort for ${{ name }}`}
+                      className="max-w-28 rounded border bg-background px-1 py-0.5 text-xs"
+                      value={
+                        option.effort.choices.find(({ value }) => value === efforts.get(key))
+                          ?.value ?? option.effort.defaultValue
+                      }
+                      onChange={(event) =>
+                        setEfforts(new Map(efforts).set(key, event.currentTarget.value))
+                      }
+                    >
+                      {option.effort.choices.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </div>
               );
             })}
           </div>
         </DialogPanel>
         <DialogFooter className="sm:items-center">
-          <span className="me-auto text-sm text-muted-foreground">{gt`${{ count: ids.size }} selected`}</span>
+          <span className="me-auto text-sm text-muted-foreground">{gt`${{ count: selected.length }} selected`}</span>
           <Button size="sm" variant="outline" onClick={() => onChoose([])}>
             <T>Clear race</T>
           </Button>
           <Button
             size="sm"
-            disabled={ids.size < 2}
+            disabled={selected.length < 2}
             onClick={() =>
               onChoose(
-                options
-                  .filter((option) => ids.has(raceAgentKey(option)))
-                  .map(({ instanceId, model }) => ({ instanceId, model })),
+                selected.map((option) => {
+                  const { instanceId, model, effort } = option;
+                  const choice =
+                    effort?.choices.find(
+                      ({ value }) => value === efforts.get(raceAgentKey(option)),
+                    ) ?? effort?.choices.find(({ value }) => value === effort.defaultValue);
+                  return {
+                    instanceId,
+                    model,
+                    ...(effort && choice ? { effort: { id: effort.id, ...choice } } : {}),
+                  };
+                }),
               )
             }
           >

@@ -21,7 +21,6 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { clashWorkers, isRaceClash } from "../swarm/raceClashes.ts";
 import * as SwarmStore from "../swarm/SwarmStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -264,7 +263,10 @@ const make = Effect.gen(function* () {
   });
 
   const scan = Effect.fn("CollisionGuard.scan")(function* () {
-    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
+    const racers = new Set(yield* store.racerThreadIds(hereId));
+    const bindings = (yield* projections.getThreadWorktreePaths({ includeArchived: true })).filter(
+      ({ threadId }) => !racers.has(threadId),
+    );
     if (bindings.length < 2) {
       byRepository.clear();
       git.retain(new Set());
@@ -338,10 +340,8 @@ const make = Effect.gen(function* () {
     );
     byRepository = new Map(next.map((entry) => [entry.common, entry.clashes]));
     const pending = next.flatMap((entry) => entry.pending).sort();
-    const detected = yield* Effect.filter(
-      [...byRepository.values()].flatMap((entries) => entries.map(({ clash }) => clash)),
-      (clash) =>
-        clashWorkers(store, hereId, clash).pipe(Effect.map((workers) => !isRaceClash(workers))),
+    const detected = [...byRepository.values()].flatMap((entries) =>
+      entries.map(({ clash }) => clash),
     );
     if (encode(detected) !== encode(clashes) || encode(pending) !== encode(pendingThreadIds)) {
       const ids = new Set(

@@ -6,6 +6,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+import type { RaceStatus } from "@t3tools/contracts/swarm";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
@@ -832,9 +833,17 @@ export function resolveSidebarThreadStatus(
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
+  raceStatus?: RaceStatus,
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const threadStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const status =
+    raceStatus === "working" &&
+    threadStatus !== "connecting" &&
+    threadStatus !== "reconnecting" &&
+    threadStatus !== "offline"
+      ? "working"
+      : threadStatus;
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const isWoke =
@@ -853,12 +862,18 @@ export function resolveSidebarThreadStatus(
           icon: "connection" as const,
           className: "text-muted-foreground",
         }
-      : resolveThreadStatusPresentation(gt, {
-          status,
-          goal: thread.goal?.status === "active",
-          woke: isWoke,
-          unread: isUnread,
-        });
+      : raceStatus === "choose"
+        ? {
+            label: gt`Choose a result`,
+            icon: "action" as const,
+            className: "text-indigo-600 dark:text-indigo-300",
+          }
+        : resolveThreadStatusPresentation(gt, {
+            status,
+            goal: raceStatus !== "working" && thread.goal?.status === "active",
+            woke: isWoke,
+            unread: isUnread,
+          });
   return { status, topStatus, isWoke, isUnread };
 }
 
@@ -892,6 +907,7 @@ export function ThreadTopStatusLabel(props: {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
+  raceStatus?: RaceStatus | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1154,6 +1170,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     lastVisitedAt,
     props.wokeAt,
     gt,
+    props.raceStatus,
   );
   const activityLinesSupported = useActivityLinesSupported(thread.environmentId);
   // An agent row with a second line asks for something, so it never steps back.
@@ -2096,7 +2113,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder ||
+                      isWokeStatus ||
+                      (props.raceStatus !== undefined && (agent || outline))) &&
+                    topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
@@ -2106,7 +2126,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
+                      {outline && props.raceStatus === undefined ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (
                     <span className="inline-flex items-center gap-1.5 text-xs">

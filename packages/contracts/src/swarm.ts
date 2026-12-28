@@ -61,6 +61,11 @@ export type SwarmWorkerState = typeof SwarmWorkerState.Type;
 export const SwarmWaitReason = Schema.Literals(["limit", "memory", "machine"]);
 export type SwarmWaitReason = typeof SwarmWaitReason.Type;
 
+export const RaceEffort = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  value: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+});
 export const SwarmWorker = Schema.Struct({
   workerId: TrimmedNonEmptyString,
   title: Schema.String,
@@ -80,6 +85,7 @@ export const SwarmWorker = Schema.Struct({
   taskId: Schema.NullOr(NodeId),
   provider: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
+  effort: Schema.optionalKey(RaceEffort),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
   lastActivity: Schema.optional(OrchestrationV2ActivityLine),
@@ -111,6 +117,15 @@ export const RaceEvidence = Schema.Struct({
   checks: Schema.Literals(["passed", "failed", "none", "unavailable"]),
   failedChecks: Schema.Array(Schema.String),
   checkCommands: Schema.optionalKey(Schema.Array(Schema.String)),
+  checkReason: Schema.optionalKey(
+    Schema.Literals([
+      "no-test-command",
+      "cannot-start",
+      "timed-out",
+      "checkout-changed",
+      "needs-permission",
+    ]),
+  ),
   callers: Schema.NullOr(Schema.Int),
   files: Schema.Int,
   lines: Schema.Int,
@@ -172,7 +187,12 @@ export const SwarmTask = Schema.Struct({
 });
 export type SwarmTask = typeof SwarmTask.Type;
 
+export const RaceStatus = Schema.Literals(["working", "choose"]);
+export type RaceStatus = typeof RaceStatus.Type;
+export const RaceLeadStatus = Schema.Struct({ threadId: ThreadId, status: RaceStatus });
+export type RaceLeadStatus = typeof RaceLeadStatus.Type;
 export const SwarmListResult = Schema.Struct({
+  raceStatuses: Schema.optionalKey(Schema.Array(RaceLeadStatus)),
   clashScanPendingThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   swarms: Schema.Array(Swarm),
   clashes: Schema.optionalKey(CollisionClashes),
@@ -215,6 +235,7 @@ export const RaceStart = Schema.Struct({
     Schema.Struct({
       instanceId: ProviderInstanceId,
       model: TrimmedNonEmptyString,
+      effort: Schema.optionalKey(RaceEffort),
     }),
   ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
 });

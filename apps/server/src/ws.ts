@@ -3510,10 +3510,26 @@ export const layerSwarmWsRpc = (
           threadId,
           clashesOnly,
           racesOnly,
+          raceStatusesOnly,
           includeActivity = true,
         }) =>
           Stream.unwrap(
             Effect.gen(function* () {
+              if (raceStatusesOnly === true) {
+                const changes = yield* swarms.subscribeChanges(false);
+                const list = swarms.raceStatuses().pipe(
+                  Effect.map((raceStatuses): typeof SwarmListResult.Type => ({
+                    raceStatuses,
+                    swarms: [],
+                    running: 0,
+                    limit: 0,
+                  })),
+                );
+                return Stream.fromEffect(list).pipe(
+                  Stream.concat(changes.pipe(Stream.mapEffect(() => list))),
+                  Stream.changesWith((previous, next) => sameJsonValue(previous, next)),
+                );
+              }
               if (racesOnly === true) {
                 const changes = yield* swarms.subscribeChanges(includeActivity);
                 const list = swarms.list(scope, threadId, { racesOnly: true, includeActivity });

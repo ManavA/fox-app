@@ -418,7 +418,12 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { RacePicker, raceAgentKey } from "./RacePicker";
+import {
+  isReasoningSelect,
+  selectableProviderOptionChoices,
+} from "@t3tools/client-runtime/model-traits";
+import { getProviderModelCapabilities } from "../../providerModels";
+import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -1449,14 +1454,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             return [];
           return (modelOptionsByInstance.get(entry.instanceId) ?? [])
             .filter((option) => !option.isUnavailable && !option.isLegacy)
-            .map((model) => ({
-              instanceId: entry.instanceId,
-              model: model.slug,
-              name: `${entry.displayName} · ${model.name}`,
-              preferred:
-                entry.driverKind === "codex" &&
-                /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
-            }));
+            .map((model): RaceAgentOption => {
+              const descriptor = getProviderModelCapabilities(
+                entry.models,
+                model.slug,
+                entry.driverKind,
+              ).optionDescriptors?.find(isReasoningSelect);
+              const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
+              const fallback =
+                choices.find(({ isDefault }) => isDefault) ??
+                choices.find(({ id }) => id === descriptor?.currentValue) ??
+                choices[0];
+              return {
+                instanceId: entry.instanceId,
+                model: model.slug,
+                name: `${entry.displayName} · ${model.name}`,
+                route: model.subProvider ?? entry.instanceId,
+                ...(descriptor && fallback
+                  ? {
+                      effort: {
+                        id: descriptor.id,
+                        defaultValue: fallback.id,
+                        choices: choices.map(({ id, label }) => ({ value: id, label })),
+                      },
+                    }
+                  : {}),
+                preferred:
+                  entry.driverKind === "codex" &&
+                  /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
+              };
+            });
         })
         .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
     : [];
@@ -1470,7 +1497,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const defaultRaceAgents = [
     raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
     raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
-  ].flatMap((option) => (option ? [option] : []));
+  ].flatMap((option) => (option ? [{ instanceId: option.instanceId, model: option.model }] : []));
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)

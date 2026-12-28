@@ -43,3 +43,17 @@ describe("partitionThreadList", () => {
     ]);
   });
 });
+
+it("moves a settled race lead through Working and back to the active list for a choice", () => {
+  const lead = { ...shell("lead", null), settledOverride: "settled" as const };
+  const input = {
+    threads: [lead],
+    now: "2026-04-10T12:00:00.000Z",
+    workingShelfEnabled: true,
+  };
+  const working = partitionThreadList({ ...input, raceStatus: () => "working" });
+  expect(working.workingThreads).toEqual([lead]);
+  const choosing = partitionThreadList({ ...input, raceStatus: () => "choose" });
+  expect(choosing.activeThreads).toEqual([lead]);
+  expect(partitionThreadList(input).settledThreads).toEqual([lead]);
+});

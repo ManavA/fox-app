@@ -226,3 +226,8 @@ it("lists only subagents that work or ask, under their parent", () => {
   );
   expect(byParent.get("local:parent")?.map((row) => row.name)).toEqual(["works", "asks"]);
 });
+
+it("places a race lead under Working until it needs a choice", () => {
+  expect(resolveAgentListState(thread(), { raceStatus: "working" })).toBe("working");
+  expect(resolveAgentListState(thread(), { raceStatus: "choose" })).toBe("needs-you");
+});

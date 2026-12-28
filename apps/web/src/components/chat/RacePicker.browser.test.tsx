@@ -1,5 +1,5 @@
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -34,4 +34,61 @@ it("insets the title, options and actions from the edges of the race dialog", as
   expect(option.left - bounds.left).toBeGreaterThanOrEqual(16);
   expect(bounds.right - done.right).toBeGreaterThanOrEqual(16);
   expect(bounds.bottom - done.bottom).toBeGreaterThanOrEqual(12);
+});
+
+it("puts chosen models first and keeps each racer's selected effort", async () => {
+  await page.viewport(960, 900);
+  const instanceId = ProviderInstanceId.make("codex");
+  const options = [
+    ...Array.from({ length: 12 }, (_, index) => ({
+      instanceId,
+      model: `model-${index}`,
+      name: `Model ${index}`,
+      preferred: false,
+    })),
+    {
+      instanceId,
+      model: "sol",
+      name: "Sol",
+      preferred: true,
+      effort: {
+        id: "reasoningEffort",
+        defaultValue: "low",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "high", label: "High" },
+        ],
+      },
+    },
+    { instanceId, model: "account", name: "Flash", route: "Account", preferred: false },
+    { instanceId, model: "api", name: "Flash", route: "API key", preferred: false },
+  ];
+  const onChoose = vi.fn();
+  await using _screen = await render(
+    <RacePicker
+      options={options}
+      initial={[options[12]!, options[13]!]}
+      onClose={() => {}}
+      onChoose={onChoose}
+    />,
+  );
+  const dialog = page.getByRole("dialog", { name: "Race this task" });
+  await expect.element(dialog.getByRole("checkbox").first()).toHaveAccessibleName("Sol");
+  const listHeight = dialog
+    .getByRole("checkbox")
+    .last()
+    .element()
+    .closest(".overflow-y-auto")
+    ?.getBoundingClientRect().height;
+  expect(listHeight).toBeGreaterThan(320);
+  await expect.element(dialog.getByRole("checkbox", { name: /Flash.*Account/ })).toBeChecked();
+  await expect.element(dialog.getByRole("checkbox", { name: /Flash.*API key/ })).toBeVisible();
+  const effort = dialog.getByRole("combobox", { name: "Effort for Sol" });
+  await expect.element(effort).toHaveValue("low");
+  await effort.selectOptions("high");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  expect(onChoose).toHaveBeenCalledWith([
+    { instanceId, model: "sol", effort: { id: "reasoningEffort", value: "high", label: "High" } },
+    { instanceId, model: "account" },
+  ]);
 });
