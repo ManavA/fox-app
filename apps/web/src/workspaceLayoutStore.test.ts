@@ -1,11 +1,13 @@
+import { workspaceDisplayTree } from "./workspace/workspacePaneSizing";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createMemoryStorage } from "./lib/storage";
-import { paneIds } from "./panes/paneTree";
+import { layoutPanes, paneIds } from "./panes/paneTree";
 import {
   addWorkspacePalettePane,
   closeWorkspaceTab,
   reopenWorkspaceTab,
+  setWorkspaceSecondPane,
   updateWorkspaceTab,
 } from "./workspace/workspaceLayout";
 import {
@@ -81,4 +83,33 @@ describe("workspace layout storage", () => {
     reopened.getState().updateLayout(reopenWorkspaceTab);
     expect(reopened.getState().layout.spaces[0]!.tabs).toEqual([tab]);
   });
+});
+
+it("restores a saved pane width without applying it to other kinds", () => {
+  const storage = createMemoryStorage();
+  const store = createWorkspaceLayoutStore(storage);
+  store
+    .getState()
+    .initialize([{ project, thread: first, secondPane: { kind: "terminal", thread: first } }]);
+  const tab = store.getState().layout.spaces[0]!.tabs[0]!;
+  store.getState().updateLayout((layout) =>
+    updateWorkspaceTab(layout, project, tab.id, (current) => ({
+      ...current,
+      root: { direction: "horizontal", first: "chat", second: "beside", ratio: 0.55 },
+    })),
+  );
+  const restored = readWorkspaceStartupTab(storage)!;
+  const width = (tab: typeof restored, available: number) =>
+    layoutPanes(workspaceDisplayTree(tab, available)).panes.get("beside")!.width * available;
+  expect(width(restored, 1200)).toBeCloseTo(540);
+  expect(width(restored, 1800)).toBeCloseTo(540);
+  const files = setWorkspaceSecondPane(restored, { kind: "files", thread: first });
+  expect(width(files, 1200)).toBeCloseTo(360);
+  const resized = { ...files, paneWidths: { files: 460 } };
+  store
+    .getState()
+    .updateLayout((layout) => updateWorkspaceTab(layout, project, tab.id, () => resized));
+  const reopened = readWorkspaceStartupTab(storage)!;
+  expect(width(reopened, 1200)).toBeCloseTo(460);
+  expect(width(reopened, 1800)).toBeCloseTo(460);
 });

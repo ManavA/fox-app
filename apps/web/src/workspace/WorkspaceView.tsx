@@ -2,6 +2,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import type { DraftId } from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
+import { closeOpenPopups } from "../components/ui/open-popups";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
@@ -10,7 +11,7 @@ import { useThreadTerminalActions } from "../components/terminal/useThreadTermin
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { readTerminalRunState } from "../state/terminalSessions";
-import { paneIds, removePane } from "../panes/paneTree";
+import { paneIds, removePane, setSplitRatio, type PaneDivider } from "../panes/paneTree";
 import ChatMarkdown from "../components/ChatMarkdown";
 import {
   CommandOutputPanel,
@@ -40,8 +41,19 @@ import {
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
 import { msg, useGT, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
-import { PaneSplit } from "../panes/PaneSplit";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
+import { PaneSplit, type SplitResizeLimits } from "../panes/PaneSplit";
+import { RightPanelSheet } from "../components/RightPanelSheet";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import * as Schema from "effect/Schema";
+import {
+  minimumWorkspacePaneWidth,
+  workspaceDisplayTree,
+  workspacePaneSplit,
+  workspaceSidePane,
+  workspaceSplitPath,
+} from "./workspacePaneSizing";
 import { useEnvironmentScope } from "../state/session";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import {
@@ -60,7 +72,11 @@ import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControl
 import { readThreadShell } from "../state/entities";
 import { useThreadPopoutStore } from "../threadPopoutStore";
 import { restoreRequestedWorkspacePanel, workspaceLayoutStore } from "../workspaceLayoutStore";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
+import {
+  isOpeningPanelInPlace,
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+} from "../rightPanelStore";
 import {
   closeWorkspaceTab,
   findWorkspaceTab,
@@ -69,6 +85,7 @@ import {
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
+  workspacePaneForSurface,
   workspaceTabFocus,
   type WorkspaceTab,
 } from "./workspaceLayout";
@@ -111,11 +128,20 @@ export function WorkspaceView({
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const paneRegion = useRef<HTMLElement>(null);
   const chatRegion = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
+  const [width, setWidth] = useState(0);
+  const phone = useMediaQuery("max-sm");
+  const dockWidth = useMediaQuery("max-md") ? 0 : width;
+  const [detailsExpanded, setDetailsExpanded] = useLocalStorage(
+    "t3code:workspace-panel-details-expanded",
+    false,
+    Schema.Boolean,
+  );
+  const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
+  const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
   const splitButton = useRef<HTMLButtonElement>(null);
   const measure = useStableCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => setCompact(node.clientWidth < 720 || window.innerWidth < 760);
+    const update = () => setWidth(node.clientWidth);
     update();
     return observeResize(node, update);
   });
@@ -129,21 +155,40 @@ export function WorkspaceView({
   const tab = space?.tabs.find((candidate) => candidate.id === active);
   const tabPane = tab?.panes.beside;
   const paneKey = tab ? workspaceTabFocus(tab).paneId : "chat";
-  const singlePane = compact || tab?.zoomed === true;
-  const kind = tabPane?.kind === "chat" ? null : (tabPane?.kind ?? null);
   const selectedSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, thread),
   );
+  const panelKind = selectedSurface ? workspacePaneForSurface(selectedSurface.kind) : null;
+  const side = tab && workspaceSidePane(tab);
+  const displayRoot = tab ? workspaceDisplayTree(tab, dockWidth, panelKind) : "chat";
+  const shownPanes = paneIds(displayRoot);
+  const compact = tab !== undefined && shownPanes.length < paneIds(tab.root).length;
+  const zoomed = tab?.zoomed === true;
+  const sheetPane =
+    !background &&
+    !zoomed &&
+    sheet?.tab === active &&
+    tab?.panes[sheet.pane] &&
+    !shownPanes.includes(sheet.pane)
+      ? sheet.pane
+      : undefined;
+  if (sheet?.tab === active && sheetPane === undefined && !background) setSheet(null);
+  const sideVisible =
+    side !== undefined &&
+    (zoomed ? paneKey === side : shownPanes.includes(side) || sheetPane === side);
+  const detailsPane =
+    sheetPane ??
+    (zoomed
+      ? paneKey === "chat"
+        ? undefined
+        : paneKey
+      : sideVisible
+        ? side
+        : shownPanes.find((pane) => pane !== "chat"));
+  const kind = tabPane?.kind === "chat" ? null : (tabPane?.kind ?? null);
   const isPaneOpen = (pane: SplitPaneKind) =>
-    kind === pane || (kind === "panel" && workspacePaneShowsSurface(pane, selectedSurface));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves keyboard focus to the opened pane
-  useLayoutEffect(() => {
-    if (background || kind === null || paneKey !== "beside") return;
-    const pane = paneRegion.current;
-    if (pane && !pane.contains(view.document.activeElement)) {
-      pane.focus({ preventScroll: true });
-    }
-  }, [background, kind, paneKey, view]);
+    sideVisible &&
+    (kind === pane || (kind === "panel" && workspacePaneShowsSurface(pane, selectedSurface)));
   const streamsOutput = useCommandOutputStreaming(environmentId);
   const commandId = useQuietThreadVisibleTurnItemsValue(
     streamsOutput ? thread : null,
@@ -225,20 +270,62 @@ export function WorkspaceView({
       value.focusedPane === paneId ? value : { ...value, focusedPane: paneId },
     );
   };
-  const openSplit = (next: SplitPaneKind) =>
+  const presentPane = (id: string) => {
+    const current = findWorkspaceTab(workspaceLayoutStore.getState().layout, project, active);
+    if (!current?.panes[id]) return;
+    if (!paneIds(workspaceDisplayTree(current, dockWidth, panelKind)).includes(id)) {
+      closeOpenPopups();
+      setSheet({ tab: active, pane: id });
+      focusPane(id);
+    }
+  };
+  const present = useStableCallback(presentPane);
+  const presentBeside = () => presentPane("beside");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for user opens from links, shortcuts, and the palette
+  useLayoutEffect(() => {
+    if (background) return;
+    const stopPanel = useRightPanelStore.subscribe((next, previous) => {
+      if (
+        !isOpeningPanelInPlace() &&
+        next.userActionRevisionByThreadKey[active] !==
+          previous.userActionRevisionByThreadKey[active] &&
+        next.closeRevisionByThreadKey[active] === previous.closeRevisionByThreadKey[active] &&
+        next.byThreadKey[active]?.isOpen
+      )
+        present("beside");
+    });
+    const stopWorkspace = workspaceLayoutStore.subscribe((next, previous) => {
+      const request = next.paneRequest;
+      if (request && request !== previous.paneRequest && request.tabId === active) {
+        present(request.paneId);
+      }
+    });
+    return () => {
+      stopPanel();
+      stopWorkspace();
+    };
+  }, [active, background, present]);
+  const openSplit = (next: SplitPaneKind) => {
     changeTab((value) =>
-      setWorkspaceSecondPane(value, {
-        kind: next,
-        thread,
-        ...(next === "output" && commandId ? { itemId: commandId } : {}),
-      }),
+      value.panes.beside?.kind === next
+        ? value
+        : setWorkspaceSecondPane(value, {
+            kind: next,
+            thread,
+            ...(next === "output" && commandId ? { itemId: commandId } : {}),
+          }),
     );
+    presentBeside();
+  };
   const zoom = useStableCallback(() => {
     if (draftId !== undefined) return false;
     if (!tabPane) useRightPanelStore.getState().show(thread, true);
     changeTab((value) =>
-      value.panes.beside ? { ...value, focusedPane: "beside", zoomed: !value.zoomed } : value,
+      value.panes.beside
+        ? { ...value, focusedPane: value.zoomed ? "chat" : "beside", zoomed: !value.zoomed }
+        : value,
     );
+    if (zoomed) queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
     return true;
   });
   const closeExtraPane = (paneId: string) => {
@@ -251,16 +338,16 @@ export function WorkspaceView({
         root: remaining,
         panes,
         zoomed: false,
-        focusedPane: value.focusedPane === paneId ? "chat" : value.focusedPane,
+        focusedPane: "chat",
       };
     });
+    queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
   };
   const closeSplit = () => {
     if (!tabPane || kind === null) return;
-    const restoreFocus = paneRegion.current?.contains(view.document.activeElement);
     changeTab((value) => setWorkspaceSecondPane(value, tabPane));
     if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
-    if (restoreFocus) queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
+    queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
   };
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
@@ -301,7 +388,7 @@ export function WorkspaceView({
     );
   };
   const toggleCloseSplit = useStableCallback(() => {
-    if (!tabPane) return false;
+    if (!sideVisible || !tabPane) return false;
     void closePane();
     return true;
   });
@@ -311,7 +398,7 @@ export function WorkspaceView({
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles Escape after widgets in the pane, including portal content
   useLayoutEffect(() => {
-    if (background) return;
+    if (background || sheetPane) return;
     return registerCommands(
       {},
       {
@@ -324,13 +411,17 @@ export function WorkspaceView({
             !(event.target instanceof Node)
           )
             return false;
-          if (!paneRegion.current?.contains(event.target) || isCommandPaletteOpen()) return false;
+          if (
+            isCommandPaletteOpen() ||
+            (!paneRegion.current?.contains(event.target) && event.target !== chatRegion.current)
+          )
+            return false;
           if (!toggleCloseSplit()) return false;
           event.preventDefault();
         },
       },
     );
-  }, [background, toggleCloseSplit, view]);
+  }, [background, sheetPane, toggleCloseSplit, view]);
   const rememberTerminal = (terminalId: string) =>
     changeTab((value) => {
       const beside = value.panes.beside;
@@ -345,6 +436,7 @@ export function WorkspaceView({
         : setWorkspaceSecondPane(value, { kind: "terminal", thread, terminalId }),
     );
     rememberTerminal(terminalId);
+    presentBeside();
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the saved layout with the route opened by links, history and notifications.
   useLayoutEffect(() => {
@@ -424,11 +516,11 @@ export function WorkspaceView({
       appAtomRegistry.get(primaryServerKeybindingsAtom),
       {
         ...readFocusContext(event),
-        previewOpen: kind === "preview",
-        rightPanelOpen: kind !== null,
+        previewOpen: sideVisible && kind === "preview",
+        rightPanelOpen: sideVisible && kind !== null,
         draftThreadRoute: draftId !== undefined,
         terminalOpen:
-          kind === "terminal" ||
+          (sideVisible && kind === "terminal") ||
           selectThreadTerminalUiState(
             useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
             thread,
@@ -482,23 +574,79 @@ export function WorkspaceView({
     [background, handleTabShortcut, toggleCloseSplit, zoom],
   );
 
+  const limitsForDivider = (divider: PaneDivider): SplitResizeLimits | undefined => {
+    if (divider.direction !== "horizontal") return undefined;
+    const split = workspacePaneSplit(displayRoot, divider.path);
+    if (typeof split === "string") return undefined;
+    const space = width * divider.area.width;
+    const min = minimumWorkspacePaneWidth(split.first);
+    const max = Math.max(min, space - minimumWorkspacePaneWidth(split.second));
+    const ownPanel =
+      side !== undefined &&
+      shownPanes.includes(side) &&
+      divider.path === workspaceSplitPath(displayRoot, "chat", side);
+    return ownPanel
+      ? { min, max, collapseAtEnd: side === "beside" ? closeSplit : () => closeExtraPane(side) }
+      : { min, max };
+  };
+
+  const resizeSplit = (divider: PaneDivider, ratio: number | "reset") => {
+    const split = workspacePaneSplit(displayRoot, divider.path);
+    if (typeof split === "string") return;
+    const first = paneIds(split.first)[0]!;
+    const second = paneIds(split.second)[0]!;
+    const rememberWidth =
+      side !== undefined &&
+      divider.direction === "horizontal" &&
+      divider.path === workspaceSplitPath(displayRoot, "chat", side);
+    changeTab((value) => {
+      if (rememberWidth) {
+        const storedKind = value.panes[side]?.kind;
+        if (!storedKind) return value;
+        const kind = storedKind === "panel" ? (panelKind ?? storedKind) : storedKind;
+        if (ratio === "reset") {
+          const { [kind]: _width, ...paneWidths } = value.paneWidths ?? {};
+          const { [kind]: _ratio, [storedKind]: _oldRatio, ...paneRatios } = value.paneRatios ?? {};
+          return {
+            ...value,
+            paneWidths,
+            paneRatios,
+            root: setSplitRatio(value.root, workspaceSplitPath(value.root, first, second), 0.5),
+          };
+        }
+        const pixels = Math.round((1 - ratio) * divider.area.width * width);
+        return { ...value, paneWidths: { ...value.paneWidths, [kind]: pixels } };
+      }
+      return {
+        ...value,
+        root: setSplitRatio(
+          value.root,
+          workspaceSplitPath(value.root, first, second),
+          ratio === "reset" ? 0.5 : ratio,
+        ),
+      };
+    });
+  };
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background whitespace-nowrap">
-        <WorkspaceTabs
-          workspaceId={workspaceId}
-          tabs={space?.tabs ?? []}
-          active={active}
-          canReopen={layout.closedTab !== null}
-          onSelect={select}
-          onClose={close}
-          onReopen={reopen}
-          onMove={(tab, by) =>
-            workspaceLayoutStore
-              .getState()
-              .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
-          }
-        />
+      <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background whitespace-nowrap max-sm:justify-end">
+        {!phone ? (
+          <WorkspaceTabs
+            workspaceId={workspaceId}
+            tabs={space?.tabs ?? []}
+            active={active}
+            canReopen={layout.closedTab !== null}
+            onSelect={select}
+            onClose={close}
+            onReopen={reopen}
+            onMove={(tab, by) =>
+              workspaceLayoutStore
+                .getState()
+                .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
+            }
+          />
+        ) : null}
         {pinned !== "none" &&
         available.includes(pinned) &&
         !(pinned === "changes" && changedFiles > 0) &&
@@ -542,7 +690,11 @@ export function WorkspaceView({
             {m(WORKSPACE_SPLIT_PANES.plan.label)}
           </button>
         ) : null}
-        {singlePane && tab && paneIds(tab.root).length > 1 ? (
+        {compact &&
+        tab &&
+        paneIds(tab.root).some(
+          (id) => id !== "chat" && id !== "beside" && !shownPanes.includes(id),
+        ) ? (
           <Menu>
             <MenuTrigger render={<Button type="button" variant="ghost" size="sm" />}>
               {m(msg("Switch pane"))}
@@ -550,13 +702,14 @@ export function WorkspaceView({
             <MenuPopup align="end">
               {paneIds(tab.root).map((id) => {
                 const pane = tab.panes[id];
-                if (!pane) return null;
+                if (!pane || id === "chat" || id === "beside" || shownPanes.includes(id))
+                  return null;
                 const label =
                   pane.kind === "chat"
                     ? (readThreadShell(pane.thread)?.title ?? m(msg("Chat")))
                     : m(WORKSPACE_SPLIT_PANES[pane.kind].label);
                 return (
-                  <MenuItem key={id} onClick={() => focusPane(id)}>
+                  <MenuItem key={id} onClick={() => presentPane(id)}>
                     {label}
                   </MenuItem>
                 );
@@ -587,14 +740,31 @@ export function WorkspaceView({
             : {
                 kind,
                 mount,
+                detailsInPanel: detailsPane !== undefined,
+                detailsExpanded,
+                toggleDetails: () => setDetailsExpanded((expanded) => !expanded),
+                changedFiles,
+                sheet: sheetPane !== undefined,
+                visible: sideVisible && kind !== null,
+                reveal: () => {
+                  if (!tabPane || sideVisible) return false;
+                  presentBeside();
+                  return true;
+                },
+                detailsMount,
                 terminalId: tabPane?.terminalId,
                 rememberTerminal,
                 showAgentTerminal,
                 focus: () => focusPane("beside"),
-                showOutput: (target, itemId) =>
-                  changeTab((value) =>
-                    setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
-                  ),
+                showOutput: (target, itemId) => {
+                  changeTab((value) => {
+                    const pane = value.panes.beside;
+                    return pane?.kind === "output" && pane.itemId === itemId
+                      ? value
+                      : setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId });
+                  });
+                  presentBeside();
+                },
               }
         }
       >
@@ -606,18 +776,12 @@ export function WorkspaceView({
           className="min-h-0 min-w-0 flex-1"
         >
           <PaneSplit
-            layout={{ root: tab?.root ?? "chat", zoomed: singlePane }}
-            minimumHorizontalPaneWidth={360}
+            layout={{ root: tab?.root ?? "chat", zoomed }}
+            displayRoot={zoomed ? (tab?.root ?? "chat") : displayRoot}
             active={paneKey}
-            onLayoutChange={({ root }) =>
-              changeTab((value) => ({
-                ...value,
-                root,
-                ...(kind && typeof root !== "string" && root.direction === "horizontal"
-                  ? { paneRatios: { ...value.paneRatios, [kind]: root.ratio } }
-                  : {}),
-              }))
-            }
+            overlay={sheetPane}
+            limitsForDivider={limitsForDivider}
+            onResizeSplit={resizeSplit}
             renderPane={(pane) =>
               pane === "chat" ? (
                 <div
@@ -636,84 +800,128 @@ export function WorkspaceView({
                   {children}
                 </div>
               ) : tab?.panes[pane]?.kind === "chat" ? (
-                <WorkspaceChatPane
-                  thread={tab.panes[pane].thread}
-                  onFocusPane={() => focusPane(pane)}
-                  onClose={() => closeExtraPane(pane)}
-                >
-                  {renderChat(tab.panes[pane].thread, thread)}
-                </WorkspaceChatPane>
+                <WorkspacePaneDock open={sheetPane === pane} onClose={() => closeExtraPane(pane)}>
+                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
+                  <div className="min-h-0 flex-1">
+                    <WorkspaceChatPane
+                      thread={tab.panes[pane].thread}
+                      back={phone && sheetPane === pane}
+                      onFocusPane={() => focusPane(pane)}
+                      onClose={() => closeExtraPane(pane)}
+                    >
+                      {renderChat(tab.panes[pane].thread, thread)}
+                    </WorkspaceChatPane>
+                  </div>
+                </WorkspacePaneDock>
               ) : kind !== null ? (
-                <section
-                  ref={paneRegion}
-                  tabIndex={-1}
-                  aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
-                  onPointerDownCapture={() => focusPane(pane)}
-                  onFocusCapture={() => focusPane(pane)}
-                  className="flex h-full min-h-0 min-w-0 flex-col border-s border-border"
-                >
-                  <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
-                    {m(WORKSPACE_SPLIT_PANES[kind].label)}
-                    <div className="flex items-center gap-1">
-                      {!compact ? (
-                        <RightPanelMaximizeControl
-                          maximized={tab?.zoomed === true}
-                          onToggle={zoom}
-                          shortcutLabel={null}
+                <WorkspacePaneDock open={sheetPane === pane} onClose={closeSplit}>
+                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
+                  <section
+                    ref={paneRegion}
+                    tabIndex={-1}
+                    aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
+                    onPointerDownCapture={() => focusPane(pane)}
+                    onFocusCapture={() => focusPane(pane)}
+                    className="flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
+                  >
+                    <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
+                      {m(WORKSPACE_SPLIT_PANES[kind].label)}
+                      <div className="flex items-center gap-1">
+                        {sheetPane !== pane ? (
+                          <RightPanelMaximizeControl
+                            maximized={tab?.zoomed === true}
+                            onToggle={zoom}
+                            shortcutLabel={null}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => (sheetPane === pane ? closeSplit() : void closePane())}
+                          aria-label={
+                            phone && sheetPane === pane ? undefined : m(msg("Close pane"))
+                          }
+                          className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+                        >
+                          {phone && sheetPane === pane ? (
+                            <span className="flex items-center gap-1">
+                              <ArrowLeftIcon aria-hidden className="size-3.5" />
+                              {m(msg("Back"))}
+                            </span>
+                          ) : (
+                            <XIcon aria-hidden className="size-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </header>
+                    {kind === "output" && tabPane?.itemId ? (
+                      <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
+                        <CommandOutputPanel
+                          environmentId={tabPane.thread.environmentId}
+                          threadId={tabPane.thread.threadId}
+                          itemId={tabPane.itemId}
+                          resizable="full"
                         />
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => void closePane()}
-                        aria-label={m(msg("Close pane"))}
-                        className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-                      >
-                        <XIcon aria-hidden className="size-3.5" />
-                      </button>
-                    </div>
-                  </header>
-                  {kind === "output" && tabPane?.itemId ? (
-                    <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
-                      <CommandOutputPanel
-                        environmentId={tabPane.thread.environmentId}
-                        threadId={tabPane.thread.threadId}
-                        itemId={tabPane.itemId}
-                        resizable="full"
-                      />
-                    </div>
-                  ) : kind !== "panel" && !available.includes(kind) ? (
-                    <p role="status" className="p-3 text-sm text-muted-foreground">
-                      {m(msg("Pane unavailable"))}
-                    </p>
-                  ) : kind === "plan" && plan ? (
-                    <div className="min-h-0 flex-1 overflow-auto p-3">
-                      {plan.type === "proposed_plan" ? (
-                        <ChatMarkdown text={plan.markdown} cwd={undefined} />
-                      ) : (
-                        <ul className="space-y-2 text-sm">
-                          {plan.steps.map((step) => (
-                            <li key={step.id} className="flex gap-2">
-                              <input
-                                type="checkbox"
-                                checked={step.status === "completed"}
-                                disabled
-                                aria-label={step.text}
-                              />
-                              <span>{step.text}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ) : (
-                    <div ref={setMount} className="relative min-h-0 min-w-0 flex-1" />
-                  )}
-                </section>
+                      </div>
+                    ) : kind !== "panel" && !available.includes(kind) ? (
+                      <p role="status" className="p-3 text-sm text-muted-foreground">
+                        {m(msg("Pane unavailable"))}
+                      </p>
+                    ) : kind === "plan" && plan ? (
+                      <div className="min-h-0 flex-1 overflow-auto p-3">
+                        {plan.type === "proposed_plan" ? (
+                          <ChatMarkdown text={plan.markdown} cwd={undefined} />
+                        ) : (
+                          <ul className="space-y-2 text-sm">
+                            {plan.steps.map((step) => (
+                              <li key={step.id} className="flex gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={step.status === "completed"}
+                                  disabled
+                                  aria-label={step.text}
+                                />
+                                <span>{step.text}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : (
+                      <div ref={setMount} className="relative min-h-0 min-w-0 flex-1" />
+                    )}
+                  </section>
+                </WorkspacePaneDock>
               ) : null
             }
           />
         </WorkspaceTabPanel>
       </TabsRightPanelProvider>
+    </div>
+  );
+}
+
+function WorkspacePaneDock({
+  open,
+  onClose,
+  children,
+}: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  return (
+    <div ref={setContainer} className="h-full min-h-0">
+      {container ? (
+        <RightPanelSheet
+          open={open}
+          onClose={onClose}
+          animationDurationMs={open ? 200 : 0}
+          dock={{ container, inline: !open }}
+        >
+          {children}
+        </RightPanelSheet>
+      ) : null}
     </div>
   );
 }

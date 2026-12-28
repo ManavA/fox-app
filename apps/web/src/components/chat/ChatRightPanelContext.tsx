@@ -18,6 +18,14 @@ const classicPanels: ChatRightPanelStore = {
 interface WorkspacePanel {
   readonly kind: SplitPaneKind | null;
   readonly mount: HTMLElement | null;
+  readonly detailsInPanel: boolean;
+  readonly detailsMount: HTMLElement | null;
+  readonly detailsExpanded: boolean;
+  readonly toggleDetails: () => void;
+  readonly changedFiles: number;
+  readonly sheet: boolean;
+  readonly visible: boolean;
+  readonly reveal: () => boolean;
   readonly terminalId: string | undefined;
   readonly rememberTerminal: (terminalId: string) => void;
   readonly focus: () => void;

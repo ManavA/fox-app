@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { Undo2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -29,11 +29,13 @@ export function WorkspaceTabPanel({
 
 export function WorkspaceChatPane({
   thread,
+  back,
   onFocusPane,
   onClose,
   children,
 }: {
   readonly thread: ScopedThreadRef;
+  readonly back?: boolean;
   readonly onFocusPane: () => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -54,11 +56,18 @@ export function WorkspaceChatPane({
         </span>
         <button
           type="button"
-          aria-label={gt`Close ${{ title }}`}
+          aria-label={back ? undefined : gt`Close ${{ title }}`}
           onClick={onClose}
           className="shrink-0 p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
         >
-          <XIcon aria-hidden className="size-3.5" />
+          {back ? (
+            <span className="flex items-center gap-1">
+              <ArrowLeftIcon aria-hidden className="size-3.5" />
+              {gt`Back`}
+            </span>
+          ) : (
+            <XIcon aria-hidden className="size-3.5" />
+          )}
         </button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

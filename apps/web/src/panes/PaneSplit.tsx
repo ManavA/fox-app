@@ -1,18 +1,25 @@
 import { useGT } from "gt-react";
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
   layoutPanes,
   setSplitRatio,
   type PaneDivider,
   type PaneLayout,
+  type PaneNode,
   type PaneRect,
 } from "./paneTree";
 
-/** A pane stays at least this big while its divider is dragged, if the split has the room. */
 const MIN_PANE_PX = 80;
-const KEY_STEP = 0.05;
+const KEY_STEP = 16;
+
+export interface SplitResizeLimits {
+  readonly min: number;
+  readonly max: number;
+  readonly collapseAtEnd?: () => void;
+}
 
 const percent = (fraction: number) => `${fraction * 100}%`;
 
@@ -23,71 +30,108 @@ const rectStyle = ({ x, y, width, height }: PaneRect) => ({
   height: percent(height),
 });
 
-/**
- * Draws one tab's panes. They are siblings placed by the tree, so a split, a close or a zoom keeps
- * the other panes mounted.
- */
 export function PaneSplit({
   layout,
+  displayRoot = layout.root,
   active,
+  overlay,
   renderPane,
   onLayoutChange,
-  minimumHorizontalPaneWidth = MIN_PANE_PX,
+  limitsForDivider,
+  onResizeSplit,
 }: {
   readonly layout: PaneLayout;
+  readonly displayRoot?: PaneNode;
   readonly active: string;
+  readonly overlay?: string | undefined;
   readonly renderPane: (pane: string, isShown: boolean) => ReactNode;
-  readonly onLayoutChange: (layout: PaneLayout) => void;
-  readonly minimumHorizontalPaneWidth?: number;
+  readonly onLayoutChange?: (layout: PaneLayout) => void;
+  readonly limitsForDivider?: (divider: PaneDivider) => SplitResizeLimits | undefined;
+  readonly onResizeSplit?: (divider: PaneDivider, ratio: number | "reset") => void;
 }) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
-  const [resize, setResize] = useState<{ readonly path: string; readonly ratio: number } | null>(
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [resize, setResize] = useState<{ path: string; ratio: number; collapse: boolean } | null>(
     null,
   );
-  const root = resize ? setSplitRatio(layout.root, resize.path, resize.ratio) : layout.root;
-  const { panes, dividers } = layoutPanes(root);
+  const [measure] = useState(() => (node: HTMLDivElement | null) => {
+    container.current = node;
+    if (!node) return;
+    const update = () => setSize({ width: node.clientWidth, height: node.clientHeight });
+    update();
+    return observeResize(node, update);
+  });
+  const display = layoutPanes(displayRoot);
+  const dragging =
+    resize &&
+    !layout.zoomed &&
+    overlay === undefined &&
+    display.dividers.some((divider) => divider.path === resize.path)
+      ? resize
+      : null;
+  if (resize && !dragging) setResize(null);
+  const { panes, dividers } = dragging
+    ? layoutPanes(setSplitRatio(displayRoot, dragging.path, dragging.ratio, false))
+    : display;
   const isZoomed = layout.zoomed && panes.has(active);
+  const all = displayRoot === layout.root ? panes : layoutPanes(layout.root).panes;
 
   return (
-    <div ref={container} className="relative h-full w-full overflow-hidden">
-      {[...panes].map(([pane, rect]) => {
-        const isShown = !isZoomed || pane === active;
+    <div ref={measure} className="relative h-full w-full overflow-hidden">
+      {[...all].map(([pane, savedRect]) => {
+        const rect = panes.get(pane);
+        const isOverlay = pane === overlay;
+        const isShown = isOverlay || (isZoomed ? pane === active : rect !== undefined);
         return (
           <div
             key={pane}
             data-pane={pane}
-            // The hidden panes keep their size, so their programs do not redraw.
             inert={!isShown}
-            className={cn("absolute", !isShown && "invisible")}
-            style={isZoomed && isShown ? { inset: 0 } : rectStyle(rect)}
+            className={cn("absolute", !isShown && "invisible", isOverlay && "z-[51]")}
+            style={isOverlay || (isZoomed && isShown) ? { inset: 0 } : rectStyle(rect ?? savedRect)}
           >
             {renderPane(pane, isShown)}
           </div>
         );
       })}
-      {isZoomed
-        ? null
-        : dividers.map((divider) => (
+      {dragging ? (
+        <div
+          aria-hidden
+          className={cn(
+            "absolute inset-0 z-30 select-none",
+            dividers.find((divider) => divider.path === dragging.path)?.direction === "horizontal"
+              ? "cursor-col-resize"
+              : "cursor-row-resize",
+          )}
+        />
+      ) : null}
+      {!isZoomed && overlay === undefined
+        ? dividers.map((divider, index) => (
             <PaneSplitDivider
               key={divider.path}
               divider={divider}
               container={container}
-              minimumHorizontalPaneWidth={minimumHorizontalPaneWidth}
+              size={size}
+              limits={limitsForDivider?.(display.dividers[index]!)}
+              collapse={dragging?.path === divider.path && dragging.collapse}
               label={
                 divider.direction === "horizontal" ? gt`Resize pane width` : gt`Resize pane height`
               }
-              onResize={(ratio) => setResize({ path: divider.path, ratio })}
+              onResize={(ratio, collapse) => setResize({ path: divider.path, ratio, collapse })}
               onResizeEnd={(ratio) => {
                 setResize(null);
                 if (ratio === null) return;
-                onLayoutChange({
-                  ...layout,
-                  root: setSplitRatio(layout.root, divider.path, ratio),
-                });
+                if (onResizeSplit) onResizeSplit(divider, ratio);
+                else
+                  onLayoutChange?.({
+                    ...layout,
+                    root: setSplitRatio(layout.root, divider.path, ratio === "reset" ? 0.5 : ratio),
+                  });
               }}
             />
-          ))}
+          ))
+        : null}
     </div>
   );
 }
@@ -95,57 +139,71 @@ export function PaneSplit({
 function PaneSplitDivider({
   divider: { direction, ratio, area },
   container,
-  minimumHorizontalPaneWidth,
+  size,
+  limits,
+  collapse,
   label,
   onResize,
   onResizeEnd,
 }: {
   readonly divider: PaneDivider;
   readonly container: { readonly current: HTMLDivElement | null };
+  readonly size: { width: number; height: number };
+  readonly limits: SplitResizeLimits | undefined;
+  readonly collapse: boolean;
   readonly label: string;
-  readonly minimumHorizontalPaneWidth: number;
-  readonly onResize: (ratio: number) => void;
-  /** Null when the drag was cancelled or went nowhere. */
-  readonly onResizeEnd: (ratio: number | null) => void;
+  readonly onResize: (ratio: number, collapse: boolean) => void;
+  readonly onResizeEnd: (ratio: number | "reset" | null) => void;
 }) {
-  const isHorizontal = direction === "horizontal";
-  const drag = useRef<{ readonly pointerId: number; ratio: number | null } | null>(null);
-
-  const ratioAt = (event: ReactPointerEvent) => {
-    const bounds = container.current!.getBoundingClientRect();
-    const [start, size] = isHorizontal
-      ? [bounds.left + area.x * bounds.width, area.width * bounds.width]
-      : [bounds.top + area.y * bounds.height, area.height * bounds.height];
-    const min = Math.min(0.5, (isHorizontal ? minimumHorizontalPaneWidth : MIN_PANE_PX) / size);
-    const at = ((isHorizontal ? event.clientX : event.clientY) - start) / size;
-    return Math.min(1 - min, Math.max(min, at));
+  const horizontal = direction === "horizontal";
+  const drag = useRef<{ pointerId: number; start: number; pixels: number; moved: boolean } | null>(
+    null,
+  );
+  const extent = horizontal ? area.width * size.width : area.height * size.height;
+  const minimum = Math.min(extent / 2, Math.max(MIN_PANE_PX, extent / 10));
+  const min = limits?.min ?? minimum;
+  const max = limits?.max ?? extent - minimum;
+  const pixels = ratio * extent;
+  const coordinate = (event: ReactPointerEvent) => (horizontal ? event.clientX : event.clientY);
+  const resizeAt = (event: ReactPointerEvent, active: NonNullable<typeof drag.current>) => {
+    const delta = coordinate(event) - active.start;
+    if (Math.abs(delta) >= 2) active.moved = true;
+    const raw = active.pixels + delta;
+    return {
+      ratio: Math.min(max, Math.max(min, raw)) / extent,
+      collapse: limits?.collapseAtEnd !== undefined && raw > max + 8,
+    };
   };
-  const finish = (event: ReactPointerEvent, isKept: boolean) => {
-    if (drag.current?.pointerId !== event.pointerId) return;
-    const { ratio: dragged } = drag.current;
+  const finish = (event: ReactPointerEvent, keep: boolean) => {
+    const active = drag.current;
+    if (active?.pointerId !== event.pointerId) return;
     drag.current = null;
-    onResizeEnd(isKept ? dragged : null);
+    const next = resizeAt(event, active);
+    if (keep && active.moved && next.collapse) {
+      onResizeEnd(null);
+      limits?.collapseAtEnd?.();
+    } else {
+      onResizeEnd(keep && active.moved ? next.ratio : null);
+    }
   };
-  const smallerKey = isHorizontal ? "ArrowLeft" : "ArrowUp";
-  const largerKey = isHorizontal ? "ArrowRight" : "ArrowDown";
 
   return (
     <div
       role="separator"
       tabIndex={0}
       aria-label={label}
-      aria-orientation={isHorizontal ? "vertical" : "horizontal"}
-      aria-valuemin={10}
-      aria-valuemax={90}
-      aria-valuenow={Math.round(ratio * 100)}
+      aria-orientation={horizontal ? "vertical" : "horizontal"}
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      aria-valuenow={Math.round(pixels)}
       className={cn(
-        "group/divider absolute z-10 touch-none outline-hidden",
-        isHorizontal
-          ? "w-[7px] -translate-x-1/2 cursor-col-resize any-pointer-coarse:w-4"
-          : "h-[7px] -translate-y-1/2 cursor-row-resize any-pointer-coarse:h-4",
+        "group/divider absolute z-40 touch-none select-none outline-hidden",
+        horizontal
+          ? "w-2 -translate-x-1/2 cursor-col-resize any-pointer-coarse:w-4"
+          : "h-2 -translate-y-1/2 cursor-row-resize any-pointer-coarse:h-4",
       )}
       style={
-        isHorizontal
+        horizontal
           ? {
               left: percent(area.x + area.width * ratio),
               top: percent(area.y),
@@ -158,28 +216,57 @@ function PaneSplitDivider({
             }
       }
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (!container.current || extent === 0 || event.button !== 0) return;
         event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { pointerId: event.pointerId, ratio: null };
+        drag.current = {
+          pointerId: event.pointerId,
+          start: coordinate(event),
+          pixels,
+          moved: false,
+        };
       }}
       onPointerMove={(event) => {
-        if (drag.current?.pointerId !== event.pointerId) return;
-        drag.current.ratio = ratioAt(event);
-        onResize(drag.current.ratio);
+        const active = drag.current;
+        if (active?.pointerId !== event.pointerId) return;
+        const next = resizeAt(event, active);
+        if (active.moved) onResize(next.ratio, next.collapse);
       }}
       onPointerUp={(event) => finish(event, true)}
       onPointerCancel={(event) => finish(event, false)}
+      onLostPointerCapture={(event) => finish(event, false)}
+      onDoubleClick={() => onResizeEnd("reset")}
       onKeyDown={(event) => {
-        if (event.key !== smallerKey && event.key !== largerKey) return;
+        const smaller = horizontal ? "ArrowLeft" : "ArrowUp";
+        const larger = horizontal ? "ArrowRight" : "ArrowDown";
+        if (extent === 0) return;
+        let next: number;
+        switch (event.key) {
+          case smaller:
+            next = pixels - KEY_STEP;
+            break;
+          case larger:
+            next = pixels + KEY_STEP;
+            break;
+          case "Home":
+            next = min;
+            break;
+          case "End":
+            next = max;
+            break;
+          default:
+            return;
+        }
         event.preventDefault();
-        onResizeEnd(ratio + (event.key === largerKey ? KEY_STEP : -KEY_STEP));
+        onResizeEnd(Math.min(max, Math.max(min, next)) / extent);
       }}
     >
       <div
         className={cn(
-          "absolute bg-border transition-colors group-hover/divider:bg-primary/60 group-focus-visible/divider:bg-primary",
-          isHorizontal ? "inset-y-0 left-1/2 w-px" : "inset-x-0 top-1/2 h-px",
+          "absolute bg-border group-hover/divider:bg-primary/60 group-focus-visible/divider:bg-primary",
+          horizontal ? "inset-y-0 left-1/2 w-px" : "inset-x-0 top-1/2 h-px",
+          collapse && "w-0.5 bg-destructive!",
         )}
       />
     </div>

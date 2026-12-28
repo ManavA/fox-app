@@ -54,6 +54,7 @@ interface RightPanelActionsInput {
   readonly serverSettings: ServerSettings | null;
   readonly pullRequestPanelTarget: ReturnType<typeof threadPullRequestPanelTarget> | null;
   readonly threadPanelPresentation: ThreadPanelPresentation;
+  readonly toggleDockedDetails?: (() => void) | undefined;
   readonly isServerThread: boolean;
   /** A side chat pane; the main view already answers preview bus actions. */
   readonly embedded: boolean;
@@ -99,6 +100,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     serverSettings,
     pullRequestPanelTarget,
     threadPanelPresentation,
+    toggleDockedDetails,
     isServerThread,
     embedded,
     diffAvailable,
@@ -131,7 +133,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
-    if (diffOpen) return close(activeThreadRef);
+    if (diffOpen) {
+      if (workspacePanel?.reveal()) return;
+      return close(activeThreadRef);
+    }
     onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
   };
@@ -231,6 +236,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const togglePreviewPanel = () => {
     if (!activeThreadRef || !browserAvailable) return;
     if (previewPanelOpen) {
+      if (workspacePanel?.reveal()) return;
       closePreviewPanel();
       return;
     }
@@ -282,6 +288,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const activateRightPanelSurfaceStable = useStableCallback(activateRightPanelSurface);
   const toggleRightPanel = () => {
     if (!activeThreadRef) return;
+    if (workspacePanel?.reveal()) return;
     if (rightPanelOpen) {
       closePreviewPanel();
       return;
@@ -294,6 +301,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const toggleRightPanelStable = useStableCallback(toggleRightPanel);
   const toggleThreadPanel = () => {
+    if (toggleDockedDetails) {
+      toggleDockedDetails();
+      return;
+    }
     if (!activeThreadRef) return;
     const store = rightPanelStore.getState();
     if (threadPanelPresentation === "inline") {

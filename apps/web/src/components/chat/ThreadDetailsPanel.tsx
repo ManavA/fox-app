@@ -12,7 +12,9 @@ import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useEnvironmentLabel, usePrimaryEnvironmentId } from "../../state/environments";
+import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -61,6 +63,7 @@ interface ThreadDetailsPanelProps extends Pick<
   "anchor" | "handle"
 > {
   forceNewWorktree?: boolean;
+  summaryBranch?: string | null;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   projectId: ProjectId;
@@ -111,6 +114,13 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 );
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const gt = useGT();
+  const workspacePanel = useWorkspaceRightPanel();
+  const primaryEnvironment = usePrimaryEnvironmentId();
+  const remoteLabel = useEnvironmentLabel(
+    primaryEnvironment === props.environmentId ? null : props.environmentId,
+  );
+  const worktreeName = props.worktreePath?.split(/[\\/]/).findLast(Boolean);
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -178,6 +188,19 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   return (
     <ThreadDetailsCard
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+      summary={
+        <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
+          <span className="min-w-0 truncate">
+            {[props.summaryBranch, remoteLabel, worktreeName].filter(Boolean).join(" · ") ||
+              gt`Thread details`}
+          </span>
+          {showChanges && workspacePanel && workspacePanel.changedFiles > 0 ? (
+            <span className="ms-auto shrink-0 text-xs text-muted-foreground">
+              {gt`Changes ${{ count: workspacePanel.changedFiles }}`}
+            </span>
+          ) : null}
+        </span>
+      }
       anchor={props.anchor}
       handle={props.handle}
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])

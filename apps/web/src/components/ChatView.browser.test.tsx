@@ -1,3 +1,10 @@
+import { removePane } from "../panes/paneTree";
+import {
+  addWorkspacePalettePane,
+  setWorkspaceSecondPane,
+  updateWorkspaceTab,
+  type WorkspacePaneKind,
+} from "../workspace/workspaceLayout";
 import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -2007,7 +2014,7 @@ it("opens Check & search beside chat from the workspace header", async () => {
   await expect.element(pane).not.toBeInTheDocument();
 });
 
-it("reopens a closed panel tab and can switch to chat in a narrow workspace", async () => {
+it("reopens a closed panel tab and presents it on request in a narrow workspace", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-reopen-panel", 1);
   using _environment = installFakeEnvironment([thread]);
@@ -2021,13 +2028,14 @@ it("reopens a closed panel tab and can switch to chat in a narrow workspace", as
   await expect.element(pane).toBeVisible();
 
   await page.viewport(700, 850);
-  await expect.element(pane).toBeVisible();
-  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
-  await page.getByRole("menuitem", { name: thread.title }).click();
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
-  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Panel", exact: true }).click();
+  await vi.waitFor(() => expect(workspacePane("beside")?.inert).toBe(true));
+  await expect.element(header).toHaveAttribute("aria-pressed", "false");
+  await header.click();
+  await expect.element(page.getByRole("dialog", { name: "Workspace panel" })).toBeVisible();
   await expect.element(pane).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 });
 
 it("reuses one workspace pane for shared panel requests", async () => {
@@ -2359,105 +2367,112 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
 });
 
-it("keeps the main composer usable while two workspace chats receive large updates", async () => {
-  const running = (name: string) => {
-    const history = threadWithHistory(name, 1);
-    return {
-      ...history,
-      runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Exercises two sheet transitions and concurrent history updates in the same session.
+it(
+  "keeps the main composer usable while two workspace chats receive large updates",
+  { timeout: 35_000 },
+  async () => {
+    const running = (name: string) => {
+      const history = threadWithHistory(name, 1);
+      return {
+        ...history,
+        runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+      };
     };
-  };
-  const first = running("workspace-busy-first");
-  const second = running("workspace-busy-second");
-  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
-  await page.viewport(1400, 900);
-  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
-  await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
-  await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
-  const palette = page.getByRole("dialog");
-  await palette.getByRole("combobox").fill(second.title);
-  await palette.getByRole("option", { name: new RegExp(`^Open ${second.title} beside`) }).click();
-  const side = page.getByRole("region", { name: second.title });
-  await expect.element(side.getByRole("button", { name: "Close " + second.title })).toBeVisible();
-  const sideComposer = side.getByTestId("composer-editor");
-  await expect.element(sideComposer).toBeVisible();
-  await expect.element(side.getByTestId("chat-live-activity")).toBeVisible();
-  await sideComposer.click();
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
-  );
-  await page.viewport(700, 900);
-  await page.getByRole("button", { name: "Split", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
-  await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
-  );
-  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
-  await page.getByRole("menuitem", { name: second.title, exact: true }).click();
-  await expect.element(sideComposer).toBeVisible();
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + second.id),
-  );
-  await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
-  await palette.getByRole("combobox").fill("Open Changes beside");
-  await palette.getByRole("option", { name: "Open Changes beside", exact: true }).click();
-  await expect.element(page.getByRole("region", { name: "Changes" })).toBeVisible();
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
-  );
-  await page.viewport(1400, 900);
-  const main = page
-    .getByRole("region", { name: "Chat", exact: true })
-    .getByTestId("composer-editor");
-  await main.click();
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`),
-  );
+    const first = running("workspace-busy-first");
+    const second = running("workspace-busy-second");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    await page.viewport(1400, 900);
+    await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+    await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
+    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    const palette = page.getByRole("dialog");
+    await palette.getByRole("combobox").fill(second.title);
+    await palette.getByRole("option", { name: new RegExp(`^Open ${second.title} beside`) }).click();
+    const side = page.getByRole("region", { name: second.title });
+    await expect.element(side.getByRole("button", { name: "Close " + second.title })).toBeVisible();
+    const sideComposer = side.getByTestId("composer-editor");
+    await expect.element(sideComposer).toBeVisible();
+    await expect.element(side.getByTestId("chat-live-activity")).toBeVisible();
+    await sideComposer.click();
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
+    );
+    await page.viewport(700, 900);
+    await page.getByRole("button", { name: "Split", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
+    );
+    await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "Switch pane", exact: true }).click();
+    await page.getByRole("menuitem", { name: second.title, exact: true }).click();
+    await expect.element(sideComposer).toBeVisible();
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + second.id),
+    );
+    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    await palette.getByRole("combobox").fill("Open Changes beside");
+    await palette.getByRole("option", { name: "Open Changes beside", exact: true }).click();
+    await expect.element(page.getByRole("region", { name: "Changes" })).toBeVisible();
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
+    );
+    await userEvent.keyboard("{Escape}");
+    await page.viewport(1400, 900);
+    const main = page
+      .getByRole("region", { name: "Chat", exact: true })
+      .getByTestId("composer-editor");
+    await main.click();
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`),
+    );
 
-  const sendOutput = (index: number) => {
-    for (const thread of [first, second]) {
-      const source = thread.items[0]!;
-      pushThreadEvent({
-        id: EventId.make(`workspace-stream-${thread.id}-${index}`),
-        type: "turn-item.updated",
-        threadId: thread.id,
-        occurredAt: source.updatedAt,
-        payload: {
-          ...source,
-          id: TurnItemId.make(`workspace-command-${thread.id}`),
-          ordinal: 3,
-          status: "running",
-          completedAt: null,
-          type: "command_execution",
-          input: `printf ${thread.id}`,
-          output: `Prefix ${index}\n${"streamed output line\n".repeat(1600)}tail ${index}`,
-        },
-      } as never);
-    }
-  };
-  sendOutput(0);
-  const typed = userEvent.keyboard("keep typing");
-  for (let index = 1; index < 8; index += 1) {
-    sendOutput(index);
-    await vi.waitFor(() => {
+    const sendOutput = (index: number) => {
       for (const thread of [first, second]) {
-        const rows = appAtomRegistry.get(
-          environmentThreadDetails.quietVisibleTurnItemsAtom(
-            scopeThreadRef(ENVIRONMENT_ID, thread.id),
-          ),
-        );
-        const command = rows.findLast(({ item }) => item.type === "command_execution")?.item;
-        expect(command?.type === "command_execution" ? command.output : null).toContain(
-          `tail ${index}`,
-        );
+        const source = thread.items[0]!;
+        pushThreadEvent({
+          id: EventId.make(`workspace-stream-${thread.id}-${index}`),
+          type: "turn-item.updated",
+          threadId: thread.id,
+          occurredAt: source.updatedAt,
+          payload: {
+            ...source,
+            id: TurnItemId.make(`workspace-command-${thread.id}`),
+            ordinal: 3,
+            status: "running",
+            completedAt: null,
+            type: "command_execution",
+            input: `printf ${thread.id}`,
+            output: `Prefix ${index}\n${"streamed output line\n".repeat(1600)}tail ${index}`,
+          },
+        } as never);
       }
-    });
-  }
-  await typed;
-  await expect.element(main).toHaveTextContent("keep typing");
-  await expect.element(side.getByText(`printf ${second.id}`, { exact: true })).toBeVisible();
-});
+    };
+    sendOutput(0);
+    const typed = userEvent.keyboard("keep typing");
+    for (let index = 1; index < 8; index += 1) {
+      sendOutput(index);
+      await vi.waitFor(() => {
+        for (const thread of [first, second]) {
+          const rows = appAtomRegistry.get(
+            environmentThreadDetails.quietVisibleTurnItemsAtom(
+              scopeThreadRef(ENVIRONMENT_ID, thread.id),
+            ),
+          );
+          const command = rows.findLast(({ item }) => item.type === "command_execution")?.item;
+          expect(command?.type === "command_execution" ? command.output : null).toContain(
+            `tail ${index}`,
+          );
+        }
+      });
+    }
+    await typed;
+    await expect.element(main).toHaveTextContent("keep typing");
+    await expect.element(side.getByText(`printf ${second.id}`, { exact: true })).toBeVisible();
+  },
+);
 
 it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
   const thread = coldClaudeThread();
@@ -2929,3 +2944,255 @@ it("exchanges the legacy monospace preference with older desktop shells", async 
     expect.objectContaining({ look: "terminal", monospaceChat: true }),
   );
 });
+
+function workspacePane(id: string) {
+  return document.querySelector<HTMLElement>(`[data-pane="${id}"]`);
+}
+
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Exercises a shrinking and growing viewport before opening and dismissing the sheet.
+it(
+  "keeps the chat visible while the workspace panel gives up space and returns",
+  { timeout: 40_000 },
+  async () => {
+    await page.viewport(1600, 900);
+    const thread = threadWithHistory("workspace-panel-size", 1);
+    using _environment = installFakeEnvironment([thread]);
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const composer = page.getByTestId("composer-editor");
+    const split = page.getByRole("button", { name: "Split", exact: true });
+    await split.click();
+    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    const files = page.getByRole("region", { name: "Files", exact: true });
+    await expect.element(files).toBeVisible();
+    const initialPane = files.element();
+    const initialWidth = initialPane.getBoundingClientRect().width;
+    expect(initialWidth).toBeGreaterThanOrEqual(320);
+    expect(initialWidth).toBeLessThanOrEqual(420);
+
+    for (const width of [1600, 1200, 1000, 800, 750, 640, 390, 640, 800, 1000, 1200, 1600]) {
+      await page.viewport(width, 900);
+      await expect.element(composer).toBeVisible();
+      if (width <= 750) {
+        await vi.waitFor(() => expect(workspacePane("beside")?.inert).toBe(true));
+      }
+    }
+    await expect.element(files).toBeVisible();
+    expect(files.element()).toBe(initialPane);
+    expect(files.element().getBoundingClientRect().width).toBeCloseTo(initialWidth, 0);
+
+    await page.viewport(640, 900);
+    await split.click();
+    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Workspace panel" });
+    await expect.element(sheet).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(workspacePane("beside")).toBeNull());
+    await split.click();
+    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await expect.element(sheet).toBeVisible();
+    await page.elementLocator(sheet.element().parentElement!).click({ position: { x: 20, y: 80 } });
+    await expect.element(composer).toBeVisible();
+    await page.viewport(1600, 900);
+    await vi.waitFor(() => expect(workspacePane("beside")).toBeNull());
+  },
+);
+
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Exercises every pane kind at eleven successive browser viewport sizes.
+it(
+  "keeps the primary chat at every viewport for each workspace pane",
+  { timeout: 90_000 },
+  async () => {
+    await page.viewport(1600, 900);
+    const first = threadWithHistory("workspace-pane-matrix", 1);
+    const second = threadWithHistory("workspace-pane-matrix-side-chat", 1);
+    const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+    const thread = scopeThreadRef(ENVIRONMENT_ID, first.id);
+    const tabId = scopedThreadKey(thread);
+    using _environment = installFakeEnvironment([first, second]);
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+    const composer = page.getByTestId("composer-editor").first();
+    await expect.element(composer).toBeVisible();
+    const kinds = [
+      "panel",
+      "files",
+      "changes",
+      "ready",
+      "plan",
+      "output",
+      "preview",
+      "terminal",
+      "chat",
+    ] satisfies WorkspacePaneKind[];
+    const rootStyle = document.documentElement.style;
+    const oldFontSize = rootStyle.fontSize;
+    using _font = {
+      [Symbol.dispose]: () => {
+        rootStyle.fontSize = oldFontSize;
+      },
+    };
+    rootStyle.fontSize = "150%";
+    for (const width of [1600, 1200, 1000, 800, 640, 390, 640, 800, 1000, 1200, 1600]) {
+      await page.viewport(width, 900);
+      for (const kind of kinds) {
+        await act(() =>
+          workspaceLayoutStore.getState().updateLayout((layout) =>
+            updateWorkspaceTab(layout, project, tabId, (tab) => {
+              const old = tab.panes.beside;
+              const { side: _oldChat, ...panes } = tab.panes;
+              const withoutChat = {
+                ...tab,
+                root: removePane(tab.root, "side") ?? "chat",
+                panes,
+                focusedPane: "chat",
+              };
+              const clear = old ? setWorkspaceSecondPane(withoutChat, old) : withoutChat;
+              return kind === "chat"
+                ? addWorkspacePalettePane(
+                    clear,
+                    "side",
+                    { kind, thread: scopeThreadRef(ENVIRONMENT_ID, second.id) },
+                    "horizontal",
+                  )
+                : setWorkspaceSecondPane(clear, { kind, thread });
+            }),
+          ),
+        );
+        await expect.element(composer).toBeVisible();
+        const pane = workspacePane(kind === "chat" ? "side" : "beside")!;
+        expect(pane).toBeTruthy();
+        if (width <= 640) expect(pane.inert).toBe(true);
+        if (width >= 1200) {
+          expect(pane.inert).toBe(false);
+          const paneWidth = pane.getBoundingClientRect().width;
+          expect(paneWidth).toBeGreaterThanOrEqual(319.5);
+          expect(workspacePane("chat")!.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+            419.5,
+          );
+          if (["files", "ready", "plan"].includes(kind))
+            expect(paneWidth).toBeLessThanOrEqual(420.5);
+        }
+        expect(page.getByRole("dialog", { name: "Workspace panel" }).all()).toHaveLength(0);
+      }
+    }
+  },
+);
+
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Opens two tabs, uses the divider and zoom, then remounts the app to verify storage.
+it(
+  "remembers keyboard divider widths and details across tabs and a narrow restart",
+  { timeout: 45_000 },
+  async () => {
+    await page.viewport(1600, 900);
+    const first = threadWithHistory("workspace-panel-width-first", 1);
+    const second = threadWithHistory("workspace-panel-width-second", 1);
+    using _environment = installFakeEnvironment([first, second]);
+    const path = `/${ENVIRONMENT_ID}/${first.id}`;
+    const split = page.getByRole("button", { name: "Split", exact: true });
+    const choose = async (name: string) => {
+      await split.click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    const files = page.getByRole("region", { name: "Files", exact: true });
+    const chat = page.getByTestId("composer-editor");
+    const separator = page.getByRole("separator", { name: "Resize pane width" });
+    const details = () =>
+      page.elementLocator(
+        document.querySelector<HTMLButtonElement>('[data-thread-details-panel="docked"] button')!,
+      );
+    let customWidth = 0;
+    {
+      await using app = await openTabsApp(path);
+      await choose("Files");
+      await expect.element(files).toBeVisible();
+      const width = () => files.element().getBoundingClientRect().width;
+      const originalWidth = width();
+      expect(separator.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(8);
+      (separator.element() as HTMLElement).focus();
+      await userEvent.keyboard("{ArrowLeft}");
+      expect(width()).toBeGreaterThan(originalWidth);
+      await userEvent.keyboard("{End}");
+      expect(width()).toBeCloseTo(320, 0);
+      await separator.dblClick();
+      expect(width()).toBeCloseTo(originalWidth, 0);
+      (separator.element() as HTMLElement).focus();
+      await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+      customWidth = width();
+      await details().click();
+      await expect.element(details()).toHaveAttribute("aria-expanded", "true");
+      expect(document.querySelectorAll("[data-thread-details-panel]")).toHaveLength(1);
+      await files.getByRole("button", { name: "Maximize panel" }).click();
+      await expect.element(chat).not.toBeVisible();
+      await files.getByRole("button", { name: "Restore panel size" }).click();
+      await expect.element(chat).toBeVisible();
+      await app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
+      });
+      await choose("Changes");
+      await expect
+        .element(page.getByRole("region", { name: "Changes", exact: true }))
+        .toBeVisible();
+      await page.getByRole("tab", { name: first.title, exact: true }).click();
+      await expect.element(files).toBeVisible();
+      expect(width()).toBeCloseTo(customWidth, 0);
+      await expect.element(details()).toHaveAttribute("aria-expanded", "true");
+      const sidebarToggle = page.getByRole("button", { name: "Toggle main sidebar", exact: true });
+      const sidebarState = () =>
+        document.querySelector('[data-slot="sidebar"]')?.getAttribute("data-state");
+      if (sidebarState() === "expanded") await sidebarToggle.click();
+      expect(sidebarState()).toBe("collapsed");
+      await page.viewport(800, 900);
+      await expect.element(chat).toBeVisible();
+      expect(workspacePane("chat")!.getBoundingClientRect().width).toBeGreaterThanOrEqual(419.5);
+      await page.viewport(1600, 900);
+    }
+    await page.viewport(390, 860);
+    workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+    await useRightPanelStore.persist.rehydrate();
+    await using _app = await openApp(path, () =>
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    const collapsedPrompt = page.getByRole("button", { name: "Expand composer", exact: true });
+    await expect.element(collapsedPrompt).toBeVisible();
+    expect(workspacePane("chat")?.inert).toBe(false);
+    await vi.waitFor(() => expect(workspacePane("beside")?.inert).toBe(true));
+    await expect
+      .element(page.getByRole("dialog", { name: "Workspace panel" }))
+      .not.toBeInTheDocument();
+    await choose("Files");
+    const sheet = page.getByRole("dialog", { name: "Workspace panel" });
+    await expect.element(sheet.getByText("Back", { exact: true })).toBeVisible();
+    await vi.waitFor(() =>
+      expect(document.elementFromPoint(24, 24)?.closest('[data-slot="sheet-popup"]')).toBe(
+        sheet.element(),
+      ),
+    );
+    await expect.element(details()).toHaveAttribute("aria-expanded", "true");
+    await details().click({ button: "right" });
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(sheet).toBeVisible();
+    await page.viewport(1600, 900);
+    await expect.element(chat).toBeVisible();
+    await expect.element(files).toBeVisible();
+    expect(files.element().getBoundingClientRect().width).toBeCloseTo(customWidth, 0);
+    const handle = separator.element() as HTMLElement;
+    using _capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});
+    const start = handle.getBoundingClientRect().left + 4;
+    const pointer = (type: string, clientX: number) =>
+      act(() => {
+        handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX }));
+      });
+    await pointer("pointerdown", start);
+    await pointer("pointermove", start + customWidth - 280);
+    expect(handle.firstElementChild?.classList.contains("bg-destructive!")).toBe(true);
+    expect(files.element().getBoundingClientRect().width).toBeCloseTo(320, 0);
+    await pointer("pointerup", start + customWidth - 280);
+    await vi.waitFor(() => expect(workspacePane("beside")).toBeNull());
+    await expect.element(chat).toBeVisible();
+  },
+);

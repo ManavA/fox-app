@@ -1,3 +1,8 @@
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
+import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { PortalContainerContext, usePortalContainer } from "../ui/portal-container";
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
@@ -54,6 +59,7 @@ export function ThreadDetailsCard({
   anchor,
   handle,
   contentKey,
+  summary,
   onContextMenu,
   children,
 }: {
@@ -62,6 +68,7 @@ export function ThreadDetailsCard({
   handle: ReturnType<typeof PopoverCreateHandle>;
   /** Changes when the set of rendered items changes, so cached heights are measured again. */
   contentKey: string;
+  summary?: ReactNode;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
@@ -69,8 +76,11 @@ export function ThreadDetailsCard({
   const ownerDocument = useOwnerWindow().document;
   const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
+  const workspacePanel = useWorkspaceRightPanel();
+  const portalContainer = usePortalContainer();
+  const docked = workspacePanel?.detailsInPanel === true;
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
-  const placement = canvas?.detailsCardPlacement ?? null;
+  const placement = docked ? null : (canvas?.detailsCardPlacement ?? null);
   const mode = placement ? "inline" : "popover";
   const topInset = canvas?.detailsCardTopInset ?? 0;
   const inlineOpen = useRightPanelStore((state) =>
@@ -109,7 +119,7 @@ export function ThreadDetailsCard({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the card's DOM height via ResizeObserver and reports it to the canvas
   useLayoutEffect(() => {
     const element = contentElement;
-    if (!element || density === "essential") return;
+    if (!element || docked || density === "essential") return;
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
@@ -144,6 +154,7 @@ export function ThreadDetailsCard({
     return observeResize(element, measure);
   }, [
     contentElement,
+    docked,
     density,
     measurementKey,
     cardWidth,
@@ -151,6 +162,39 @@ export function ThreadDetailsCard({
     environmentId,
     threadId,
   ]);
+  if (docked) {
+    const { detailsMount, detailsExpanded, toggleDetails, sheet } = workspacePanel;
+    if (!detailsMount) return null;
+    return createPortal(
+      <PortalContainerContext value={sheet ? detailsMount : portalContainer}>
+        <div
+          className="border-b border-border px-1"
+          data-thread-details-panel="docked"
+          onContextMenu={detailsExpanded ? onContextMenu : undefined}
+        >
+          <ThreadDetailsControl
+            part="row"
+            type="button"
+            aria-expanded={detailsExpanded}
+            onClick={toggleDetails}
+          >
+            {detailsExpanded ? (
+              <ChevronDownIcon className="size-4 shrink-0" />
+            ) : (
+              <ChevronRightIcon className="size-4 shrink-0" />
+            )}
+            {summary}
+          </ThreadDetailsControl>
+          {detailsExpanded ? (
+            <ScrollArea scrollFade className="max-h-[40dvh]">
+              {children("full")}
+            </ScrollArea>
+          ) : null}
+        </div>
+      </PortalContainerContext>,
+      detailsMount,
+    );
+  }
   const card = (
     <div
       className={cn(

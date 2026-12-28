@@ -28,6 +28,7 @@ import {
   type ThreadPreviewState,
 } from "../../previewStateStore";
 import {
+  openPanelInPlace,
   rightPanelHostRef,
   type RightPanelSurface,
   selectActiveRightPanelSurface,
@@ -64,7 +65,7 @@ export function revealServerTabs(
       continue;
     }
     if (hasWorkspacePanel(threadRef)) {
-      useRightPanelStore.getState().openBrowser(threadRef, session.tabId);
+      openPanelInPlace(() => useRightPanelStore.getState().openBrowser(threadRef, session.tabId));
       setActivePreviewTab(threadRef, session.tabId);
       dockFloatingPreviewInPanel(threadRef);
       continue;
@@ -323,7 +324,7 @@ export function applyDeviceSnapshot(
           entry.target?.hostId === target.hostId &&
           entry.target.deviceId === target.deviceId,
       );
-      if (surface) panels.activateSurface(threadRef, surface.id);
+      if (surface) openPanelInPlace(() => panels.activateSurface(threadRef, surface.id));
     }
   }
 }

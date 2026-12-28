@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
+import { PortalContainerContext, usePortalContainer } from "../ui/portal-container";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
@@ -18,6 +19,7 @@ type ChatRightPanelProps = Omit<
 > & {
   readonly threadRef: ScopedThreadRef;
   readonly mount?: HTMLElement | null | undefined;
+  readonly mountPopupsInPanel?: boolean;
   readonly onFocusPane?: (() => void) | undefined;
   readonly sheet: boolean;
   readonly maximized: boolean;
@@ -36,6 +38,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     threadRef,
     mount,
+    mountPopupsInPanel,
     onFocusPane,
     sheet,
     workspaceLayoutElement,
@@ -51,19 +54,22 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     widthStorageKey,
   });
   const previewState = useThreadPreviewState(threadRef);
+  const portalContainer = usePortalContainer();
   const resolvePreviewRuntimeTabId = (tabId: string) =>
     previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
   if (mount) {
     return createPortal(
-      <div className="contents" onFocusCapture={onFocusPane} onPointerDownCapture={onFocusPane}>
-        <RightPanelTabs
-          {...tabs}
-          mode="embedded"
-          previewSessions={previewState.sessions}
-          desktopByTabId={previewState.desktopByTabId}
-          previewRuntimeTabId={resolvePreviewRuntimeTabId}
-        />
-      </div>,
+      <PortalContainerContext value={mountPopupsInPanel ? mount : portalContainer}>
+        <div className="contents" onFocusCapture={onFocusPane} onPointerDownCapture={onFocusPane}>
+          <RightPanelTabs
+            {...tabs}
+            mode="embedded"
+            previewSessions={previewState.sessions}
+            desktopByTabId={previewState.desktopByTabId}
+            previewRuntimeTabId={resolvePreviewRuntimeTabId}
+          />
+        </div>
+      </PortalContainerContext>,
       mount,
     );
   }

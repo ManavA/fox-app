@@ -7,6 +7,7 @@ export function RightPanelSheet(props: {
   animationDurationMs: number;
   children: ReactNode;
   open: boolean;
+  dock?: { container: HTMLElement; inline: boolean } | undefined;
   onClose: () => void;
 }) {
   return (
@@ -26,7 +27,14 @@ export function RightPanelSheet(props: {
         side="right"
         showCloseButton={false}
         keepMounted
-        className="w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[760px]:w-[min(88vw,24rem)] max-[760px]:min-w-0 wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]"
+        dock={props.dock}
+        className={
+          props.dock
+            ? props.dock.inline
+              ? undefined
+              : "w-[min(88vw,28rem)]! max-w-none! min-w-0 max-[480px]:w-full!"
+            : "w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[760px]:w-[min(88vw,24rem)] max-[760px]:min-w-0 wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]"
+        }
       >
         <SheetHeader className="sr-only">
           <SheetTitle>

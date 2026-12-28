@@ -67,6 +67,7 @@ export interface WorkspaceTab {
   readonly focusedPane: string;
   readonly zoomed?: boolean;
   readonly terminalId?: string;
+  readonly paneWidths?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
   readonly paneRatios?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
 }
 
@@ -202,8 +203,6 @@ export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePan
       ? { ...nextPane, terminalId: tab.terminalId }
       : nextPane;
   const beside = tab.panes[SECOND_PANE];
-  const ratio = tab.paneRatios?.[pane.kind] ?? 0.5;
-  const withRatio = (root: PaneNode) => (typeof root === "string" ? root : { ...root, ratio });
   if (!beside) {
     if (paneIds(tab.root).length >= MAX_PANES_PER_TAB) return tab;
     const next = addWorkspacePalettePane(
@@ -214,7 +213,6 @@ export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePan
     );
     return {
       ...next,
-      root: withRatio(next.root),
       ...(pane.terminalId ? { terminalId: pane.terminalId } : {}),
     };
   }
@@ -225,7 +223,6 @@ export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePan
   ) {
     return {
       ...tab,
-      root: withRatio(tab.root),
       panes: { ...tab.panes, [SECOND_PANE]: pane },
       focusedPane: SECOND_PANE,
     };
@@ -236,7 +233,7 @@ export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePan
     root: removePane(tab.root, SECOND_PANE) ?? CHAT_PANE,
     panes,
     zoomed: false,
-    focusedPane: tab.focusedPane === SECOND_PANE ? CHAT_PANE : tab.focusedPane,
+    focusedPane: CHAT_PANE,
   };
 }
 

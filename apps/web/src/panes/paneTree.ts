@@ -87,11 +87,16 @@ export function removePane(root: PaneNode, pane: string): PaneNode | null {
   return { ...root, first, second };
 }
 
-export function setSplitRatio(root: PaneNode, path: SplitPath, ratio: number): PaneNode {
+export function setSplitRatio(
+  root: PaneNode,
+  path: SplitPath,
+  ratio: number,
+  clamp = true,
+): PaneNode {
   if (typeof root === "string") return root;
-  if (path === "") return { ...root, ratio: validRatio(ratio) };
+  if (path === "") return { ...root, ratio: clamp ? validRatio(ratio) : ratio };
   const side = path[0] === "0" ? "first" : "second";
-  return { ...root, [side]: setSplitRatio(root[side], path.slice(1), ratio) };
+  return { ...root, [side]: setSplitRatio(root[side], path.slice(1), ratio, clamp) };
 }
 
 /** Where everything goes, in fractions of the tab. */

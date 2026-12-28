@@ -127,8 +127,8 @@ export const ChatHeader = memo(function ChatHeader({
   const foxOpen = useRightPanelStore(
     (state) =>
       (workspacePanel === null ||
-        workspacePanel.kind === "panel" ||
-        workspacePanel.kind === "ready") &&
+        (workspacePanel.visible &&
+          (workspacePanel.kind === "panel" || workspacePanel.kind === "ready"))) &&
       selectActiveRightPanelSurface(state.byThreadKey, activeThreadRef)?.kind === "fox",
   );
   const canOperateThread = useEnvironmentScope(

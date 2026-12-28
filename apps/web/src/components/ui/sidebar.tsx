@@ -19,6 +19,7 @@ import {
 } from "~/components/ui/sheet";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { observeResize } from "~/lib/observeResize";
 import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -595,6 +596,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
 function SidebarRail({
   className,
   onClick,
+  onKeyDown,
   onPointerCancel,
   onLostPointerCapture,
   onPointerDown,
@@ -608,6 +610,7 @@ function SidebarRail({
   const suppressClickRef = React.useRef(false);
   const resolvedResizable = sidebarInstance?.resizable ?? null;
   const canResize = resolvedResizable !== null && open;
+  const [width, setWidth] = React.useState<number>();
   const railLabel = canResize ? gt`Resize Sidebar` : gt`Toggle Sidebar`;
   const railTitle = canResize ? gt`Drag to resize sidebar` : gt`Toggle Sidebar`;
   const resize = useResizeDrag<HTMLButtonElement>((event) => {
@@ -699,8 +702,15 @@ function SidebarRail({
       const releaseDrag = dragRef(node);
       if (!releaseDrag) return undefined;
       const stopCancelOnCollapse = onCollapse(cancel);
+      const container = node
+        ?.closest("[data-slot='sidebar']")
+        ?.querySelector<HTMLElement>("[data-slot='sidebar-container']");
+      const measure = () => setWidth(container?.offsetWidth);
+      measure();
+      const stopMeasuring = container ? observeResize(container, measure) : undefined;
       return () => {
         stopCancelOnCollapse();
+        stopMeasuring?.();
         releaseDrag();
       };
     };
@@ -728,7 +738,7 @@ function SidebarRail({
         /* A collapsed offcanvas rail overlaps the native scrollbar on Windows and Linux. */
         "-translate-x-1/2 group-data-[side=left]:-right-4 absolute inset-y-0 z-20 hidden w-4 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border group-data-[side=right]:left-0 sm:flex [[data-collapsible=offcanvas][data-state=collapsed]_&]:pointer-events-none",
         "[[data-panel-animations=true]_&]:transition-all [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
-        "touch-none",
+        "touch-none select-none focus-visible:after:bg-primary",
         canResize
           ? "cursor-col-resize"
           : "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize [[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
@@ -737,6 +747,54 @@ function SidebarRail({
         "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
         className,
       )}
+      {...(canResize && {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-valuemin": resolvedResizable.minWidth,
+        "aria-valuemax": resolvedResizable.maxWidth,
+        "aria-valuenow": width,
+      })}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (event.defaultPrevented || !canResize || width === undefined) return;
+        const rail = event.currentTarget;
+        const wrapper = rail.closest<HTMLElement>("[data-slot='sidebar-wrapper']");
+        const sidebarRoot = rail.closest<HTMLElement>("[data-slot='sidebar']");
+        if (!wrapper || !sidebarRoot) return;
+        const side = sidebarInstance?.side ?? "left";
+        const step = side === "left" ? 16 : -16;
+        let next: number;
+        switch (event.key) {
+          case "ArrowLeft":
+            next = width - step;
+            break;
+          case "ArrowRight":
+            next = width + step;
+            break;
+          case "Home":
+            next = resolvedResizable.minWidth;
+            break;
+          case "End":
+            next = resolvedResizable.maxWidth;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        const nextWidth = clampSidebarWidth(next, resolvedResizable);
+        if (
+          resolvedResizable.shouldAcceptWidth?.({
+            currentWidth: width,
+            nextWidth,
+            rail,
+            side,
+            sidebarRoot,
+            wrapper,
+          }) === false
+        )
+          return;
+        commitSidebarWidth(wrapper, resolvedResizable, nextWidth);
+      }}
       data-sidebar="rail"
       data-slot="sidebar-rail"
       onClick={handleClick}
@@ -761,7 +819,7 @@ function SidebarRail({
         if (!event.defaultPrevented) resize.onPointerUp(event);
       }}
       ref={railRef}
-      tabIndex={-1}
+      tabIndex={canResize ? 0 : -1}
       type="button"
       {...props}
     />
