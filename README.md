@@ -93,11 +93,18 @@ _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 - **Shared terminals:** an agent with full access can start a server in your terminal, read its output and wait for a result.
 - **Colors while you type:** commands, options, strings and paths are easy to tell apart.
 
+### Leave, and come back to it
+
+- **Work goes on without the window.** Quit Fox, and agents and terminals keep running. Open it again, and you are back in the same tabs and panes.
+- **After a restart,** Fox restores the layout and resumes the agent programs that saved their session.
+- **Several computers, one window.** Agents on your laptop, a server and another Mac are in one list. You can start work on any of them.
+- **Agents can run agents.** Codex or Claude in a plain terminal can start a group, send it messages and wait for the result.
+
 ### Always know who needs you
 
 The sidebar sorts agents from all projects into **Needs you**, **Done**, **Working** and **Idle**. Each working agent shows its newest line. One shortcut opens the next agent that needs you, and you can answer it without leaving your page. The menu bar icon counts them while you use other apps, and you choose separate alerts for needs you, done and failed.
 
-Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both. Agents and terminals can go on working after you quit Fox.
+Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both.
 
 ### See the result beside the chat
 
