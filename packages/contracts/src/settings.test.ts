@@ -438,3 +438,27 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("preserves legacy desktop alert choices on upgrade", () => {
+  expect(decodeClientSettings({})).toMatchObject({
+    needsYouAlert: "sound",
+    doneAlert: "quiet",
+    failedAlert: "quiet",
+  });
+  expect(decodeClientSettings({ notificationMode: "off" })).toMatchObject({
+    needsYouAlert: "off",
+    doneAlert: "off",
+    failedAlert: "off",
+  });
+  expect(
+    decodeClientSettings({
+      notificationMode: "notifications-and-sound",
+      notificationsOnlyWhenNeeded: true,
+      failedAlert: "quiet",
+    }),
+  ).toMatchObject({
+    needsYouAlert: "sound",
+    doneAlert: "off",
+    failedAlert: "quiet",
+  });
+});

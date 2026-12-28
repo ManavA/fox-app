@@ -501,7 +501,7 @@ export const DEFAULT_ALERT_MODES: AlertModes = {
   failedAlert: "quiet",
 };
 
-export const ClientSettingsSchema = Schema.Struct({
+const ClientSettingsFields = Schema.Struct({
   needsYouAlert: AlertMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ALERT_MODES.needsYouAlert)),
   ),
@@ -780,6 +780,28 @@ export const ClientSettingsSchema = Schema.Struct({
   /** When the user made the choice, so a newer choice on a host is not lowered by an older one. */
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
 });
+export const ClientSettingsSchema = Schema.toEncoded(ClientSettingsFields).pipe(
+  Schema.decodeTo(ClientSettingsFields, {
+    decode: SchemaGetter.transform((saved) => {
+      const mode = saved.notificationMode;
+      const legacyAlert =
+        mode === "off"
+          ? "off"
+          : mode === "notifications"
+            ? "quiet"
+            : mode === undefined
+              ? undefined
+              : "sound";
+      return {
+        ...saved,
+        needsYouAlert: saved.needsYouAlert ?? legacyAlert,
+        doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),
+        failedAlert: saved.failedAlert ?? legacyAlert,
+      };
+    }),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 /** Labs toggles saved on the client. Full telemetry reports the names of those that are on. */

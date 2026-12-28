@@ -621,6 +621,28 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     return registrations;
   };
 
+  it.effect("registers again when only an alert sound preference changes", () => {
+    const registrations = stubAndroidDeviceRelay();
+    vi.mocked(Notifications.getDevicePushTokenAsync).mockResolvedValue({
+      type: "android",
+      data: "fcm-token",
+    });
+    const alertModes = { needsYouAlert: "quiet", doneAlert: "quiet", failedAlert: "off" } as const;
+    vi.mocked(loadPreferences).mockResolvedValue({ alertModes });
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      vi.mocked(loadPreferences).mockResolvedValue({
+        alertModes: { ...alertModes, needsYouAlert: "sound" },
+      });
+      yield* refreshAgentAwarenessRegistration();
+      expect(registrations).toMatchObject([
+        { preferences: { alertModes } },
+        { preferences: { alertModes: { ...alertModes, needsYouAlert: "sound" } } },
+      ]);
+    }).pipe(Effect.provide(layerRelayTest));
+  });
+
   it.effect("keeps notifications enabled when a refresh cannot read the push token", () => {
     const registrations = stubAndroidDeviceRelay();
     vi.mocked(Notifications.getDevicePushTokenAsync).mockResolvedValue({
