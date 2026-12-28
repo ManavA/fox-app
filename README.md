@@ -13,6 +13,8 @@ It comes with two projects that also work without the app:
 
 Recursive self-improvement lands in the next update. It writes rules from failed checks, replays them on past work and keeps only what helps.
 
+**Are you an agent, or do you want yours to explain Fox?** Read [FOR-AGENTS.md](./FOR-AGENTS.md). It tells agents what Fox is, how to set it up with you, and what they can do with it.
+
 Fox is free and open source. The app is for Apple silicon only for now, and fox-db also runs on Linux. It is a beta, so things will break. [Tell us what does](https://github.com/ManavA/fox-app/issues).
 
 ![A lead agent with Codex and Claude workers in a large repository, with a terminal and the Codex program in other tabs](./docs/images/fox-swarm.webp)
