@@ -316,6 +316,7 @@ export function applyProviderInstanceMutation(
 const NULLABLE_MODEL_SELECTION_KEYS = [
   "defaultModelSelection",
   "fallbackModelSelection",
+  "swarmWorkerModelSelection",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
   "speechPostProcessingModelSelection",

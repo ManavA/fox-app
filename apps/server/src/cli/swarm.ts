@@ -1,5 +1,5 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { Swarm, type SwarmTask } from "@t3tools/contracts/swarm";
+import { Swarm, SwarmSendFailure, type SwarmTask } from "@t3tools/contracts/swarm";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -175,20 +175,33 @@ const waitCommand = Command.make("wait", {
 
 const sendCommand = Command.make("send", {
   ...common,
-  worker: workerArgument,
+  id: Argument.String("id").pipe(Argument.withDescription("Worker or group id.")),
   message: Argument.String("message").pipe(Argument.withDescription("The follow-up.")),
 }).pipe(
-  Command.withDescription("Send a worker a follow-up."),
+  Command.withDescription("Send a follow-up to a worker or group."),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.swarm.send")(function* (tools) {
+        const isGroup = flags.id.startsWith("swarm-");
+        const target = isGroup ? { group: flags.id } : { worker: flags.id };
         const result = yield* call(
           tools,
-          { action: "send", worker: flags.worker, message: flags.message },
-          WorkersResult,
+          { action: "send", ...target, message: flags.message },
+          Schema.Struct({
+            ...WorkersResult.fields,
+            failures: Schema.optional(Schema.Array(SwarmSendFailure)),
+          }),
         );
-        yield* flags.json ? printJson(result) : Console.log("Sent.");
+        if (flags.json) yield* printJson(result);
+        else yield* Console.log(isGroup ? `Sent to ${result.workers.length} workers.` : "Sent.");
+        if (result.failures?.length) {
+          return yield* new ThreadUsageError({
+            detail: result.failures
+              .map(({ workerId, reason }) => `${workerId}: ${reason}`)
+              .join("\n"),
+          });
+        }
       }),
     ).pipe(reportThreadErrors),
   ),

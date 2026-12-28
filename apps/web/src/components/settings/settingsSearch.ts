@@ -1252,6 +1252,14 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "swarm-workers",
+    title: msg("Swarm workers"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("agent group worker default model automatic")],
+    environmentOnly: true,
+  },
+  {
     id: "swarm-worker-limit",
     title: msg("Agents working at once"),
     to: "/settings/threads",

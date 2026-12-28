@@ -32,7 +32,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { AuthSessionId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { ComputerControlError } from "@t3tools/contracts/computerControl";
-import { DEFAULT_SWARM_DEPTH } from "@t3tools/contracts/swarm";
+import { DEFAULT_SWARM_DEPTH } from "@t3tools/contracts/settings";
 import { DeviceToolError } from "@t3tools/contracts/device";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
@@ -47,7 +47,6 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
-import * as Swarms from "../swarm/Swarms.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -1903,9 +1902,7 @@ export const layerTerminalToolkit = servedToolkitRegistration(
   TerminalHandlers.layer,
 );
 
-export const layerSwarmToolkit = servedToolkitRegistration(SwarmToolkit, SwarmHandlers.layer).pipe(
-  Layer.provide(Swarms.layer),
-);
+export const layerSwarmToolkit = servedToolkitRegistration(SwarmToolkit, SwarmHandlers.layer);
 
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`

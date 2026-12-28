@@ -1,4 +1,5 @@
 import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
 import { SwarmTask } from "@t3tools/contracts/swarm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +34,8 @@ export interface WorkerRow {
   readonly told: boolean;
   readonly threadId: ThreadId | null;
   readonly taskId: NodeId | null;
+  readonly baseCommit: string | null;
+  readonly automaticTarget: OrchestratorMcpTarget | null;
   readonly createdAt: string;
   readonly startedAt: string | null;
   readonly endedAt: string | null;
@@ -57,12 +60,17 @@ interface WorkerRecord {
   readonly told: number | bigint;
   readonly thread_id: string | null;
   readonly task_id: string | null;
+  readonly base_commit: string | null;
+  readonly automatic_target_json: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
   readonly ended_at: string | null;
 }
 
 const TaskJson = Schema.fromJsonString(SwarmTask);
+const TargetJson = Schema.fromJsonString(OrchestratorMcpTarget);
+const encodeTarget = Schema.encodeSync(TargetJson);
+const decodeTarget = Schema.decodeUnknownSync(TargetJson);
 const encodeTask = Schema.encodeSync(TaskJson);
 const decodeTask = Schema.decodeUnknownSync(TaskJson);
 
@@ -85,6 +93,9 @@ const workerOf = (row: WorkerRecord): WorkerRow => ({
   told: Number(row.told) === 1,
   threadId: row.thread_id === null ? null : ThreadId.make(row.thread_id),
   taskId: row.task_id === null ? null : NodeId.make(row.task_id),
+  baseCommit: row.base_commit,
+  automaticTarget:
+    row.automatic_target_json === null ? null : decodeTarget(row.automatic_target_json),
   createdAt: row.created_at,
   startedAt: row.started_at,
   endedAt: row.ended_at,
@@ -171,6 +182,16 @@ const make = Effect.gen(function* () {
         UPDATE swarm_workers SET state = 'starting'
         WHERE worker_id = ${workerId} AND state = 'queued' RETURNING worker_id
       `.pipe(Effect.map((rows) => rows.length === 1)),
+    setAutomaticTarget: (workerId: string, target: OrchestratorMcpTarget) =>
+      sql`
+        UPDATE swarm_workers SET automatic_target_json = ${encodeTarget(target)}
+        WHERE worker_id = ${workerId} AND state = 'starting'
+      `.pipe(Effect.asVoid),
+    setBaseCommit: (workerId: string, baseCommit: string) =>
+      sql`
+        UPDATE swarm_workers SET base_commit = ${baseCommit}
+        WHERE worker_id = ${workerId} AND state = 'starting'
+      `.pipe(Effect.asVoid),
     started: (
       workerId: string,
       task: { readonly taskId: NodeId; readonly threadId: ThreadId | null },

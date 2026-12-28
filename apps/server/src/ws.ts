@@ -33,6 +33,7 @@ import {
   ClientWebDeployment,
   RpcClientId,
   ThreadId,
+  type EnvironmentId,
   type MessageId,
   type ProjectId,
 } from "@t3tools/contracts/baseSchemas";
@@ -149,6 +150,8 @@ import {
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
+import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1332,6 +1335,13 @@ export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
   ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
 );
 
+const SWARM_WS_RPC_TAGS = [
+  WS_METHODS.swarmSubscribe,
+  WS_METHODS.swarmStart,
+  WS_METHODS.swarmSend,
+  WS_METHODS.swarmStop,
+] as const;
+export const SwarmWsRpcGroup = pickServerWsRpcGroup(SWARM_WS_RPC_TAGS);
 const VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS = [
   WS_METHODS.subscribeVcsStatus,
   WS_METHODS.reviewGetDiffPreview,
@@ -1359,6 +1369,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
   ...AUTH_ACCESS_WS_RPC_TAGS,
+  ...SWARM_WS_RPC_TAGS,
   ...ORCHESTRATION_READ_WS_RPC_TAGS,
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
@@ -1368,6 +1379,7 @@ type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
   | (typeof SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS)[number]
   | (typeof AUTH_ACCESS_WS_RPC_TAGS)[number]
+  | (typeof SWARM_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
@@ -3452,7 +3464,41 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
+export const layerSwarmWsRpc = (environmentId: EnvironmentId, sessionId: AuthSessionId) =>
+  SwarmWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const swarms = yield* Swarms.Swarms;
+      const scope: McpInvocationScope = {
+        environmentId,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+        requestNamespace: `ws:swarm:${sessionId}`,
+        thread: undefined,
+        client: undefined,
+      };
+      return SwarmWsRpcGroup.of({
+        [WS_METHODS.swarmSubscribe]: ({ threadId }) =>
+          Stream.unwrap(
+            Effect.map(swarms.subscribeChanges, (changes) =>
+              Stream.fromEffect(swarms.list(scope, threadId)).pipe(
+                Stream.concat(changes.pipe(Stream.mapEffect(() => swarms.list(scope, threadId)))),
+              ),
+            ),
+          ),
+        [WS_METHODS.swarmStart]: (input) => swarms.start(scope, input),
+        [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
+          workerId === undefined
+            ? swarms.sendAll(scope, { swarmId, message })
+            : swarms
+                .send(scope, { workerId, message })
+                .pipe(Effect.map((worker) => ({ workers: [worker], failures: [] }))),
+        [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input),
+      });
+    }),
+  );
+
 const layerWsRpc = (
+  environmentId: EnvironmentId,
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
@@ -3469,6 +3515,7 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
+    layerSwarmWsRpc(environmentId, currentSession.sessionId),
     layerOrchestrationReadWsRpc,
     layerOrchestrationDispatchWsRpc({
       currentSession,
@@ -5447,6 +5494,8 @@ export const makeWsRoute = <E, R>(
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+    const swarms = yield* Swarms.Swarms;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -5471,6 +5520,7 @@ export const layer = Layer.unwrap(
             Layer.unwrap(
               Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
                 layerWsRpc(
+                  environmentId,
                   connection.session,
                   connection.clientAnalyticsProps,
                   serverBrowser,
@@ -5484,7 +5534,12 @@ export const layer = Layer.unwrap(
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(DshSetup.layer),
-              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(SqlClient.SqlClient, sql),
+                  Layer.succeed(Swarms.Swarms, swarms),
+                ),
+              ),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
                 Layer.succeed(

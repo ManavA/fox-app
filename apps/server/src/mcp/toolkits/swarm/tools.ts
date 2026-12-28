@@ -1,9 +1,10 @@
 import { ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { MAX_SWARM_WORKERS } from "@t3tools/contracts/settings";
 import {
-  MAX_SWARM_WORKERS,
   Swarm,
   SwarmCounts,
+  SwarmSendFailure,
   SwarmTask,
   SwarmWaitReason,
   SwarmWorkerState,
@@ -34,7 +35,7 @@ export const SwarmWorkerRow = Schema.Struct({
 
 const SwarmTool = Tool.make("t3_swarm", {
   description:
-    "Run a group of worker agents in parallel. start: `tasks`; each worker gets its own worktree and branch, and tasks over the limit wait for a place. Then end your turn: results and questions wake you. wait: up to 45 s, until `any` or `all` workers ended or are blocked. send: a `message` to a `worker`. read: a `worker` and its whole result. list. stop: one `worker`, or the whole group. Answer a blocked worker with t3_pending_request on its `threadId`. For one task use delegate_task.",
+    "Run a group of worker agents in parallel. start: `tasks`; each worker gets its own worktree and branch, and tasks over the limit wait for a place. Then end your turn: results and questions wake you. wait: up to 45 s, until `any` or `all` workers ended or are blocked. send: a `message` to a `worker` or the group. read: a `worker` and its whole result. list. stop: one `worker`, or the whole group. Answer a blocked worker with t3_pending_request on its `threadId`. For one task use delegate_task.",
   parameters: Schema.Struct({
     action: Schema.Literals([...SWARM_READ_ACTIONS, "start", "wait", "send", "read", "stop"]),
     tasks: Schema.optional(
@@ -54,6 +55,7 @@ const SwarmTool = Tool.make("t3_swarm", {
     counts: Schema.optional(SwarmCounts),
     waitingFor: Schema.optional(SwarmWaitReason),
     workers: Schema.optional(Schema.Array(SwarmWorkerRow)),
+    failures: Schema.optional(Schema.Array(SwarmSendFailure)),
     timedOut: Schema.optional(Schema.Literal(true)),
     next: Schema.optional(Schema.String),
     /** For clients outside a thread. */

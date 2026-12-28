@@ -110,6 +110,7 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -242,11 +243,15 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
+  readonly selectSwarmWorker: (
+    projectId: ProjectId,
+  ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput & {
       /** The task waited in a queue, so the run that asked for it may have ended. */
       readonly afterParentRun?: true;
+      readonly saveWorktreeBase?: (commit: string) => Effect.Effect<void, OrchestratorMcpFailure>;
     },
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   /** `taskStatus` that leaves the result undelivered, so the parent is still woken by it. */
@@ -3552,6 +3557,60 @@ const make = Effect.gen(function* () {
         },
       };
     }),
+    selectSwarmWorker: Effect.fn("OrchestratorMcpService.selectSwarmWorker")(function* (projectId) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      if (settings.swarmWorkerModelSelection !== null) {
+        const { instanceId, model, options } = settings.swarmWorkerModelSelection;
+        return { providerInstanceId: instanceId, model, options };
+      }
+      const enabled = yield* loadOrchestrationCapableInstanceIds();
+      const ready = yield* Effect.filter(yield* loadProviders, (provider) =>
+        providerConstraints(provider, enabled.has(provider.instanceId)).length > 0
+          ? Effect.succeed(false)
+          : threadManagement.isProviderInstanceEnabledForProject({
+              projectId,
+              instanceId: provider.instanceId,
+            }),
+      );
+      const now = yield* Clock.currentTimeMillis;
+      const sol = ready
+        .flatMap((provider) =>
+          provider.driver === "codex"
+            ? provider.models.flatMap(({ slug }) => {
+                const version = /^gpt-(\d+)(?:\.(\d+))?-sol$/u.exec(slug);
+                return version === null || exhaustedUsageWindow(provider, now, slug) !== undefined
+                  ? []
+                  : [
+                      {
+                        major: Number(version[1]),
+                        minor: Number(version[2] ?? 0),
+                        providerInstanceId: provider.instanceId,
+                        model: slug,
+                      },
+                    ];
+              })
+            : [],
+        )
+        .toSorted((a, b) => b.major - a.major || b.minor - a.minor)[0];
+      if (sol !== undefined)
+        return { providerInstanceId: sol.providerInstanceId, model: sol.model };
+      for (const provider of ready) {
+        const preferred = yield* instanceDefaultModel(provider);
+        const model =
+          preferred !== undefined && exhaustedUsageWindow(provider, now, preferred) === undefined
+            ? preferred
+            : provider.models.find(
+                ({ slug }) => exhaustedUsageWindow(provider, now, slug) === undefined,
+              )?.slug;
+        if (model !== undefined) return { providerInstanceId: provider.instanceId, model };
+      }
+      return yield* failure(
+        "provider_unavailable",
+        "No ready agent has a model with usage available.",
+      );
+    }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
       const environmentId =
@@ -3695,6 +3754,7 @@ const make = Effect.gen(function* () {
               Effect.map((resolved) => resolved.commitSha === base.commitSha),
               Effect.orElseSucceed(() => false),
             ));
+        if (input.saveWorktreeBase !== undefined) yield* input.saveWorktreeBase(base.commitSha);
         workspaceStrategy = {
           type: "worktree",
           baseRef: branchAtBase ? branch : base.commitSha,

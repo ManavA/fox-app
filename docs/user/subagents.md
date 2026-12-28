@@ -31,6 +31,10 @@ An agent can lead a group of workers that work at the same time. Ask for it in a
 - **Permissions**: a worker never gets more than the chat that started it has when the worker starts.
 - **Restart**: waiting workers are kept when Fox or its background service restarts.
 
+Send a follow-up to a worker or the whole group. Queued workers get a group message when they start. Finished and stopped workers are skipped.
+
+**Swarm workers** in **Settings → Threads → Agent groups** chooses the model for workers without an explicit agent or model. Automatic prefers the newest Sol available to Codex, then a ready provider with usage available. The lead keeps its own model.
+
 **Limits** are in **Settings → Threads → Agent groups**. 16 workers run at the same time on one machine, and you can set 1 to 64. More tasks wait for a free place. Workers may start workers of their own, 2 levels deep; you can set 1 to 4. When the machine is short of memory, no new worker starts until there is room.
 
 In a terminal, `fox-app swarm` does the same:
@@ -40,6 +44,7 @@ fox-app swarm start --thread <chat id> --provider claudeAgent,codex "Fix the log
 fox-app swarm list
 fox-app swarm wait <group id>
 fox-app swarm send <worker id> "Also check the error text"
+fox-app swarm send <group id> "Also check the setup guide"
 fox-app swarm read <worker id>
 fox-app swarm stop <group or worker id>
 ```

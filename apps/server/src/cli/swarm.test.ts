@@ -119,6 +119,18 @@ it.effect("stop tells a worker from a group by its id", () =>
   }),
 );
 
+it.effect("send addresses a worker or a group by its id", () =>
+  Effect.gen(function* () {
+    const message = "Check the setup guide.";
+    const worker = yield* runCli(["send", "worker-1", message], answering({ workers: [] }));
+    assert.isUndefined(worker.error);
+    assert.deepStrictEqual(worker.calls, [{ action: "send", worker: "worker-1", message }]);
+    const group = yield* runCli(["send", "swarm-1", message], answering({ workers: [] }));
+    assert.isUndefined(group.error);
+    assert.deepStrictEqual(group.calls, [{ action: "send", group: "swarm-1", message }]);
+  }),
+);
+
 it.effect("list says how many workers run", () =>
   Effect.gen(function* () {
     const { lines } = yield* runCli(["list"], answering({ ...none, running: 3 }));

@@ -1,10 +1,25 @@
-import { MAX_SWARM_DEPTH, MAX_SWARM_WORKERS } from "@t3tools/contracts/swarm";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  MAX_SWARM_DEPTH,
+  MAX_SWARM_WORKERS,
+} from "@t3tools/contracts/settings";
+import { pickModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 
+import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import { providerInstanceEntriesFor } from "../../providerInstances";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
-import { SettingResetButton, SettingsRow } from "./settingsLayout";
+import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
+  SettingResetButton,
+  SettingsRow,
+} from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
+import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -74,10 +89,84 @@ function LimitRow({
   );
 }
 
+function WorkerModelRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const { target } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["swarmWorkerModelSelection"]);
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const providers =
+    (target ? providersByEnvironment.get(target.environmentId) : undefined) ??
+    EMPTY_SERVER_PROVIDERS;
+  const entries = providerInstanceEntriesFor(providers, settings, null);
+  const selection = settings.swarmWorkerModelSelection;
+  const modelDisabledReason = useScopedModelDisabledReason(
+    "swarmWorkerModelSelection",
+    settings,
+    entries,
+  );
+  const first = entries.find((entry) => entry.models.length > 0);
+  const instanceId = selection?.instanceId ?? first?.instanceId;
+  const model = selection?.model ?? first?.models[0]?.slug;
+  const modelOptions = getCustomModelOptionsByInstance(settings, providers, instanceId, model);
+
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("swarm-workers")}
+      settingKeys={["swarmWorkerModelSelection"]}
+      description={gt`Default model for workers that have no agent or model specified.`}
+      resetAction={
+        mixed || selection !== null ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset swarm workers to Automatic`}
+            onClick={() => updateSettings({ swarmWorkerModelSelection: null })}
+          />
+        ) : null
+      }
+      control={
+        instanceId !== undefined && model !== undefined ? (
+          <ProviderModelPicker
+            environmentId={target?.environmentId ?? null}
+            activeInstanceId={instanceId}
+            model={model}
+            lockedProvider={null}
+            instanceEntries={entries}
+            modelOptionsByInstance={modelOptions}
+            getModelDisabledReason={modelDisabledReason}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            triggerAriaLabel={gt`Swarm workers`}
+            {...(mixed
+              ? { triggerLabel: gt`Mixed` }
+              : selection === null
+                ? { triggerLabel: gt`Automatic` }
+                : {})}
+            onInstanceModelChange={(instanceId, model) =>
+              updateSettings({
+                swarmWorkerModelSelection: pickModelSelection(
+                  mixed ? null : selection,
+                  instanceId,
+                  model,
+                ),
+              })
+            }
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">{gt`Automatic`}</span>
+        )
+      }
+    />
+  );
+}
+
 export function SwarmLimitSettings() {
   const gt = useGT();
   return (
     <>
+      <WorkerModelRow />
+
       <LimitRow
         id="swarm-worker-limit"
         setting="swarmWorkerLimit"

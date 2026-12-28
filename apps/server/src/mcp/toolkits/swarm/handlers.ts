@@ -89,11 +89,20 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
             };
           }
           case "send": {
-            const worker = yield* swarms.send(scope, {
-              workerId: yield* required(input.worker, "worker"),
-              message: yield* required(input.message, "message"),
+            const message = yield* required(input.message, "message");
+            if (input.worker !== undefined) {
+              const worker = yield* swarms.send(scope, { workerId: input.worker, message });
+              return { workers: [workerRow(worker)] };
+            }
+            if (scope.thread === undefined) yield* required(input.group, "group");
+            const { workers, failures } = yield* swarms.sendAll(scope, {
+              swarmId: input.group,
+              message,
             });
-            return { workers: [workerRow(worker)] };
+            return {
+              workers: workers.map(workerRow),
+              ...(failures.length === 0 ? {} : { failures }),
+            };
           }
           case "read": {
             const { worker, result } = yield* swarms.read(

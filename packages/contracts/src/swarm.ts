@@ -1,20 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-
-/** Workers that may run at one time on one machine, over all swarms. */
-export const DEFAULT_SWARM_WORKERS = 16;
-export const MAX_SWARM_WORKERS = 64;
-/** How many levels of workers a lead may have below it. 1: workers start no workers. */
-export const DEFAULT_SWARM_DEPTH = 2;
-export const MAX_SWARM_DEPTH = 4;
-
-export const SwarmWorkerLimit = Schema.Int.check(
-  Schema.isBetween({ minimum: 1, maximum: MAX_SWARM_WORKERS }),
-);
-export const SwarmDepthLimit = Schema.Int.check(
-  Schema.isBetween({ minimum: 1, maximum: MAX_SWARM_DEPTH }),
-);
+import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
+import { OrchestrationV2PendingRuntimeRequestSummary } from "./orchestrationV2.ts";
 
 export const SwarmWorkerState = Schema.Literals([
   "queued",
@@ -42,6 +30,10 @@ export const SwarmWorker = Schema.Struct({
   parentThreadId: ThreadId,
   /** The machine it runs on. `threadId` is only unique together with it. */
   environmentId: EnvironmentId,
+  machine: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, os: ExecutionEnvironmentPlatformOs }),
+  ),
+  pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Null until it starts. */
   threadId: Schema.NullOr(ThreadId),
   taskId: Schema.NullOr(NodeId),
@@ -49,12 +41,20 @@ export const SwarmWorker = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
+  changedFiles: Schema.NullOr(
+    Schema.Struct({ count: Schema.Int, paths: Schema.Array(Schema.String) }),
+  ),
   createdAt: Schema.String,
   startedAt: Schema.NullOr(Schema.String),
   endedAt: Schema.NullOr(Schema.String),
 });
 export type SwarmWorker = typeof SwarmWorker.Type;
 
+export const SwarmSendFailure = Schema.Struct({
+  workerId: TrimmedNonEmptyString,
+  reason: Schema.String,
+});
+export type SwarmSendFailure = typeof SwarmSendFailure.Type;
 export const SwarmCounts = Schema.Struct({
   queued: Schema.Int,
   working: Schema.Int,
@@ -85,7 +85,8 @@ export const SwarmTask = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   provider: Schema.optional(
     TrimmedNonEmptyString.annotate({
-      description: "Agent program, such as claudeAgent, codex or opencode. Default: yours.",
+      description:
+        "Agent program, such as claudeAgent, codex or opencode. Default: swarm worker setting.",
     }),
   ),
   model: Schema.optional(TrimmedNonEmptyString),
@@ -96,3 +97,13 @@ export const SwarmTask = Schema.Struct({
   ),
 });
 export type SwarmTask = typeof SwarmTask.Type;
+
+export const SwarmListResult = Schema.Struct({
+  swarms: Schema.Array(Swarm),
+  running: Schema.Int,
+  limit: Schema.Int,
+});
+export const SwarmSendResult = Schema.Struct({
+  workers: Schema.Array(SwarmWorker),
+  failures: Schema.Array(SwarmSendFailure),
+});

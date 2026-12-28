@@ -1,6 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -30,11 +33,16 @@ import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import * as Ws from "../ws.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
+import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -43,6 +51,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as Swarms from "./Swarms.ts";
 
 type McpInvocationScope = McpInvocationContext.McpInvocationScope;
@@ -127,6 +136,7 @@ const personScope = (access: "full-access" | "approval-required"): McpInvocation
 /** Agents that only do what the test says, on a database that outlives one server. */
 const makeMachine = Effect.fnUntraced(function* (
   settings: { readonly swarmWorkerLimit?: number; readonly swarmDepthLimit?: number } = {},
+  providerSnapshots = [provider(claude), provider(codex)],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -255,7 +265,7 @@ const makeMachine = Effect.fnUntraced(function* (
             adapter(claude, ClaudeProviderCapabilities),
             adapter(codex, CodexProviderCapabilities),
           ]),
-          providerRegistry: ProviderRegistryMock.layer([provider(claude), provider(codex)]),
+          providerRegistry: ProviderRegistryMock.layer(providerSnapshots),
           recoverOnStartup: true,
           settings,
           environmentDescriptor: descriptorOf(environmentId, "Swarm"),
@@ -343,13 +353,21 @@ const everything = Effect.all([
   EventSink.EventSinkV2,
   ProjectService.ProjectService,
   McpServer.McpServer,
+  CommandOutputHub.CommandOutputHub,
+  GitVcsDriver.GitVcsDriver,
+  FileSystem.FileSystem,
+  Path.Path,
 ]);
 const onMachine = <E>(
   test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything>>,
   settings?: Parameters<typeof makeMachine>[0],
+  providerSnapshots?: ReadonlyArray<ServerProvider>,
 ) =>
   Effect.gen(function* () {
-    const machine = yield* makeMachine(settings);
+    const machine = yield* makeMachine(
+      settings,
+      providerSnapshots === undefined ? undefined : [...providerSnapshots],
+    );
     yield* test(machine).pipe(Effect.provide(machine.serverLayer()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
@@ -387,6 +405,52 @@ it.live("different agents work in one group and their results come back once", (
   ),
 );
 
+const codexWithSol = {
+  ...provider(codex),
+  models: ["gpt-6.2-sol", "gpt-6.10-sol", "gpt-6.11-sol-fast"].map((slug) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: null,
+  })),
+} satisfies ServerProvider;
+const codexSpent = {
+  ...codexWithSol,
+  usageLimits: {
+    checkedAt: "2026-06-17T00:00:00.000Z",
+    windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 100 }],
+  },
+} satisfies ServerProvider;
+
+it.live.each([
+  ["ready", [codexWithSol], { provider: "codex", model: "gpt-6.10-sol" }],
+  ["spent", [codexSpent], { provider: "claudeAgent", model: claude.model }],
+  ["missing", [], { provider: "claudeAgent", model: claude.model }],
+] as const)(
+  "automatic workers pick a ready model with usage when Codex is %s",
+  ([_scenario, inventory, expected]) =>
+    onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* openLead(machine);
+          const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [
+              read("Automatic", { provider: "any" }),
+              read("Named", { provider: "claudeAgent" }),
+            ],
+          });
+          expect(workers[0]).toMatchObject({ state: "working", ...expected });
+          expect(workers[1]).toMatchObject({
+            state: "working",
+            provider: "claudeAgent",
+            model: claude.model,
+          });
+        }),
+      {},
+      [provider(claude), ...inventory],
+    ),
+);
 it.live("tasks over the limit wait, and start in order after the lead's turn is over", () =>
   onMachine(
     (machine) =>
@@ -446,6 +510,48 @@ it.live(
         }),
       { swarmWorkerLimit: 1 },
     ),
+);
+
+it.live("a group message reaches running and queued workers and skips stopped workers", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { swarmId, workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("First"), read("Second"), read("Third")],
+        });
+        yield* service.stop(scopeOf(lead), { workerId: workers[2]!.workerId });
+        const first = workers[0]!.threadId!;
+        yield* working(machine, first);
+        const message = "Also read the setup guide.";
+        const sent = yield* callTool(scopeOf(lead), { action: "send", group: swarmId, message });
+        expect(sent).toMatchObject({
+          workers: [{ worker: workers[0]!.workerId }, { worker: workers[1]!.workerId }],
+        });
+
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projection = yield* orchestrator.getThreadProjection(first);
+        expect(projection.runs.some(({ status }) => status === "queued")).toBe(true);
+        expect(projection.messages.some(({ text }) => text === message)).toBe(true);
+
+        yield* machine.end(first, "completed");
+        yield* working(machine, first, 2);
+        yield* machine.end(first, "completed");
+        const later = yield* eventually(
+          groupOf(lead),
+          ({ workers }) => workers[1]?.threadId != null,
+        );
+        const second = later.workers[1]!.threadId!;
+        yield* working(machine, second);
+        expect(
+          machine.turns.find(({ turn }) => turn.threadId === second)?.turn.message.text,
+        ).toContain(`Second\n\n${message}`);
+        expect(later.workers[2]?.state).toBe("stopped");
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
 );
 
 it.live("stopping the lead stops its workers and drops the waiting ones", () =>
@@ -611,15 +717,19 @@ it.live("a question blocks a worker and ends the wait", () =>
       });
       const one = workers[0]!.threadId!;
       yield* working(machine, one);
+      expect(workers[0]!.machine).toEqual({ label: "Swarm", os: "linux" });
       const waiting = yield* Effect.forkChild(service.wait(scopeOf(lead), { until: "all" }));
       const { turn, events } = machine.turns.find((entry) => entry.turn.threadId === one)!;
+      const requestId = RuntimeRequestId.make("request:one");
+      const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+      const now = yield* DateTime.now;
       yield* Queue.offer(events, {
         type: "runtime_request.updated",
         driver: claude.driver,
         runtimeRequest: {
-          id: RuntimeRequestId.make("request:one"),
+          id: requestId,
           nodeId: turn.rootNodeId,
-          providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+          providerTurnId,
           nativeRequestRef: null,
           kind: "user_input",
           status: "pending",
@@ -633,6 +743,66 @@ it.live("a question blocks a worker and ends the wait", () =>
       });
       const { swarm } = yield* Fiber.join(waiting);
       expect(swarm.workers[0]!.state).toBe("blocked");
+      const question = "Which setup guide should I update?";
+      yield* Queue.offer(events, {
+        type: "turn_item.updated",
+        driver: claude.driver,
+        turnItem: {
+          id: TurnItemId.make("item:swarm-question"),
+          threadId: one,
+          runId: turn.runId,
+          nodeId: turn.rootNodeId,
+          providerThreadId: turn.providerThread.id,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 5,
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId,
+          questions: [{ id: "guide", header: "Guide", question, options: [] }],
+        },
+      });
+      const updated = yield* eventually(
+        groupOf(lead),
+        ({ workers }) => workers[0]?.pendingRequest?.summary === question,
+      );
+      expect(updated.workers[0]?.pendingRequest).toMatchObject({
+        id: requestId,
+        summary: question,
+      });
+    }),
+  ),
+);
+
+it.live("worker activity shows the latest command output line", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("Check setup")],
+      });
+      const threadId = workers[0]!.threadId!;
+      yield* working(machine, threadId);
+      const output = yield* CommandOutputHub.CommandOutputHub;
+      yield* output.append({
+        threadId,
+        itemId: TurnItemId.make("item:swarm-command"),
+        chunk: "Preparing\nSetup is ready\n",
+      });
+      const group = yield* eventually(
+        groupOf(lead),
+        ({ workers }) => workers[0]?.lastLine === "Setup is ready",
+      );
+      expect(group.workers[0]?.lastLine).toBe("Setup is ready");
+      yield* machine.end(threadId, "completed", "Setup checked.");
+      const finished = yield* eventually(groupOf(lead), ({ counts }) => counts.done === 1);
+      expect(finished.workers[0]?.lastLine).not.toBe("Setup is ready");
     }),
   ),
 );
@@ -699,6 +869,50 @@ it.live("the tool gives agents short rows, and only a full-access client directs
   ),
 );
 
+it.live("the window sees groups created by an agent and can stop them", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const client = yield* RpcTest.makeClient(Ws.SwarmWsRpcGroup).pipe(
+        Effect.provide(
+          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("test-window")).pipe(
+            Layer.merge(
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+            ),
+            Layer.merge(
+              RpcInstrumentation.makeRpcInstrumentationLayer({
+                userAgent: undefined,
+                surface: undefined,
+              }),
+            ),
+          ),
+        ),
+      );
+      const updates = client[WS_METHODS.swarmSubscribe]({ threadId: lead });
+      const waiting = yield* updates.pipe(
+        Stream.filter(({ swarms }) => swarms.length > 0),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      const [started, fromWindow] = yield* Effect.all(
+        [
+          callTool(scopeOf(lead), { action: "start", tasks: [read("Check the setup guide")] }),
+          client[WS_METHODS.swarmStart]({ leadThreadId: lead, tasks: [read("Check the readme")] }),
+        ],
+        { concurrency: 2 },
+      );
+      expect(fromWindow.swarmId).toBe(started.group);
+      const result = Option.getOrThrow(yield* Fiber.join(waiting));
+      expect(result.swarms[0]?.swarmId).toBe(started.group);
+
+      yield* client[WS_METHODS.swarmStop]({ swarmId: started.group });
+      yield* eventually(groupOf(lead), ({ counts }) => counts.stopped === 2);
+      const listed = yield* callTool(personScope("full-access"), { action: "list" });
+      expect(listed.swarms[0].counts.stopped).toBe(2);
+    }).pipe(Effect.scoped),
+  ),
+);
+
 it.live("a worker that changes files gets its own worktree and branch", () =>
   onMachine((machine) =>
     Effect.gen(function* () {
@@ -720,8 +934,35 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
         folders.push((yield* orchestrator.getThreadShell(worker.threadId!))?.worktreePath);
       }
       expect(new Set([...folders, machine.cwd, null, undefined]).size).toBe(5);
-      const { workers: after } = yield* groupOf(lead);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const checkout = folders[0]!;
+      yield* fs.writeFileString(path.join(checkout, "README.md"), "A changed readme.\n");
+      yield* fs.writeFileString(path.join(checkout, "draft.txt"), "Still untracked.\n");
+      yield* git.execute({
+        operation: "test.swarm.commit",
+        cwd: checkout,
+        args: ["commit", "-am", "Update readme"],
+      });
+      const tip = yield* git.execute({
+        operation: "test.swarm.tip",
+        cwd: checkout,
+        args: ["rev-parse", "HEAD"],
+      });
+      yield* git.execute({
+        operation: "test.swarm.merge",
+        cwd: machine.cwd,
+        args: ["merge", "--ff-only", tip.stdout.trim()],
+      });
+
+      const {
+        swarms: [group],
+      } = yield* (yield* swarms).list(personScope("full-access"), lead);
+      const after = group!.workers;
       expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
+      expect(after[0]!.changedFiles).toEqual({ count: 2, paths: ["README.md", "draft.txt"] });
+      expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
     }),
   ),
 );
