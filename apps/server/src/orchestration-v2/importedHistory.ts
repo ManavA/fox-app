@@ -1,3 +1,4 @@
+import { nativeImportedUserText } from "../project/AgentSessionScanner.ts";
 import { EventId, MessageId, TurnItemId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ConversationMessage,
@@ -165,4 +166,66 @@ export function importedMessageEvents(input: {
     },
     turnItemEvent(turnItem),
   ];
+}
+
+export const importedUserHistoryFilter = {
+  runlessMessagesOnly: true,
+  messageRoles: ["user"],
+  turnItemRunIds: [null],
+} as const;
+
+export function repairImportedUserMessages(
+  source: string,
+  input: {
+    readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+    readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  },
+): ReadonlyArray<OrchestrationV2DomainEvent> {
+  const items = new Map(
+    input.turnItems.flatMap((item) =>
+      item.runId === null &&
+      item.type === "user_message" &&
+      (item.id.startsWith("agent-session-import:v2:turn-item:") ||
+        item.id.startsWith("native-return:"))
+        ? [[item.messageId, item] as const]
+        : [],
+    ),
+  );
+  const events: OrchestrationV2DomainEvent[] = [];
+  for (const message of input.messages) {
+    if (message.runId !== null || message.role !== "user") continue;
+    const item = items.get(message.id);
+    if (item === undefined) continue;
+    const text = nativeImportedUserText(source, message.text);
+    if (text === message.text) continue;
+    const base = {
+      threadId: message.threadId,
+      occurredAt: message.updatedAt,
+      cleanup: true as const,
+    };
+    if (text.trim().length === 0) {
+      events.push({
+        ...base,
+        id: EventId.make(`imported-context:remove:${message.id}`),
+        type: "imported-message.removed",
+        payload: { messageId: message.id, turnItemId: item.id },
+      });
+    } else {
+      events.push(
+        {
+          ...base,
+          id: EventId.make(`imported-context:message:${message.id}`),
+          type: "message.updated",
+          payload: { ...message, text },
+        },
+        {
+          ...base,
+          id: EventId.make(`imported-context:item:${item.id}`),
+          type: "turn-item.updated",
+          payload: { ...item, text },
+        },
+      );
+    }
+  }
+  return events;
 }

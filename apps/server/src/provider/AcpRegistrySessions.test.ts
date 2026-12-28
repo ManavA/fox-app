@@ -257,6 +257,7 @@ it.effect(
           ),
         ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         Layer.succeed(AgentSessionImporter.NativeHistoryImporter, {
+          readRecordedSession: () => Effect.succeed(null),
           importNativeHistory: ({ threadId, workspaceRoot }) =>
             Effect.sync(() => repaired.push({ threadId, workspaceRoot })).pipe(Effect.as(1)),
         }),
