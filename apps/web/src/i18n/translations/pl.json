@@ -973,6 +973,7 @@
   "10f133661b6c6ca9": "Kopiuj link: Prawy panel lub wątek",
   "10f20fe7ed18a8e2": "Anuluj odpowiedź",
   "11014986a41f26d1": "Powiadom obu",
+  "dad73498912f9b93": "Sprawdzanie konfliktów nie jest zakończone",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
   "1108860eb12b1a2c": "Proaktywnie otwieraj panele subagentów, pull requestów i zmian",
   "111753b9d199c017": [["count", "plural", { "few": ["Próbowano powiązać ", ["count"], " pull requesty"], "many": ["Próbowano powiązać ", ["count"], " pull requestów"], "one": ["Próbowano powiązać ", ["count"], " pull request"], "other": ["Próbowano powiązać ", ["count"], " pull requestów"] }]],
@@ -9904,7 +9905,6 @@
   "a7cc5ea7388fc0bd": "Sprawdzanie proxy i zapory sieciowej",
   "a7d020df664e8641": "Fox nie ma na liście",
   "a7d90441942c4c42": ["Odczytaj pliki cookie przeglądarki ", ["browser"], " na potrzeby tego importu."],
-  "a7df0dc79062be3f": "Inny czat",
   "a7e2554c47b04d38": "Usuń widok",
   "a7e28cc09bb85621": "Usuń checkout",
   "a7e53d815b06c809": [
@@ -13122,6 +13122,7 @@
   "dd64ea6549b72a54": ["Zamknięto ", ["unit", "select", { "hours": [["count"], "h temu"], "minutes": [["count"], "m temu"], "now": "właśnie teraz", "other": [["count"], "d temu"] }]],
   "dd67785d7253cec3": "Domyślnie zawijaj kod, diffy i podglądy plików",
   "dd6d43651830c9a3": "Otwórz ponownie kartę",
+  "b2acdbcb93def76c": "Przełącz panel",
   "dd6d9503934ab707": "Zaktualizuj istniejący",
   "dd7535564926eee7": "Zainstaluj pomocnika przechwytywania, aby kontynuować",
   "dd7a0e610bf902ea": ["Zatrzymano · ", ["label"]],

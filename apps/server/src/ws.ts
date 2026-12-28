@@ -1,4 +1,4 @@
-import type { SwarmListResult } from "@t3tools/contracts/swarm";
+import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
 import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
   AcpRegistryOperationError,
@@ -3488,6 +3488,11 @@ export const layerSwarmWsRpc = (
       const swarms = yield* Swarms.Swarms;
       const guard = yield* CollisionGuard.CollisionGuardService;
       const canReadClashes = scopes.includes(AuthFilesystemReadScope);
+      const projectSwarm = (swarm: Swarm): Swarm => {
+        if (canReadClashes) return swarm;
+        const { clashes: _clashes, ...group } = swarm;
+        return group;
+      };
       const scope: McpInvocationScope = {
         environmentId,
         capabilities: new Set(["orchestration"]),
@@ -3507,7 +3512,7 @@ export const layerSwarmWsRpc = (
                 const list = swarms.list(scope, threadId).pipe(
                   Effect.map((groups): typeof SwarmListResult.Type => ({
                     ...groups,
-                    swarms: groups.swarms.map(({ clashes: _clashes, ...group }) => group),
+                    swarms: groups.swarms.map(projectSwarm),
                   })),
                 );
                 return Stream.fromEffect(list).pipe(
@@ -3515,19 +3520,28 @@ export const layerSwarmWsRpc = (
                 );
               }
               const clashChanges = yield* guard.changes;
-              const current = guard.list.pipe(
-                Effect.map((clashes) =>
-                  threadId === undefined
-                    ? clashes
-                    : clashes.filter(
-                        ({ left, right }) =>
-                          left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
-                      ),
-                ),
+              const current = guard.snapshot.pipe(
+                Effect.map(({ clashes, pendingThreadIds }) => {
+                  const pending =
+                    threadId === undefined
+                      ? pendingThreadIds
+                      : pendingThreadIds.filter((id) => id === threadId);
+                  return {
+                    clashes:
+                      threadId === undefined
+                        ? clashes
+                        : clashes.filter(
+                            ({ left, right }) =>
+                              left.threadIds.includes(threadId) ||
+                              right.threadIds.includes(threadId),
+                          ),
+                    ...(pending.length === 0 ? {} : { clashScanPendingThreadIds: pending }),
+                  };
+                }),
               );
               if (clashesOnly === true) {
                 const list = current.pipe(
-                  Effect.map((clashes) => ({ clashes, swarms: [], running: 0, limit: 0 })),
+                  Effect.map((snapshot) => ({ ...snapshot, swarms: [], running: 0, limit: 0 })),
                 );
                 return Stream.fromEffect(list).pipe(
                   Stream.concat(clashChanges.pipe(Stream.mapEffect(() => list))),
@@ -3538,8 +3552,9 @@ export const layerSwarmWsRpc = (
                 groups: swarms.list(scope, threadId),
                 clashes: current,
               }).pipe(
-                Effect.map(({ groups, clashes }) => ({
+                Effect.map(({ groups, clashes: { clashes, ...scan } }) => ({
                   ...groups,
+                  ...scan,
                   ...(clashes.length === 0 ? {} : { clashes }),
                 })),
               );
@@ -3551,7 +3566,8 @@ export const layerSwarmWsRpc = (
             }),
           ),
 
-        [WS_METHODS.swarmStart]: (input) => swarms.start(scope, input),
+        [WS_METHODS.swarmStart]: (input) =>
+          swarms.start(scope, input).pipe(Effect.map(projectSwarm)),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
           workerId === undefined
             ? swarms.sendAll(scope, { swarmId, message })
@@ -3560,7 +3576,7 @@ export const layerSwarmWsRpc = (
                 .pipe(Effect.map((worker) => ({ workers: [worker], failures: [] }))),
         [WS_METHODS.swarmTellClash]: ({ id }) => guard.tell(id),
 
-        [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input),
+        [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input).pipe(Effect.map(projectSwarm)),
       });
     }),
   );

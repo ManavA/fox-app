@@ -1,3 +1,4 @@
+import { structuredPatch, type StructuredPatch } from "diff";
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 
 import { codeTokens, normalizedCode, type ChangedCode, type CodeSymbol } from "./collisionGuard.ts";
@@ -221,6 +222,57 @@ function callsIn(
   ];
 }
 
+function uncoveredRanges(
+  start: number,
+  count: number,
+  text: string,
+  functions: ReadonlyArray<FunctionSpan>,
+) {
+  const ranges: Array<{ start: number; end: number; text: string }> = [];
+  const lines = text.split("\n");
+  const end = start + count;
+  const add = (from: number, to: number) => {
+    if (from < to)
+      ranges.push({
+        start: from,
+        end: to - 1,
+        text: lines.slice(from - start, to - start).join("\n"),
+      });
+  };
+  let from = start;
+  for (const span of functions.toSorted((a, b) => a.start - b.start)) {
+    add(from, Math.min(span.start, end));
+    from = Math.max(from, span.end + 1);
+  }
+  add(from, end);
+  return ranges;
+}
+
+function integratedLineChange(
+  path: string,
+  start: number,
+  count: number,
+  replacement: string,
+  hunks: StructuredPatch["hunks"],
+): boolean {
+  return hunks.some((hunk) => {
+    const baseStart = hunk.oldLines === 0 ? hunk.oldStart - 1 : hunk.oldStart;
+    const exact = baseStart === start && hunk.oldLines === count;
+    const offset = start - baseStart;
+    if (
+      !exact &&
+      (count === 0 ||
+        offset < 0 ||
+        offset + count > hunk.oldLines ||
+        hunk.oldLines !== hunk.newLines)
+    )
+      return false;
+    const added = hunk.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1));
+    const integrated = (exact ? added : added.slice(offset, offset + count)).join("\n");
+    return normalizedCode(path, integrated) === normalizedCode(path, replacement);
+  });
+}
+
 export function changedCode(
   path: string,
   before: string,
@@ -258,18 +310,38 @@ export function changedCode(
   const affected = new Map<string, ChangeHunk[]>();
   const lines: ChangedCode[] = [];
   const baseFile = canonicalJsonDigest(before);
+  let integratedHunks: StructuredPatch["hunks"] | undefined;
   for (const hunk of hunks) {
-    const matches = [
-      ...touched(oldFunctions, hunk.start, hunk.count),
-      ...touched(newFunctions, hunk.newStart, hunk.newCount),
-    ];
-    if (matches.length === 0) {
+    const oldMatches = touched(oldFunctions, hunk.start, hunk.count);
+    const newMatches = touched(newFunctions, hunk.newStart, hunk.newCount);
+    const matches = [...oldMatches, ...newMatches];
+    const oldRanges = uncoveredRanges(hunk.start, hunk.count, hunk.before, oldMatches);
+    const newRanges = uncoveredRanges(hunk.newStart, hunk.newCount, hunk.after, newMatches);
+    for (let index = 0; index < Math.max(oldRanges.length, newRanges.length); index++) {
+      const oldRange = oldRanges[index];
+      const newRange = newRanges[index];
+      const anchor =
+        hunk.count === 0
+          ? hunk.start
+          : hunk.start +
+            Math.min(hunk.count - 1, (newRange?.start ?? hunk.newStart) - hunk.newStart);
+      const start = oldRange?.start ?? anchor;
+      const replacement = newRange?.text ?? "";
+      if (integrated !== before) {
+        integratedHunks ??=
+          structuredPatch(path, path, before, integrated, undefined, undefined, {
+            context: 0,
+            timeout: 20,
+          })?.hunks ?? [];
+        const count = oldRange ? oldRange.end - oldRange.start + 1 : 0;
+        if (integratedLineChange(path, start, count, replacement, integratedHunks)) continue;
+      }
       lines.push({
         path,
         baseFile,
-        range: { start: hunk.start, end: hunk.start + Math.max(0, hunk.count - 1) },
-        before: hunk.before,
-        after: hunk.after,
+        range: { start, end: oldRange?.end ?? anchor },
+        before: oldRange?.text ?? "",
+        after: replacement,
       });
     }
     for (const name of new Set(matches.map(({ name }) => name))) {

@@ -1,16 +1,73 @@
 import { useGT } from "gt-react";
 import { Undo2Icon, XIcon } from "lucide-react";
-import type { KeyboardEvent } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { textDirection } from "../textDirection";
 import { useQuietThreadShell } from "../state/entities";
 import type { WorkspaceTab } from "./workspaceLayout";
 
+function tabIds(workspaceId: string, tabId: string) {
+  const key = workspaceId + "-" + encodeURIComponent(tabId);
+  return { tab: key + "-tab", panel: key + "-panel" };
+}
+
+export function WorkspaceTabPanel({
+  workspaceId,
+  tabId,
+  ...props
+}: ComponentProps<"div"> & { readonly workspaceId: string; readonly tabId: string }) {
+  const ids = tabIds(workspaceId, tabId);
+  return <div {...props} id={ids.panel} role="tabpanel" aria-labelledby={ids.tab} />;
+}
+
+export function WorkspaceChatPane({
+  thread,
+  onFocusPane,
+  onClose,
+  children,
+}: {
+  readonly thread: ScopedThreadRef;
+  readonly onFocusPane: () => void;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const title = useQuietThreadShell(thread)?.title ?? gt`Chat`;
+  return (
+    <section
+      aria-label={title}
+      data-side-chat-pane={thread.threadId}
+      onPointerDownCapture={onFocusPane}
+      onFocusCapture={onFocusPane}
+      className="flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
+    >
+      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
+        <span className="min-w-0 truncate" dir={textDirection(title)}>
+          {title}
+        </span>
+        <button
+          type="button"
+          aria-label={gt`Close ${{ title }}`}
+          onClick={onClose}
+          className="shrink-0 p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+        >
+          <XIcon aria-hidden className="size-3.5" />
+        </button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+    </section>
+  );
+}
+
 function WorkspaceTabItem({
+  workspaceId,
   tab,
   selected,
   onSelect,
   onClose,
   onKeyDown,
 }: {
+  readonly workspaceId: string;
   readonly tab: WorkspaceTab;
   readonly selected: boolean;
   readonly onSelect: () => void;
@@ -18,6 +75,7 @@ function WorkspaceTabItem({
   readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const gt = useGT();
+  const ids = tabIds(workspaceId, tab.id);
   const title = useQuietThreadShell(tab.thread)?.title ?? gt`Chat`;
   return (
     <div
@@ -27,6 +85,8 @@ function WorkspaceTabItem({
       <button
         type="button"
         role="tab"
+        id={ids.tab}
+        aria-controls={ids.panel}
         aria-selected={selected}
         tabIndex={selected ? 0 : -1}
         onClick={onSelect}
@@ -48,6 +108,7 @@ function WorkspaceTabItem({
 }
 
 export function WorkspaceTabs({
+  workspaceId,
   tabs,
   active,
   canReopen,
@@ -56,6 +117,7 @@ export function WorkspaceTabs({
   onReopen,
   onMove,
 }: {
+  readonly workspaceId: string;
   readonly tabs: readonly WorkspaceTab[];
   readonly active: string;
   readonly canReopen: boolean;
@@ -91,6 +153,7 @@ export function WorkspaceTabs({
         {tabs.map((tab, index) => (
           <WorkspaceTabItem
             key={tab.id}
+            workspaceId={workspaceId}
             tab={tab}
             selected={tab.id === active}
             onSelect={() => onSelect(tab)}

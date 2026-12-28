@@ -1,3 +1,8 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useClientSettings, useClientSettingsHydrationStatus } from "../hooks/useSettings";
+import { workspaceTabFocus } from "../workspace/workspaceLayout";
+import { readWorkspaceStartupTab } from "../workspaceLayoutStore";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { getStartupThread } from "../components/sidebar/mainAppLocation";
@@ -54,6 +59,21 @@ function ChatIndexRouteView() {
   return <IndexDraftLanding />;
 }
 
+function useStartupThreadState(ref: ScopedThreadRef | null) {
+  const shell = useThreadShell(ref);
+  const shellStatus = useEnvironmentShellStatus(ref?.environmentId ?? null);
+  const visible = shellStatus === "live" ? shell : null;
+  const unlisted = visible === null ? ref : null;
+  const detail = useThreadProjection(unlisted)?.projection.thread;
+  const status = useThreadStatus(unlisted);
+  const error = useThreadError(unlisted);
+  const thread = visible ?? (status === "live" ? detail : undefined);
+  return {
+    live: thread?.archivedAt === null && thread.deletedAt === null,
+    waiting: ref !== null && thread === undefined && status !== "deleted" && error === null,
+  };
+}
+
 function IndexDraftLanding() {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
@@ -64,13 +84,19 @@ function IndexDraftLanding() {
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const [startupThread] = useState(getStartupThread);
-  const shell = useThreadShell(startupThread);
-  const shellStatus = useEnvironmentShellStatus(startupThread?.environmentId ?? null);
-  const remembered = shellStatus === "live" ? shell : null;
-  const unlisted = remembered === null ? startupThread : null;
-  const rememberedDetail = useThreadProjection(unlisted)?.projection.thread;
-  const rememberedStatus = useThreadStatus(unlisted);
-  const rememberedError = useThreadError(unlisted);
+  const [savedTab] = useState(() => (isElectron ? readWorkspaceStartupTab() : null));
+  const windowLayout = useClientSettings((settings) => settings.windowLayout);
+  const hydration = useClientSettingsHydrationStatus();
+  const workspace = windowLayout === "tabs" ? savedTab : null;
+  const host = workspace?.thread ?? null;
+  const address = workspace ? workspaceTabFocus(workspace).address : null;
+  const split =
+    host && address && scopedThreadKey(host) !== scopedThreadKey(address) ? address : null;
+  const hostState = useStartupThreadState(host);
+  const splitState = useStartupThreadState(split);
+  const remembered = useStartupThreadState(startupThread);
+  const waitingForLayout =
+    savedTab !== null && (hydration === "pending" || hydration === "retrying");
   // Read at effect time; this page can stay mounted while the router is already navigating away.
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
@@ -86,26 +112,29 @@ function IndexDraftLanding() {
     !primaryHasSnapshot &&
     (starting || phase === "connected") &&
     expectsPrimaryEnvironment();
-  const rememberedThread =
-    remembered ?? (rememberedStatus === "live" ? rememberedDetail : undefined);
-  const waitingForThread =
-    startupThread !== null &&
-    rememberedThread === undefined &&
-    rememberedStatus !== "deleted" &&
-    rememberedError === null;
-  const timedOut = useDeadlinePassed(waitingForPrimary || waitingForThread ? deadline : null);
+  const waitingForThread = workspace
+    ? hostState.waiting || (hostState.live ? splitState.waiting : remembered.waiting)
+    : remembered.waiting;
+  const waiting = waitingForPrimary || waitingForThread || waitingForLayout;
+  const timedOut = useDeadlinePassed(waiting ? deadline : null);
   const restoreThread =
-    rememberedThread?.archivedAt === null && rememberedThread.deletedAt === null
-      ? startupThread
-      : null;
+    (waitingForThread || waitingForLayout) && !timedOut
+      ? null
+      : hostState.live && host
+        ? splitState.live && split
+          ? split
+          : host
+        : remembered.live
+          ? startupThread
+          : null;
+  const restoreHost = hostState.live && (split === null || splitState.live) ? host : null;
   const homeProject = pickHomeProject({
     projects,
     threads,
     connectedEnvironmentIds: connected,
     primary,
   });
-  const mostRecentProject =
-    (waitingForPrimary || waitingForThread) && !timedOut ? null : homeProject;
+  const mostRecentProject = waiting && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores a thread or opens a draft while still on the index
@@ -114,6 +143,7 @@ function IndexDraftLanding() {
       void router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(restoreThread),
+        ...(restoreHost ? { state: { workspacePrimary: restoreHost } } : {}),
         replace: true,
       });
       return;
@@ -136,7 +166,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject, restoreThread, router]);
+  }, [attempt, handleNewThread, mostRecentProject, restoreHost, restoreThread, router]);
   if (restoreThread !== null) return null;
 
   if (mostRecentProject !== null) {

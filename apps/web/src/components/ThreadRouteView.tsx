@@ -294,6 +294,7 @@ export function ThreadRouteView({
         <WorkspaceView
           thread={target.threadRef}
           background={background}
+          preservePaneFocus={workspacePrimary !== undefined}
           addressThread={routeTarget.kind === "server" ? routeTarget.threadRef : target.threadRef}
           project={{
             environmentId: target.threadRef.environmentId,

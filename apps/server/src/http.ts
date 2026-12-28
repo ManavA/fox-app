@@ -1,10 +1,16 @@
+import { DesktopHandoff } from "./desktopHandoff.ts";
 import * as NodeZlib from "node:zlib";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Mime from "effect/http/Mime";
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
+  DESKTOP_HANDOFF_HEADER,
   DESKTOP_SERVICE_ACTIVITY_PATH,
   DesktopServiceActivity,
 } from "@t3tools/contracts/desktopBootstrap";
@@ -708,7 +714,10 @@ function resolveDevRedirectUrl(devUrl: URL, requestUrl: URL): string {
 const authenticateRawRouteWithScope =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* (
-    scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
+    scope:
+      | typeof AuthOrchestrationReadScope
+      | typeof AuthOrchestrationOperateScope
+      | typeof AuthSettingsWriteScope,
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -768,23 +777,63 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
 );
 
 const encodeDesktopServiceActivity = HttpServerResponse.schemaJson(DesktopServiceActivity);
+const readDesktopServiceActivity = Effect.fn("desktop.activity")(function* (forHandoff: boolean) {
+  const terminals = yield* TerminalManager.TerminalManager;
+  const metadata = yield* terminals.listMetadata;
+  const terminalRunning = metadata.some((terminal) => terminal.hasRunningSubprocess);
+  const commandRunning =
+    terminalRunning ||
+    (yield* KeepAwake.hasRunningAgentCommand.pipe(Effect.orElseSucceed(() => false)));
+  // The subprocess sample can lag behind PTY input. Wait for live shells to close.
+  const terminalOpen =
+    forHandoff && metadata.some(({ status }) => status === "starting" || status === "running");
+  const working =
+    terminalOpen ||
+    commandRunning ||
+    (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true)));
+  return { working, commandRunning };
+});
 
-/** The desktop app replaces the background service only while this says that nothing works in it. */
 export const layerDesktopServiceActivityRoute = HttpRouter.add(
   "GET",
   DESKTOP_SERVICE_ACTIVITY_PATH,
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
-    const terminals = yield* TerminalManager.TerminalManager;
-    const terminalRunning = (yield* terminals.listMetadata).some(
-      (terminal) => terminal.hasRunningSubprocess,
+    return yield* encodeDesktopServiceActivity(yield* readDesktopServiceActivity(false));
+  }),
+);
+
+export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
+  "POST",
+  DESKTOP_SERVICE_ACTIVITY_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthSettingsWriteScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const id = request.headers[DESKTOP_HANDOFF_HEADER];
+    const gate = yield* DesktopHandoff;
+    if (!gate || !id || id.length > 64) return HttpServerResponse.empty({ status: 400 });
+    const ready = yield* gate.prepare(
+      id,
+      readDesktopServiceActivity(true).pipe(
+        Effect.map(({ working }) => !working),
+        Effect.timeout("1 second"),
+        Effect.orElseSucceed(() => false),
+      ),
     );
-    const commandRunning =
-      terminalRunning ||
-      (yield* KeepAwake.hasRunningAgentCommand.pipe(Effect.orElseSucceed(() => false)));
-    const working =
-      commandRunning || (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true)));
-    return yield* encodeDesktopServiceActivity({ working, commandRunning });
+    return HttpServerResponse.empty({ status: ready ? 204 : 409 });
+  }),
+);
+
+export const layerReleaseDesktopHandoffRoute = HttpRouter.add(
+  "DELETE",
+  DESKTOP_SERVICE_ACTIVITY_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthSettingsWriteScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const id = request.headers[DESKTOP_HANDOFF_HEADER];
+    const gate = yield* DesktopHandoff;
+    if (id && gate) yield* gate.release(id);
+    return HttpServerResponse.empty({ status: 204 });
   }),
 );
 

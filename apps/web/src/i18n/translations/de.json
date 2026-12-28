@@ -939,6 +939,7 @@
   "10f133661b6c6ca9": "Link kopieren: Rechtes Panel oder Thread",
   "10f20fe7ed18a8e2": "Antwort abbrechen",
   "11014986a41f26d1": "Beide informieren",
+  "dad73498912f9b93": "Konfliktprüfung unvollständig",
   "1101a5eddb2993e3": "rechner symbol seitenleiste mac mini studio laptop desktop server cloud vm",
   "1108860eb12b1a2c": "Subagenten-, Pull-Request- und Änderungs-Panels proaktiv öffnen",
   "111753b9d199c017": [["count", "plural", { "one": ["Versucht, ", ["count"], " Pull Request zu verknüpfen"], "other": ["Versucht, ", ["count"], " Pull Requests zu verknüpfen"] }]],
@@ -9475,7 +9476,6 @@
   "a7cc5ea7388fc0bd": "Proxy und Firewall prüfen",
   "a7d020df664e8641": "Fox ist nicht in der Liste",
   "a7d90441942c4c42": ["Cookies von ", ["browser"], " für diesen Import lesen."],
-  "a7df0dc79062be3f": "Weiterer Chat",
   "a7e2554c47b04d38": "Ansicht löschen",
   "a7e28cc09bb85621": "Checkout entfernen",
   "a7e53d815b06c809": [
@@ -12552,6 +12552,7 @@
   "dd64ea6549b72a54": ["Geschlossen ", ["unit", "select", { "hours": ["vor ", ["count"], " Std."], "minutes": ["vor ", ["count"], " Min."], "now": "gerade eben", "other": ["vor ", ["count"], " T."] }]],
   "dd67785d7253cec3": "Code, Diffs und Dateivorschauen standardmäßig umbrechen",
   "dd6d43651830c9a3": "Tab erneut öffnen",
+  "b2acdbcb93def76c": "Bereich wechseln",
   "dd6d9503934ab707": "Bestehendes aktualisieren",
   "dd7535564926eee7": "Installiere das Aufnahme-Hilfsprogramm, um fortzufahren",
   "dd7a0e610bf902ea": ["Gestoppt · ", ["label"]],

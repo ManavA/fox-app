@@ -353,7 +353,8 @@ const make = Effect.gen(function* () {
     });
     const counts = countsOf(workers);
     const threadIds = new Set([swarm.leadThreadId, ...workers.map((worker) => worker.threadId)]);
-    const clashes = (yield* guard?.list ?? Effect.succeed([])).filter(({ left, right }) =>
+    const snapshot = yield* guard?.snapshot ?? Effect.undefined;
+    const clashes = (snapshot?.clashes ?? []).filter(({ left, right }) =>
       [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
     );
     return {

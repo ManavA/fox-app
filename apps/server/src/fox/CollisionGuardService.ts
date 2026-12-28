@@ -23,7 +23,7 @@ import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeCollisionGit } from "./collisionGit.ts";
-import { codeTokens, findClashes, normalizedCode, type ChangedCode } from "./collisionGuard.ts";
+import { clashIdentity, codeTokens, findClashes, type ChangedCode } from "./collisionGuard.ts";
 
 interface Tree {
   readonly root: string;
@@ -33,6 +33,13 @@ interface Tree {
 interface Recipient {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
+  readonly worktreePath: string;
+}
+
+interface RepositoryClash {
+  readonly clash: CollisionClash;
+  readonly leftRoot: string;
+  readonly rightRoot: string;
 }
 
 const invalid = (message: string) =>
@@ -44,7 +51,10 @@ const clip = (value: string, length: number) =>
 export class CollisionGuardService extends Context.Service<
   CollisionGuardService,
   {
-    readonly list: Effect.Effect<ReadonlyArray<CollisionClash>>;
+    readonly snapshot: Effect.Effect<{
+      readonly clashes: ReadonlyArray<CollisionClash>;
+      readonly pendingThreadIds: ReadonlyArray<ThreadId>;
+    }>;
     readonly changes: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
     readonly tell: (id: string) => Effect.Effect<void, OrchestratorMcpFailure>;
   }
@@ -61,8 +71,9 @@ const make = Effect.gen(function* () {
   const wakes = yield* Queue.sliding<void>(1);
   const sending = yield* Semaphore.make(1);
   let clashes: ReadonlyArray<CollisionClash> = [];
+  let pendingThreadIds: ReadonlyArray<ThreadId> = [];
   let recipients = new Map<ThreadId, Recipient>();
-  let byRepository = new Map<string, ReadonlyArray<CollisionClash>>();
+  let byRepository = new Map<string, ReadonlyArray<RepositoryClash>>();
   const delivered = new Set<string>();
 
   const tell = Effect.fn("CollisionGuard.tell")(function* (id: string) {
@@ -81,6 +92,7 @@ const make = Effect.gen(function* () {
                 .map((threadId) => recipients.get(threadId))
                 .find((entry) => entry !== undefined);
               if (recipient === undefined) return true;
+              if ((yield* git.identify(recipient.worktreePath)) === undefined) return true;
               const key = `collision:${id}:${recipient.threadId}`;
               if (delivered.has(key)) return false;
               const result = yield* threads
@@ -90,6 +102,7 @@ const make = Effect.gen(function* () {
                   commandId: CommandId.make(key),
                   messageId: MessageId.make(key),
                   mode: "queue",
+                  requiredWorktreePath: recipient.worktreePath,
                   attachments: [],
                   createdBy: "system",
                   creationSource: "server",
@@ -179,22 +192,22 @@ const make = Effect.gen(function* () {
     titles: Record<ThreadId, string>,
   ) {
     const first = trees[0];
-    if (first === undefined || trees.length < 2) return [];
+    if (first === undefined || trees.length < 2) return { clashes: [], partial: false };
     const worktrees = yield* git.run(first.root, ["worktree", "list", "--porcelain", "-z"]);
     const main = worktrees
       ?.split("\0")
       .find((field) => field.startsWith("worktree "))
       ?.slice(9);
-    if (main === undefined) return [];
+    if (main === undefined) return { clashes: [], partial: true };
     const head = (yield* git.run(main, ["rev-parse", "HEAD"]))?.trim();
-    if (head === undefined) return [];
+    if (head === undefined) return { clashes: [], partial: true };
     const snapshots = yield* Effect.forEach(
       trees,
       (tree) =>
         Effect.gen(function* () {
           const base = (yield* git.run(tree.root, ["merge-base", head, "HEAD"]))?.trim();
           if (base === undefined) return undefined;
-          return { ...tree, changes: yield* git.changes(tree.root, base, head) };
+          return { ...tree, ...(yield* git.changes(tree.root, base, head)) };
         }),
       { concurrency: 3 },
     );
@@ -207,7 +220,7 @@ const make = Effect.gen(function* () {
         ? []
         : [{ ...tree, changes: addIndexedCallers(indexed, tree.changes) }],
     );
-    const results: CollisionClash[] = [];
+    const results: RepositoryClash[] = [];
     for (const [index, left] of comparable.entries()) {
       for (const right of comparable.slice(index + 1)) {
         const side = (tree: Tree, edit: ChangedCode) => ({
@@ -217,40 +230,40 @@ const make = Effect.gen(function* () {
           before: clip(edit.preview?.before ?? edit.before, 2_000),
           after: clip(edit.preview?.after ?? edit.after, 2_000),
         });
-        const identity = (tree: Tree, edit: ChangedCode) => [
-          tree.root,
-          edit.path,
-          edit.symbol ?? edit.range,
-          normalizedCode(edit.path, edit.before),
-          normalizedCode(edit.path, edit.after),
-        ];
         for (const clash of findClashes(left.changes, right.changes)) {
           results.push({
-            id: yield* digester.digestHex(
-              Digest.sha256,
-              new TextEncoder().encode(
-                encode([clash.kind, identity(left, clash.left), identity(right, clash.right)]),
+            leftRoot: left.root,
+            rightRoot: right.root,
+            clash: {
+              id: yield* digester.digestHex(
+                Digest.sha256,
+                new TextEncoder().encode(clashIdentity(clash, left.root, right.root)),
               ),
-            ),
-            kind: clash.kind,
-            symbol: clash.target.symbol ?? `line ${Math.max(1, clash.target.range?.start ?? 1)}`,
-            path: clash.target.path,
-            left: side(left, clash.left),
-            right: side(right, clash.right),
+              kind: clash.kind,
+              symbol: clash.target.symbol ?? `line ${Math.max(1, clash.target.range?.start ?? 1)}`,
+              path: clash.target.path,
+              left: side(left, clash.left),
+              right: side(right, clash.right),
+            },
           });
         }
       }
     }
-    return results;
+    return {
+      clashes: results,
+      partial: snapshots.some((entry) => entry === undefined || entry.partial),
+    };
   });
 
   const scan = Effect.fn("CollisionGuard.scan")(function* () {
     const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
     if (bindings.length < 2) {
       byRepository.clear();
+      git.retain(new Set());
       recipients.clear();
-      if (clashes.length > 0) {
+      if (clashes.length > 0 || pendingThreadIds.length > 0) {
         clashes = [];
+        pendingThreadIds = [];
         yield* PubSub.publish(changes, undefined);
       }
       return;
@@ -271,6 +284,7 @@ const make = Effect.gen(function* () {
       repository.set(tree.root, ids);
       ids.push(threadId);
     }
+    git.retain(new Set([...repositories.values()].flatMap((trees) => [...trees.keys()])));
     const titles = yield* projections.getThreadTitles(bindings.map(({ threadId }) => threadId));
     const next = yield* Effect.forEach(
       repositories,
@@ -283,27 +297,61 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.timeoutOrElse({
             duration: "8 seconds",
-            orElse: () => Effect.succeed(byRepository.get(common) ?? []),
+            orElse: () =>
+              Effect.succeed({
+                partial: true,
+                clashes: (byRepository.get(common) ?? []).flatMap((entry) => {
+                  const leftIds = trees.get(entry.leftRoot);
+                  const rightIds = trees.get(entry.rightRoot);
+                  if (!leftIds || !rightIds) return [];
+                  const left = entry.clash.left.threadIds.filter((id) => leftIds.includes(id));
+                  const right = entry.clash.right.threadIds.filter((id) => rightIds.includes(id));
+                  if (left.length === 0 || right.length === 0) return [];
+                  return [
+                    {
+                      ...entry,
+                      clash: {
+                        ...entry.clash,
+                        left: { ...entry.clash.left, threadIds: left },
+                        right: { ...entry.clash.right, threadIds: right },
+                      },
+                    },
+                  ];
+                }),
+              }),
           }),
-          Effect.map((clashes) => [common, clashes] as const),
+          Effect.map((result) => ({
+            common,
+            ...result,
+            pending: result.partial ? [...trees.values()].flat() : [],
+          })),
         ),
       { concurrency: 2 },
     );
-    byRepository = new Map(next);
-    const detected = [...byRepository.values()].flat();
-    if (encode(detected) !== encode(clashes)) {
+    byRepository = new Map(next.map((entry) => [entry.common, entry.clashes]));
+    const pending = next.flatMap((entry) => entry.pending).sort();
+    const detected = [...byRepository.values()].flatMap((entries) =>
+      entries.map(({ clash }) => clash),
+    );
+    if (encode(detected) !== encode(clashes) || encode(pending) !== encode(pendingThreadIds)) {
       const ids = new Set(
         detected.flatMap(({ left, right }) => [...left.threadIds, ...right.threadIds]),
       );
       const rows = yield* Effect.forEach(ids, projections.findThread, { concurrency: 4 });
       recipients = new Map(
         rows.flatMap((row) =>
-          row === null || row.archivedAt !== null
+          row === null || row.archivedAt !== null || row.worktreePath === null
             ? []
-            : [[row.id, { threadId: row.id, projectId: row.projectId }]],
+            : [
+                [
+                  row.id,
+                  { threadId: row.id, projectId: row.projectId, worktreePath: row.worktreePath },
+                ],
+              ],
         ),
       );
       clashes = detected;
+      pendingThreadIds = pending;
       yield* PubSub.publish(changes, undefined);
     }
   });
@@ -344,7 +392,7 @@ const make = Effect.gen(function* () {
   );
 
   return CollisionGuardService.of({
-    list: Effect.sync(() => clashes),
+    snapshot: Effect.sync(() => ({ clashes, pendingThreadIds })),
     changes: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
     tell,
   });

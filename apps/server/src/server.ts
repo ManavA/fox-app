@@ -1,3 +1,4 @@
+import * as DesktopHandoff from "./desktopHandoff.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import * as Random from "effect/Random";
@@ -1139,6 +1140,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerDesktopServiceActivityRoute,
+    ServerHttp.layerPrepareDesktopHandoffRoute,
+    ServerHttp.layerReleaseDesktopHandoffRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
@@ -1640,6 +1643,7 @@ export const layerApplication = Layer.unwrap(
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provide(layerActivation),
+      Layer.provide(Layer.sync(DesktopHandoff.DesktopHandoff, DesktopHandoff.make)),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(
           Layer.provide(ManagedPolicy.layer),

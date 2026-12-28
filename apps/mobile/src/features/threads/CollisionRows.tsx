@@ -4,7 +4,7 @@ import { clashesForThread, otherClashAgent } from "@t3tools/client-runtime/state
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 
@@ -37,9 +37,23 @@ export function CollisionRows({
       input: group ? { threadId } : { clashesOnly: true },
     }),
   );
-  return clashesForThread(data, threadId, group).map((clash) => (
-    <CollisionRow key={clash.id} environmentId={environmentId} threadId={threadId} clash={clash} />
-  ));
+  return (
+    <>
+      {data?.clashScanPendingThreadIds?.includes(threadId) ? (
+        <Text className="px-5 text-xs text-foreground-muted">
+          <T>Clash scan incomplete</T>
+        </Text>
+      ) : null}
+      {clashesForThread(data, threadId, group).map((clash) => (
+        <CollisionRow
+          key={clash.id}
+          environmentId={environmentId}
+          threadId={threadId}
+          clash={clash}
+        />
+      ))}
+    </>
+  );
 }
 
 function CollisionRow({

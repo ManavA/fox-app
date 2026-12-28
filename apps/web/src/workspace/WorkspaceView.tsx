@@ -1,3 +1,5 @@
+import { Button } from "../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
@@ -5,7 +7,7 @@ import { useThreadTerminalActions } from "../components/terminal/useThreadTermin
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { readTerminalRunState } from "../state/terminalSessions";
-import { removePane } from "../panes/paneTree";
+import { paneIds, removePane } from "../panes/paneTree";
 import ChatMarkdown from "../components/ChatMarkdown";
 import {
   CommandOutputPanel,
@@ -29,7 +31,7 @@ import { SplitMenu, WORKSPACE_SPLIT_PANES, type SplitPaneKind } from "./SplitMen
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext";
 import { readThreadShell } from "../state/entities";
@@ -44,9 +46,10 @@ import {
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
+  workspaceTabFocus,
   type WorkspaceTab,
 } from "./workspaceLayout";
-import { WorkspaceTabs } from "./WorkspaceTabs";
+import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./WorkspaceTabs";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -57,6 +60,7 @@ declare module "@tanstack/react-router" {
 export function WorkspaceView({
   thread,
   addressThread,
+  preservePaneFocus,
   background,
   project,
   children,
@@ -64,12 +68,14 @@ export function WorkspaceView({
 }: {
   readonly thread: ScopedThreadRef;
   readonly addressThread: ScopedThreadRef;
+  readonly preservePaneFocus: boolean;
   readonly background: boolean;
   readonly project: ScopedProjectRef;
   readonly children: ReactNode;
   readonly renderChat: (thread: ScopedThreadRef, host: ScopedThreadRef) => ReactNode;
 }) {
   const navigate = useNavigate();
+  const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
   const m = useMessages();
@@ -93,16 +99,8 @@ export function WorkspaceView({
   const space = layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
   const tab = space?.tabs.find((candidate) => candidate.id === active);
   const tabPane = tab?.panes.beside;
-  const addressKey = scopedThreadKey(addressThread);
-  const addressedChat =
-    tab &&
-    Object.entries(tab.panes).find(
-      ([id, pane]) =>
-        id !== "chat" && pane.kind === "chat" && scopedThreadKey(pane.thread) === addressKey,
-    )?.[0];
-  const paneKey =
-    addressedChat ??
-    (tab && tab.panes[tab.focusedPane]?.kind !== "chat" ? tab.focusedPane : "chat");
+  const paneKey = tab ? workspaceTabFocus(tab).paneId : "chat";
+  const singlePane = compact || tab?.zoomed === true;
   const kind = tabPane?.kind === "chat" ? null : (tabPane?.kind ?? null);
   const streamsOutput = useCommandOutputStreaming(environmentId);
   const commandId = useQuietThreadVisibleTurnItemsValue(
@@ -143,10 +141,44 @@ export function WorkspaceView({
     ...(commandId ? ["output" as const] : []),
     ...(plan ? ["plan" as const] : []),
   ];
-  const changeTab = (update: (tab: WorkspaceTab) => WorkspaceTab) =>
-    workspaceLayoutStore
-      .getState()
-      .updateLayout((current) => updateWorkspaceTab(current, project, active, update));
+  const navigateToTab = (nextTab: WorkspaceTab, replace = false) => {
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(workspaceTabFocus(nextTab).address),
+      state: { workspacePrimary: nextTab.thread },
+      replace,
+    });
+  };
+  const changeTab = (update: (tab: WorkspaceTab) => WorkspaceTab) => {
+    const store = workspaceLayoutStore.getState();
+    const previous = findWorkspaceTab(store.layout, project, active);
+    store.updateLayout((current) => updateWorkspaceTab(current, project, active, update));
+    const { layout: current } = workspaceLayoutStore.getState();
+    const next = findWorkspaceTab(current, project, active);
+    const selected = current.spaces.find(
+      (candidate) => scopedProjectKey(candidate.project) === key,
+    )?.activeTab;
+    if (
+      !next ||
+      previous?.focusedPane === next.focusedPane ||
+      current.activeSpace !== key ||
+      selected !== active ||
+      background
+    )
+      return;
+    const address = scopedThreadKey(workspaceTabFocus(next).address);
+    if (
+      address !== scopedThreadKey(addressThread) ||
+      (previous && address !== scopedThreadKey(workspaceTabFocus(previous).address))
+    ) {
+      navigateToTab(next, true);
+    }
+  };
+  const focusPane = (paneId: string) => {
+    changeTab((value) =>
+      value.focusedPane === paneId ? value : { ...value, focusedPane: paneId },
+    );
+  };
   const openSplit = (next: SplitPaneKind) =>
     changeTab((value) =>
       setWorkspaceSecondPane(value, {
@@ -161,12 +193,17 @@ export function WorkspaceView({
     return true;
   });
   const closeExtraPane = (paneId: string) => {
-    if (paneKey === paneId) focusChat("chat", thread);
     changeTab((value) => {
       const remaining = removePane(value.root, paneId);
       if (remaining === null) return value;
       const { [paneId]: _closed, ...panes } = value.panes;
-      return { ...value, root: remaining, panes, focusedPane: "chat", zoomed: false };
+      return {
+        ...value,
+        root: remaining,
+        panes,
+        zoomed: false,
+        focusedPane: value.focusedPane === paneId ? "chat" : value.focusedPane,
+      };
     });
   };
   const closeSplit = () => {
@@ -243,18 +280,6 @@ export function WorkspaceView({
           ),
     [background, toggleCloseSplit, zoom],
   );
-  const focusChat = (paneId: string, ref: ScopedThreadRef) => {
-    changeTab((value) =>
-      value.focusedPane === paneId ? value : { ...value, focusedPane: paneId },
-    );
-    if (scopedThreadKey(addressThread) === scopedThreadKey(ref)) return;
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(ref),
-      state: { workspacePrimary: thread },
-      replace: true,
-    });
-  };
   const rememberTerminal = (terminalId: string) =>
     changeTab((value) => {
       const beside = value.panes.beside;
@@ -292,21 +317,22 @@ export function WorkspaceView({
       });
       initialize([...open, readClassicWorkspaceSeed(spaceRef, ref)]);
     }
-    updateLayout((current) => openWorkspaceTab(current, spaceRef, ref));
-  }, [environmentId, projectId, threadId]);
+    updateLayout((current) => {
+      const opened = openWorkspaceTab(current, spaceRef, ref);
+      return preservePaneFocus
+        ? opened
+        : updateWorkspaceTab(opened, spaceRef, scopedThreadKey(ref), (value) =>
+            value.focusedPane === "chat" ? value : { ...value, focusedPane: "chat" },
+          );
+    });
+  }, [environmentId, projectId, threadId, preservePaneFocus]);
 
   const select = (nextTab: WorkspaceTab) => {
     if (nextTab.id === active) {
-      focusChat("chat", thread);
-      changeTab((value) =>
-        value.focusedPane === "chat" ? value : { ...value, focusedPane: "chat" },
-      );
+      focusPane("chat");
       return;
     }
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(nextTab.thread),
-    });
+    navigateToTab(nextTab);
   };
   const close = (tab: WorkspaceTab) => {
     const store = workspaceLayoutStore.getState();
@@ -330,6 +356,7 @@ export function WorkspaceView({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background">
         <WorkspaceTabs
+          workspaceId={workspaceId}
           tabs={space?.tabs ?? []}
           active={active}
           canReopen={layout.closedTab !== null}
@@ -381,10 +408,37 @@ export function WorkspaceView({
             {m(WORKSPACE_SPLIT_PANES.plan.label)}
           </button>
         ) : null}
+        {singlePane && tab && paneIds(tab.root).length > 1 ? (
+          <Menu>
+            <MenuTrigger render={<Button type="button" variant="ghost" size="sm" />}>
+              {m(msg("Switch pane"))}
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {paneIds(tab.root).map((id) => {
+                const pane = tab.panes[id];
+                if (!pane) return null;
+                const label =
+                  pane.kind === "chat"
+                    ? (readThreadShell(pane.thread)?.title ?? m(msg("Chat")))
+                    : m(WORKSPACE_SPLIT_PANES[pane.kind].label);
+                return (
+                  <MenuItem key={id} onClick={() => focusPane(id)}>
+                    {label}
+                  </MenuItem>
+                );
+              })}
+            </MenuPopup>
+          </Menu>
+        ) : null}
         {available.length > 0 ? (
           <SplitMenu available={available} onSelect={openSplit} triggerRef={splitButton} />
         ) : null}
       </div>
+      {space?.tabs
+        .filter((other) => other.id !== active)
+        .map((other) => (
+          <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
+        ))}
       <TabsRightPanelProvider
         workspace={{
           kind,
@@ -392,15 +446,28 @@ export function WorkspaceView({
           terminalId: tabPane?.terminalId,
           rememberTerminal,
           showAgentTerminal,
+          focus: () => focusPane("beside"),
+          showFiles: () =>
+            changeTab((value) =>
+              value.panes.beside?.kind === "files"
+                ? { ...value, focusedPane: "beside" }
+                : setWorkspaceSecondPane(value, { kind: "files", thread }),
+            ),
           showOutput: (target, itemId) =>
             changeTab((value) =>
               setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
             ),
         }}
       >
-        <div key={active} ref={measure} role="tabpanel" className="min-h-0 min-w-0 flex-1">
+        <WorkspaceTabPanel
+          key={active}
+          workspaceId={workspaceId}
+          tabId={active}
+          ref={measure}
+          className="min-h-0 min-w-0 flex-1"
+        >
           <PaneSplit
-            layout={{ root: tab?.root ?? "chat", zoomed: compact || tab?.zoomed === true }}
+            layout={{ root: tab?.root ?? "chat", zoomed: singlePane }}
             minimumHorizontalPaneWidth={360}
             active={paneKey}
             onLayoutChange={({ root }) =>
@@ -418,37 +485,28 @@ export function WorkspaceView({
                   role="region"
                   aria-label={m(msg("Chat"))}
                   className="flex h-full min-h-0 min-w-0 flex-col"
-                  onPointerDownCapture={() => focusChat("chat", thread)}
-                  onFocusCapture={() => focusChat("chat", thread)}
+                  onPointerDownCapture={(event) => {
+                    if (event.currentTarget.contains(event.target as Node)) focusPane("chat");
+                  }}
+                  onFocusCapture={(event) => {
+                    if (event.currentTarget.contains(event.target)) focusPane("chat");
+                  }}
                 >
                   {children}
                 </div>
               ) : tab?.panes[pane]?.kind === "chat" ? (
-                <section
-                  aria-label={m(msg("Another chat"))}
-                  data-side-chat-pane={tab.panes[pane].thread.threadId}
-                  onPointerDownCapture={() => focusChat(pane, tab.panes[pane]!.thread)}
-                  onFocusCapture={() => focusChat(pane, tab.panes[pane]!.thread)}
-                  className="flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
+                <WorkspaceChatPane
+                  thread={tab.panes[pane].thread}
+                  onFocusPane={() => focusPane(pane)}
+                  onClose={() => closeExtraPane(pane)}
                 >
-                  <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
-                    {readThreadShell(tab.panes[pane].thread)?.title ?? m(msg("Chat"))}
-                    <button
-                      type="button"
-                      aria-label={m(msg("Close pane"))}
-                      onClick={() => closeExtraPane(pane)}
-                      className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-                    >
-                      <XIcon aria-hidden className="size-3.5" />
-                    </button>
-                  </header>
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    {renderChat(tab.panes[pane].thread, thread)}
-                  </div>
-                </section>
+                  {renderChat(tab.panes[pane].thread, thread)}
+                </WorkspaceChatPane>
               ) : kind !== null ? (
                 <section
                   aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
+                  onPointerDownCapture={() => focusPane(pane)}
+                  onFocusCapture={() => focusPane(pane)}
                   className="flex h-full min-h-0 min-w-0 flex-col border-s border-border"
                 >
                   <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
@@ -502,7 +560,7 @@ export function WorkspaceView({
               ) : null
             }
           />
-        </div>
+        </WorkspaceTabPanel>
       </TabsRightPanelProvider>
     </div>
   );

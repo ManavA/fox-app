@@ -895,7 +895,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       } as const;
       let told: string | undefined;
       const collisionLayer = Layer.succeed(CollisionGuard.CollisionGuardService, {
-        list: Effect.succeed([clash]),
+        snapshot: Effect.succeed({ clashes: [clash], pendingThreadIds: [] }),
         changes: Effect.succeed(Stream.empty),
         tell: (id: string) =>
           Effect.sync(() => {

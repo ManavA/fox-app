@@ -9,6 +9,7 @@ import {
   openWorkspaceTab,
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
+  workspaceTabFocus,
 } from "./workspaceLayout";
 
 const env = EnvironmentId.make("local");
@@ -51,6 +52,29 @@ describe("workspace layout", () => {
     expect(paneIds(replaced.root)).toEqual(["chat", "beside"]);
     expect(replaced.panes.beside).toEqual(files);
     expect(paneIds(setWorkspaceSecondPane(replaced, files).root)).toEqual(["chat"]);
+  });
+
+  it("moves focus and the address from a side chat to a new special pane", () => {
+    const [tab] = openWorkspaceTab(EMPTY_WORKSPACE_LAYOUT, project, first).spaces[0]!.tabs;
+    const sideChat = addWorkspacePalettePane(
+      tab!,
+      "side",
+      { kind: "chat", thread: second },
+      "horizontal",
+    );
+    expect(workspaceTabFocus(sideChat)).toEqual({ paneId: "side", address: second });
+
+    const terminal = { kind: "terminal", thread: first } as const;
+    const split = setWorkspaceSecondPane(sideChat, terminal);
+    expect(workspaceTabFocus(split)).toEqual({ paneId: "beside", address: first });
+    expect(workspaceTabFocus({ ...split, focusedPane: "side" })).toEqual({
+      paneId: "side",
+      address: second,
+    });
+    expect(workspaceTabFocus(setWorkspaceSecondPane(split, terminal))).toEqual({
+      paneId: "chat",
+      address: first,
+    });
   });
 
   it("limits palette splits to four panes", () => {

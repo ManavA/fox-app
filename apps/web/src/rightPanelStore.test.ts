@@ -1,3 +1,4 @@
+import { workspacePaneShowsSurface } from "./workspace/SplitMenu";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -46,6 +47,25 @@ async function reloadRightPanelStore() {
 }
 
 describe("rightPanelStore", () => {
+  it("keeps the explorer, files, and attachments in the Files split", () => {
+    const store = useRightPanelStore.getState();
+    const active = () =>
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
+    store.open(refA, "files");
+    expect(workspacePaneShowsSurface("files", active())).toBe(true);
+    store.openFile(refA, "src/app.ts");
+    expect(workspacePaneShowsSurface("files", active())).toBe(true);
+    store.openAttachment(refA, {
+      type: "file",
+      id: "test-attachment",
+      name: "example.txt",
+      mimeType: "text/plain",
+      sizeBytes: 2,
+    });
+    expect(workspacePaneShowsSurface("files", active())).toBe(true);
+    expect(workspacePaneShowsSurface("changes", active())).toBe(false);
+  });
+
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);

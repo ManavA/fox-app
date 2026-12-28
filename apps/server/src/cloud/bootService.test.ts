@@ -799,9 +799,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect.each(["linux", "darwin"] as const)(
+  it.effect.each([
+    ["linux", { DO_NOT_TRACK: "1" }],
+    ["darwin", { T3CODE_TELEMETRY_TIER: "off" }],
+  ] as const)(
     "preserves the installer environment across service updates on %s",
-    (platform) =>
+    ([platform, optOut]) =>
       Effect.gen(function* () {
         const foxDbHome = '/store/a & <b> %i "quoted" \\ folder';
         const { service, fs, makeService } = yield* makeHarness(
@@ -810,7 +813,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           undefined,
           undefined,
           undefined,
-          { FOXDB_HOME: foxDbHome, T3CODE_TELEMETRY_ENABLED: "false" },
+          { FOXDB_HOME: foxDbHome, T3CODE_TELEMETRY_ENABLED: "true", ...optOut },
         );
         const first = yield* service.install({ start: false });
         const assertEnvironment = (unit: string) => {
@@ -818,14 +821,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             expect(unit).toContain(
               String.raw`Environment="FOXDB_HOME=/store/a & <b> %%i \"quoted\" \\ folder"`,
             );
-            expect(unit).toContain("Environment=T3CODE_TELEMETRY_ENABLED=false");
+            expect(unit).toContain("Environment=DO_NOT_TRACK=1");
           } else {
             expect(unit).toContain(
               '<string>/store/a &amp; &lt;b&gt; %i "quoted" \\ folder</string>',
             );
-            expect(unit).toContain(
-              "<key>T3CODE_TELEMETRY_ENABLED</key>\n    <string>false</string>",
-            );
+            expect(unit).toContain("<key>DO_NOT_TRACK</key>\n    <string>1</string>");
           }
         };
         assertEnvironment(yield* fs.readFileString(first.unitPath));
@@ -960,7 +961,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect("restart and install leave a service that serves another T3 home alone", () =>
+  it.effect("restart, install, and uninstall leave another Fox copy’s service alone", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, commands, makeService } = yield* makeHarness();
       const plan = yield* service.install();
@@ -973,6 +974,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* other.restart).toBe("skipped");
       const refused = yield* other.install().pipe(Effect.flip);
       expect(refused._tag).toBe("BootServiceOtherBaseDirError");
+      expect(yield* other.uninstall.pipe(Effect.flip)).toEqual(refused);
+      expect(refused.message).toContain("Another Fox copy owns the background service");
       // The CLI prints a user message without a stack trace.
       expect(CliError.getUserMessage(refused)).toBe(refused.message);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);

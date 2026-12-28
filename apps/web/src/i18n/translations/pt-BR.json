@@ -927,6 +927,7 @@
   "10f133661b6c6ca9": "Copiar link: Painel direito ou conversa",
   "10f20fe7ed18a8e2": "Cancelar resposta",
   "11014986a41f26d1": "Avisar os dois",
+  "dad73498912f9b93": "Verificação de conflitos incompleta",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio notebook desktop servidor nuvem vm",
   "1108860eb12b1a2c": "Abrir os painéis de subagentes, pull requests e alterações proativamente",
   "111753b9d199c017": [["count", "plural", { "one": ["Tentou vincular ", ["count"], " pull request"], "other": ["Tentou vincular ", ["count"], " pull requests"] }]],
@@ -9310,7 +9311,6 @@
   "a7cc5ea7388fc0bd": "Verificar o proxy e o firewall",
   "a7d020df664e8641": "O Fox não está na lista",
   "a7d90441942c4c42": ["Ler os cookies do ", ["browser"], " para esta importação."],
-  "a7df0dc79062be3f": "Outro chat",
   "a7e2554c47b04d38": "Excluir visualização",
   "a7e28cc09bb85621": "Remover checkout",
   "a7e53d815b06c809": [
@@ -12324,6 +12324,7 @@
   "dd64ea6549b72a54": ["Fechada ", ["unit", "select", { "hours": ["há ", ["count"], "h"], "minutes": ["há ", ["count"], "min"], "now": "agora mesmo", "other": ["há ", ["count"], "d"] }]],
   "dd67785d7253cec3": "Quebrar linhas no código, nos diffs e nas pré-visualizações de arquivos por padrão",
   "dd6d43651830c9a3": "Reabrir aba",
+  "b2acdbcb93def76c": "Trocar de painel",
   "dd6d9503934ab707": "Atualizar existente",
   "dd7535564926eee7": "Instale o assistente de captura para continuar",
   "dd7a0e610bf902ea": ["Interrompido · ", ["label"]],

@@ -1,3 +1,4 @@
+import { DesktopHandoff } from "../desktopHandoff.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
@@ -26,6 +27,7 @@ import {
   TerminalCwdStatError,
   TerminalError,
   TerminalHistoryError,
+  TerminalHandoffError,
   TerminalNotRunningError,
   TerminalProcessChangedError,
   TerminalProviderInstanceNotFoundError,
@@ -2404,6 +2406,9 @@ export const make = Effect.fn("TerminalManager.make")(function* (
 export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(function* (
   options: TerminalManagerOptions,
 ) {
+  const handoff = yield* DesktopHandoff;
+  const admitTerminalWork = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+    handoff === undefined ? operation : handoff.admit(operation, new TerminalHandoffError());
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const context = yield* Effect.context<never>();
@@ -4459,11 +4464,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     supportsSnapshotSequenceState?: boolean,
     command: TerminalCommand | null = null,
   ) =>
-    withTerminalLease(
-      path.resolve(input.worktreePath ?? input.cwd),
-      openWithWorkspaceLease(input, command).pipe(
-        Effect.scoped,
-        Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
+    admitTerminalWork(
+      withTerminalLease(
+        path.resolve(input.worktreePath ?? input.cwd),
+        openWithWorkspaceLease(input, command).pipe(
+          Effect.scoped,
+          Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
+        ),
       ),
     );
 
@@ -5196,9 +5203,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
   const write: TerminalManager["Service"]["write"] = (input, viewerId) =>
-    performWrite(input, viewerId).pipe(Effect.asVoid);
+    admitTerminalWork(performWrite(input, viewerId)).pipe(Effect.asVoid);
   const writeAuthorized: TerminalManager["Service"]["writeAuthorized"] = (input, canWrite) =>
-    performWrite(input, undefined, canWrite).pipe(Effect.map((result) => result === true));
+    admitTerminalWork(performWrite(input, undefined, canWrite)).pipe(
+      Effect.map((result) => result === true),
+    );
 
   const resizeLocked = Effect.fn("terminal.resize")(function* (
     input: TerminalResizeInput,

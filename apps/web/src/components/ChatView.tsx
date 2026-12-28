@@ -1,6 +1,6 @@
 import { readThreadPreviewState } from "../previewStateStore";
 import { createPortal } from "react-dom";
-import { WORKSPACE_SPLIT_PANES } from "../workspace/SplitMenu";
+import { WORKSPACE_SPLIT_PANES, workspacePaneShowsSurface } from "../workspace/SplitMenu";
 import {
   useChatRightPanelStore,
   useChatRightPanelState,
@@ -1941,6 +1941,7 @@ export default function ChatView(props: ChatViewProps) {
   const openFileAttachment = (attachment: ChatFileAttachment) => {
     if (activeThreadRef) {
       rightPanelStore.getState().openAttachment(activeThreadRef, attachment);
+      workspacePanel?.showFiles();
       return;
     }
   };
@@ -4040,7 +4041,13 @@ export default function ChatView(props: ChatViewProps) {
     const panel = selectThreadRightPanelState(state.byThreadKey, activeThreadRef);
     const expected = WORKSPACE_SPLIT_PANES[workspacePanelKind].surface;
     if (expected === null) return;
-    const existing = panel.surfaces.findLast((surface) => surface.kind === expected);
+    const existing =
+      panel.surfaces.find(
+        (surface) =>
+          surface.id === panel.activeSurfaceId &&
+          workspacePaneShowsSurface(workspacePanelKind, surface),
+      ) ??
+      panel.surfaces.findLast((surface) => workspacePaneShowsSurface(workspacePanelKind, surface));
     if (existing) {
       if (!panel.isOpen || panel.activeSurfaceId !== existing.id) {
         state.activateSurface(activeThreadRef, existing.id);
@@ -5050,8 +5057,17 @@ export default function ChatView(props: ChatViewProps) {
 
       {workspacePanel?.mount &&
       workspacePanelKind !== null &&
-      renderedRightPanelSurface?.kind === WORKSPACE_SPLIT_PANES[workspacePanelKind].surface
-        ? createPortal(rightPanelContent, workspacePanel.mount)
+      workspacePaneShowsSurface(workspacePanelKind, renderedRightPanelSurface)
+        ? createPortal(
+            <div
+              className="contents"
+              onFocusCapture={workspacePanel.focus}
+              onPointerDownCapture={workspacePanel.focus}
+            >
+              {rightPanelContent}
+            </div>,
+            workspacePanel.mount,
+          )
         : null}
 
       {rightPanelPresent && activeThreadRef && !embedded ? (
