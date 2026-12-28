@@ -31,14 +31,6 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
     const failed = Effect.mapError((cause: unknown) => unavailable("start-failed", cause));
     const native = readNativeTerminalId(input.terminalId);
     if (native === null) return yield* unavailable("unsupported");
-    const matching = (yield* providers.getProviders).filter((provider) =>
-      nativeAgentMatchesProvider(native.agent, provider),
-    );
-    if (matching.length !== 1) return yield* unavailable("unsupported");
-    const provider = matching[0]!;
-    const { instanceId, driver } = provider;
-    const model = findDefaultChatModel(provider.models, ({ slug }) => ({ driver, slug }));
-    if (model === undefined) return yield* unavailable("unsupported");
     const project = yield* sessions.project(input.projectId).pipe(failed);
 
     return yield* terminals
@@ -50,34 +42,53 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
           ) {
             return yield* unavailable("unsupported");
           }
+          const matching = (yield* providers.getProviders).filter((provider) =>
+            nativeAgentMatchesProvider(
+              native.agent,
+              provider,
+              session.modelSelection?.instanceId ?? session.providerInstanceId,
+            ),
+          );
+          if (matching.length !== 1) return yield* unavailable("unsupported");
+          const provider = matching[0]!;
+          const { instanceId, driver } = provider;
           const owner = yield* sessions
             .findOwner({ driver, instanceId, sessionId: session.id })
             .pipe(failed);
-          if (owner !== null) return { threadId: owner };
-          const threadId = ThreadId.make(`import:${instanceId}:${session.id}`);
-          yield* startup
-            .enqueueCommand(
-              threadLaunch.launch({
-                commandId: CommandId.make(`terminal-adopt:${threadId}`),
-                threadId,
-                projectId: input.projectId,
-                title: session.title,
-                modelSelection: { instanceId, model: model.slug },
-                runtimeMode: "approval-required",
-                interactionMode: "default",
-                workspaceStrategy:
-                  session.worktreePath === null
-                    ? { type: "root" }
-                    : { type: "existing_worktree", worktreePath: session.worktreePath },
-                importedNativeThread: { ref: { driver, nativeId: session.id, strength: "strong" } },
-                createdBy: "user",
-                creationSource: "web",
-              }),
-            )
-            .pipe(failed);
+          const threadId = owner ?? ThreadId.make(`import:${instanceId}:${session.id}`);
+          if (owner === null) {
+            const selection = session.modelSelection;
+            const model =
+              selection === undefined
+                ? findDefaultChatModel(provider.models, ({ slug }) => ({ driver, slug }))
+                : provider.models.find(({ slug }) => slug === selection.model);
+            if (model === undefined) return yield* unavailable("unsupported");
+            yield* startup
+              .enqueueCommand(
+                threadLaunch.launch({
+                  commandId: CommandId.make(`terminal-adopt:${threadId}`),
+                  threadId,
+                  projectId: input.projectId,
+                  title: session.title,
+                  modelSelection: selection ?? { instanceId, model: model.slug },
+                  runtimeMode: "approval-required",
+                  interactionMode: "default",
+                  workspaceStrategy:
+                    session.worktreePath === null
+                      ? { type: "root" }
+                      : { type: "existing_worktree", worktreePath: session.worktreePath },
+                  importedNativeThread: {
+                    ref: { driver, nativeId: session.id, strength: "strong" },
+                  },
+                  createdBy: "user",
+                  creationSource: "web",
+                }),
+              )
+              .pipe(failed);
+          }
           yield* history
             .importNativeHistory({ threadId, workspaceRoot: session.cwd, preferRecord: true })
-            .pipe(Effect.ignore);
+            .pipe(Effect.mapError((cause) => unavailable("history-unavailable", cause)));
           return { threadId };
         }),
       )

@@ -1,3 +1,5 @@
+import { DraftId } from "../composerDraftStore";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { workspaceDisplayTree } from "./workspacePaneSizing";
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -10,6 +12,8 @@ import {
   openWorkspaceTab,
   openWorkspaceTerminalTab,
   reopenWorkspaceTab,
+  retargetWorkspaceDraft,
+  updateWorkspaceTab,
   setWorkspaceSecondPane,
   workspaceTabFocus,
 } from "./workspaceLayout";
@@ -128,3 +132,29 @@ it("fits the panel beside chat without giving up another chat when all three fit
   expect(wide.get("beside")!.width * 1144).toBeGreaterThanOrEqual(319.5);
   expect([...measurePanes(1000).keys()]).toEqual(["chat", "side"]);
 });
+
+it.each(["same project", "different project"] as const)(
+  "keeps the destination chat panes when adopting from the %s",
+  (location) => {
+    const source =
+      location === "same project" ? project : { ...project, projectId: ProjectId.make("source") };
+    const draftId = DraftId.make("native-draft");
+    const layout = openWorkspaceTerminalTab(
+      updateWorkspaceTab(
+        openWorkspaceTab(EMPTY_WORKSPACE_LAYOUT, project, first),
+        project,
+        scopedThreadKey(first),
+        (tab) => setWorkspaceSecondPane(tab, { kind: "files", thread: first }),
+      ),
+      source,
+      second,
+      "native-tab",
+      draftId,
+    );
+    const existing = layout.spaces[0]!.tabs[0]!;
+    const adopted = retargetWorkspaceDraft(layout, draftId, first, project);
+    expect(adopted.spaces.flatMap(({ tabs }) => tabs)).toEqual([existing]);
+    expect(adopted.spaces[0]?.activeTab).toBe(existing.id);
+    expect(adopted.spaces[0]?.tabs[0]).toBe(existing);
+  },
+);

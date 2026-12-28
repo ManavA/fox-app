@@ -1,9 +1,9 @@
+import { nativeTerminalInstance } from "@t3tools/shared/nativeTerminalInstance";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { DEFAULT_VARIANT_CHOICE_ID, getProviderOptionCurrentValue } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { getDefaultProviderInstanceModel } from "../providerInstances";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AuthProvidersManageScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -46,9 +46,10 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
   const environmentId = projectRef?.environmentId ?? null;
   const canOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const capabilities = useAtomValue(environmentServerConfigsAtom, (configs) =>
-    environmentId === null ? undefined : configs.get(environmentId)?.environment.capabilities,
+  const config = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    environmentId === null ? undefined : configs.get(environmentId),
   );
+  const capabilities = config?.environment.capabilities;
   const installed = capabilities?.nativeTerminalAgents;
   const branch = useAtomValue(
     project === null || !canOperate
@@ -62,29 +63,34 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     (status) => status?.refName ?? null,
   );
   const [last, setLast] = useLocalStorage("t3code:last-workspace-tab-kind", "chat", LaunchKind);
-  const choices: Array<{ kind: LaunchKind; title: string }> = [{ kind: "chat", title: gt`Chat` }];
-  if (canOperate) {
-    choices.push({ kind: "terminal", title: gt`Terminal` });
-    for (const agent of installed ?? []) {
-      choices.push({ kind: agent, title: NATIVE_TERMINAL_AGENTS[agent].label });
-    }
-  }
-  choices.sort((a, b) => Number(b.kind === last) - Number(a.kind === last));
-
-  const modelSelectionFor = (agent: NativeTerminalAgent) => {
+  const providers = config?.providers ?? [];
+  const matchesAgent = (provider: (typeof providers)[number], agent: NativeTerminalAgent) =>
+    agent === "deepseek"
+      ? provider.driver === "acpRegistry" && provider.vendor === "dsh"
+      : provider.driver === (agent === "claude" ? "claudeAgent" : agent);
+  const modelSelectionFor = (agent: NativeTerminalAgent, native = true) => {
     if (!project) return undefined;
-    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(project.environmentId);
     const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
     const configured = resolveProjectSettings(settings, project.id, project).settings
       .defaultModelSelection;
-    const providers = config?.providers ?? [];
-    const candidates = providers.filter(
-      (provider) =>
-        provider.enabled &&
-        (agent === "deepseek"
-          ? provider.driver === "acpRegistry" && provider.vendor === "dsh" && provider.installed
-          : provider.driver === (agent === "claude" ? "claudeAgent" : agent)),
-    );
+    const candidates = providers.filter((provider) => {
+      if (!provider.enabled || !matchesAgent(provider, agent)) return false;
+      if (!native) return provider.installed;
+      if (agent === "claude" && provider.vendor !== undefined) return false;
+      const target = nativeTerminalInstance(
+        agent,
+        settings.providerInstances[provider.instanceId] ?? { driver: provider.driver },
+      );
+      return (
+        target !== null &&
+        (provider.installed ||
+          (installed?.includes(agent) &&
+            (!target.command ||
+              NATIVE_TERMINAL_AGENTS[agent].commands.some(
+                (command) => command === target.command,
+              ))))
+      );
+    });
     if (
       configured &&
       candidates.some((provider) => provider.instanceId === configured.instanceId)
@@ -105,7 +111,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     projectRef === null
       ? undefined
       : newChat(projectRef, modelSelection === undefined ? undefined : { modelSelection });
-  const deepSeekSelection = modelSelectionFor("deepseek");
+  const deepSeekSelection = modelSelectionFor("deepseek", false);
   const deepSeekChat =
     installed !== undefined &&
     !installed.includes("deepseek") &&
@@ -134,10 +140,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
   const terminalSelectionFor = (agent: NativeTerminalAgent) => {
     const selection = modelSelectionFor(agent);
     if (selection === undefined || environmentId === null) return selection;
-    const provider = appAtomRegistry
-      .get(environmentServerConfigsAtom)
-      .get(environmentId)
-      ?.providers.find(({ instanceId }) => instanceId === selection.instanceId);
+    const provider = providers.find(({ instanceId }) => instanceId === selection.instanceId);
     const descriptors =
       provider?.models.find(({ slug }) => slug === selection.model)?.capabilities
         ?.optionDescriptors ?? [];
@@ -152,6 +155,29 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       ? selection
       : { ...selection, options: [...(selection.options ?? []), ...defaults] };
   };
+  const choices: Array<{ kind: LaunchKind; title: string }> = [{ kind: "chat", title: gt`Chat` }];
+  const terminalSelections = new Map<NativeTerminalAgent, ModelSelection>();
+  if (canOperate) {
+    choices.push({ kind: "terminal", title: gt`Terminal` });
+    for (const agent of NativeTerminalAgent.literals) {
+      const selection = terminalSelectionFor(agent);
+      const provider = providers.find(({ instanceId }) => instanceId === selection?.instanceId);
+      if (selection && provider) {
+        terminalSelections.set(agent, selection);
+        choices.push({
+          kind: agent,
+          title: provider.displayName ?? NATIVE_TERMINAL_AGENTS[agent].label,
+        });
+      } else if (
+        installed?.includes(agent) &&
+        !providers.some((candidate) => matchesAgent(candidate, agent))
+      ) {
+        choices.push({ kind: agent, title: NATIVE_TERMINAL_AGENTS[agent].label });
+      }
+    }
+  }
+  choices.sort((a, b) => Number(b.kind === last) - Number(a.kind === last));
+
   const launch = async (kind: LaunchKind, inWorktree = false) => {
     if (projectRef === null || project === null) return;
     if (kind === "chat") {
@@ -181,7 +207,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       worktreePath = result.value.worktree.path;
       worktreeBranch = result.value.worktree.refName;
     }
-    const selection = kind === "terminal" ? undefined : terminalSelectionFor(kind);
+    const selection = kind === "terminal" ? undefined : terminalSelections.get(kind);
     const opened = await openTerminal({
       environmentId: thread.environmentId,
       input: {
@@ -217,6 +243,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
           terminalId,
           draftId,
           opened._tag === "Failure",
+          opened._tag === "Failure" ? selection : undefined,
         ),
       );
     useRightPanelStore.getState().openTerminal(thread, terminalId);
@@ -228,7 +255,6 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
   return {
     choices,
     launch,
-    modelSelectionFor,
     openChat,
     deepSeekChat,
     openDeepSeekChat,

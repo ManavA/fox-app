@@ -2544,6 +2544,20 @@ it.effect(
           });
 
         yield* create(original);
+        const dispatch = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("dispatch:pending-native-import"),
+            threadId: original,
+            messageId: MessageId.make("pending-native-import"),
+            text: "Continue",
+            attachments: [],
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.flip);
+        assert.propertyVal(dispatch, "cause", "Native history import is pending.");
         const beforeDeletion = yield* projections.getThreadRecords(original, ["providerThreads"]);
         yield* orchestrator.dispatch({
           type: "thread.delete",

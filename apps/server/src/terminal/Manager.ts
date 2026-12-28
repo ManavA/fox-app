@@ -1,3 +1,4 @@
+import { nativeTerminalInstance } from "@t3tools/shared/nativeTerminalInstance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -21,7 +22,11 @@ import * as NodeOS from "node:os";
 import * as NodeChildProcess from "node:child_process";
 
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import {
@@ -55,6 +60,7 @@ import {
   TerminalResizeError,
   TerminalSessionLookupError,
   TerminalWriteError,
+  ThreadTerminalUnavailableError,
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalClearInput,
@@ -138,7 +144,7 @@ import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
-import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomePath, expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -204,6 +210,7 @@ const TERMINAL_ENV_BLOCKLIST = new Set([
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
 const SIGNAL_REPORT_DELAY = "100 millis";
+const isThreadTerminalUnavailableError = Schema.is(ThreadTerminalUnavailableError);
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
@@ -267,6 +274,8 @@ interface NativeSessionHandoff {
   readonly cwd: string;
   readonly worktreePath: string | null;
   readonly title: string;
+  readonly modelSelection?: TerminalOpenInput["nativeModelSelection"];
+  readonly providerInstanceId?: ProviderInstanceId;
 }
 
 export class TerminalManager extends Context.Service<
@@ -475,6 +484,7 @@ interface TerminalSessionState {
   finishedCommand: TerminalFinishedCommand | null;
   programSignals: ProgramSignals;
   nativeSessionId: string | null;
+  nativeModelSelection: TerminalOpenInput["nativeModelSelection"];
   nativeReportTime: number;
   nativeSessionHandoffPending: boolean;
   nativeTitle: string | null;
@@ -737,6 +747,9 @@ function summary(session: TerminalSessionState): TerminalSummary {
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
     ...(status === null ? {} : { programStatus: status }),
     ...(session.nativeSessionId === null ? {} : { nativeSessionAvailable: true }),
+    ...(session.nativeModelSelection === undefined
+      ? {}
+      : { nativeModelSelection: session.nativeModelSelection }),
     ...(session.nativeSessionHandoffPending ? { nativeSessionHandoffPending: true } : {}),
     ...(notice === null ? {} : { notice }),
   };
@@ -2320,6 +2333,9 @@ interface TerminalManagerOptions {
     readonly threadId: string;
     readonly terminalId: string;
   }) => Effect.Effect<void>;
+  resolveNativeInstance?: (
+    providerInstanceId: ProviderInstanceId,
+  ) => Effect.Effect<ProviderInstanceConfig | undefined, TerminalProviderEnvironmentError>;
   resolveProviderInstanceEnvironment?: (
     providerInstanceId: string,
     env: Record<string, string> | undefined,
@@ -2486,6 +2502,13 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
+    resolveNativeInstance: (providerInstanceId) =>
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => deriveConfigMap(settings)[providerInstanceId]),
+        Effect.mapError(
+          (cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause }),
+        ),
+      ),
   });
 });
 
@@ -3424,7 +3447,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
-    if (native.agent === "claude") return { id: native.id, standalone: false };
+    if (native.agent === "claude") {
+      const saved =
+        (yield* readNativeRecord(threadId, terminalId)) ??
+        (yield* readNativeRecord(threadId, terminalId, true));
+      return saved === null || saved.started === false
+        ? null
+        : { id: native.id, standalone: false };
+    }
     const file = nativeSessionPath(threadId, terminalId);
     const value = yield* fileSystem.stat(file).pipe(
       Effect.flatMap(({ size }) =>
@@ -3593,6 +3623,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       cwd: Schema.String,
       worktreePath: Schema.NullOr(Schema.String),
       nativeModelSelection: Schema.optionalKey(ModelSelection),
+      started: Schema.optionalKey(Schema.Boolean),
+      providerInstanceId: Schema.optionalKey(ProviderInstanceId),
     }),
   );
   const decodeNativeRecord = Schema.decodeUnknownOption(nativeRecordSchema);
@@ -3624,10 +3656,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 ),
         }),
       );
-  const saveNativeRecord = (input: TerminalOpenInput) =>
+  const saveNativeRecord = (input: TerminalOpenInput, started: boolean) =>
     encodeNativeRecord({
       cwd: path.resolve(input.cwd),
       worktreePath: input.worktreePath ?? null,
+      started,
+      ...(input.providerInstanceId === undefined
+        ? {}
+        : { providerInstanceId: input.providerInstanceId }),
       ...(input.nativeModelSelection === undefined
         ? {}
         : { nativeModelSelection: input.nativeModelSelection }),
@@ -4852,6 +4888,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         finishedCommand: null,
         programSignals: makeProgramSignals(),
         nativeSessionId: command?.nativeSessionId ?? null,
+        nativeModelSelection: input.nativeModelSelection,
         nativeReportTime: -1,
         nativeSessionHandoffPending: restoreNative === "handoff",
         name: yield* readName(input.threadId, terminalId),
@@ -4912,6 +4949,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       runtimeEnvChanged ||
       liveSession.worktreePath !== nextWorktreePath;
 
+    liveSession.nativeModelSelection =
+      input.nativeModelSelection ?? liveSession.nativeModelSelection;
     if (launchContextChanged && readNativeTerminalId(terminalId)) {
       // The saved folder is already checked. A new renderer can bring a different launch environment.
       liveSession.runtimeEnv = nextRuntimeEnv;
@@ -4989,6 +5028,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     resumeToken?: string,
     selection?: TerminalOpenInput["nativeModelSelection"],
     help = "",
+    target?: NonNullable<ReturnType<typeof nativeTerminalInstance>>,
   ): TerminalCommand => {
     const agent = NATIVE_TERMINAL_AGENTS[native.agent];
     const args =
@@ -5049,11 +5089,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     })();
     return {
       nativeAgent: native.agent,
-      command: agent.commands[0],
-      fallbackCommands: agent.commands.slice(1),
+      command: target?.command || agent.commands[0],
+      fallbackCommands: target?.command ? [] : agent.commands.slice(1),
       label: agent.label,
       args: [
         ...args,
+        ...(target?.args ?? []),
         ...modelArgs,
         ...(native.agent === "opencode" && standalone ? ["--standalone"] : []),
       ],
@@ -5067,9 +5108,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input: TerminalOpenInput,
     native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
   ) {
-    const { threadId, terminalId, nativeAgentAction: action } = input;
+    const { threadId, terminalId, nativeAgentAction: requestedAction } = input;
     const unavailable = new TerminalSessionLookupError({ threadId, terminalId });
-    if (action === undefined) {
+    if (requestedAction === undefined) {
       return yield* unavailable;
     }
     if (nativeClosing.has(toSessionKey(threadId, terminalId))) return yield* unavailable;
@@ -5079,19 +5120,60 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (saved !== null && !matchesNativeRecord(saved, input)) return yield* unavailable;
     const record = yield* readNativeSessionRecord(native, threadId, terminalId);
     const sessionId = record?.id ?? null;
-    const modelSelection = input.nativeModelSelection ?? saved?.nativeModelSelection;
+    const action =
+      requestedAction === "retry" ? (sessionId === null ? "start" : "resume") : requestedAction;
+    const modelSelection =
+      requestedAction === "retry"
+        ? (saved?.nativeModelSelection ?? input.nativeModelSelection)
+        : (input.nativeModelSelection ?? saved?.nativeModelSelection);
     if (action === "resume" && sessionId === null) return yield* unavailable;
     if (existing?.process) return snapshot(existing);
     if (
       action === "resume"
         ? saved === null
-        : saved !== null && existing?.status !== "error" && existing?.status !== "exited"
+        : requestedAction !== "retry" &&
+          saved !== null &&
+          existing?.status !== "error" &&
+          existing?.status !== "exited"
     ) {
       return yield* unavailable;
     }
 
     if (action === "start" && saved !== null && sessionId !== null) return yield* unavailable;
-    const launch = yield* resolveLaunchInputEnvironment(input);
+    const savedInstanceId = saved?.nativeModelSelection?.instanceId ?? saved?.providerInstanceId;
+    const providerInstanceId =
+      modelSelection?.instanceId ?? input.providerInstanceId ?? savedInstanceId;
+    if (
+      (input.providerInstanceId !== undefined && input.providerInstanceId !== providerInstanceId) ||
+      (savedInstanceId !== undefined && savedInstanceId !== providerInstanceId)
+    )
+      return yield* unavailable;
+    const instance =
+      providerInstanceId === undefined || options.resolveNativeInstance === undefined
+        ? undefined
+        : yield* options.resolveNativeInstance(providerInstanceId);
+    const nativeTarget =
+      instance === undefined ? null : nativeTerminalInstance(native.agent, instance);
+    const target = nativeTarget?.command
+      ? {
+          ...nativeTarget,
+          command: expandHomePath(nativeTarget.command, yield* HostProcess.HomeDirectory),
+        }
+      : nativeTarget;
+    if (
+      options.resolveNativeInstance !== undefined &&
+      providerInstanceId !== undefined &&
+      target === null
+    ) {
+      return yield* unavailable;
+    }
+    const launch = yield* resolveLaunchInputEnvironment({
+      ...input,
+      ...(providerInstanceId === undefined ||
+      options.resolveProviderInstanceEnvironment === undefined
+        ? {}
+        : { providerInstanceId }),
+    });
     const resumeToken =
       native.agent === "opencode" || native.agent === "deepseek"
         ? NodeCrypto.randomBytes(32).toString("hex")
@@ -5104,7 +5186,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       native.agent === "opencode" || (native.agent === "deepseek" && modelSelection)
         ? yield* processRunner
             .run({
-              command: NATIVE_TERMINAL_AGENTS[native.agent].commands[0],
+              command: target?.command || NATIVE_TERMINAL_AGENTS[native.agent].commands[0],
               args: ["--help"],
               cwd: input.cwd,
               env: { ...baseEnv, ...env },
@@ -5119,24 +5201,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const standalone =
       native.agent === "opencode" &&
       (action === "resume" ? record?.standalone === true : advertisesOption(help, "--standalone"));
-    const resolved = { ...launch, env };
+    const resolved = {
+      ...launch,
+      env,
+      ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
+      ...(modelSelection === undefined ? {} : { nativeModelSelection: modelSelection }),
+    };
     yield* assertValidCwd(input.cwd);
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        if (action === "start" && saved === null) yield* saveNativeRecord(input);
+        if (action === "start") yield* saveNativeRecord(resolved, false);
         const opened = yield* openLocked(
           resolved,
           undefined,
-          nativeCommand(native, sessionId, action, standalone, resumeToken, modelSelection, help),
+          nativeCommand(
+            native,
+            sessionId ?? (native.agent === "claude" ? native.id : null),
+            action,
+            standalone,
+            resumeToken,
+            modelSelection,
+            help,
+            target ?? undefined,
+          ),
         );
         if (
-          action === "start" &&
-          opened.status === "error" &&
-          (yield* readNativeSessionId(native, threadId, terminalId)) === sessionId
+          opened.status === "running" &&
+          (action === "start" || modelSelection !== saved?.nativeModelSelection)
         ) {
-          yield* fileSystem
-            .remove(nativeRecordPath(threadId, terminalId), { force: true })
-            .pipe(Effect.ignore);
+          yield* saveNativeRecord(resolved, true);
         }
         return opened;
       }),
@@ -5208,7 +5301,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             if (restored !== undefined) return snapshotForAttach(restored, input);
           }
           const session = yield* openWithWorkspaceLease(
-            launch,
+            {
+              ...launch,
+              ...(saved.nativeModelSelection === undefined
+                ? {}
+                : { nativeModelSelection: saved.nativeModelSelection }),
+            },
             nativeCommand(native, sessionId, "start", false),
             available === null ? "handoff" : "available",
           ).pipe(Effect.scoped);
@@ -6247,23 +6345,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               ),
             );
         if (!(yield* nativeHandoffExists(threadId, terminalId))) yield* move(saved, retired);
+        const savedLaunch = yield* readNativeRecord(threadId, terminalId, true);
         const result = yield* adopt({
           agent: native.agent,
           id,
           cwd: session.cwd,
           worktreePath: session.worktreePath,
           title,
+          ...(savedLaunch?.nativeModelSelection === undefined
+            ? {}
+            : { modelSelection: savedLaunch.nativeModelSelection }),
+          ...(savedLaunch?.providerInstanceId === undefined
+            ? {}
+            : { providerInstanceId: savedLaunch.providerInstanceId }),
         }).pipe(
-          Effect.onError(() =>
-            move(retired, saved).pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  session.nativeSessionHandoffPending = false;
+          Effect.tapError((cause) =>
+            isThreadTerminalUnavailableError(cause) && cause.reason === "history-unavailable"
+              ? Effect.sync(() => {
+                  session.nativeSessionHandoffPending = true;
                   enqueueMetadataChange({ type: "changed", threadId, terminalId });
-                }),
-              ),
-              Effect.ignore,
-            ),
+                })
+              : move(retired, saved).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      session.nativeSessionHandoffPending = false;
+                      enqueueMetadataChange({ type: "changed", threadId, terminalId });
+                    }),
+                  ),
+                  Effect.ignore,
+                ),
           ),
         );
         yield* closeSession(threadId, terminalId, false);

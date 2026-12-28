@@ -2558,12 +2558,22 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native", 1);
   const adopted = threadWithHistory("native-adopted", 1);
+  const work = ProviderInstanceId.make("claude-work");
+  const model = CLAUDE_PROVIDER.models[0]!.slug;
   using _environment = installFakeEnvironment([thread, adopted], {
     nativeTerminalAgents: ["claude"],
+    settings: {
+      providerInstances: { [work]: { driver: "claudeAgent" } },
+      projectSettingsOverrides: {
+        [PROJECT_ID]: { defaultModelSelection: { instanceId: work, model } },
+      },
+    },
     providers: [
+      { ...CLAUDE_PROVIDER, adoptsNativeTab: true },
       {
         ...CLAUDE_PROVIDER,
-        adoptsNativeTab: true,
+        instanceId: work,
+        displayName: "Claude Work",
         models: CLAUDE_PROVIDER.models.map((model) => ({
           ...model,
           capabilities: {
@@ -2611,7 +2621,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByRole("tablist", { name: "Workspace tabs" })).toBeVisible();
   await page.getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Claude Work", exact: true }).click();
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   await expect
     .element(strip.getByRole("tab", { name: "Claude Code" }))
@@ -2655,7 +2665,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
     expect.objectContaining({
       cwd: "/workspace/render",
       nativeAgentAction: "start",
-      nativeModelSelection: expect.objectContaining({ options: [{ id: "effort", value: "high" }] }),
+      nativeModelSelection: { instanceId: work, model, options: [{ id: "effort", value: "high" }] },
       terminalId: expect.stringMatching(/^native-claude-/),
     }),
   ]);
@@ -2669,6 +2679,9 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
           ...snapshot(launched),
           hasRunningSubprocess: true,
           nativeSessionAvailable: true,
+          ...(launched.nativeModelSelection === undefined
+            ? {}
+            : { nativeModelSelection: launched.nativeModelSelection }),
           programStatus: { state: "idle", kind: null, progress: null, message: null },
         },
       }),
@@ -2690,6 +2703,7 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
     providers: [CLAUDE_PROVIDER],
   });
   let launch: TerminalOpenInput | undefined;
+  const requests: TerminalOpenInput[] = [];
   const stopped = (input: TerminalOpenInput): TerminalSessionSnapshot => ({
     threadId: input.threadId,
     terminalId: input.terminalId,
@@ -2705,6 +2719,7 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
   });
   using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
     launch = input;
+    requests.push(input);
     return Effect.succeed(stopped(input));
   });
   using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
@@ -2727,7 +2742,9 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
     .element(page.getByRole("tab", { name: "Claude Code" }))
     .toHaveAttribute("aria-selected", "true");
   await expect.element(page.getByText("The program exited.", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await vi.waitFor(() => expect(requests[1]).toMatchObject({ nativeAgentAction: "retry" }));
+  expect(requests[1]?.nativeModelSelection).toBeUndefined();
   await expect
     .element(page.getByRole("button", { name: "Open a chat instead", exact: true }))
     .toBeVisible();

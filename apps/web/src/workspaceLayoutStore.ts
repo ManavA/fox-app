@@ -1,3 +1,4 @@
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { readThreadShell } from "./state/entities";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
@@ -70,6 +71,7 @@ const SavedTab = Schema.Struct({
   zoomed: Schema.optionalKey(Schema.Boolean),
   terminalTabId: Schema.optionalKey(Schema.String),
   nativeLaunchFailed: Schema.optionalKey(Schema.Boolean),
+  nativeLaunchSelection: Schema.optionalKey(ModelSelection),
   terminalId: Schema.optionalKey(Schema.String),
   paneWidths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -131,6 +133,9 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
     ...(tab.zoomed === undefined ? {} : { zoomed: tab.zoomed }),
     ...(tab.terminalTabId === undefined ? {} : { terminalTabId: tab.terminalTabId }),
     ...(tab.nativeLaunchFailed === true ? { nativeLaunchFailed: true } : {}),
+    ...(tab.nativeLaunchSelection === undefined
+      ? {}
+      : { nativeLaunchSelection: tab.nativeLaunchSelection }),
     ...(tab.terminalId === undefined ? {} : { terminalId: tab.terminalId }),
     ...(tab.paneWidths === undefined ? {} : { paneWidths: tab.paneWidths }),
     ...(paneRatios === undefined
