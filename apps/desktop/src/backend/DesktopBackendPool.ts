@@ -105,6 +105,7 @@ export class DesktopBackendPool extends Context.Service<
     readonly get: (id: BackendInstanceId) => Effect.Effect<Option.Option<DesktopBackendInstance>>;
     readonly list: Effect.Effect<readonly DesktopBackendInstance[]>;
     readonly primary: Effect.Effect<DesktopBackendInstance>;
+    readonly handoffPrimary: Effect.Effect<void>;
     readonly register: (
       spec: BackendInstanceSpec,
     ) => Effect.Effect<DesktopBackendInstance, DesktopBackendPoolInstanceAlreadyRegisteredError>;
@@ -355,6 +356,13 @@ export const layer = Layer.effect(
         Effect.flatMap(chosen, (instance) => instance.waitForReady(timeout)),
     };
 
+    const handoffPrimary = Effect.gen(function* () {
+      if ((yield* chosen) !== ownServer) return;
+      yield* ownServer.stop();
+      yield* Ref.set(primaryRef, Option.some(service));
+      yield* service.start;
+    }).pipe(Effect.uninterruptible);
+
     const instancesRef = yield* SynchronizedRef.make<
       ReadonlyMap<BackendInstanceId, RegisteredInstance>
     >(
@@ -487,6 +495,7 @@ export const layer = Layer.effect(
         ),
       ),
       primary: Effect.succeed(primary),
+      handoffPrimary,
       register,
       unregister,
     });
@@ -512,6 +521,7 @@ export const layerTest = (
         }),
         list: Effect.succeed(Array.from(byId.values())),
         primary: Effect.succeed(primary),
+        handoffPrimary: Effect.void,
         register: Effect.fn("DesktopBackendPool.register")(function () {
           return Effect.die("DesktopBackendPool.layerTest does not support register");
         }),

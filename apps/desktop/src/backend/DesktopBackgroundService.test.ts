@@ -30,6 +30,8 @@ const run = <A, E>(
   body: (seen: {
     readonly commands: string[];
     readonly questions: Ref.Ref<number>;
+    readonly details: string[];
+    readonly errors: string[];
   }) => Effect.Effect<
     A,
     E,
@@ -47,6 +49,8 @@ const run = <A, E>(
       yield* fs.writeFileString(`${home}/userdata/permission-card-open`, "1");
     }
     const commands: string[] = [];
+    const details: string[] = [];
+    const errors: string[] = [];
     const questions = yield* Ref.make(0);
     const layer = Layer.effect(
       DesktopBackgroundService.DesktopBackgroundService,
@@ -59,9 +63,15 @@ const run = <A, E>(
           tailscaleServePort: 443,
         }),
         hostScope: Effect.succeed("scope"),
-        ask: () =>
-          Ref.update(questions, (count) => count + 1).pipe(Effect.as(input.answer ?? CANCEL)),
-        showError: (title) => Effect.die(title),
+        ask: (options) =>
+          Effect.sync(() => details.push(options.detail ?? "")).pipe(
+            Effect.andThen(Ref.update(questions, (count) => count + 1)),
+            Effect.as(input.answer ?? CANCEL),
+          ),
+        showError: (title) =>
+          Effect.sync(() => {
+            errors.push(title);
+          }),
         showApp: Effect.void,
       }),
     ).pipe(
@@ -120,12 +130,12 @@ const run = <A, E>(
         ),
       ),
     );
-    return yield* body({ commands, questions }).pipe(Effect.provide(layer));
+    return yield* body({ commands, questions, details, errors }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer));
 
 const quit = Effect.gen(function* () {
   const service = yield* DesktopBackgroundService.DesktopBackgroundService;
-  const quits = yield* service.confirmQuit;
+  const quits = yield* service.confirmQuit(Effect.succeed({ working: false }));
   if (quits) yield* service.finishQuit;
   return quits;
 });
@@ -141,8 +151,57 @@ describe("quitting", () => {
         assert.isTrue(yield* quit);
         assert.deepEqual(commands, ["service app"]);
         assert.equal(yield* savedAction, "keep");
+        const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+        yield* Ref.set(service.joined, true);
         assert.isTrue(yield* quit);
         assert.equal(yield* Ref.get(questions), 1);
+      }),
+    ),
+  );
+
+  it.effect.each([true, false])(
+    "waits for the first handoff before quitting with working=%s",
+    (working) =>
+      run({ action: "keep" }, ({ commands, errors }) =>
+        Effect.gen(function* () {
+          const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+          const activity = Effect.succeed({ working, commandRunning: working });
+          assert.isFalse(yield* service.confirmQuit(activity));
+          assert.deepEqual(commands, []);
+          assert.lengthOf(errors, 1);
+        }),
+      ),
+  );
+
+  it.effect.each([true, false])(
+    "describes command restart only when running: %s",
+    (commandRunning) =>
+      run({}, ({ details }) =>
+        Effect.gen(function* () {
+          const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+          yield* service.confirmQuit(Effect.succeed({ working: true, commandRunning }));
+          assert.equal(details[0]?.includes("starts again"), commandRunning);
+        }),
+      ),
+  );
+
+  it.effect("hands over once the Keep working setting is selected and the backend is idle", () =>
+    run({}, () =>
+      Effect.gen(function* () {
+        const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        const switches = yield* Ref.make(0);
+        const handoff = (working: boolean) =>
+          service.handoffWhenIdle(
+            Effect.succeed({ working, commandRunning: false }),
+            Ref.update(switches, (count) => count + 1),
+          );
+        yield* handoff(false);
+        yield* settings.setQuitAction("keep");
+        yield* handoff(true);
+        assert.equal(yield* Ref.get(switches), 0);
+        yield* handoff(false);
+        assert.equal(yield* Ref.get(switches), 1);
       }),
     ),
   );

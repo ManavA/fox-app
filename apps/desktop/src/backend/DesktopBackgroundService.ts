@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -59,6 +60,11 @@ export interface RunningService {
   readonly port: number;
 }
 
+export interface ServiceActivity {
+  readonly working: boolean;
+  readonly commandRunning?: boolean;
+}
+
 export class DesktopBackgroundService extends Context.Service<
   DesktopBackgroundService,
   {
@@ -77,7 +83,11 @@ export class DesktopBackgroundService extends Context.Service<
     readonly secret: Effect.Effect<string, DesktopBackgroundServiceError>;
     readonly remove: Effect.Effect<void, DesktopBackgroundServiceError>;
     /** Asks what to do with running work where the person has not chosen yet. False keeps Fox open. */
-    readonly confirmQuit: Effect.Effect<boolean>;
+    readonly confirmQuit: (activity: Effect.Effect<ServiceActivity>) => Effect.Effect<boolean>;
+    readonly handoffWhenIdle: (
+      activity: Effect.Effect<ServiceActivity>,
+      handoff: Effect.Effect<void>,
+    ) => Effect.Effect<void>;
     /** Does what the person chose, once this app's own server has stopped. */
     readonly finishQuit: Effect.Effect<void>;
   }
@@ -86,17 +96,20 @@ export class DesktopBackgroundService extends Context.Service<
 const KEEP_WORKING_RESPONSE = 0;
 const STOP_EVERYTHING_RESPONSE = 1;
 
-const quitPrompt = (joined: boolean): Electron.MessageBoxOptions => ({
+const quitPrompt = (joined: boolean, commandRunning: boolean): Electron.MessageBoxOptions => ({
   type: "question",
   message: m(msg("Keep agents working after you quit?")),
   detail: [
-    joined
-      ? m(msg("Agents and terminals can go on in the background while Fox is closed."))
-      : m(
-          msg(
-            "Agents can go on in the background while Fox is closed. Commands in open terminals end this one time, because the background service has to start first. After that, terminals go on too.",
+    m(msg("Agents and terminals can go on in the background while Fox is closed.")),
+    ...(!joined && commandRunning
+      ? [
+          m(
+            msg(
+              "A running agent command starts again when the background service takes over. Running terminal commands stop.",
+            ),
           ),
-        ),
+        ]
+      : []),
     m(msg("Fox remembers your answer. You can change it in Settings → General.")),
   ].join("\n\n"),
   buttons: [m(msg("Keep working")), m(msg("Stop everything")), m(msg("Cancel"))],
@@ -116,7 +129,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
 }) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
-  const { backendReady } = yield* DesktopState.DesktopState;
+  const { backendReady, quitting } = yield* DesktopState.DesktopState;
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const homeOwnerContext = yield* Effect.context<
@@ -260,31 +273,72 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     .exists(environment.path.join(environment.stateDir, PERMISSION_CARD_OPEN_FILE))
     .pipe(Effect.orElseSucceed(() => false));
 
-  const confirmQuit = Effect.gen(function* () {
-    const current = yield* settings.get;
-    if (!supported || !current.localEnvironmentEnabled) return true;
-    if (current.quitAction !== "ask") {
-      yield* Ref.set(quitAction, current.quitAction);
-      return true;
-    }
-    if (yield* permissionCardOpen) return true;
-    const isJoined = yield* Ref.get(joined);
-    if (!isJoined && (!(yield* Ref.get(backendReady)) || (yield* computerControlOn))) return true;
-    const response = yield* ports.ask(quitPrompt(isJoined));
-    if (response !== KEEP_WORKING_RESPONSE && response !== STOP_EVERYTHING_RESPONSE) {
-      yield* ports.showApp;
-      return false;
-    }
-    const chosen = response === KEEP_WORKING_RESPONSE ? "keep" : "stop";
-    yield* Ref.set(quitAction, chosen);
-    yield* settings.setQuitAction(chosen);
-    return true;
-  }).pipe(
-    Effect.catch((error) =>
-      logWarning("could not ask about quitting", { error: error.message }).pipe(Effect.as(true)),
-    ),
-    Effect.withSpan("desktop.backgroundService.confirmQuit"),
-  );
+  const handoffLock = yield* Semaphore.make(1);
+  const handoffWhenIdle = (
+    activity: Effect.Effect<ServiceActivity>,
+    handoff: Effect.Effect<void>,
+  ) =>
+    handoffLock.withPermit(
+      Effect.gen(function* () {
+        if (!supported || (yield* Ref.get(quitting)) || (yield* Ref.get(joined))) return;
+        const current = yield* settings.get;
+        if (!current.localEnvironmentEnabled || current.quitAction !== "keep") return;
+        if ((yield* computerControlOn) || !(yield* Ref.get(backendReady))) return;
+        if ((yield* activity).working || (yield* Ref.get(quitting))) return;
+        if ((yield* settings.get).quitAction !== "keep") return;
+        yield* handoff;
+      }),
+    );
+  const confirmQuit = (activity: Effect.Effect<ServiceActivity>) =>
+    handoffLock.withPermit(
+      Effect.gen(function* () {
+        const current = yield* settings.get;
+        if (!supported || !current.localEnvironmentEnabled) return true;
+        const isJoined = yield* Ref.get(joined);
+        if (current.quitAction !== "ask") {
+          if (
+            current.quitAction === "keep" &&
+            !isJoined &&
+            (yield* Ref.get(backendReady)) &&
+            !(yield* computerControlOn)
+          ) {
+            yield* ports.showApp;
+            yield* ports.showError(
+              m(msg("Fox is still working")),
+              m(
+                msg(
+                  "Quit again after the agents and terminals finish and the background service starts.",
+                ),
+              ),
+            );
+            return false;
+          }
+          yield* Ref.set(quitAction, current.quitAction);
+          return true;
+        }
+        if (yield* permissionCardOpen) return true;
+        if (!isJoined && (!(yield* Ref.get(backendReady)) || (yield* computerControlOn)))
+          return true;
+        const response = yield* ports.ask(
+          quitPrompt(isJoined, !isJoined && (yield* activity).commandRunning === true),
+        );
+        if (response !== KEEP_WORKING_RESPONSE && response !== STOP_EVERYTHING_RESPONSE) {
+          yield* ports.showApp;
+          return false;
+        }
+        const chosen = response === KEEP_WORKING_RESPONSE ? "keep" : "stop";
+        yield* Ref.set(quitAction, chosen);
+        yield* settings.setQuitAction(chosen);
+        return true;
+      }).pipe(
+        Effect.catch((error) =>
+          logWarning("could not ask about quitting", { error: error.message }).pipe(
+            Effect.as(true),
+          ),
+        ),
+        Effect.withSpan("desktop.backgroundService.confirmQuit"),
+      ),
+    );
 
   const finishQuit = Effect.gen(function* () {
     const action = yield* Ref.get(quitAction);
@@ -320,6 +374,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     secret,
     remove,
     confirmQuit,
+    handoffWhenIdle,
     finishQuit,
   });
 });

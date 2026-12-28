@@ -53,12 +53,17 @@ function shownCommand(entry: TimelineWorkEntry): string | null {
 export function stepTarget(
   entry: TimelineWorkEntry,
   workspaceRoot: string | undefined,
+  showWorkspaceName = true,
 ): string | null {
   const command = shownCommand(entry);
   if (command) return command;
   const item = entry.structuredPayload;
   if (item?.type === "file_change") {
-    return formatWorkspaceRelativePath(item.changes?.[0]?.path ?? item.fileName, workspaceRoot);
+    return formatWorkspaceRelativePath(
+      item.changes?.[0]?.path ?? item.fileName,
+      workspaceRoot,
+      showWorkspaceName,
+    );
   }
   if (toolGroupAction(entry) === "read" && item?.type === "dynamic_tool") {
     const [path] = collectToolFilePaths({ input: item.input });
@@ -73,10 +78,11 @@ export function stepLabel(
   entry: TimelineWorkEntry,
   workspaceRoot: string | undefined,
   resolve: MessageResolver = mSource,
+  showWorkspaceName = true,
 ): string {
   const program = shownCommand(entry);
   if (program === null) {
-    const target = stepTarget(entry, workspaceRoot);
+    const target = stepTarget(entry, workspaceRoot, showWorkspaceName);
     const fileLabel = target ? workEntryFileLabel(entry, resolve, target) : undefined;
     if (fileLabel) return fileLabel;
     const label = workEntryDisplayLabel(entry, workspaceRoot, resolve);

@@ -250,6 +250,19 @@ export const hasProviderWork = Effect.gen(function* () {
   return rows[0]?.active === 1;
 });
 
+export const hasRunningAgentCommand = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly active: number }>`
+    SELECT EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_turn_items
+      WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
+        AND status IN ('pending', 'running', 'waiting')
+        AND type = 'command_execution' AND status = 'running'
+    ) AS active
+  `.pipe(NodeSqliteClient.readOnly);
+  return rows[0]?.active === 1;
+});
+
 /** Whether this server has active work, read again on every event that can change it. */
 export const activeWork = Effect.fn("KeepAwake.activeWork")(function* (
   check: typeof hasActiveWork,

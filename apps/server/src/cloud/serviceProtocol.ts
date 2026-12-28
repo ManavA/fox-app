@@ -29,7 +29,11 @@ export const SERVICE_SERVING_LOCK_FILE = "service-serving.lock";
 
 const unquoteSystemdValue = (raw: string) =>
   (raw.startsWith('"') && raw.endsWith('"')
-    ? raw.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\")
+    ? raw
+        .slice(1, -1)
+        .replace(/\\(["\\nr])/g, (_, escaped: string) =>
+          escaped === "n" ? "\n" : escaped === "r" ? "\r" : escaped,
+        )
     : raw
   ).replaceAll("%%", "%");
 
@@ -61,8 +65,10 @@ export const disabledServiceTask = (taskXml: string): string =>
 
 export function serviceUnitEnvironmentValueOf(
   contents: string,
-  name: "T3CODE_HOME" | "T3CODE_INSTALL_BIN_DIR",
+  name: "T3CODE_HOME" | "T3CODE_INSTALL_BIN_DIR" | "FOXDB_HOME" | "T3CODE_TELEMETRY_ENABLED",
 ): string | undefined {
+  const assignment = new RegExp(`^Environment=("${name}=.*")$`, "m").exec(contents)?.[1];
+  if (assignment !== undefined) return unquoteSystemdValue(assignment).slice(name.length + 1);
   const systemd = new RegExp(`^Environment=${name}=(.*)$`, "m").exec(contents)?.[1];
   if (systemd !== undefined) return unquoteSystemdValue(systemd.trim());
   const plist = new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(contents)?.[1];

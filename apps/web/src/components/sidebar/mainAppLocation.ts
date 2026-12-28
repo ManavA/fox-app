@@ -2,7 +2,11 @@ import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
-import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+import {
+  resolveThreadRouteRef,
+  resolveThreadRouteTarget,
+  type ThreadRouteTarget,
+} from "../../threadRoutes";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -57,6 +61,33 @@ let appModalEntryKeys: string[] = [];
 // in session storage because going Back past that entry and Forward again reloads the document.
 const DISMISSED_APP_MODAL_ENTRIES_KEY = "t3code:dismissed-app-modal-entries";
 
+const REMEMBERED_THREAD_KEY = "t3code:last-open-thread";
+let startupThread: ReturnType<typeof readRememberedThread> = null;
+
+export function readRememberedThread() {
+  try {
+    const params: unknown = JSON.parse(localStorage.getItem(REMEMBERED_THREAD_KEY) ?? "null");
+    if (
+      params &&
+      typeof params === "object" &&
+      "environmentId" in params &&
+      typeof params.environmentId === "string" &&
+      "threadId" in params &&
+      typeof params.threadId === "string"
+    ) {
+      return resolveThreadRouteRef({
+        environmentId: params.environmentId,
+        threadId: params.threadId,
+      });
+    }
+  } catch {}
+  return null;
+}
+
+export function getStartupThread() {
+  return startupThread;
+}
+
 function readDismissedAppModalEntryKeys(): string[] {
   try {
     const keys: unknown = JSON.parse(
@@ -76,7 +107,15 @@ function dismissAppModalEntries(keys: readonly string[]) {
 }
 
 /** Remembers where Settings, Usage, and the utility pages lead back to. */
-export function startMainAppLocationTracking(router: AnyRouter): () => void {
+export function startMainAppLocationTracking(
+  router: AnyRouter,
+  { rememberThread = false }: { readonly rememberThread?: boolean } = {},
+): () => void {
+  const { pathname: entryPath } = router.state.location;
+  startupThread =
+    rememberThread && (entryPath === "/" || isAppModalPage(entryPath))
+      ? readRememberedThread()
+      : null;
   initialHistoryIndex = router.state.location.state.__TSR_index;
   appModalReturnLocations = [];
   const record = () => {
@@ -86,13 +125,18 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     // A page at or after this entry was replaced or left by going back, so it is no longer
     // under the current entry.
     let replacedImporterOverAppModal = false;
+    let replacedLocation: AppModalReturnLocation | undefined;
     while ((appModalReturnLocations.at(-1)?.historyIndex ?? Number.NaN) >= historyIndex) {
       const left = appModalReturnLocations.pop();
-      if (left?.historyIndex === historyIndex && left.isImporterOverAppModal) {
-        replacedImporterOverAppModal = true;
+      if (left?.historyIndex === historyIndex) {
+        replacedLocation = left;
+        replacedImporterOverAppModal = left.isImporterOverAppModal;
       }
     }
     if (isAppModalPage(pathname)) {
+      if (replacedLocation && !isImporterPage(replacedLocation.href.split(/[?#]/, 1)[0] ?? "")) {
+        appModalReturnLocations.push({ ...replacedLocation, isHistoryEntry: false });
+      }
       const key = router.state.location.state.__TSR_key;
       if (key) appModalEntryKeys.push(key);
       return;
@@ -117,11 +161,18 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       return;
     }
     const href = withoutAssistantCitationHash(router.state.location.href);
+    const threadTarget = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+    if (pathname !== "/") startupThread = null;
+    if (rememberThread && threadTarget?.kind === "server") {
+      try {
+        localStorage.setItem(REMEMBERED_THREAD_KEY, JSON.stringify(threadTarget.threadRef));
+      } catch {}
+    }
     appModalReturnLocations.push({
       href,
       historyIndex,
       isHistoryEntry: href === router.state.location.href,
-      threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
+      threadTarget,
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
     if (!isSidebarUtilityPage(pathname)) mainAppHref = href;

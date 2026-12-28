@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -36,7 +37,10 @@ import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
-import { replaceOutdatedService } from "../backend/DesktopServiceReplacement.ts";
+import {
+  readServiceActivity,
+  replaceOutdatedService,
+} from "../backend/DesktopServiceReplacement.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -191,13 +195,15 @@ const restartOnFeatureFlagChange = Effect.fn("desktop.restartOnFeatureFlagChange
 ) {
   const state = yield* DesktopState.DesktopState;
   const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
+  const { joined } = yield* DesktopBackgroundService.DesktopBackgroundService;
   let startedWith = (yield* HostProcess.Environment).T3CODE_FEATURE_FLAGS;
   // A fallback can change flags before the login shell settles the telemetry preference.
   yield* shellEnvironment.updates.pipe(
     Stream.runForEach(
       Effect.fnUntraced(function* (snapshot) {
         const flags = snapshot.environment.T3CODE_FEATURE_FLAGS ?? undefined;
-        if (flags === startedWith || (yield* Ref.get(state.quitting))) return;
+        if (flags === startedWith || (yield* Ref.get(state.quitting)) || (yield* Ref.get(joined)))
+          return;
         startedWith = flags;
         yield* logBootstrapInfo("restarting backend for changed T3CODE_FEATURE_FLAGS");
         yield* backend.stop();
@@ -206,6 +212,12 @@ const restartOnFeatureFlagChange = Effect.fn("desktop.restartOnFeatureFlagChange
     ),
   );
 });
+
+const serviceActivityContext = Effect.context<
+  | DesktopBackendPool.DesktopBackendPool
+  | DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth
+  | HttpClient.HttpClient
+>();
 
 const startLocalBackend = Effect.gen(function* () {
   const state = yield* DesktopState.DesktopState;
@@ -320,6 +332,18 @@ const startLocalBackend = Effect.gen(function* () {
       ? replaceOutdatedService
       : restartOnFeatureFlagChange(primaryBackend),
   );
+  if (backgroundService.supported && !(yield* Ref.get(backgroundService.joined))) {
+    const pool = yield* DesktopBackendPool.DesktopBackendPool;
+    const activity = readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext));
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        while (!(yield* Ref.get(state.quitting)) && !(yield* Ref.get(backgroundService.joined))) {
+          yield* backgroundService.handoffWhenIdle(activity, pool.handoffPrimary);
+          yield* Effect.sleep("2 seconds");
+        }
+      }),
+    );
+  }
   // The renderer asks for this token first; minting it at readiness saves a round trip.
   yield* Effect.forkScoped(
     (yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth).getBearerToken.pipe(
@@ -452,7 +476,9 @@ const startup = Effect.gen(function* () {
   yield* appIdentity.configure;
   yield* lifecycle.register(
     updates.isInstallActive,
-    (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit,
+    (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit(
+      readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext)),
+    ),
   );
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =

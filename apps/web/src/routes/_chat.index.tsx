@@ -1,5 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { getStartupThread } from "../components/sidebar/mainAppLocation";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -21,6 +23,10 @@ import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
   useProjects,
+  useThreadError,
+  useThreadProjection,
+  useThreadShell,
+  useThreadStatus,
   useVisibleThreadShells,
 } from "../state/entities";
 import {
@@ -28,7 +34,11 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "../state/environments";
-import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
+import {
+  expectsPrimaryEnvironment,
+  useEnvironmentShellHasSnapshot,
+  useEnvironmentShellStatus,
+} from "../state/shell";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
@@ -53,6 +63,14 @@ function IndexDraftLanding() {
   const connected = useConnectedEnvironmentIds();
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
+  const [startupThread] = useState(getStartupThread);
+  const shell = useThreadShell(startupThread);
+  const shellStatus = useEnvironmentShellStatus(startupThread?.environmentId ?? null);
+  const remembered = shellStatus === "live" ? shell : null;
+  const unlisted = remembered === null ? startupThread : null;
+  const rememberedDetail = useThreadProjection(unlisted)?.projection.thread;
+  const rememberedStatus = useThreadStatus(unlisted);
+  const rememberedError = useThreadError(unlisted);
   // Read at effect time; this page can stay mounted while the router is already navigating away.
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
@@ -68,19 +86,38 @@ function IndexDraftLanding() {
     !primaryHasSnapshot &&
     (starting || phase === "connected") &&
     expectsPrimaryEnvironment();
-  const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
-
+  const rememberedThread =
+    remembered ?? (rememberedStatus === "live" ? rememberedDetail : undefined);
+  const waitingForThread =
+    startupThread !== null &&
+    rememberedThread === undefined &&
+    rememberedStatus !== "deleted" &&
+    rememberedError === null;
+  const timedOut = useDeadlinePassed(waitingForPrimary || waitingForThread ? deadline : null);
+  const restoreThread =
+    rememberedThread?.archivedAt === null && rememberedThread.deletedAt === null
+      ? startupThread
+      : null;
   const homeProject = pickHomeProject({
     projects,
     threads,
     connectedEnvironmentIds: connected,
     primary,
   });
-  const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
+  const mostRecentProject =
+    (waitingForPrimary || waitingForThread) && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores a thread or opens a draft while still on the index
   useEffect(() => {
+    if (restoreThread !== null && isStillOnIndex()) {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(restoreThread),
+        replace: true,
+      });
+      return;
+    }
     // Starting a draft after the user has left would replace the page they picked.
     if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
       return;
@@ -99,7 +136,8 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, restoreThread, router]);
+  if (restoreThread !== null) return null;
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

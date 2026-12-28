@@ -76,6 +76,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   xdgConfigHome?: string,
   managerXdgConfigHome = xdgConfigHome,
   installerPwd?: string,
+  installerEnvironment: Record<string, string> = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -200,9 +201,16 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       ) {
         yield* fs.writeFileString(statePath, control.stateAfterStop);
       }
+      const bundleIdentifier =
+        input.command === "/usr/bin/plutil"
+          ? (/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(
+              yield* fs.readFileString(input.args.at(-1)!),
+            )?.[1] ?? "")
+          : undefined;
       return {
         stdout:
-          input.command === POWERSHELL
+          bundleIdentifier ??
+          (input.command === POWERSHELL
             ? JSON.stringify(control.processes ?? [])
             : input.command === "busctl"
               ? JSON.stringify({
@@ -236,7 +244,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                         ? control.enabled
                           ? "enabled\n"
                           : "disabled\n"
-                        : "",
+                        : ""),
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
@@ -273,6 +281,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     underSudo = false,
     published = true,
     appRuntime?: AppRuntimeSource,
+    environment = installerEnvironment,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -303,6 +312,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
               env: {
+                ...environment,
                 HOME: home,
                 ...(xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: xdgConfigHome }),
                 USERPROFILE: home,
@@ -377,15 +387,32 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const appDir = path.join(home, "Fox.app");
       yield* fs.makeDirectory(path.join(appDir, "Contents", "MacOS"), { recursive: true });
       yield* fs.writeFileString(path.join(appDir, "Contents", "MacOS", "Fox"), "one");
-      const install = (build: string) =>
+      yield* fs.writeFileString(
+        path.join(appDir, "Contents", "Info.plist"),
+        "<plist><dict><key>CFBundleIdentifier</key><string>com.example.other-build</string></dict></plist>",
+      );
+      const makeAppService = (build: string) =>
         makeService(undefined, "1.2.3", undefined, false, undefined, false, false, {
           appDir,
           executable: "Contents/MacOS/Fox",
           entry: "Contents/Resources/app.asar/apps/server/dist/bin.mjs",
           build,
-        }).pipe(Effect.flatMap((service) => service.install()));
+        });
 
-      yield* install("build-1");
+      const install = (build: string) =>
+        makeAppService(build).pipe(Effect.flatMap((service) => service.install()));
+      const plan = yield* install("build-1");
+      expect(yield* fs.readFileString(plan.unitPath)).toContain(
+        "<key>AssociatedBundleIdentifiers</key>\n  <string>com.example.other-build</string>",
+      );
+      const installedUnit = yield* fs.readFileString(plan.unitPath);
+      const appService = yield* makeAppService("build-1");
+      expect((yield* appService.status).current).toBe(true);
+      yield* fs.writeFileString(
+        plan.unitPath,
+        installedUnit.replace("com.example.other-build", "com.example.old-build"),
+      );
+      expect((yield* appService.status).current).toBe(false);
       const versionDir = path.join(baseDir, "runtime", "versions", "1.2.3");
       const copied = path.join(versionDir, "app", "Contents", "MacOS", "Fox");
       expect(yield* fs.readFileString(copied)).toBe("one");
@@ -772,6 +799,51 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect.each(["linux", "darwin"] as const)(
+    "preserves the installer environment across service updates on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const foxDbHome = '/store/a & <b> %i "quoted" \\ folder';
+        const { service, fs, makeService } = yield* makeHarness(
+          platform,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { FOXDB_HOME: foxDbHome, T3CODE_TELEMETRY_ENABLED: "false" },
+        );
+        const first = yield* service.install({ start: false });
+        const assertEnvironment = (unit: string) => {
+          if (platform === "linux") {
+            expect(unit).toContain(
+              String.raw`Environment="FOXDB_HOME=/store/a & <b> %%i \"quoted\" \\ folder"`,
+            );
+            expect(unit).toContain("Environment=T3CODE_TELEMETRY_ENABLED=false");
+          } else {
+            expect(unit).toContain(
+              '<string>/store/a &amp; &lt;b&gt; %i "quoted" \\ folder</string>',
+            );
+            expect(unit).toContain(
+              "<key>T3CODE_TELEMETRY_ENABLED</key>\n    <string>false</string>",
+            );
+          }
+        };
+        assertEnvironment(yield* fs.readFileString(first.unitPath));
+        const newer = yield* makeService(
+          undefined,
+          "1.2.4",
+          undefined,
+          false,
+          undefined,
+          false,
+          true,
+          undefined,
+          {},
+        );
+        const next = yield* newer.install({ start: false });
+        assertEnvironment(yield* fs.readFileString(next.unitPath));
+      }),
+  );
   it.effect(
     "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
     () =>

@@ -22,23 +22,25 @@ const ACTIVITY_POLL_INTERVAL = Duration.seconds(30);
 const SWITCH_NOW_RESPONSE = 1;
 
 /** A service that cannot say counts as working, because replacing it ends what runs in it. */
-const isWorking = Effect.gen(function* () {
+export const readServiceActivity = Effect.gen(function* () {
   const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
   const config = yield* primary.currentConfig;
-  if (Option.isNone(config)) return true;
+  if (Option.isNone(config)) return { working: true };
   const token = yield* (yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth)
     .getBearerToken;
-  const { working } = yield* HttpClient.execute(
+  return yield* HttpClient.execute(
     HttpClientRequest.get(new URL(DESKTOP_SERVICE_ACTIVITY_PATH, config.value.httpBaseUrl)).pipe(
       HttpClientRequest.bearerToken(token),
     ),
   ).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(DesktopServiceActivity)),
-    Effect.timeout("10 seconds"),
   );
-  return working;
-}).pipe(Effect.orElseSucceed(() => true));
+}).pipe(
+  Effect.timeout("2 seconds"),
+  Effect.orElseSucceed(() => ({ working: true })),
+);
+const isWorking = readServiceActivity.pipe(Effect.map(({ working }) => working));
 
 /**
  * The service keeps the build and settings it started with while Fox is updated or changed. Moves
