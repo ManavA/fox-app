@@ -2789,6 +2789,10 @@ code {
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 
+.sidebar-action-overlay {
+  background-image: linear-gradient(var(--sidebar-action-surface), var(--sidebar-action-surface));
+}
+
 /* Chat width setting. Comfortable keeps the default --chat-content-max-width,
    which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
 :root[data-chat-width="wide"] {

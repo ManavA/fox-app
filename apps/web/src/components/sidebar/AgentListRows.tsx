@@ -19,7 +19,7 @@ export function AgentSectionHeader(props: {
   state: AgentListState;
   count: number;
   expanded: boolean;
-  onToggle: () => void;
+  onToggle: (() => void) | undefined;
   /** Opens the next agent that needs the user; only that section has it. */
   onNext: (() => void) | undefined;
   shortcutLabel: string | null | undefined;
@@ -40,7 +40,7 @@ export function AgentSectionHeader(props: {
       <CollapsibleSectionHeader
         data-sidebar-row={agentSectionRowId(props.state)}
         onClick={props.onToggle}
-        expanded={props.expanded}
+        expanded={props.onToggle ? props.expanded : undefined}
         tone={props.state === "needs-you" ? "emphasized" : "muted"}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >

@@ -1,3 +1,4 @@
+import { layoutIssues } from "../../test/layoutIssues";
 import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1942,6 +1943,35 @@ function openTabsApp(path: string) {
   });
 }
 
+it.each([
+  ["model", [CODEX_PROVIDER]],
+  ["provider", []],
+] as const)("keeps an old transcript readable when its %s is gone", async (kind, providers) => {
+  const thread = threadWithHistory(`old-${kind}`, 1, {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-4-retired",
+  });
+  using _environment = installFakeEnvironment([thread], { providers });
+  await page.viewport(1400, 900);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+
+  await expect.element(page.getByText(`Answer 0 for old-${kind}.`, { exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText(kind === "model" ? "Model unavailable" : "Provider unavailable", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+});
+
+it("explains why a chat on a removed machine cannot open", async () => {
+  using _environment = installFakeEnvironment([threadWithHistory("local-chat", 1)]);
+  await using _app = await openTabsApp("/removed-machine/old-chat");
+  await expect.element(page.getByText("Thread unavailable", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Open Environments" })).toBeVisible();
+});
+
 it("opens Check & search beside chat from the workspace header", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-check-search", 1);
@@ -1985,14 +2015,28 @@ it("opens Check & search beside chat from the workspace header", async () => {
     indexed ? Effect.succeed(result) : Effect.fail(new FoxError({ reason: "unindexed" })),
   );
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const headerButton = page.getByRole("button", { name: "Check & search", exact: true });
+  const headerButton = page
+    .getByRole("region", { name: "Chat", exact: true })
+    .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await expect.element(headerButton, { timeout: 8_000 }).toBeVisible();
   await headerButton.click();
   await expect.element(pane).toBeVisible();
+  await expect.element(pane.getByText("Panel", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(pane.getByRole("button", { name: "Check & search", exact: true }))
+    .toBeVisible();
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
   await expect.element(headerButton).toHaveAttribute("aria-pressed", "true");
   await expect.element(pane.getByText("Not indexed.", { exact: true })).toBeVisible();
+  for (const surface of [
+    document.querySelector("[data-chat-header]"),
+    document.querySelector("[data-chat-composer-stack]"),
+    pane.element(),
+  ]) {
+    expect(surface).not.toBeNull();
+    expect(layoutIssues(surface!)).toEqual([]);
+  }
   await pane.getByRole("button", { name: "Index", exact: true }).click();
   await expect.element(pane.getByText("checkout calls total", { exact: true })).toBeVisible();
   await pane.getByRole("button", { name: "Maximize panel" }).click();
@@ -2007,12 +2051,34 @@ it("opens Check & search beside chat from the workspace header", async () => {
   await expect.element(pane).not.toBeInTheDocument();
 });
 
+it("keeps the details card and archived settings controls readable", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("details-layout", 1);
+  using _environment = installFakeEnvironment([thread]);
+  useRightPanelStore
+    .getState()
+    .setThreadPanelOpen(scopeThreadRef(ENVIRONMENT_ID, thread.id), "inline", true);
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const card = page.getByRole("button", { name: "Open in editor" });
+  await expect.element(card).toBeVisible();
+  await expect
+    .poll(() => layoutIssues(card.element().closest("[data-thread-details-card]")!))
+    .toEqual([]);
+
+  await app.router.navigate({ to: "/settings/archived" });
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect.element(settings).toBeVisible();
+  await expect.poll(() => layoutIssues(settings.element())).toEqual([]);
+});
+
 it("reopens a closed panel tab and can switch to chat in a narrow workspace", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-reopen-panel", 1);
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const header = page.getByRole("button", { name: "Check & search", exact: true });
+  const header = page
+    .getByRole("region", { name: "Chat", exact: true })
+    .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await header.click();
   await pane.getByRole("button", { name: "Close Fox", exact: true }).click();
@@ -2026,7 +2092,7 @@ it("reopens a closed panel tab and can switch to chat in a narrow workspace", as
   await page.getByRole("menuitem", { name: thread.title }).click();
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
   await page.getByRole("button", { name: "Switch pane", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Panel", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Check & search", exact: true }).click();
   await expect.element(pane).toBeVisible();
 });
 
@@ -2102,7 +2168,7 @@ it("opens an answer file link and a palette command in the same workspace pane",
     await page.getByRole("dialog").getByRole("combobox").fill("Open Fox");
     await page.getByRole("option", { name: /^Open Fox/ }).click();
     await expect
-      .element(pane.getByRole("button", { name: "Fox", exact: true }))
+      .element(pane.getByRole("button", { name: "Check & search", exact: true }))
       .toHaveAttribute("aria-pressed", "true");
     expect(pane.all()).toHaveLength(1);
   }
@@ -2116,9 +2182,28 @@ it("opens an answer file link and a palette command in the same workspace pane",
     }),
   );
   await expect
-    .element(pane.getByRole("button", { name: "Fox", exact: true }))
+    .element(pane.getByRole("button", { name: "Check & search", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+});
+
+it("splits an empty chat without a scrollbar and closes the split with Escape", async () => {
+  await page.viewport(1400, 900);
+  const first = threadWithHistory("draft-split", 1);
+  using _environment = installFakeEnvironment([first], { acceptCommands: true });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await expect
+    .element(page.getByRole("tab", { name: "New thread", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  const column = document.querySelector("[data-chat-column]")!;
+  expect(getComputedStyle(column).overflowY).toBe("hidden");
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
 });
 
 it("keeps a new thread beside chats and restores it after Settings", async () => {
@@ -2143,6 +2228,9 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   await insertText("Keep this draft");
   await app.router.navigate({ to: "/settings/general" });
   await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect
+    .poll(() => layoutIssues(page.getByRole("dialog", { name: "Settings" }).element()))
+    .toEqual([]);
   await userEvent.keyboard("{Escape}");
   await expect.element(draft).toHaveAttribute("aria-selected", "true");
   await expect.element(editor).toHaveTextContent("Keep this draft");
@@ -2356,6 +2444,38 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   await expect.element(secondTab).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Reopen tab" }).click();
   await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
+});
+
+it("reuses an open sidebar chat tab and closes the last tab without ending its chat", async () => {
+  await page.viewport(1400, 900);
+  const first = {
+    ...threadWithHistory("workspace-return-first", 1),
+    shell: { status: "running", activityRunStatus: "running" } as const,
+  };
+  const second = threadWithHistory("workspace-return-second", 1);
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  const firstTab = strip.getByRole("tab", { name: first.title });
+  const secondTab = strip.getByRole("tab", { name: second.title });
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("sidebar-row-agent").filter({ hasText: second.title }).click();
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  const firstRow = page.getByTestId("sidebar-row-agent").filter({ hasText: first.title });
+  await firstRow.click();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  expect(strip.getByRole("tab").all()).toHaveLength(2);
+  await page.getByRole("button", { name: `Close ${second.title}` }).click();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: `Close ${first.title}` }).click();
+  await expect.poll(() => app.router.state.location.pathname).toBe("/");
+  await expect.element(firstRow).toBeVisible();
+  await expect.element(strip).not.toBeInTheDocument();
+  const createChat = page
+    .elementLocator(document.querySelector('[data-slot="sidebar-inset"]')!)
+    .getByRole("button", { name: "New thread", exact: true });
+  await expect.element(createChat).toHaveFocus();
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
 });
 

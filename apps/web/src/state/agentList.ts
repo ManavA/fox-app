@@ -37,11 +37,11 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useUiStateStore } from "../uiStateStore";
 import { readDelegatedUnderParent, readVisibleThreadShells } from "./entities";
 
-/** A parked pointer must not freeze the list, so stillness ends the hold. */
-const LIST_HOLD_MS = 3_000;
+const LIST_HOLD_MS = 500;
+const IDLE_PREVIEW_COUNT = 5;
 const COLLAPSED_KEY = "t3code:sidebar:agent-sections-collapsed";
 const CollapsedStates = Schema.Array(Schema.String);
-const DEFAULT_COLLAPSED: readonly string[] = ["idle"];
+const DEFAULT_COLLAPSED: readonly string[] = [];
 
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -114,14 +114,24 @@ export function agentEntry(
     { ...thread, lastVisitedAt, terminalProgram },
     { woke, raceStatus },
   );
-  return { key, state, since: agentStateSince(thread, state), item: thread };
+  const since = agentStateSince(thread, state);
+  return {
+    key,
+    state,
+    since:
+      state === "idle" && lastVisitedAt !== undefined
+        ? Math.max(since, Date.parse(lastVisitedAt))
+        : since,
+    item: thread,
+  };
 }
 
 export interface AgentSection {
   readonly state: AgentListState;
   readonly count: number;
   readonly expanded: boolean;
-  readonly toggle: () => void;
+  readonly toggle: (() => void) | undefined;
+  readonly more: { readonly showingAll: boolean; readonly toggle: () => void } | null;
   readonly threads: readonly EnvironmentThreadShell[];
   /** The open agent's subagents at work, by the key of the thread they work for. */
   readonly subagents: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
@@ -139,6 +149,7 @@ export function useAgentSections(input: {
   readonly allThreads: readonly EnvironmentThreadShell[];
   readonly raceStatuses: ReadonlyMap<string, RaceStatus>;
   readonly openThreadKey: string | null;
+  readonly openTabKeys: readonly string[];
   readonly now: string;
 }): readonly AgentSection[] | null {
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
@@ -161,6 +172,7 @@ export function useAgentSections(input: {
     DEFAULT_COLLAPSED,
     CollapsedStates,
   );
+  const [showAllIdle, setShowAllIdle] = useState(false);
   const [previous, setPrevious] = useState(NO_PLACEMENT);
   const placed = placeAgentList({
     entries: input.enabled
@@ -176,7 +188,7 @@ export function useAgentSections(input: {
       : [],
     previous,
     hold: input.hold,
-    openKey: input.openThreadKey,
+    openKey: null,
   });
   const moved =
     placed.length !== previous.length ||
@@ -209,21 +221,33 @@ export function useAgentSections(input: {
   return AGENT_LIST_STATES.flatMap((state) => {
     const rows = placed.filter((row) => row.state === state);
     if (rows.length === 0) return [];
-    const expanded = !collapsed.includes(state);
+    const idle = state === "idle";
+    const expanded = idle || !collapsed.includes(state);
+    const keepsRow = (key: string) =>
+      key === input.openThreadKey || input.openTabKeys.includes(key);
+    const hasIdleTail = idle && rows.slice(IDLE_PREVIEW_COUNT).some((row) => !keepsRow(row.key));
     return [
       {
         state,
         count: rows.length,
         expanded,
-        toggle: () =>
-          setCollapsed((current) =>
-            current.includes(state)
-              ? current.filter((name) => name !== state)
-              : [...current, state],
-          ),
-        // A closed section keeps the open thread's row, so the user can see where they are.
+        toggle: idle
+          ? undefined
+          : () =>
+              setCollapsed((current) =>
+                current.includes(state)
+                  ? current.filter((name) => name !== state)
+                  : [...current, state],
+              ),
+        more: hasIdleTail
+          ? { showingAll: showAllIdle, toggle: () => setShowAllIdle((all) => !all) }
+          : null,
         threads: rows
-          .filter((row) => expanded || row.key === input.openThreadKey)
+          .filter(
+            (row, index) =>
+              (expanded && (!idle || showAllIdle || index < IDLE_PREVIEW_COUNT)) ||
+              keepsRow(row.key),
+          )
           .map((row) => row.item),
         subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
         groupWorkers,
@@ -232,26 +256,40 @@ export function useAgentSections(input: {
   });
 }
 
-/** Holds a list still while the mouse moves over it. Touch and pen scroll, so they never hold. */
 export function useListHold() {
-  const [held, setHeld] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
+  const [recentPress, setRecentPress] = useState(false);
+  const [menus, setMenus] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const release = () => {
+  const holdAfterPress = () => {
     clearTimeout(timer.current);
-    setHeld(false);
+    setRecentPress(true);
+    timer.current = setTimeout(() => setRecentPress(false), LIST_HOLD_MS);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the hold timer when the list unmounts
   useEffect(() => () => clearTimeout(timer.current), []);
+  const beginMenu = () => {
+    setMenus((count) => count + 1);
+    return () => setMenus((count) => count - 1);
+  };
   return {
-    held,
+    beginMenu,
+    held: pointerInside || recentPress || menus > 0,
+    async duringMenu<T>(show: () => Promise<T>): Promise<T> {
+      const endMenu = beginMenu();
+      try {
+        return await show();
+      } finally {
+        endMenu();
+      }
+    },
     handlers: {
-      onPointerMove: (event: ReactPointerEvent) => {
-        if (event.pointerType !== "mouse") return;
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHeld(false), LIST_HOLD_MS);
-        setHeld(true);
+      onPointerEnter: (event: ReactPointerEvent) => {
+        if (event.pointerType === "mouse") setPointerInside(true);
       },
-      onPointerLeave: release,
+      onPointerLeave: () => setPointerInside(false),
+      onPointerDownCapture: holdAfterPress,
+      onClickCapture: holdAfterPress,
     },
   };
 }

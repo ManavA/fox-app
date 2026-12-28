@@ -15,15 +15,24 @@ import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { setLocale } from "gt-react";
+import { act } from "../../test/render";
+import { layoutIssues } from "../../test/layoutIssues";
+import {
+  resolveThreadSidebarMaximumWidth,
+  resolveThreadSidebarMinimumWidth,
+} from "./threadSidebarWidth";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import "~/index.css";
 import { settingsAfterSetup } from "~/onboarding/firstRun.logic";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, updateClientSettings } from "~/hooks/useSettings";
 import {
   dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  publishLaunchedThread,
   pushActivityLines,
   threadWithHistory,
   type FakeDriver,
@@ -155,7 +164,6 @@ it("lists agents by state, says what each one asks, and goes through them with o
   const subagent = page.getByRole("button", { name: "Write failing test, Working" });
   await expect.element(subagent).not.toBeInTheDocument();
   const row = "sidebar-row-agent";
-  // Idle is folded, but the open thread stays listed in it.
   expect(rowsOf()).toBe(
     ["# needs-you", row, row, "# done", row, "# working", row, "# idle", row].join(),
   );
@@ -174,6 +182,147 @@ it("lists agents by state, says what each one asks, and goes through them with o
   await page.getByRole("button", { name: /^Working/ }).click();
   await expect.element(subagent).not.toBeInTheDocument();
 });
+
+it("dismisses a sidebar row menu without opening its chat", async () => {
+  using _environment = installFakeEnvironment(AGENTS);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await page.viewport(1400, 900);
+  await using app = await openAgents("Old question");
+  const row = page.getByTestId("sidebar-row-agent").filter({ hasText: "Search page" });
+  const path = app.router.history.location.pathname;
+
+  row.element().dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+  expect(app.router.history.location.pathname).toBe(path);
+
+  await row.click({ button: "right" });
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  expect(app.router.history.location.pathname).toBe(path);
+  expect(row.element().getAttribute("aria-current")).toBeNull();
+
+  const nativeMenu = vi.fn(async () => null);
+  const previousBridge = window.desktopBridge;
+  window.desktopBridge = {
+    ...previousBridge,
+    getClientPlatform: () => "darwin",
+    showContextMenu: nativeMenu,
+  } as DesktopBridge;
+  try {
+    await row.click({ button: "right" });
+    await vi.waitFor(() => expect(nativeMenu).toHaveBeenCalledOnce());
+    expect(app.router.history.location.pathname).toBe(path);
+    expect(row.element().getAttribute("aria-current")).toBeNull();
+  } finally {
+    if (previousBridge) window.desktopBridge = previousBridge;
+    else delete window.desktopBridge;
+  }
+});
+
+it("keeps Done rows in place through successive clicks and shows both chats after regrouping", async () => {
+  const firstChat = agent("First finished chat", { latestRunCompletedAt: at("21:15") });
+  const secondChat = agent("Second finished chat", { latestRunCompletedAt: at("21:10") });
+  using _environment = installFakeEnvironment([agent("Current", working), firstChat, secondChat]);
+  await page.viewport(1400, 900);
+  await using _app = await openAgents("Current");
+  const first = page.getByTestId("sidebar-row-agent").filter({ hasText: "First finished chat" });
+  const second = page.getByTestId("sidebar-row-agent").filter({ hasText: "Second finished chat" });
+  await expect.element(first).toBeVisible();
+  const top = () => (first.element().closest("[data-thread-item]") as HTMLElement).offsetTop;
+  const initialTop = top();
+
+  const markSeen = (thread: FakeThread) =>
+    act(() =>
+      publishLaunchedThread({ ...thread, shell: { ...thread.shell, lastVisitedAt: at("22:00") } }),
+    );
+  await first.click();
+  await markSeen(firstChat);
+  await second.click();
+  await markSeen(secondChat);
+  await expect.element(second).toHaveAttribute("aria-current", "page");
+  expect(top()).toBe(initialTop);
+
+  await page.elementLocator(document.querySelector("[data-chat-header]")!).hover();
+  await expect.poll(() => document.querySelector('[data-testid="sidebar-agents-done"]')).toBeNull();
+  await expect.element(first).toBeVisible();
+  await expect.element(second).toBeVisible();
+});
+
+it("previews Idle and shows older idle chats on demand", async () => {
+  const idle = Array.from({ length: 12 }, (_, index) =>
+    agent(`Idle chat ${index}`, {
+      lastVisitedAt: at(`20:${String(index).padStart(2, "0")}`),
+    }),
+  );
+  using _environment = installFakeEnvironment([agent("Current", working), ...idle]);
+  await page.viewport(1400, 900);
+  await using _app = await openAgents("Current");
+
+  await expect.element(page.getByText("Idle chat 11", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Idle chat 0", { exact: true })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
+  await expect.element(page.getByText("Idle chat 0", { exact: true })).toBeVisible();
+});
+
+it.each(
+  (["de", "ja"] as const).flatMap((language) =>
+    (["standard", "monospace", "terminal"] as const).map((look) => ({ language, look })),
+  ),
+)(
+  "keeps row text and actions readable in $language with the $look look",
+  async ({ language, look }) => {
+    const title = "Projektübergreifende Benachrichtigungenの設定を更新する";
+    using _environment = installFakeEnvironment([
+      ...AGENTS,
+      agent(title, { latestRunCompletedAt: at("21:15") }),
+      agent("Failed chat", { status: "failed" }),
+    ]);
+    await page.viewport(1400, 900);
+    await using _app = await openAgents("Old question");
+    const row = page.getByTestId("sidebar-row-agent").filter({ hasText: title });
+    await expect.element(row).toBeVisible();
+    const wrapper = row.element().closest<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+    const issues: string[] = [];
+    const root = document.documentElement;
+    const previousFontSize = root.style.fontSize;
+    try {
+      await act(async () => {
+        await updateClientSettings({ look });
+        await setLocale(language);
+      });
+      const idle = page.getByTestId("sidebar-agents-idle");
+      await expect.element(idle).not.toHaveTextContent("Idle");
+      expect(root.dataset.appLook).toBe(look);
+      for (const fontSizeInterface of [16, 20, 24]) {
+        root.style.fontSize = `${fontSizeInterface}px`;
+        for (const width of [
+          256,
+          resolveThreadSidebarMinimumWidth(0, fontSizeInterface),
+          resolveThreadSidebarMaximumWidth(wrapper.clientWidth),
+        ]) {
+          wrapper.style.setProperty("--sidebar-width", `${width}px`);
+          const state = `${language}/${look}/${fontSizeInterface}/${width}`;
+          for (const rest of document.querySelectorAll('[data-testid="sidebar-row-agent"]')) {
+            issues.push(...layoutIssues(rest).map((issue) => `${state}: ${issue}`));
+          }
+          const titleElement = row.getByText(title, { exact: true }).element();
+          const titleWidth = titleElement.getBoundingClientRect().width;
+          await row.hover();
+          expect(titleElement.getBoundingClientRect().width, state).toBeCloseTo(titleWidth);
+          issues.push(...layoutIssues(row.element()).map((issue) => `${state}/hover: ${issue}`));
+          await page.elementLocator(document.querySelector("[data-chat-header]")!).hover();
+        }
+      }
+    } finally {
+      root.style.fontSize = previousFontSize;
+      await act(async () => {
+        await updateClientSettings({ look: "standard" });
+        await setLocale("en");
+      });
+    }
+    expect([...new Set(issues)]).toEqual([]);
+  },
+);
 
 it.each(["peek", "alert panel"] as const)(
   "answers an approval from %s and stays on page",
@@ -233,7 +382,6 @@ it.each(["peek", "alert panel"] as const)(
     await page.viewport(1400, 900);
     await using app = await openAgents("Old question");
     await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
-    await expect.element(page.getByText("…/project", { exact: true })).toBeVisible();
 
     if (surface === "alert panel") {
       const frame = document.createElement("iframe");

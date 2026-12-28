@@ -378,9 +378,23 @@ function parseCodexModelListResponse(
 export function applyPreferredCodexDefaultModel(
   models: ReadonlyArray<ServerProviderModel>,
 ): ReadonlyArray<ServerProviderModel> {
-  const preferredSlug = PREFERRED_DEFAULT_CODEX_MODELS.flatMap((slug) =>
-    models.filter((model) => !model.isCustom && codexModelFamily(model.slug) === slug),
-  )[0]?.slug;
+  const available = models.filter((model) => !model.isCustom);
+  const versionOrder = new Intl.Collator("en", { numeric: true });
+  let preferredSlug: string | undefined;
+  for (const preference of PREFERRED_DEFAULT_CODEX_MODELS) {
+    preferredSlug =
+      typeof preference === "string"
+        ? available.find((model) => codexModelFamily(model.slug) === preference)?.slug
+        : available
+            .filter((model) => preference.test(codexModelFamily(model.slug)))
+            .sort((left, right) =>
+              versionOrder.compare(
+                codexModelFamily(right.slug).slice(0, -4),
+                codexModelFamily(left.slug).slice(0, -4),
+              ),
+            )[0]?.slug;
+    if (preferredSlug) break;
+  }
   if (!preferredSlug) {
     return models;
   }

@@ -484,6 +484,7 @@ export function showContextMenuFallback<T extends string>(
       menu.style.top = `${preferredTop}px`;
       menu.dataset.level = String(level);
       menu.dataset.contextMenu = "true";
+      menu.dataset.keybindingCapture = "";
       menu.setAttribute("role", "menu");
       menu.setAttribute(
         "aria-label",

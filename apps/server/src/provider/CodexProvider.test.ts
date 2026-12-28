@@ -413,6 +413,21 @@ it("marks the most preferred available model as default", () => {
   );
 });
 
+it("prefers the newest available Sol to the account's Astra default", () => {
+  const models = ["gpt-5.6-sol", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.10-sol"].map((slug) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: null,
+    isDefault: slug.endsWith("astra"),
+  }));
+
+  assert.strictEqual(
+    applyPreferredCodexDefaultModel(models).find((model) => model.isDefault)?.slug,
+    "gpt-6.10-sol",
+  );
+});
+
 it("reports native quota only for an OpenAI login on a native route", () => {
   const chatgpt = { type: "chatgpt", email: "a@example.com", planType: "pro" } as const;
   const hub = {

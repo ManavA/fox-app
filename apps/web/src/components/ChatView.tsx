@@ -1728,6 +1728,28 @@ export default function ChatView(props: ChatViewProps) {
     lockedProvider,
     lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
   });
+  const currentThreadSelection =
+    isServerThread && serverConfig !== null
+      ? ((composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
+        composerThreadModelSelection)
+      : undefined;
+  const currentThreadProvider = providerInstanceEntries.find(
+    (entry) => entry.instanceId === currentThreadSelection?.instanceId,
+  );
+  const unavailableThreadCapability =
+    currentThreadSelection === undefined ||
+    currentThreadSelection.instanceId === NO_PROVIDER_MODEL_SELECTION.instanceId
+      ? null
+      : !currentThreadProvider?.enabled || !currentThreadProvider.isAvailable
+        ? gt`Provider unavailable`
+        : currentThreadProvider.models.length > 0 &&
+            resolveSelectableModel(
+              currentThreadProvider.driverKind,
+              currentThreadSelection.model,
+              currentThreadProvider.models,
+            ) === null
+          ? gt`Model unavailable`
+          : null;
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
@@ -4455,6 +4477,7 @@ export default function ChatView(props: ChatViewProps) {
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          !isServerThread && "overflow-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -4797,6 +4820,11 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     {liveActivity === null ? null : <LiveChatActivity {...liveActivity} />}
+                    {unavailableThreadCapability === null ? null : (
+                      <p role="status" className="px-2 pb-1 text-xs text-muted-foreground">
+                        {unavailableThreadCapability}
+                      </p>
+                    )}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip && !terminalLook}>
                         <ComposerSurface.Host

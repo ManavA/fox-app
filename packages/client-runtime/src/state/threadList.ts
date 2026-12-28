@@ -50,12 +50,12 @@ export type VisibleThreadListThread = Pick<
 export interface FilterVisibleThreadListOptions {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
+  readonly retainedThreadKeys?: ReadonlySet<string> | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
 }
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 const NO_MESSAGE_MATCHES: ThreadListMessageMatches = new Map();
-const EMPTY_THREADS: ReadonlyArray<never> = [];
 
 function sortSnoozedThreads<T extends { readonly snoozedUntil?: string | null | undefined }>(
   threads: readonly T[],
@@ -140,7 +140,10 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
       ) &&
       (environmentId === null || thread.environmentId === environmentId) &&
       (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`) ||
+        options.retainedThreadKeys?.has(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        ) === true),
   );
   // Only a continuation the list shows hides its source; otherwise both would vanish.
   const movedCopies = movedThreadCopyKeys(listed);
@@ -206,6 +209,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly now: string;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
+  readonly retainedThreadKeys?: ReadonlySet<string> | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
@@ -242,6 +246,7 @@ export function partitionThreadList<T extends PartitionableThread>(
   const visibleThreads = filterVisibleThreadListThreads(input.threads, {
     environmentId: input.environmentId,
     scopedProjectKeys: input.scopedProjectKeys,
+    retainedThreadKeys: input.retainedThreadKeys,
     delegatedUnderParent: input.delegatedUnderParent,
   });
   const workingShelfEnabled = input.workingShelfEnabled === true;
@@ -360,17 +365,6 @@ function pushToSection<T>(
   }
 }
 
-function routeThreadOnly<T extends Pick<EnvironmentThreadShell, "environmentId" | "id">>(
-  threads: readonly T[],
-  routeThreadKey: string | null,
-): readonly T[] {
-  if (routeThreadKey === null) return EMPTY_THREADS;
-  const routeThread = threads.find(
-    (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === routeThreadKey,
-  );
-  return routeThread === undefined ? EMPTY_THREADS : [routeThread];
-}
-
 export interface DeriveThreadListShelvesInput<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
 > {
@@ -382,6 +376,7 @@ export interface DeriveThreadListShelvesInput<
   readonly settledShelfExpanded: boolean;
   readonly workingRouteThreadKey: string | null;
   readonly parkedRouteThreadKey: string | null;
+  readonly retainedThreadKeys?: readonly string[] | undefined;
   readonly settledLimit: number;
   readonly isListedSettled?: ((thread: T) => boolean) | undefined;
   readonly unloadedSettledCount?: number | undefined;
@@ -413,34 +408,30 @@ export function deriveThreadListShelves<
     listedSettledThreads.length > input.settledLimit
       ? listedSettledThreads.slice(0, input.settledLimit)
       : listedSettledThreads;
-  const routeSettled =
-    input.parkedRouteThreadKey === null ||
-    limited.some(
-      (thread) =>
-        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
-        input.parkedRouteThreadKey,
-    )
-      ? undefined
-      : input.settledThreads.find(
-          (thread) =>
-            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
-            input.parkedRouteThreadKey,
-        );
-  const pagedSettled = routeSettled === undefined ? limited : [...limited, routeSettled];
-  // A group's shown members list together under one heading, at its newest member's place.
+  const retainedKeys = new Set(input.retainedThreadKeys);
+  const keyOf = (thread: T) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const isParkedVisible = (thread: T) =>
+    keyOf(thread) === input.parkedRouteThreadKey || retainedKeys.has(keyOf(thread));
+  const outsideLimit = input.settledThreads.filter(
+    (thread) => isParkedVisible(thread) && !limited.includes(thread),
+  );
+  const pagedSettled = outsideLimit.length === 0 ? limited : [...limited, ...outsideLimit];
+  // The group's shown members list together under one heading, at the newest member's place.
   const visibleSettledThreads = adjacentGroupMembers(
     pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled,
   );
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
-    : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);
+    : visibleSettledThreads.filter(isParkedVisible);
   const visibleSnoozedThreads = input.snoozedShelfExpanded
     ? input.snoozedThreads
-    : routeThreadOnly(input.snoozedThreads, input.parkedRouteThreadKey);
+    : input.snoozedThreads.filter(isParkedVisible);
   const visibleWorkingThreads = input.workingShelfExpanded
     ? input.workingThreads
-    : routeThreadOnly(input.workingThreads, input.workingRouteThreadKey);
-
+    : input.workingThreads.filter(
+        (thread) =>
+          keyOf(thread) === input.workingRouteThreadKey || retainedKeys.has(keyOf(thread)),
+      );
   return {
     listedSettledThreads,
     visibleSettledThreads,
