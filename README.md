@@ -2,11 +2,11 @@
 
 # Fox
 
-Fox is a Mac app for coding agents that joins a terminal workspace with a visual one. Codex, Claude Code and other agents work in tabs, split panes and groups. Their charts, notebooks, diagrams, documents and web pages open beside the chat.
+Fox is a Mac app for running coding agents. Codex, Claude Code and others work side by side in tabs, terminal panes and groups. They share one long-term memory and one map of your code, and they can use your Mac.
 
-![An interactive chart in a chat, with the notebook that made it beside it](./docs/images/fox-data.webp)
+![A lead agent with Codex and Claude workers in a large repository, with a terminal and the Codex program in other tabs](./docs/images/fox-swarm.webp)
 
-_Data work: Codex ran a notebook, drew an interactive chart in the chat, and the notebook is open beside it. Theme: Tokyo Night._
+_Codex leads a group of Codex and Claude workers through a repository of more than 40,000 files. The other tabs hold a shell and the real Codex program, which needs an answer. Theme: Fox._
 
 ## Download
 
@@ -18,78 +18,123 @@ Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 
 Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
 
-## Run a team of agents
+## What makes Fox different
 
-Ask one agent to lead a group. The workers can be Codex and Claude together, each with its own branch and its own copy of the code. The sidebar shows who works, who needs you and who is done, with one line about what each agent does now.
+### Long-term memory that every agent shares
 
-![A lead agent with Codex and Claude workers, each with its live activity](./docs/images/fox-team.webp)
+An agent saves a decision once. Every later agent can find it, in a new chat, next month, or from a different company.
 
-_One request, four workers: Codex writes tests and a command, Claude writes the README and does research. Theme: Fox._
+![Claude explains a decision that Codex saved, with the saved memory open beside the chat](./docs/images/fox-memory.webp)
 
-- 16 workers run at the same time. You can set 1 to 64, and more tasks wait for a free place.
-- Open any worker to read its work, or write to it.
-- Start, message and stop groups from a terminal too, with [`fox-app swarm`](./docs/user/subagents.md#agent-groups).
-- Let agents race on the same task, then keep the best result.
+_Codex made this decision and saved it. In a new chat, Claude finds it, gives the reason and compares it with the code. Theme: Synthwave._
 
-## Work in real terminals
+- Memory stays on your computer, in [FoxDB](https://github.com/ManavA/fox-db). You can read, search and remove every note.
+- The handoff board carries unfinished work from one agent to the next.
+- FoxDB also works outside Fox, so your agents in a plain terminal can use the same memory.
 
-Run the real Codex or Claude Code program in a pane, with your shells beside it. A terminal tab holds up to four panes. Fox keeps the layout when you restart it.
+### Recursive learning and self-improvement
+
+Fox learns from checks that failed. It writes a short rule, tries it on past work, and keeps it only if the result is better. The next rule starts from the ones that worked.
+
+- **What Fox learned** shows each rule and its measured effect.
+- **Undo** stops a rule. **Forget** removes it. If a rule makes work worse, Fox can take it back.
+- A model on your own computer can write the rules while the Mac is idle and plugged in.
+
+### Computer control
+
+Agents can use the apps on your Mac: click, type, draw and read what is in a window. Where an app allows it, Fox reads and presses its controls directly. Your pointer stays free, and the agent does not need a screenshot for each step.
+
+- Setup opens the right page in System Settings with a card. Drag the Fox icon from the card into the list.
+- A **Stop** button stays on the screen. Fox pauses when you move the pointer.
+- It works with Claude, Codex and other agents in Fox, and Codex can use its own control if you prefer it.
+
+### A map of your code
+
+FoxDB indexes your project, so agents can ask who calls a function and what a change can break. **Ready** uses the same index before you merge. It lists callers that a change left behind, tests that reach the change, and work on other branches that will conflict.
+
+![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
+
+_Three agents changed the same project. Ready shows where their branches conflict, also where Git reports nothing. Theme: Paper._
+
+### Fox skills
+
+Every agent gets the [fox-dev](https://github.com/ManavA/fox-dev) skills: shape an idea, plan it, build it with tests, find the cause of a bug, review and ship. If you use another skill pack, both stay, and you choose which one goes first.
+
+### Local models
+
+Run speech on your Mac: dictate a message or listen to a reply. Use Ollama or LM Studio for chat titles, commit messages and pull request text, and for the learning described above.
+
+## One window for all the work
+
+### Give a large project to a group
+
+One agent leads. The workers can be Codex and Claude together, each with its own branch and its own copy of the code, or read-only as here. 16 workers run at the same time, and you can set 1 to 64.
+
+![The group's answer: a diagram of how the web, desktop and phone apps save a message](./docs/images/fox-large-project.webp)
+
+_The answer from the group above: four workers read the server, desktop, web and phone code, and the lead drew how they connect. Theme: Dracula._
+
+Open any worker to read or redirect it. Let agents race on one task and keep the best result. Start groups from a terminal with [`fox-app swarm`](./docs/user/subagents.md#agent-groups), also on other computers that you paired.
+
+### Keep the programs you know
+
+Run the real Codex, Claude Code or OpenCode program in a tab, with its own commands and shortcuts. Split the tab for your shells. Or use the same agents in Fox's own chat.
 
 ![The Codex program, a test run and Git in three panes of one tab](./docs/images/fox-panes.webp)
 
 _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 
-- Commands get colors while you type. A mark shows if each command passed or failed.
-- Tabs and the sidebar show when a program works, needs you or is done.
-- Make one pane full size, then bring the others back. Undo a terminal that you closed by mistake.
-- Agents with full access can use the same terminals: start a server, read its output and wait for a result.
+- **Status:** a tab shows when a program works, needs you, is done or failed.
+- **Panes:** up to four in a tab. Drag the line between them, or make one full size while the others run.
+- **Command marks:** see which command failed, jump between commands, or send one with its output to the chat.
+- **Long history:** keep up to 50,000 lines for each terminal, and search them.
+- **Undo close:** the program keeps running for 10 seconds, so a wrong key costs nothing.
+- **Quick terminal:** one shortcut drops a terminal over any app.
+- **Shared terminals:** an agent with full access can start a server in your terminal, read its output and wait for a result.
+- **Colors while you type:** commands, options, strings and paths are easy to tell apart.
 
-## See the work, not only text
+### Always know who needs you
 
-Agents answer with things you can use: interactive charts, Mermaid diagrams, formulas and tables. Notebooks, CSV and Excel files, PDFs, Word and PowerPoint documents, images and web pages open in a side pane.
+The sidebar sorts agents from all projects into **Needs you**, **Done**, **Working** and **Idle**. Each working agent shows its newest line. One shortcut opens the next agent that needs you, and you can answer it without leaving your page. The menu bar icon counts them while you use other apps, and you choose separate alerts for needs you, done and failed.
 
-![A flowchart and a formula in the chat, with a notebook beside them](./docs/images/fox-diagram.webp)
+Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both. Agents and terminals can go on working after you quit Fox.
 
-_The same analysis, explained for a new teammate. Theme: Catppuccin._
+### See the result beside the chat
 
-## Find conflicts before you merge
+![A website in the preview panel beside the chat that built it](./docs/images/fox-preview.webp)
 
-**Ready** reads the code graph of your project. It lists callers that a change left behind, the tests that reach it, and work in other checkouts that will conflict.
+_The agent built this page, opened it in the preview, and checked it at desktop and phone widths. Theme: Dracula._
 
-![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
+Mark something on the page and send it to the agent. The side panel also opens changes, files, notebooks, spreadsheets, PDFs and Word or PowerPoint documents.
 
-_Ready compares the branch with the workers' branches. It also lists possible conflicts that Git does not report. Theme: Paper._
+![An interactive chart in a chat, with the notebook that made it beside it](./docs/images/fox-data.webp)
 
-## What you can do with it
+_The chart is interactive, and the notebook that made it stays open beside it. Theme: Tokyo Night._
 
-| Work                 | Example                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Data science**     | "Load these CSV files, make a notebook and chart sales by region." Use the chart in the chat, look at the notebook beside it, then ask about the week that looks wrong. |
-| **Web work**         | Keep the site in a preview pane and the server in a terminal. Mark the button that is wrong on a screenshot and send it to the agent.                                   |
-| **A large refactor** | Give each package to a worker on its own branch. Use Ready to find missed callers and conflicts before you merge.                                                       |
-| **A hard bug**       | Let Codex and Claude race on it. Compare the changes and the tests, then keep one.                                                                                      |
-| **Research**         | Send workers to read papers and documentation. Get one table with sources, a diagram and the formulas.                                                                  |
-| **Reports**          | Put a spreadsheet, a PDF and the draft beside the chat, and let the agent check the numbers.                                                                            |
-| **Long jobs**        | Leave a group to work. Fox tells you when an agent needs you or is done.                                                                                                |
-
-## Use your own style
-
-Use Fox as a chat app, or turn the whole window into a terminal with a prompt line, numbered tabs and a status row. Choose how much of the agent's output and thinking you see. Fox has more than 30 color themes, with choices for color-blind people and high contrast.
+### Make it a terminal
 
 ![A chat in the full terminal look](./docs/images/fox-terminal.webp)
 
-_The full terminal look. Theme: Hacker._
+_The whole window as a terminal, with a prompt line, numbered tabs and a status row. Theme: Hacker._
 
-## What else is in Fox
+Choose the normal look, a monospace look or this one. Choose how much of the agent's output and thinking you see.
 
-- **Shared memory.** Agents save project notes with [FoxDB](https://github.com/ManavA/fox-db). The next agent can read them, also when it comes from a different company.
-- **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills for planning, tests, debugging and review. If you already use another skill pack, both stay, and you choose which one goes first.
-- **Computer control.** Agents can use Mac apps after you give macOS permission. A card in System Settings shows you what to drag.
-- **Import.** Bring in projects and chats from Codex, Claude Code, ChatGPT and Claude.
+## What comes from T3 Code
+
+Fox builds on [T3 Code](https://github.com/pingdotgg/t3code), and these parts come from there:
+
+- **Many agents in one app:** Codex, Claude Code, OpenCode, Antigravity, Copilot, Grok, Kiro, Pi and more. Change the model or the provider in the middle of a chat.
+- **Safe parallel work:** a Git worktree for each chat, with changes, commits and pull requests in the app.
+- **A built-in browser** that you and the agent both use, with notes on the page and recording.
+- **Interactive answers:** HTML pages, diagrams and MCP apps in the chat.
+- **Work from anywhere:** remote computers and web access.
+- **Automation:** scheduled tasks and workflows.
 
 ## Beta limits
 
+- Recursive learning comes with beta 2. The other features on this page are in beta 1.
 - Updates are manual. This release is only for Apple silicon.
+- Computer control does not work while agents run in the background after you quit Fox.
 - Native resume and the return to a Fox chat depend on what the agent program saves.
 - **Super agent mode gives agents every permission that you gave Fox, and they do not ask again.** It is off until you turn it on. Use it only with projects and web pages that you trust.
 
