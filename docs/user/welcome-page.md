@@ -23,7 +23,7 @@ Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigra
 
 **Set up** opens one agent and walks you through numbered steps. Only one agent is open at a time.
 
-1. **Install**: Installs the official CLI with the vendor's own installer. **Show command** shows what runs. Skipped when the CLI is already installed. If your Antigravity CLI is too old, T3 Code installs a newer copy next to it.
+1. **Install**: Installs the official CLI with the vendor's own installer. **Show command** shows what runs. Skipped when the CLI is already installed. If your Antigravity CLI is too old, Fox installs a newer copy next to it.
 2. **Sign in**: Press **Open** to open the vendor's sign-in page in a new tab. Nothing opens until you press it.
 3. **Paste the code**: When the page shows a code, paste it and press **Finish**. On the same computer the page finishes the sign-in by itself, so there is no third step.
 
@@ -54,7 +54,7 @@ The code works once, for five minutes, and stops working when you go back or clo
 
 Signing in never changes Tailscale settings you made. If Tailscale refuses because of them, sign in with Tailscale itself.
 
-**Use the T3 Code app instead** appears when T3 Connect is available. Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices.
+**Use the mobile app instead** appears when T3 Connect is available. Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices.
 
 ## Your work
 
@@ -66,12 +66,12 @@ Under **FoxDB**, enter a project folder and press **Open and index**.
 
 ### What is found
 
-T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions).
+Fox scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions).
 
 - Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects). Use **Review all** to customize the selection.
 - Your home directory, the system temporary directory, and `Downloads` are never offered on their own. Add one as a project first, for example `fox-app project add ~`, and it appears in **Review all** with its conversations.
 - Codex chats kept in its scratch folder count toward their Codex project.
-- Conversations active in the last 30 days are imported so you can continue them in T3 Code.
+- Conversations active in the last 30 days are imported so you can continue them in Fox.
 
 ### Import limits
 

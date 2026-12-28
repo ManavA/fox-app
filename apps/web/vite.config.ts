@@ -386,10 +386,10 @@ function bundledDevStableNamesPlugin(): Plugin {
 // Stamps index.html's title with the name branding.ts resolves once the app
 // loads, so a tab opens on the right channel instead of flashing another's.
 // Desktop swaps in its injected branding from an inline script in index.html.
-function bootstrapTitlePlugin(): Plugin {
+function bootstrapDocumentPlugin(version: string): Plugin {
   let development = false;
   return {
-    name: "t3code:bootstrap-title",
+    name: "t3code:bootstrap-document",
     configResolved(config) {
       // The same flag Vite exposes to the app as import.meta.env.DEV.
       development = !config.isProduction;
@@ -400,7 +400,10 @@ function bootstrapTitlePlugin(): Plugin {
         development,
       });
       const title = formatAppDisplayName({ baseName: WEB_APP_BASE_NAME, stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      return {
+        html: html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`),
+        tags: [{ tag: "meta", attrs: { name: "fox-version", content: version }, injectTo: "head" }],
+      };
     },
   };
 }
@@ -440,7 +443,7 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
-      bootstrapTitlePlugin(),
+      bootstrapDocumentPlugin(configuredAppVersion),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
       chunkCycleGuardPlugin(),

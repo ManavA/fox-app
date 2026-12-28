@@ -12,6 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 die() { echo "$*" >&2; exit 1; }
 
 identity='' test=''
+release_check=${FOX_RELEASE_CHECK:-$here/../fox-release-check.sh}
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --identity) identity=${2:?}; shift 2 ;;
@@ -25,6 +26,8 @@ source=$1
 python3 "$here/check-permissions.py" "$source" "$here/entitlements.plist"
 
 if [[ -z $test ]]; then
+  [[ -x $release_check ]] || die "Set FOX_RELEASE_CHECK to scripts/fox-release-check.sh in the Fox checkout."
+  "$release_check" --app "$source"
   : "${FOX_NOTARY_KEY:?}" "${FOX_NOTARY_KEY_ID:?}" "${FOX_NOTARY_ISSUER:?}"
   [[ -r $FOX_NOTARY_KEY ]] || die "FOX_NOTARY_KEY names no readable file."
 fi
@@ -39,8 +42,10 @@ identity=$(awk '{print $2}' <<<"$found")
 
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
-version=$(plutil -extract CFBundleShortVersionString raw "$source/Contents/Info.plist")
+version=$(plutil -extract FoxReleaseVersion raw "$source/Contents/Info.plist") ||
+  die "Fox.app is missing its release version."
 arch=$(lipo -archs "$source/Contents/MacOS/Fox")
+[[ $arch == arm64 ]] || die "Fox.app must be built for Apple silicon."
 name=Fox-$version-$arch${test:+-TEST-DO-NOT-PUBLISH}
 [[ ! -e $out/$name.dmg ]] || die "$out/$name.dmg already exists."
 work=$(mktemp -d "$out/.release.XXXXXX")
@@ -123,13 +128,11 @@ if [[ -z $test ]]; then
   echo "Waiting for Apple to check the DMG"
   notarize "$dmg"
   xcrun stapler staple "$dmg"
-  xcrun stapler validate "$app"
-  xcrun stapler validate "$dmg"
-  spctl --assess --type execute -vv "$app"
-  spctl --assess --type open --context context:primary-signature -vv "$dmg"
+  "$release_check" --dmg "$dmg"
+else
+  codesign --verify --deep --strict "$app"
+  codesign --verify --strict "$dmg"
 fi
-codesign --verify --deep --strict "$app"
-codesign --verify --strict "$dmg"
 hdiutil verify -quiet "$dmg"
 mv "$dmg" "$out/"
 (cd "$out" && shasum -a 256 "$name.dmg")

@@ -13,15 +13,14 @@ export function TelemetryNotice({ environmentId }: { readonly environmentId: Env
     <p className="mx-auto max-w-xl not-first:mt-6 text-center text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (
         <T>
-          Fox sends no usage data unless you turn it on in Settings. That data goes to T3 Tools, the
-          makers of T3 Code. For details, see their{" "}
+          Fox has no built-in usage data collector. See the{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
             href={PRIVACY_POLICY_URL}
             target="_blank"
             rel="noreferrer noopener"
           >
-            privacy policy
+            usage data guide
           </a>
           .
         </T>
@@ -36,7 +35,7 @@ export function TelemetryNotice({ environmentId }: { readonly environmentId: Env
               target="_blank"
               rel="noreferrer noopener"
             >
-              privacy policy
+              usage data guide
             </a>
             .
           </T>

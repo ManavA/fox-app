@@ -239,12 +239,17 @@ describe("server state projection", () => {
     }),
   );
 
-  it("splits a trailing T3 docs More info link and rejects other or unsafe URLs", () => {
+  it("splits trailing Fox and older upstream docs links and rejects other URLs", () => {
     const url =
-      "https://github.com/pingdotgg/t3code/blob/main/docs/user/updating.md#update-refused-old-service-launcher";
+      "https://github.com/ManavA/fox-app/blob/main/docs/user/updating.md#update-refused-old-service-launcher";
     expect(splitMoreInfoLink(`Server update failed: Restart first. More info: ${url}`)).toEqual({
       text: "Server update failed: Restart first.",
       moreInfoUrl: url,
+    });
+    const previousUrl = url.replace("ManavA/fox-app", "pingdotgg/t3code");
+    expect(splitMoreInfoLink(`Failed. More info: ${previousUrl}`)).toEqual({
+      text: "Failed.",
+      moreInfoUrl: previousUrl,
     });
     expect(splitMoreInfoLink("Server update failed: Disk full.")).toEqual({
       text: "Server update failed: Disk full.",

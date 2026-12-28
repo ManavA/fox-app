@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { runServicePreflight } from "../cloud/servicePreflight.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 import { runMigrations } from "./Migrations.ts";
@@ -212,3 +213,48 @@ it.effect("starts fresh without V1 and never imports over existing V2 state", ()
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }))),
   );
 });
+
+it.effect("upgrades 0.1.18 data in place after preflight under its installed launcher", () =>
+  Effect.gen(function* () {
+    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fox-beta-upgrade-"));
+    const databasePath = NodePath.join(directory, "statev2.sqlite");
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true })),
+    );
+    const oldDatabase = NodeSqliteClient.layer({ filename: databasePath });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 185 });
+      yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES ('saved', 'Saved project', '/tmp/project', '[]', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z')`;
+    }).pipe(Effect.provide(oldDatabase));
+
+    assert.deepEqual(
+      runServicePreflight({
+        databasePath,
+        launcherProtocol: 3,
+        version: "2.0.0-beta.1",
+        trial: {
+          launcherVersion: "0.1.18",
+          runningLauncherVersion: "0.1.18",
+          cacheBytes: 0,
+          updateCommand: "fox-app update --yes",
+        },
+      }),
+      { status: "ready", version: "2.0.0-beta.1", launcherProtocol: 3 },
+    );
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      assert.equal(
+        (yield* sql`SELECT title FROM projection_projects WHERE project_id = 'saved'`)[0]?.title,
+        "Saved project",
+      );
+      assert.isAbove(
+        Number((yield* sql`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`)[0]?.id),
+        185,
+      );
+    }).pipe(Effect.provide(oldDatabase));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

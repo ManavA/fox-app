@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-it("offers no app update and says whose privacy policy it links to", async () => {
+it("shows manual Fox updates and the usage data guide", async () => {
   // The modules read this once, as in the desktop app.
   const known: Record<string, unknown> = {
     getLocalEnvironmentBootstraps: () => [],
@@ -26,7 +26,10 @@ it("offers no app update and says whose privacy policy it links to", async () =>
   );
 
   await expect.element(screen.getByText(/Fox does not update itself yet/)).toBeVisible();
-  await expect.element(screen.getByText(/only if you turn it on/)).toBeVisible();
+  await expect.element(screen.getByText(/Fox has no built-in usage data collector/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "View guide" }))
+    .toHaveAttribute("href", "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md");
   await expect
     .element(screen.getByRole("button", { name: "Check for Updates" }))
     .not.toBeInTheDocument();

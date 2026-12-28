@@ -1962,6 +1962,7 @@ const runCommand = Effect.fn("runCommand")(function* (
       ...(stderr.trim() ? { stderrTail: stderr } : {}),
     });
   }
+  return stdout;
 });
 
 export class DesktopBuildAlreadyRunningError extends Schema.TaggedError<DesktopBuildAlreadyRunningError>()(
@@ -2386,7 +2387,11 @@ export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservin
 );
 
 export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBundleIsSelfContained")(
-  function* (input: { readonly asarPath: string; readonly verbose: boolean }) {
+  function* (input: {
+    readonly asarPath: string;
+    readonly verbose: boolean;
+    readonly expectedVersion?: string | undefined;
+  }) {
     // A PR preview's bundle is untrusted and this job may hold signing secrets, so never run it.
     if (yield* Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE").pipe(Config.withDefault(false))) {
       yield* Effect.log(
@@ -2430,7 +2435,7 @@ export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBund
       });
     }
 
-    yield* runCommand(
+    const versionOutput = yield* runCommand(
       ChildProcess.make(
         process.execPath,
         // Clearing NODE_PATH leaves CommonJS global fallbacks; disable them so host packages cannot satisfy missing dependencies.
@@ -2465,6 +2470,12 @@ export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBund
           ),
       }),
     );
+    if (input.expectedVersion !== undefined && versionOutput.trim() !== input.expectedVersion) {
+      return yield* new BundleNotSelfContainedError({
+        exitCode: 0,
+        output: `Packaged server reports ${versionOutput.trim()} instead of ${input.expectedVersion}.`,
+      });
+    }
   },
 );
 
@@ -3071,7 +3082,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...DESKTOP_EXTRA_RESOURCES,
       ...(fox
         ? [
-            ...["LICENSE", "NOTICE"].map((file) => ({ from: path.join(repoRoot, file), to: file })),
+            ...["LICENSE", "NOTICE", "TRADEMARK.md"].map((file) => ({
+              from: path.join(repoRoot, file),
+              to: file,
+            })),
             ...FOXDB_EXTRA_RESOURCES,
           ]
         : []),
@@ -3100,14 +3114,19 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   }
 
   if (platform === "mac") {
+    const bundleVersion = version.split(/[-+]/, 1)[0];
     buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
     // Another host cannot compile for macOS; the packages ship Darwin prebuilds.
     if (!onMacHost) buildConfig.npmRebuild = false;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
+      ...(fox
+        ? { bundleShortVersion: bundleVersion, bundleVersion, minimumSystemVersion: "13.0" }
+        : {}),
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
+        ...(fox ? { FoxReleaseVersion: version } : {}),
         // From macOS 26 an icon that is not in Assets.car gets a light plate behind it.
         CFBundleIconName: "AppIcon",
         NSUserNotificationAlertStyle: "alert",
@@ -3862,7 +3881,11 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
 }
 
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
-  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+  function* (input: {
+    readonly stageDistDir: string;
+    readonly verbose?: boolean;
+    readonly expectedVersion?: string | undefined;
+  }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const asarPaths: string[] = [];
@@ -3880,7 +3903,11 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
       return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
     }
     for (const asarPath of asarPaths) {
-      yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+      yield* verifyPackagedBundleIsSelfContained({
+        asarPath,
+        verbose: input.verbose ?? false,
+        expectedVersion: input.expectedVersion,
+      });
     }
     yield* Effect.log(
       `[desktop-artifact] Validated macOS payload (${String(asarPaths.length)} app bundle(s)).`,
@@ -4362,7 +4389,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     description:
       "Fox is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
+    homepage: options.fox ? "https://github.com/ManavA/fox-app" : "https://t3.codes",
     author: options.fox ? "Fox" : "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
@@ -4571,7 +4598,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
-    yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
+    yield* validateMacPackagedPayload({
+      stageDistDir,
+      verbose: options.verbose,
+      expectedVersion: options.fox ? appVersion : undefined,
+    });
   }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(

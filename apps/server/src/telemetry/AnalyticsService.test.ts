@@ -47,6 +47,7 @@ type SentBatch = typeof SentBatch.Type;
 const decodeSentBatch = Schema.decodeSync(SentBatch);
 
 interface Harness {
+  readonly ingestHost?: string | null;
   readonly env?: NodeJS.ProcessEnv;
   readonly policy?: ManagedPolicyDocument;
   readonly settings?: Partial<Pick<Settings, "telemetryTier" | "telemetryTierUpdatedAt">>;
@@ -61,7 +62,14 @@ const sentBy = <E>(
   program: (
     analytics: AnalyticsService.AnalyticsService["Service"],
   ) => Effect.Effect<void, E, never>,
-  { env = {}, policy, settings, statuses = [204], holdFirstSend }: Harness = {},
+  {
+    env = {},
+    policy,
+    settings,
+    statuses = [204],
+    holdFirstSend,
+    ingestHost = "http://localhost",
+  }: Harness = {},
 ) =>
   Effect.gen(function* () {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
@@ -82,7 +90,7 @@ const sentBy = <E>(
               ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-" }),
               ConfigProvider.layer(
                 ConfigProvider.fromUnknown({
-                  T3CODE_TELEMETRY_HOST: "http://localhost",
+                  ...(ingestHost === null ? {} : { T3CODE_TELEMETRY_HOST: ingestHost }),
                   // A name its user chose; only the family may leave the machine.
                   WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
                 }),
@@ -134,6 +142,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       );
       assert.deepEqual(batches, []);
     }),
+  );
+
+  it.effect.each([null, "https://ingest.t3.codes", "https://INGEST.T3.CODES./v2/"])(
+    "keeps a saved Full tier off without a Fox collector (%s)",
+    (ingestHost) =>
+      Effect.gen(function* () {
+        const batches = yield* sentBy(
+          (analytics) =>
+            Effect.gen(function* () {
+              assert.equal(sendingTelemetryTier(yield* analytics.status), "off");
+              assert.isFalse(yield* analytics.record("provider.turn.completed", TURN));
+              yield* analytics.flush;
+            }),
+          { ingestHost, settings: { telemetryTier: "full" } },
+        );
+        assert.deepEqual(batches, []);
+      }),
   );
 
   it.effect("Minimal keeps only the listed fields and sends them in batches of one tier", () =>

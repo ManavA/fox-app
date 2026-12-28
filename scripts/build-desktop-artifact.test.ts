@@ -396,12 +396,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names the Fox disk image volume Fox", () =>
+  it.effect("sets the Fox Mac bundle version and disk image title", () =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(
         "mac",
         "dmg",
-        "0.0.37",
+        "2.0.0-beta.1",
         false,
         false,
         undefined,
@@ -413,6 +413,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.propertyVal(config.dmg, "title", "Fox");
+      assert.nestedPropertyVal(config, "mac.bundleShortVersion", "2.0.0");
+      assert.nestedPropertyVal(config, "mac.bundleVersion", "2.0.0");
+      assert.nestedPropertyVal(config, "mac.extendInfo.FoxReleaseVersion", "2.0.0-beta.1");
     }),
   );
 
@@ -969,6 +972,22 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "t3code-deliberately-missing-package");
+      }),
+    ),
+  );
+
+  it.effect("rejects a Mac package with a stale server version", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makePackagedAppFixture({
+          serverEntrySource: 'console.log("0.1.18");\n',
+        });
+        const error = yield* validateMacPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+          expectedVersion: "2.0.0-beta.1",
+        }).pipe(Effect.flip);
+        assert.instanceOf(error, BundleNotSelfContainedError);
+        assert.include(error.output, "0.1.18");
       }),
     ),
   );

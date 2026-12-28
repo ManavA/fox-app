@@ -1,94 +1,16 @@
-# Install T3 Code
+# Install Fox
 
-T3 Code runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install T3 Code on the machine where your agents will run first.
+Fox 2 beta requires an Apple silicon Mac with macOS 13 or later.
 
-Official upstream distributions include the [T3 Code desktop downloads](https://t3.codes/download), [GitHub releases](https://github.com/pingdotgg/t3code/releases), [iOS app](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android app](https://play.google.com/store/apps/details?id=com.t3tools.t3code), [hosted web app](https://app.t3.codes), and [npm package](https://www.npmjs.com/package/t3).
+1. Download `Fox-2.0.0-beta.1-arm64.dmg` from [Fox Releases](https://github.com/ManavA/fox-app/releases).
+2. Open the disk image, drag Fox to Applications and open it there.
+3. Set up an agent on the [Welcome page](./welcome-page.md). For computer control, choose **Grant** and follow the card in System Settings.
 
-> **Fox has no published releases yet.** The downloads, install scripts, package managers and app stores on this page install T3 Code, not Fox. To get Fox, follow the [README](../../README.md#install). The scripts in this repository stop with a message, and Fox's own `fox-app update` and `fox-app service install` do too.
-
-## Requirements
-
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+The public beta includes the Mac app. To build Fox yourself, see the [README](../../README.md#build-from-source). For another device, see [Remote access](./remote-access.md).
 
 ## Command line
 
-Install the `fox-app` command to `~/.local/bin`:
-
-```bash
-# macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
-```
-
-```powershell
-# Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
-```
-
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
-
-| Task                          | Command                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| Start server and open web app | `fox-app` (or `fox-app ./my-project`)                                        |
-| Start server without browser  | `fox-app serve`                                                              |
-| Set up remote access          | `fox-app up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `fox-app service install` ([Background service](./background-service.md))    |
-| Update                        | `fox-app update`                                                             |
-| Reclaim database space        | `fox-app doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `fox-app uninstall`                                                          |
-
-If `fox-app` reports a server is already running, connect with `fox-app pair` or pass a separate `--base-dir`. Run `fox-app --help` for all commands.
-
-### Intel Macs
-
-There is no standalone `fox-app` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
-
-## Desktop app
-
-Choose your installer on the [download page](https://t3.codes/download) or install via a package manager:
-
-| Platform                | Command                                                          |
-| ----------------------- | ---------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                    |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
-
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
-
-- **Ubuntu and Debian**: Install the `.deb` package. T3 Code asks for your password when it installs an update.
-- **Linux AppImage**: Make the file executable and run it directly (`chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage`). Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage. On Ubuntu or Debian, you can also install the `.deb` and use its launcher.
-- **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
-
-### Let Fox use your computer
-
-On macOS, move Fox to **Applications** before you open it, so that macOS keeps the permissions you give it. If you forget, Fox offers to move itself.
-
-If agents should use your apps, press **Grant** in the **Agents and permissions** step of the Welcome page. On Linux, use **Settings → Computer control**. Fox leads you through each permission and shows what to press. See [Computer control](./computer-control.md).
-
-### The `fox-app` command
-
-The desktop app bundles `fox-app` and sets it up on first launch (manage anytime under **Settings → About → fox-app command**). Use **Add to PATH** if needed, then open a new terminal.
-
-- **Open a folder in the running desktop app**: Run `fox-app app` (or `fox-app app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
-
-### Windows Subsystem for Linux
-
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). T3 Code manages its own server runtime inside WSL automatically. With **WSL only** on, the `fox-app` command installs inside that distro, where it uses the same server and data as the app.
-
-## Mobile app
-
-Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
-
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
-- If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
+The Mac app sets up `fox-app` on first launch. Its installer is also in Settings. See the [CLI reference](./cli.md).
 
 ## Fox and T3 Code on one computer
 
@@ -114,7 +36,7 @@ You can move `caches`, `tools` or `worktrees` from `~/.fox`, or all of `~/.foxdb
 
 ## Providers
 
-Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when T3 Code can't update that installation.
+Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The upstream mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
 
 | Provider           | Install and authenticate                                                                                                                | Guide                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -136,7 +58,7 @@ Open **Settings → Providers**, select the environment, and enable the provider
 
 ### Provider check timeouts
 
-If a working CLI times out during T3 Code's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
+If a working CLI times out during Fox's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
 T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app serve
@@ -157,8 +79,8 @@ T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app
 
 ## Next steps
 
-- [User guide index](./README.md): overview of how T3 Code works.
+- [User guide index](./README.md): overview of how Fox works.
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): control when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Updating T3 Code](./updating.md): keep apps, servers, and providers up to date.
+- [Updating Fox](./updating.md): keep apps, servers, and providers up to date.

@@ -20,6 +20,13 @@ describe("versionSkew", () => {
     });
   });
 
+  it("recognizes the Fox 2 beta server after upgrading from 0.1.18", () => {
+    branding.APP_VERSION = "2.0.0-beta.1";
+    expect(resolveVersionMismatch("0.1.18")).toMatchObject({ serverVersion: "0.1.18" });
+    expect(resolveVersionMismatch("2.0.0-beta.1")).toBeNull();
+    expect(resolveVersionMismatch("2.0.0-beta.0")).toMatchObject({ serverVersion: "2.0.0-beta.0" });
+  });
+
   it("does not warn when the server is ahead of the client", () => {
     expect(resolveVersionMismatch("0.0.35")).toBeNull();
     expect(resolveVersionMismatch("9.9.9")).toBeNull();
