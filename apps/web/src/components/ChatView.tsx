@@ -1,3 +1,5 @@
+import { ThreadDetailsTasks } from "./chat/ThreadDetailsTasks";
+import { useOptionalSidebar } from "./ui/sidebar";
 import { PortalContainerContext, usePortalContainer } from "./ui/portal-container";
 import { AwayThreads } from "./proof/AwayThreads";
 import { readThreadPreviewState } from "../previewStateStore";
@@ -64,7 +66,7 @@ import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { LiveChatActivity, LiveChatActivitySummary } from "./chat/ThreadStatusLine";
-import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { ChatDetailMenu, cycleChatDetail } from "./chat/ChatDetailMenu";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
@@ -391,6 +393,7 @@ import {
   useDescendantSubagentShells,
   useSubagentChildShellsComplete,
   useQuietThreadShell,
+  useQuietThreadShells,
   useQuietThreadShellSelector,
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
@@ -647,6 +650,46 @@ function createPromptHistoryReader(input: {
   };
 }
 
+function TerminalWorkingChats({ threadRef }: { threadRef: ScopedThreadRef | null }) {
+  const gt = useGT();
+  const chats = useQuietThreadShells();
+  const count = chats.filter(
+    (chat) =>
+      (chat.id !== threadRef?.threadId || chat.environmentId !== threadRef?.environmentId) &&
+      (chat.remoteWorking ||
+        chat.runtime?.status === "running" ||
+        chat.runtime?.status === "starting" ||
+        chat.runtime?.status === "preparing"),
+  ).length;
+  return count === 0 ? null : (
+    <span>{gt`${plural(
+      { count },
+      {
+        one: gtPart`${{ count }} other chat working`,
+        other: gtPart`${{ count }} other chats working`,
+      },
+    )}`}</span>
+  );
+}
+
+function TerminalChatsToggle({ shortcut }: { shortcut: string | null }) {
+  const sidebar = useOptionalSidebar();
+  const gt = useGT();
+  if (!sidebar) return null;
+  return (
+    <button
+      type="button"
+      aria-label={gt`Chats`}
+      aria-expanded={sidebar.isMobile ? sidebar.openMobile : sidebar.open}
+      data-sidebar="trigger"
+      className="hover:underline"
+      onClick={sidebar.toggleSidebar}
+    >
+      {shortcut ? gt`${{ shortcut }} chats` : gt`Chats`}
+    </button>
+  );
+}
+
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
 
@@ -888,6 +931,7 @@ export default function ChatView(props: ChatViewProps) {
     return ids;
   })();
   const settings = useEnvironmentSettings(environmentId);
+  const terminalLook = settings.look === "terminal";
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
@@ -2476,6 +2520,7 @@ export default function ChatView(props: ChatViewProps) {
         threadRef: detailsCardThread,
         preview: canvasPreview,
         detailsCardInlineOpen: threadPanelInlineOpen,
+        forceDetailsPopover: terminalLook,
       }).detailsCardMode,
   );
   const threadPanelPresentation = workspacePanel?.detailsInPanel
@@ -4413,7 +4458,6 @@ export default function ChatView(props: ChatViewProps) {
 
   const timelineShellAction = parentPanel ? parentPanel.runShellCommand : runShellCommandStable;
   const timelineDiffAction = parentPanel ? parentPanel.openToolDiff : onOpenToolDiffStable;
-  const terminalLook = settings.look === "terminal";
   const composerContextToolbar =
     showComposerContextStrip || (terminalLook && activeProject !== null) ? (
       <BranchToolbar
@@ -4499,6 +4543,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-terminal-session-chat={terminalLook ? "" : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -4507,72 +4552,91 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
-          <header
-            ref={threadPanelPopoverAnchorRef}
-            data-chat-header
-            className={cn(
-              "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
-              isElectron
-                ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
-                    reserveTitleBarControlInset &&
-                      !inlineRightPanelOwnsTitleBar &&
-                      "wco:pr-(--workspace-native-controls-inset)",
-                  )
-                : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              workspaceTitlebar === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-            )}
-          >
-            {isElectron && rightPanelControlsAtRoot && workspaceTitlebar === null ? (
-              <span
-                aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+        <div className="contents" data-terminal-session-header={terminalLook ? "" : undefined}>
+          {terminalLook ? (
+            <div data-terminal-topline className="flex min-w-0 flex-wrap items-center">
+              {composerContextToolbar}
+              <TerminalWorkingChats threadRef={activeThreadRef} />
+              {embedded && isServerThread && activeThreadRef ? (
+                <ChatDetailMenu
+                  threadRef={activeThreadRef}
+                  shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}
+                />
+              ) : null}
+              <TerminalChatsToggle
+                shortcut={shortcutLabelForCommand(keybindings, "sidebar.toggle")}
               />
-            ) : null}
-            {workspaceTitlebar === null &&
-            workspacePanel === null &&
-            !rightPanelControlsAtRoot &&
-            !rightPanelControlsInPanel
-              ? panelLayoutControls
-              : null}
-            {inlineRightPanelOwnsTitleBar && workspaceTitlebar === null && workspacePanel === null
-              ? threadPanelHeaderControl
-              : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              terminalPath={terminalLook ? gitCwd : null}
-              originTitle={originLink?.title ?? null}
-              originDescription={originLink?.description ?? null}
-              onOpenOrigin={openOriginStable}
-              originThreadEnvironmentId={originRef?.environmentId}
-              originThreadId={originRef?.threadId}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              // A pop-out is pinned to its thread, so its project is a label there.
-              {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
-            {workspacePanel !== null && !workspacePanel.detailsInPanel ? (
-              <PanelLayoutControls
-                {...panelToggleControlProps}
-                showTerminalControl={false}
-                showRightPanelControl={false}
+            </div>
+          ) : null}
+          {embedded ? null : (
+            <header
+              ref={threadPanelPopoverAnchorRef}
+              data-chat-header
+              className={cn(
+                "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+                isElectron
+                  ? cn(
+                      "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                      reserveTitleBarControlInset &&
+                        !inlineRightPanelOwnsTitleBar &&
+                        "wco:pr-(--workspace-native-controls-inset)",
+                    )
+                  : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+                workspaceTitlebar === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              )}
+            >
+              {isElectron && rightPanelControlsAtRoot && workspaceTitlebar === null ? (
+                <span
+                  aria-hidden
+                  className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                />
+              ) : null}
+              {workspaceTitlebar === null &&
+              workspacePanel === null &&
+              !rightPanelControlsAtRoot &&
+              !rightPanelControlsInPanel
+                ? panelLayoutControls
+                : null}
+              {inlineRightPanelOwnsTitleBar && workspaceTitlebar === null && workspacePanel === null
+                ? threadPanelHeaderControl
+                : null}
+              <ChatHeader
+                activeThreadEnvironmentId={activeThread.environmentId}
+                activeThreadId={activeThread.id}
+                isServerThread={isServerThread}
+                activeThreadTitle={activeThread.title}
+                activeThreadLinkOrigin={
+                  activeThreadShell?.linkOrigin == null
+                    ? null
+                    : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
+                }
+                activeProject={activeProject ?? null}
+                terminalPath={terminalLook ? gitCwd : null}
+                originTitle={originLink?.title ?? null}
+                originDescription={originLink?.description ?? null}
+                onOpenOrigin={openOriginStable}
+                originThreadEnvironmentId={originRef?.environmentId}
+                originThreadId={originRef?.threadId}
+                rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                // A pop-out is pinned to its thread, so its project is a label there.
+                {...(poppedOut
+                  ? {}
+                  : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+                {...(activeDraftLogicalProjectKey
+                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                  : {})}
+                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               />
-            ) : null}
-          </header>
-        )}
+              {workspacePanel !== null && !workspacePanel.detailsInPanel ? (
+                <PanelLayoutControls
+                  {...panelToggleControlProps}
+                  showTerminalControl={false}
+                  showRightPanelControl={false}
+                />
+              ) : null}
+            </header>
+          )}
+        </div>
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
@@ -4588,6 +4652,7 @@ export default function ChatView(props: ChatViewProps) {
             rightPanelOpen={rightPanelOpen}
             threadRef={detailsCardThread}
             preview={canvasPreview}
+            forceDetailsPopover={terminalLook}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
             data-chat-workspace-drop-target="true"
@@ -4843,7 +4908,21 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
-                    {liveActivity === null ? null : <LiveChatActivity {...liveActivity} />}
+                    {terminalLook && detailsTaskList ? (
+                      <ThreadDetailsTasks plan={detailsTaskList} compact={false} terminal />
+                    ) : null}
+                    {liveActivity === null ? null : (
+                      <LiveChatActivity
+                        {...liveActivity}
+                        {...(terminalLook
+                          ? {
+                              terminal: true,
+                              usedTokens: activeThreadLiveTokenUsage?.usedTokens,
+                              onStop: canInterruptRunningThread ? onInterruptStable : undefined,
+                            }
+                          : {})}
+                      />
+                    )}
                     {unavailableThreadCapability === null ? null : (
                       <p role="status" className="px-2 pb-1 text-xs text-muted-foreground">
                         {unavailableThreadCapability}
@@ -4997,11 +5076,8 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
-                                terminalContext={terminalLook ? composerContextToolbar : null}
                                 terminalStatus={{
-                                  usedTokens: isWorking
-                                    ? activeThreadLiveTokenUsage?.usedTokens
-                                    : undefined,
+                                  contextUsed: activeContextWindow?.usedPercentage,
                                 }}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null

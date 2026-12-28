@@ -152,6 +152,7 @@ export function resolveChatCanvasModel({
   threadRef,
   preview,
   detailsCardInlineOpen,
+  forceDetailsPopover = false,
 }: {
   measurements: ChatCanvasMeasurements;
   detailsCardMeasurement: DetailsCardMeasurement | null;
@@ -159,6 +160,7 @@ export function resolveChatCanvasModel({
   threadRef: ScopedThreadRef | null;
   preview: ChatCanvasPreview | null;
   detailsCardInlineOpen: boolean;
+  forceDetailsPopover?: boolean;
 }) {
   const container = { width: measurements.width, height: measurements.height };
   const { findBar } = measurements;
@@ -166,14 +168,16 @@ export function resolveChatCanvasModel({
   const lane = { padding: measurements.padding, minChatWidth: measurements.minChatWidth };
   // The preview avoids where an open inline card would sit, whether or not a
   // preview overlap has pushed the card itself into popover mode.
-  const preferredDetailsCard = resolveThreadDetailsCardLayout({
-    container,
-    narrowestWidth: measurements.narrowestWidth ?? measurements.width,
-    width: measurements.detailsCardWidth,
-    lane,
-    frame: null,
-    topInset: detailsCardTopInset,
-  });
+  const preferredDetailsCard = forceDetailsPopover
+    ? null
+    : resolveThreadDetailsCardLayout({
+        container,
+        narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+        width: measurements.detailsCardWidth,
+        lane,
+        frame: null,
+        topInset: detailsCardTopInset,
+      });
   const measuredHeight =
     threadRef !== null &&
     detailsCardMeasurement !== null &&
@@ -213,7 +217,10 @@ export function resolveChatCanvasModel({
       measurements,
       preview,
       cardWaitsForTransition:
-        detailsCardInlineOpen && threadRef !== null && preferredDetailsCard === null,
+        !forceDetailsPopover &&
+        detailsCardInlineOpen &&
+        threadRef !== null &&
+        preferredDetailsCard === null,
     },
   );
   // A closed card reports the presentation it would open in; otherwise opening it under a
@@ -230,15 +237,17 @@ export function resolveChatCanvasModel({
       : null);
   const openLayout =
     detailsCardInlineOpen || !openCard || !preview ? layout : resolveLayout(openCard);
-  const detailsCardPlacement = resolveThreadDetailsCardLayout({
-    container,
-    narrowestWidth: measurements.narrowestWidth ?? measurements.width,
-    width: measurements.detailsCardWidth,
-    lane,
-    frame: openLayout.frame,
-    overlapsDetailsCard: openLayout.overlapsDetailsCard,
-    topInset: detailsCardTopInset,
-  });
+  const detailsCardPlacement = forceDetailsPopover
+    ? null
+    : resolveThreadDetailsCardLayout({
+        container,
+        narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+        width: measurements.detailsCardWidth,
+        lane,
+        frame: openLayout.frame,
+        overlapsDetailsCard: openLayout.overlapsDetailsCard,
+        topInset: detailsCardTopInset,
+      });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   return {
     container,

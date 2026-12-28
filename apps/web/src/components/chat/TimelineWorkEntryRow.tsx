@@ -1,3 +1,5 @@
+import { terminalWorkVerb } from "./terminalSession.logic";
+import { InlineShellCommand } from "./ShellCommandBlock";
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import { commandApprovalLabel } from "@t3tools/client-runtime/work-log/command-approvals";
 import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
@@ -81,6 +83,7 @@ import { ThreadNameLink } from "./ThreadNameLink";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
 import {
   TerminalLookContext,
+  TerminalSessionContext,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
@@ -103,7 +106,7 @@ import {
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
-import { stepInput, stepLabel, stepTarget } from "./TimelineStepRow.logic";
+import { stepInput, stepLabel, stepTarget, terminalStepTarget } from "./TimelineStepRow.logic";
 import { StepLabel, StepPreview, StepResult, StepThought } from "./TimelineStepRow";
 
 const NO_TARGET = Atom.make(null);
@@ -419,7 +422,8 @@ function rowRelatedThreads(
 }
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
-  if (props.detail && props.workEntry.itemType === "reasoning") {
+  const terminalSession = use(TerminalSessionContext);
+  if (!terminalSession && props.detail && props.workEntry.itemType === "reasoning") {
     return <ThoughtStep entry={props.workEntry} detail={props.detail} compact={props.compact} />;
   }
   const item = props.workEntry.projectedItem?.item;
@@ -479,6 +483,7 @@ export function ViewedImagesTimelineRow({
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, groupAnchorKey, detail } = props;
   const terminalLook = use(TerminalLookContext);
+  const terminalSession = use(TerminalSessionContext);
   const workspacePanel = useWorkspaceRightPanel();
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
@@ -780,6 +785,24 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               workEntry.detail?.trim() || (item.type === "reasoning" && item.textOmitted === true),
             )
           : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
+  const terminalTool = terminalSession && workLogEntryIsToolLike(workEntry);
+  const terminalName =
+    payload?.type === "dynamic_tool"
+      ? (workEntry.toolTitle ?? payload.toolName ?? previewText)
+      : previewText;
+  const terminalVerb = terminalTool
+    ? m(terminalWorkVerb(workEntry.itemType, toolGroupAction(workEntry), terminalName))
+    : null;
+  const terminalTarget = terminalTool ? terminalStepTarget(workEntry, workspaceRoot) : null;
+  const terminalState = isReasoning
+    ? "thinking"
+    : showFailedIndicator || workEntry.toolLifecycleStatus === "failed"
+      ? "failed"
+      : workEntry.toolLifecycleStatus === "inProgress"
+        ? "running"
+        : workEntry.toolLifecycleStatus === "completed"
+          ? "done"
+          : "other";
   const iconWrapperClass = cn(
     "flex size-4 items-center justify-center",
     showWarningIndicator
@@ -874,14 +897,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           : undefined
       }
       toggle={rowToggleProps}
-      wrapLabel={wrapLabel}
+      wrapLabel={wrapLabel || terminalTool}
+      data-terminal-step={terminalSession ? terminalState : undefined}
       icon={
         <span
           className={iconWrapperClass}
           role={showFailedIndicator ? "img" : undefined}
           aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
         >
-          {showsPrompt ? (
+          {terminalSession ? (
+            <span data-terminal-work-mark aria-hidden />
+          ) : showsPrompt ? (
             <PromptMark running={workEntry.toolLifecycleStatus === "inProgress"} />
           ) : (
             <ToolActivityIconView
@@ -912,7 +938,22 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               )}
               dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
             >
-              {thoughtPreview !== null ? (
+              {terminalVerb !== null ? (
+                <span className="whitespace-pre-wrap wrap-anywhere">
+                  <strong>{terminalVerb}</strong>
+                  {terminalTarget ? (
+                    <>
+                      (
+                      {workEntry.itemType === "command_execution" ? (
+                        <InlineShellCommand code={terminalTarget} />
+                      ) : (
+                        terminalTarget
+                      )}
+                      )
+                    </>
+                  ) : null}
+                </span>
+              ) : thoughtPreview !== null ? (
                 <ChatMarkdown
                   agent
                   inline
@@ -1002,9 +1043,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               {m(commandApprovalLabel[commandApproval])}
             </span>
           ) : null}
-          {detail ? <StepResult entry={workEntry} /> : null}
+          {detail && !terminalSession ? <StepResult entry={workEntry} /> : null}
           {/* Notices skip the timestamp so hovering never moves Sign in. */}
-          {item?.type !== "system_notice" ? (
+          {!terminalSession && item?.type !== "system_notice" ? (
             <TimelineRowTimestamp
               createdAt={workEntry.createdAt}
               timestampFormat={timestampFormat}
@@ -1062,7 +1103,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
-      {detail && (!props.compact || expanded) && (!expanded || item?.type === "file_change") ? (
+      {detail &&
+      (!props.compact || expanded || terminalSession) &&
+      (!expanded || item?.type === "file_change") ? (
         <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
       ) : null}
       {expanded && viewedImage && threadRef ? (

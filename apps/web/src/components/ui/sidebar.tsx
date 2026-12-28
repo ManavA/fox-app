@@ -96,8 +96,12 @@ const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 const SidebarMobileContext = React.createContext<SidebarMobileContextProps | null>(null);
 const SidebarInstanceContext = React.createContext<SidebarInstanceContextProps | null>(null);
 
+function useOptionalSidebar() {
+  return React.use(SidebarContext);
+}
+
 function useSidebar() {
-  const context = React.use(SidebarContext);
+  const context = useOptionalSidebar();
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.");
   }
@@ -151,7 +155,9 @@ function moveFocusOutOfCollapsingSidebar() {
   if (!sidebar || !wrapper) return;
   const trigger = Array.from(
     wrapper.querySelectorAll<HTMLElement>('[data-sidebar="trigger"]'),
-  ).find((element) => !sidebar.contains(element));
+  ).find(
+    (element) => !sidebar.contains(element) && getComputedStyle(element).visibility !== "hidden",
+  );
   trigger?.focus({ preventScroll: true });
 }
 
@@ -161,10 +167,15 @@ interface SidebarOpenState {
 }
 
 /** Per-provider open state, kept outside React so shortcuts can toggle it at event time. */
-function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undefined, m: M) {
+function createSidebarOpenStore(
+  defaultOpen: boolean,
+  storageKey: string | undefined,
+  m: M,
+  mobileStorageKey?: string,
+) {
   let state: SidebarOpenState = {
     open: readStoredSidebarOpen(storageKey) ?? defaultOpen,
-    openMobile: false,
+    openMobile: readStoredSidebarOpen(mobileStorageKey) ?? false,
   };
   const listeners = new Set<() => void>();
   const collapseListeners = new Set<() => void>();
@@ -188,6 +199,8 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     // Popups stack above the sheet, and a keyboard shortcut gives them no outside press.
     if (openMobile) closeOpenPopups();
     publish({ ...state, openMobile });
+    if (mobileStorageKey)
+      writeLocalStorageValue(mobileStorageKey, openMobile, false, Schema.Boolean);
   };
   return {
     subscribe: (listener: () => void) => {
@@ -212,6 +225,8 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 function SidebarProvider({
   defaultOpen = true,
   storageKey,
+  alternateStorageKey,
+  useAlternate = false,
   className,
   style,
   children,
@@ -219,10 +234,18 @@ function SidebarProvider({
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
   storageKey?: string;
+  alternateStorageKey?: string;
+  useAlternate?: boolean;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
-  const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
+  const [regularStore] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
+  const [alternateStore] = React.useState(() =>
+    alternateStorageKey
+      ? createSidebarOpenStore(false, alternateStorageKey, m, `${alternateStorageKey}_mobile`)
+      : regularStore,
+  );
+  const store = useAlternate ? alternateStore : regularStore;
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -1104,6 +1127,7 @@ export {
   SidebarRail,
   SidebarTrigger,
   useMobileSidebarSheetMounted,
+  useOptionalSidebar,
   useSidebar,
   useSidebarMobile,
   useSidebarVisibility,

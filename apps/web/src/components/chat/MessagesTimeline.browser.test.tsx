@@ -4138,3 +4138,76 @@ it("keeps the reply being read in place when detail changes on an old turn", asy
   await act(() => persistClientSettingsPatch({ chatDetail: "everything" }, async () => {}));
   await vi.waitFor(() => expect(Math.abs(offset() - before)).toBeLessThan(3));
 });
+
+it("keeps terminal approval choices unselected and takes the focused or clicked choice", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  const respond = vi.fn(async () => {});
+  const requestId = RuntimeRequestId.make("terminal-approval");
+  try {
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={[]}
+        pendingApprovals={[
+          {
+            requestId,
+            requestKind: "command",
+            createdAt: CREATED_AT,
+            detail: "npm test",
+            responseCapability: "live",
+          },
+        ]}
+        canOperateThread
+        onRespondToApproval={respond}
+      />,
+    );
+    const choices = screen.getByRole("list").element() as HTMLOListElement;
+    choices.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(respond).not.toHaveBeenCalled();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(respond).toHaveBeenCalledWith(requestId, "acceptForSession");
+    await screen.getByRole("button", { name: "Decline" }).click();
+    expect(respond).toHaveBeenLastCalledWith(requestId, "decline");
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});
+
+it("folds terminal output to three lines and opens it with Ctrl+O", async () => {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    look: "terminal",
+    chatDetail: "normal",
+  });
+  try {
+    const runId = RunId.make("terminal-output");
+    const command = v2Item("command_execution", {
+      id: "terminal-output",
+      input: "npm test",
+      output: "first\nsecond\nthird\nfourth\nfifth\n",
+      status: "completed",
+      exitCode: 0,
+    }) as { item: unknown };
+    await using screen = await renderTimeline([
+      message("Run the tests", { runId }, "terminal-output-prompt"),
+      work("terminal-output", {
+        runId,
+        tone: "tool",
+        itemType: "command_execution",
+        toolLifecycleStatus: "completed",
+        command: "npm test",
+        projectedItem: command,
+        structuredPayload: command.item,
+      }),
+    ]);
+    const more = screen.getByRole("button", { name: "+2 lines (ctrl+o)" });
+    await expect.element(more).toBeVisible();
+    expect(screen.text()).not.toContain("fourth");
+    (more.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Control>}{o}{/Control}");
+    await expect.element(screen.getByText(/fourth/)).toBeVisible();
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});

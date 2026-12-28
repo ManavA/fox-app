@@ -1,3 +1,5 @@
+import { useClientSettings } from "../../hooks/useSettings";
+import { terminalChoiceIndex } from "./terminalSession.logic";
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -101,6 +103,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
+  const terminalSession = useClientSettings((settings) => settings.look === "terminal");
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
   const autoAdvanceTimerRef = useRef<number | null>(null);
@@ -335,6 +338,33 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
               ref={optionsRef}
+              data-terminal-choices={terminalSession ? "" : undefined}
+              onKeyDown={
+                terminalSession
+                  ? (event) => {
+                      if (
+                        responseDisabled ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey
+                      )
+                        return;
+                      const buttons = [
+                        ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                          "button[data-terminal-option]",
+                        ),
+                      ];
+                      const current = buttons.findIndex((button) => button === event.target);
+                      const index = terminalChoiceIndex(event.key, current, buttons.length);
+                      if (index === null) return;
+                      event.preventDefault();
+                      const button = buttons[index];
+                      button?.focus();
+                      if (/^[1-9]$/u.test(event.key) && !event.repeat) button?.click();
+                    }
+                  : undefined
+              }
               role="group"
               aria-labelledby={questionTextId}
               className="-ms-2 mt-1.5 sm:-ms-1.5"
@@ -357,7 +387,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 const content = (
                   <>
                     <span className="pointer-events-none flex h-5 shrink-0 items-center">
-                      {activeQuestion.multiSelect ? (
+                      {terminalSession ? (
+                        <span aria-hidden className="select-none">
+                          {activeQuestion.multiSelect ? (isSelected ? "☒ " : "☐ ") : ""}
+                          {index < 9 ? shortcutBadgePrefix : ""}
+                          {index + 1}.
+                        </span>
+                      ) : activeQuestion.multiSelect ? (
                         <CheckboxMark checked={isSelected} variant="contrast" />
                       ) : (
                         <OptionRadio checked={isSelected} />
@@ -376,7 +412,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         </span>
                       ) : null}
                     </div>
-                    {index < 9 ? (
+                    {!terminalSession && index < 9 ? (
                       <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
                         <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
@@ -388,6 +424,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   <div key={`${activeQuestion.id}:${optionValue}`}>
                     <button
                       type="button"
+                      data-terminal-option={terminalSession ? "" : undefined}
                       aria-pressed={isSelected}
                       disabled={disabled || isResponding}
                       onClick={() => {

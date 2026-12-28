@@ -1,3 +1,5 @@
+import { useClientSettings } from "../../hooks/useSettings";
+import { terminalChoiceIndex } from "./terminalSession.logic";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -37,6 +39,7 @@ export function RacePicker({
   readonly onChoose: (agents: RaceStart["agents"]) => void;
 }) {
   const gt = useGT();
+  const terminal = useClientSettings((settings) => settings.look === "terminal");
   const [ids, setIds] = useState(() => new Set(initial.map(raceAgentKey)));
   const [efforts, setEfforts] = useState(
     () =>
@@ -71,7 +74,29 @@ export function RacePicker({
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="max-h-[min(65dvh,36rem)] space-y-1 overflow-y-auto">
+          <div
+            className="max-h-[min(65dvh,36rem)] space-y-1 overflow-y-auto"
+            data-terminal-race-options={terminal ? "" : undefined}
+            onKeyDown={
+              terminal
+                ? (event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                    const options = [
+                      ...event.currentTarget.querySelectorAll<HTMLInputElement>(
+                        'input[type="checkbox"]:enabled',
+                      ),
+                    ];
+                    const current = options.findIndex((option) => option === event.target);
+                    if (current === -1) return;
+                    const index = terminalChoiceIndex(event.key, current, options.length);
+                    if (index === null) return;
+                    event.preventDefault();
+                    options[index]?.focus();
+                  }
+                : undefined
+            }
+          >
             {ordered.map((option) => {
               const key = raceAgentKey(option);
               const route =

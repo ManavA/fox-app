@@ -1,3 +1,5 @@
+import { useClientSettings } from "../../hooks/useSettings";
+import { terminalChoiceIndex } from "./terminalSession.logic";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -60,6 +62,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const options: ReadonlyArray<ProviderApprovalOption> =
     providerOptions ??
     DEFAULT_APPROVAL_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
+  const terminalSession = useClientSettings((settings) => settings.look === "terminal");
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
@@ -69,6 +72,55 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
       option.decision !== "accept" &&
       (option.scope !== "project" || canRememberApproval),
   );
+
+  if (terminalSession) {
+    const choices = [
+      ...primaryOptions.filter((option) => option.decision === "accept"),
+      ...moreOptions.filter((option) => option.decision !== "cancel"),
+      ...primaryOptions.filter((option) => option.decision === "decline"),
+      ...moreOptions.filter((option) => option.decision === "cancel"),
+    ];
+    const unavailable = disabled || isResponding || !canRespond;
+    return (
+      <ol
+        data-terminal-choices=""
+        className="w-full list-none"
+        tabIndex={unavailable ? undefined : 0}
+        onKeyDown={(event) => {
+          if (unavailable || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+            return;
+          const buttons = [...event.currentTarget.querySelectorAll("button")];
+          const current = buttons.findIndex((button) => button === event.target);
+          const index = terminalChoiceIndex(event.key, current, buttons.length);
+          if (index === null) return;
+          event.preventDefault();
+          const button = buttons[index];
+          button?.focus();
+          if (/^[1-9]$/u.test(event.key) && !event.repeat) button?.click();
+        }}
+      >
+        {choices.map((option, index) => (
+          <li key={option.decision}>
+            <button
+              type="button"
+              className="text-left wrap-anywhere"
+              disabled={unavailable}
+              aria-description={option.warning}
+              onClick={() => {
+                if (!unavailable) void onRespondToApproval(requestId, option.decision);
+              }}
+            >
+              <span aria-hidden className="select-none">
+                {index + 1}.{" "}
+              </span>
+              {option.scope === "project" ? m(PROJECT_APPROVAL_LABEL) : option.label}
+              {option.warning ? <span className="block text-warning">{option.warning}</span> : null}
+            </button>
+          </li>
+        ))}
+      </ol>
+    );
+  }
 
   return (
     <>

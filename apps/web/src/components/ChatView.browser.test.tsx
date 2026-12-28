@@ -2631,7 +2631,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
 
   await act(async () => updateClientSettings({ look: "terminal" }));
   try {
-    await page.getByRole("button", { name: "Chat actions" }).click();
+    await page.getByRole("button", { name: /^Detail:/ }).click();
     await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
     await expect.element(returnButton).toBeVisible();
     await returnButton.click();
@@ -3017,7 +3017,7 @@ it("the palette makes a terminal pane full size, and a fifth split opens a tab",
 it("keeps the prompt draft and shows a scrollable transcript grid in Terminal look", async () => {
   await import("~/index.css");
   await page.viewport(800, 760);
-  const table = `| 言語 | Result | ${"Details".repeat(14)} |\n| --- | --- | --- |\n| 日本語 | العربية | Passed |`;
+  const table = `| 言語 | Result | ${"Details".repeat(14)} | Files | Notes |\n| --- | --- | --- | --- | --- |\n| 日本語 | العربية | Passed | slug.js | Checked |`;
   const history = threadWithHistory("look-transcript", 1);
   const thread = {
     ...history,
@@ -3056,7 +3056,7 @@ it("keeps the prompt draft and shows a scrollable transcript grid in Terminal lo
     await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
 
-    await status.getByRole("button", { name: "Folder: /workspace/render" }).click();
+    await page.getByRole("button", { name: "Folder: /workspace/render" }).click();
     await expect.element(page.getByRole("menuitem", { name: "Copy full path" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     expect(getComputedStyle(editor.element()).getPropertyValue("caret-shape")).toBe("block");
@@ -3336,3 +3336,42 @@ it(
     await expect.element(chat).toBeVisible();
   },
 );
+
+it("opens terminal commands with the mouse and chooses the model with the keyboard", async () => {
+  const thread = threadWithHistory("terminal-commands", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  try {
+    await act(async () => updateClientSettings({ look: "terminal" }));
+    await page.getByRole("button", { name: "/ for commands" }).click();
+    await expect.element(page.getByRole("option", { name: /^\/model/ })).toBeVisible();
+    await userEvent.keyboard("model{ArrowDown}{Enter}");
+    await expect.element(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
+  } finally {
+    await act(async () => updateClientSettings({ look: "standard" }));
+  }
+});
+
+it("keeps the terminal chat list choice separate from the standard chat list", async () => {
+  await page.viewport(1280, 900);
+  const thread = threadWithHistory("terminal-chats", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const sidebar = () => document.querySelector('[data-slot="sidebar-wrapper"]');
+  const initial = sidebar()?.getAttribute("data-sidebar-state");
+  try {
+    await act(async () => updateClientSettings({ look: "terminal" }));
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("data-sidebar-state")).toBe("collapsed"));
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("data-sidebar-state")).toBe("expanded"));
+    await act(async () => updateClientSettings({ look: "standard" }));
+    expect(sidebar()?.getAttribute("data-sidebar-state")).toBe(initial);
+    await act(async () => updateClientSettings({ look: "terminal" }));
+    expect(sidebar()?.getAttribute("data-sidebar-state")).toBe("expanded");
+    await page.getByTestId("composer-editor").click();
+    await userEvent.keyboard("{Control>}{b}{/Control}");
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("data-sidebar-state")).toBe("collapsed"));
+  } finally {
+    await act(async () => updateClientSettings({ look: "standard" }));
+  }
+});
