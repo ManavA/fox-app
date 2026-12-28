@@ -54,6 +54,8 @@ interface Interpreter {
 }
 
 const MAX_DEPTH = 4;
+export const MAX_HIGHLIGHTED_COMMAND_LENGTH = 8_192;
+const embeddedCache = new Map<string, EmbeddedScript[]>();
 
 const flagIn =
   (...flags: string[]) =>
@@ -90,7 +92,44 @@ const SQL_SHELL = {
   repeatable: true,
 } satisfies Omit<Interpreter, "inline">;
 
+const AWK: Interpreter = {
+  language: "awk",
+  inline: flagIn("-e", "--source"),
+  valueOptions: new Set([
+    "-v",
+    "--assign",
+    "-F",
+    "--field-separator",
+    "-i",
+    "--include",
+    "-l",
+    "--load",
+  ]),
+  scriptFileOptions: new Set(["-f", "--file"]),
+  stdin: "never",
+  positionalScript: 0,
+};
 const INTERPRETERS: Record<string, Interpreter> = {
+  awk: AWK,
+  gawk: AWK,
+  mawk: AWK,
+  nawk: AWK,
+  sed: {
+    language: "sed",
+    inline: flagIn("-e", "--expression"),
+    shortFlags: /^-(?!-)[Enrisu]*/u,
+    scriptFileOptions: new Set(["-f", "--file"]),
+    stdin: "never",
+    positionalScript: 0,
+  },
+  jq: {
+    language: "jq",
+    inline: () => false,
+    scriptFileOptions: new Set(["-f", "--from-file"]),
+    valueOptions: new Set(["-L", "--indent"]),
+    stdin: "never",
+    positionalScript: 0,
+  },
   node: {
     language: "javascript",
     inline: flagIn("-e", "--eval", "-pe"),
@@ -294,6 +333,19 @@ const DELIMITER_LANGUAGES: Record<string, string> = {
 
 /** Returns nothing for commands that do not parse cleanly. */
 export function embeddedScripts(command: string): EmbeddedScript[] {
+  if (command.length > MAX_HIGHLIGHTED_COMMAND_LENGTH) return [];
+  const cached = embeddedCache.get(command);
+  if (cached) return cached;
+  const scripts = parseEmbeddedScripts(command);
+  if (embeddedCache.size === 32) {
+    const first = embeddedCache.keys().next();
+    if (!first.done) embeddedCache.delete(first.value);
+  }
+  embeddedCache.set(command, scripts);
+  return scripts;
+}
+
+function parseEmbeddedScripts(command: string): EmbeddedScript[] {
   if (!command.includes("\r\n")) return scriptsIn({ text: command }, 0);
   // unbash reads \r as part of a word, so parse CRLF as LF; each LF spans its CRLF.
   const starts: number[] = [];
@@ -447,6 +499,9 @@ function commandScripts(
       stdinLanguage = interpreter.language;
   }
 
+  if (name === "curl") {
+    for (const mapped of curlJsonPayloads(args, source)) scripts.push({ language: "json", mapped });
+  }
   const writtenLanguage = writtenFileLanguage(name, command, args);
   for (const redirect of command.redirects) {
     const toStdin = isDescriptor(redirect.descriptor, 0);
@@ -518,7 +573,12 @@ function interpreterArgs(
         if (value === undefined) index += 1;
         continue;
       }
-      if (value === undefined && interpreter.valueOptions?.has(name)) index += 1;
+      if (
+        interpreter.language === "jq" &&
+        (name === "--arg" || name === "--argjson" || name === "--slurpfile" || name === "--rawfile")
+      ) {
+        index += 2;
+      } else if (value === undefined && interpreter.valueOptions?.has(name)) index += 1;
       continue;
     }
     positionals.push(arg);
@@ -545,6 +605,29 @@ function sliceMapped(mapped: MappedText, start: number): MappedText {
     starts: mapped.starts.slice(start),
     ends: mapped.ends.slice(start),
   };
+}
+
+function curlJsonPayloads(args: ReadonlyArray<Word>, source: string): MappedText[] {
+  const payloads: MappedText[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index]!;
+    const flag = /^(?:--(?:json|data|data-raw|data-binary)(?:=|$)|-d)/u.exec(argument.value);
+    if (argument.value === "--") break;
+    if (!flag) continue;
+    const attached = flag[0].endsWith("=") || flag[0].length < argument.value.length;
+    const word = attached ? argument : args[++index];
+    const mapped = word && wordText(word, source);
+    if (!mapped) continue;
+    const payload = sliceMapped(mapped, attached ? flag[0].length : 0);
+    if (!/^\s*[[{]/u.test(payload.text)) continue;
+    try {
+      JSON.parse(payload.text);
+      payloads.push(payload);
+    } catch {
+      continue;
+    }
+  }
+  return payloads;
 }
 
 function writtenFileLanguage(

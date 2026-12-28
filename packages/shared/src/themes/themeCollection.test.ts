@@ -151,6 +151,37 @@ describe("the theme collection", () => {
   });
 });
 
+it("distinguishes the main syntax scopes on each themed chat and code surface", () => {
+  const mainScopes = [
+    "tag",
+    "attribute",
+    "string",
+    "keyword",
+    "function",
+    "number",
+    "comment",
+    "operator",
+    "markup.heading",
+  ];
+  for (const side of APP_THEMES.flatMap(sidesOf)) {
+    if (!side.code.length) continue;
+    const colors = new Map(side.code);
+    const main = mainScopes.map((scope) => {
+      const color = colors.get(scope);
+      expect(color, `${side.name} ${scope}`).toBeDefined();
+      return color;
+    });
+    expect(new Set(main).size, side.name).toBe(main.length);
+    for (const [scope, color] of side.code) {
+      for (const surface of [side.colors.canvas, side.colors.surface, side.colors.codeBackground]) {
+        expect(themeContrast(color, surface), `${side.name} ${scope}`).toBeGreaterThanOrEqual(
+          scope.startsWith("comment") ? 3 : 4.5,
+        );
+      }
+    }
+  }
+});
+
 describe("contrast", () => {
   const cases = OWN.flatMap(sidesOf).map((side) => [side.name, side] as const);
 
@@ -209,69 +240,52 @@ describe("published themes keep their own colours", () => {
         "fox-catppuccin dark": [],
         "fox-catppuccin light": [
           "marks: #df8e1d #40a02b",
-          "code: #7c7f93 #40a02b #ea76cb #fe640b #04a5e5 #df8e1d #7287fd",
           "terminal: #40a02b #df8e1d #1e66f5 #ea76cb #179299 #de293e #49af3d #eea02d #456eff #fe85d8 #2d9fa8",
         ],
-        "fox-dracula dark": [
-          "code: #6272a4 #ff5555",
-        ],
+        "fox-dracula dark": [],
         "fox-gruvbox dark": [
-          "code: #928374 #fb4934",
           "terminal: #cc241d #458588 #b16286 #fb4934",
         ],
         "fox-gruvbox light": [
-          "code: #928374 #79740e #b57614",
           "terminal: #fbf1c7 #98971a #d79921 #458588 #b16286 #689d6a #79740e #b57614 #427b58",
         ],
         "fox-kanagawa dark": [
-          "code: #727169 #957fb8",
           "terminal: #c34043 #e82424",
         ],
         "fox-kanagawa light": [
-          "code: #8a8980 #4e8ca2 #6f894e #836f4a #b35b79 #597b75 #77713f #c84053",
           "terminal: #c84053 #6f894e #77713f #b35b79 #597b75 #d7474b #6e915f #836f4a #6693bf #5e857a",
         ],
         "fox-nord dark": [
           "marks: #bf616a",
-          "code: #616e88 #b48ead #81a1c1 #d08770 #bf616a",
           "terminal: #bf616a #b48ead",
         ],
         "fox-one dark": [
-          "code: #5c6370 #c678dd #e06c75",
           "terminal: #e06c75 #be5046",
         ],
         "fox-one light": [
           "buttons: #ffffff",
-          "code: #a0a1a7 #50a14f #0184bc #4078f2 #c18401 #e45649",
           "terminal: #e45649 #50a14f #c18401 #4078f2 #0184bc",
         ],
         "fox-rose-pine dark": [
-          "code: #6e6a86 #31748f",
           "terminal: #31748f",
         ],
         "fox-rose-pine light": [
           "marks: #ea9d34",
           "buttons: #ffffff",
-          "code: #9893a5 #797593 #ea9d34 #d7827e #56949f #907aa9 #b4637a",
           "terminal: #f2e9e1 #b4637a #ea9d34 #56949f #907aa9 #d7827e",
         ],
         "fox-solarized dark": [
           "marks: #dc322f",
-          "code: #839496 #586e75 #2aa198 #cb4b16 #d33682 #859900 #268bd2 #b58900 #dc322f",
           "terminal: #dc322f #268bd2 #d33682 #cb4b16 #586e75 #657b83 #6c71c4",
         ],
         "fox-solarized light": [
           "marks: #b58900 #859900",
           "buttons: #ffffff",
-          "code: #657b83 #93a1a1 #2aa198 #cb4b16 #d33682 #859900 #268bd2 #b58900 #dc322f",
           "terminal: #657b83 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #cb4b16 #839496 #6c71c4 #93a1a1",
         ],
-        "fox-tokyo-night dark": [
-          "code: #565f89",
-        ],
+        "fox-tokyo-night dark": [],
         "fox-tokyo-night light": [
           "buttons: #ffffff",
-          "code: #848cb5 #587539 #9854f1 #b15c00 #2e7de9 #188092 #f52a65 #8c6c3e",
           "terminal: #b4b5b9 #f52a65 #587539 #8c6c3e #2e7de9 #9854f1 #007197 #ff4774 #5c8524 #a27629 #358aff #a463ff #007ea8",
         ],
         "fox-vesper dark": [],

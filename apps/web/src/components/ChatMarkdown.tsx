@@ -1468,6 +1468,17 @@ function markdownHeadingRenderer(level: 1 | 2 | 3 | 4 | 5 | 6) {
   };
 }
 
+function inlineSyntaxKind(text: string) {
+  if (text.length > 160) return undefined;
+  if (/^<\/?[a-z][\w-]*(?:\s+[^<>]*)?\s*\/?>$/iu.test(text)) return "tag";
+  if (/^--?[a-z][\w-]*(?:=[^\s]+)?$/iu.test(text)) return "flag";
+  if (inlineCodeFilePathCandidate(text)) return "path";
+  const language = guessFenceLanguage(text);
+  if (language === "bash" || language === "powershell" || language === "fish") return "command";
+  if (/^[a-z_$][\w$.]*(?:\(\))?$/iu.test(text)) return "identifier";
+  return undefined;
+}
+
 function MarkdownCode({
   node,
   children,
@@ -1503,7 +1514,15 @@ function MarkdownCode({
     }
   }
   return (
-    <code {...props} className={className}>
+    <code
+      {...props}
+      className={className}
+      data-inline-syntax={
+        node?.properties?.dataInlineCode != null
+          ? inlineSyntaxKind(nodeToPlainText(children).trim())
+          : undefined
+      }
+    >
       {children}
     </code>
   );
@@ -2304,19 +2323,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
         : null;
     const language = guessedLanguage ?? extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node, text));
-    const diffLines = closed && language === "diff" ? diffFenceLines(codeBlock.code) : null;
-    const plainCode = (
+    const withinBudget = codeBlock.code.length <= 100_000 && !/^[^\n]{2001}/mu.test(codeBlock.code);
+    const diffLines =
+      withinBudget && closed && language === "diff" ? diffFenceLines(codeBlock.code) : null;
+    const plainCode = withinBudget ? (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
         fallback={<pre {...props}>{children}</pre>}
       >
-        <Suspense
-          fallback={
-            <pre {...props} className="invisible" aria-hidden>
-              {children}
-            </pre>
-          }
-        >
+        <Suspense fallback={<pre {...props}>{children}</pre>}>
           <SuspenseShikiCodeBlock
             className={guessedLanguage ? `language-${guessedLanguage}` : codeBlock.className}
             code={codeBlock.code}
@@ -2325,6 +2340,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           />
         </Suspense>
       </RenderErrorBoundary>
+    ) : (
+      <pre {...props}>{children}</pre>
     );
     const highlightedCode =
       diffLines === null ? (
@@ -2579,6 +2596,13 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           : node;
       }
       switch (node.tagName) {
+        case "code": {
+          const kind =
+            node.properties.dataInlineCode != null
+              ? inlineSyntaxKind(hastPlainTextDeep(node).trim())
+              : undefined;
+          return kind ? withProperties(node, { dataInlineSyntax: kind }) : node;
+        }
         case "ol": {
           const itemValues = node.children.flatMap((child) =>
             child.type === "element" && child.tagName === "li" ? [child.properties.value] : [],

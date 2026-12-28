@@ -218,6 +218,14 @@ describe("commandDisplayText with Windows shell wrappers", () => {
 
 describe("commandHighlightLanguage", () => {
   it.each([
+    "fish -c 'echo hello'",
+    "#!/usr/bin/env fish\nset -l name example",
+    "set -l name example",
+  ])("recognizes fish syntax in %s", (command) =>
+    expect(commandHighlightLanguage(command)).toBe("fish"),
+  );
+
+  it.each([
     ["& ./build.ps1 -Release", "powershell"],
     ["&'C:\\tools\\run.ps1'", "powershell"],
     ["&>/dev/null npm test", "shellscript"],

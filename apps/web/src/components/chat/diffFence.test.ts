@@ -48,3 +48,28 @@ it("numbers a patch's lines and marks where it skips", () => {
     [21, "+b"],
   ]);
 });
+
+it("keeps file names and hides environment values in a mixed patch", () => {
+  const patch = [
+    "--- a/src/settings.ts",
+    "+++ b/src/settings.ts",
+    "@@ -1 +1 @@",
+    "-const enabled = false",
+    "+const enabled = true",
+    "--- a/.env.local",
+    "+++ b/.env.local",
+    "@@ -1 +1 @@",
+    "-FEATURE_VALUE=old",
+    "+FEATURE_VALUE=new",
+  ].join("\n");
+  expect(
+    stepDiffLines(patch)
+      ?.filter((line) => line.kind !== "meta")
+      .map(({ fileName, text }) => [fileName, text]),
+  ).toEqual([
+    ["src/settings.ts", "-const enabled = false"],
+    ["src/settings.ts", "+const enabled = true"],
+    [".env.local", "-FEATURE_VALUE=…"],
+    [".env.local", "+FEATURE_VALUE=…"],
+  ]);
+});

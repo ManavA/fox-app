@@ -1,3 +1,7 @@
+import { sourceHighlightLanguage } from "@t3tools/client-runtime/highlighting-extensions";
+import { toolCallDiff } from "../../lib/toolCallDiff";
+import { StepDiff } from "./DiffFence";
+import { stepDiffLines } from "./diffFence";
 import { T, Var, useGT, useMessages } from "gt-react";
 import { providerErrorPresentation } from "@t3tools/client-runtime/work-log/presentation";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -46,6 +50,7 @@ import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { ShellCommandBlock } from "./ShellCommandBlock";
+import { CommandOutputText } from "./CommandOutputText";
 import type { TurnItemSource } from "./timelineRowContext";
 import {
   fileChangeInspectorPaths,
@@ -393,6 +398,13 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     item.type === "file_change" &&
     !props.rowShowsStepDetails &&
     (item.additions !== undefined || item.deletions !== undefined);
+  const standalonePatch =
+    item.type === "file_change" && !props.rowShowsStepDetails
+      ? toolCallDiff(item, props.workspaceRoot, m).patch
+      : null;
+  const changedPath =
+    item.type === "file_change" ? (item.changes?.[0]?.path ?? item.fileName) : undefined;
+  const standaloneLines = standalonePatch ? stepDiffLines(standalonePatch, changedPath) : null;
   const rowNamesFile =
     filePaths?.filePath != null && labelNamesFile(props.rowLabel ?? "", filePaths.filePath);
   const command =
@@ -451,10 +463,17 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               itemId={props.projectedItem.sourceItemId}
               source={props.source?.commandOutput}
               resizable="full"
+              command={item.input}
             />
           ) : (
             <>
-              <ToolOutput {...outputState} />
+              {outputState.output ? (
+                <div className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere">
+                  <CommandOutputText text={outputState.output} command={item.input} />
+                </div>
+              ) : (
+                <ToolOutput {...outputState} />
+              )}
               {item.savedOutputPath !== undefined ? (
                 <CommandOutputNotice path={item.savedOutputPath} />
               ) : null}
@@ -514,7 +533,15 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               ) : null}
             </div>
           ) : null}
-          {item.status === "failed" && item.diffStr?.trim() ? (
+          {standaloneLines && changedPath ? (
+            <StepDiff
+              lines={standaloneLines.slice(0, 400)}
+              fileName={changedPath}
+              numbered={item.diffStr !== undefined || item.oldStr === undefined}
+            />
+          ) : item.status === "failed" &&
+            item.diffStr?.trim() &&
+            (!changedPath || sourceHighlightLanguage(changedPath) !== "dotenv") ? (
             <StructuredValue value={item.diffStr} />
           ) : null}
         </div>

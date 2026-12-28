@@ -1,5 +1,6 @@
 import {
   EXTENSION_TO_FILE_FORMAT,
+  getFiletypeFromFileName,
   getCustomExtensionsMap,
   setCustomExtension,
 } from "@pierre/diffs/utils/getFiletypeFromFileName";
@@ -54,4 +55,21 @@ const knownExtensions = { ...EXTENSION_TO_FILE_FORMAT, ...getCustomExtensionsMap
 for (const [extension, language] of Object.entries(knownExtensions)) {
   const upper = extension.toUpperCase();
   if (language && !Object.hasOwn(knownExtensions, upper)) setCustomExtension(upper, language);
+}
+
+export function sourceHighlightLanguage(path: string) {
+  const name = path.split(/[\\/]/u).at(-1) ?? path;
+  if (/^\.env(?:\.|$)/iu.test(name)) return "dotenv";
+  if (/^(?:dockerfile|containerfile)(?:\.|$)/iu.test(name) || /\.dockerfile$/iu.test(name)) {
+    return "dockerfile";
+  }
+  if (/^(?:gnumakefile|makefile)(?:\.|$)/iu.test(name)) return "makefile";
+  return getFiletypeFromFileName(path);
+}
+
+/** Keep assignment names in tool file previews without copying their values into the view. */
+export function dotenvNameLine(line: string): string {
+  if (!line.trim()) return "";
+  const name = /^\s*(?:export\s+)?[a-z_][\w.-]*\s*=/iu.exec(line)?.[0];
+  return name ? `${name}…` : "…";
 }

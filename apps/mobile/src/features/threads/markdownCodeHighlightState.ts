@@ -1,3 +1,4 @@
+import { guessFenceLanguage } from "@t3tools/client-runtime/code-language";
 import { useMemo } from "react";
 
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
@@ -13,8 +14,12 @@ export function useMarkdownCodeHighlight(input: {
   const language = input.language?.trim();
   return useMemo(
     () =>
-      enabled && language
-        ? highlightCode(code, resolveHighlightLanguage({ language }), theme)
+      enabled
+        ? highlightCode(
+            code,
+            resolveHighlightLanguage({ language: language || guessFenceLanguage(code) || "text" }),
+            theme,
+          )
         : null,
     [code, enabled, language, theme],
   );

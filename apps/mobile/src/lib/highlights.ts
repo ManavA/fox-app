@@ -1,4 +1,11 @@
 import {
+  applySyntaxOverlays,
+  commandSyntaxRanges,
+  hasCommandSyntaxGrammar,
+  MAX_HIGHLIGHTED_COMMAND_LENGTH,
+} from "@t3tools/client-runtime/work-log/command-syntax";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
+import {
   embeddedScripts,
   withEmbeddedScripts,
   type SyntaxToken,
@@ -90,7 +97,7 @@ export function tokenizeCode(code: string, language: string): TokenizedCode {
 /** Shell commands also color the scripts they embed, such as heredocs and `python -c`. */
 export function highlightCommand(
   code: string,
-  language: "shellscript" | "powershell",
+  language: "shellscript" | "powershell" | "fish",
   scheme: HighlightScheme,
 ): HighlightedLines {
   const tokenize = (text: string, lang: string) => {
@@ -98,8 +105,28 @@ export function highlightCommand(
     if (highlightLanguageId(lang) === 0) throw new Error(`No grammar for ${lang}`);
     return withOffsets(text, highlightCode(text, lang, scheme));
   };
-  const embedded = language === "shellscript" ? embeddedScripts(code) : [];
-  return withEmbeddedScripts(code, tokenize(code, language), embedded, tokenize).map((line) =>
+  if (code.length > MAX_HIGHLIGHTED_COMMAND_LENGTH) return highlightCode(code, "text", scheme);
+  const embedded = embeddedScripts(code);
+  const syntax = APP_THEMES[0]?.syntax?.[scheme];
+  const scopes = {
+    heading: "markup.heading",
+    flag: "attribute",
+    subcommand: "keyword",
+    path: "type",
+    redirect: "variable.builtin",
+  };
+  const overlays = commandSyntaxRanges(code, embedded).flatMap(({ start, end, role }) => {
+    const scope = Object.hasOwn(scopes, role) ? scopes[role as keyof typeof scopes] : role;
+    const color = syntax?.[scope]?.color;
+    return color ? [{ start, end, color }] : [];
+  });
+  const lines = withEmbeddedScripts(
+    code,
+    tokenize(code, language),
+    embedded.filter(hasCommandSyntaxGrammar),
+    tokenize,
+  );
+  return applySyntaxOverlays(lines, overlays).map((line) =>
     line.map((token) => ({
       content: token.content,
       color: token.color ?? null,

@@ -358,6 +358,7 @@ function BackgroundWorkDetailsContent(
                               environmentId={props.environmentId}
                               threadId={task.sourceThreadId ?? item?.threadId ?? props.threadId}
                               itemId={outputItemId}
+                              command={command}
                               resizable={props.tasks.length > 1 ? "compact" : "full"}
                             />
                           ) : null}

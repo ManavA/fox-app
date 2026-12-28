@@ -918,12 +918,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 </>
               ) : threadLabel ? (
                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
-              ) : detail && threadNames.parts.length === 1 ? (
+              ) : (detail || workEntry.itemType === "command_execution") &&
+                threadNames.parts.length === 1 ? (
                 <StepLabel
                   label={previewText}
                   target={stepTarget(workEntry, workspaceRoot, showWorkspaceName)}
                   input={stepInput(workEntry)}
-                  command={showsPrompt}
+                  command={workEntry.itemType === "command_execution"}
+                  showPrompt={showsPrompt}
                 />
               ) : (
                 threadNames.parts.map((part) =>

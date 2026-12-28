@@ -1,5 +1,4 @@
-import "@t3tools/client-runtime/highlighting-extensions";
-import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
+import { sourceHighlightLanguage } from "@t3tools/client-runtime/highlighting-extensions";
 
 import { HIGHLIGHTS_LANGUAGE_IDS } from "./highlights.generated.ts";
 
@@ -15,7 +14,7 @@ export function resolveHighlightLanguage(input: {
 }): string {
   const hinted = input.language?.trim().toLowerCase();
   if (hinted && highlightLanguageId(hinted) !== 0) return hinted;
-  const detected = input.path ? getFiletypeFromFileName(input.path)?.toLowerCase() : undefined;
+  const detected = input.path ? sourceHighlightLanguage(input.path)?.toLowerCase() : undefined;
   if (detected && highlightLanguageId(detected) !== 0) return detected;
   return "text";
 }

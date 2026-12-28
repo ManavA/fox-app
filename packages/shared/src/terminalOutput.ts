@@ -143,8 +143,32 @@ function keepTail(text: string, maxChars: number): string {
     if (escape !== -1) start = Math.max(start, text.indexOf("m", escape) + 1);
     if (/[\udc00-\udfff]/u.test(text[start] ?? "")) start += 1;
   }
-  let pen: Pen = {};
-  for (const [sequence] of text.slice(0, start).matchAll(SGR)) pen = applySgr(pen, sequence);
+  return terminalOutputSlice(text, start);
+}
+
+const recentTailPens = new Map<string, Pen>();
+
+/** Carries SGR state into an excerpt cut at a line boundary. */
+export function terminalOutputSlice(text: string, start: number): string {
+  if (start === 0 || !text.includes(ESC)) return text.slice(start);
+  const prefix = text.slice(0, start);
+  let pen = recentTailPens.get(prefix);
+  if (!pen) {
+    let from = 0;
+    pen = {};
+    for (const [previous, previousPen] of recentTailPens) {
+      if (previous.length > from && prefix.startsWith(previous)) {
+        from = previous.length;
+        pen = previousPen;
+      }
+    }
+    for (const [sequence] of prefix.slice(from).matchAll(SGR)) pen = applySgr(pen, sequence);
+    if (recentTailPens.size >= 8) {
+      const oldest = recentTailPens.keys().next();
+      if (!oldest.done) recentTailPens.delete(oldest.value);
+    }
+    recentTailPens.set(prefix, pen);
+  }
   const style = penSgr(pen);
   return (style === penSgr({}) ? "" : style) + text.slice(start);
 }

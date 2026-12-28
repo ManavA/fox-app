@@ -7,13 +7,11 @@ import {
   type ThreadPendingApproval,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useMessages, useGT, plural, part as gtPart } from "gt-react";
-import { Suspense, useState } from "react";
-import { useRenderedAppearance } from "~/hooks/useTheme";
+import { useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { RenderErrorBoundary } from "../RenderErrorBoundary";
-import { HighlightedTokens } from "./HighlightedTokens";
+import { InlineShellCommand } from "./ShellCommandBlock";
 
 export function ApprovalRequestText({
   approval,
@@ -135,17 +133,6 @@ export function ApprovalText({
   );
 }
 
-function ColoredCommand({ code }: { code: string }) {
-  const theme = useRenderedAppearance();
-  return (
-    <RenderErrorBoundary resetKeys={[code, theme]} fallback={code}>
-      <Suspense fallback={code}>
-        <HighlightedTokens code={code} language="shellscript" theme={theme} />
-      </Suspense>
-    </RenderErrorBoundary>
-  );
-}
-
 function ApprovalTextBox({
   parts,
   label,
@@ -189,7 +176,7 @@ function ApprovalTextBox({
             {part.text}
           </span>
         ) : command && parts.length === 1 ? (
-          <ColoredCommand key="command" code={part.text} />
+          <InlineShellCommand key="command" code={part.text} />
         ) : (
           part.text
         ),

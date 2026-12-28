@@ -1,3 +1,7 @@
+import {
+  dotenvNameLine,
+  sourceHighlightLanguage,
+} from "@t3tools/client-runtime/highlighting-extensions";
 import { diffWordsWithSpace } from "diff";
 
 export interface DiffFenceLine {
@@ -72,10 +76,14 @@ export function diffFenceFile(code: string): string | null {
 export interface StepDiffLine extends DiffFenceLine {
   /** The line's place in the file: the old file for a removed line, else the new one. */
   readonly number: number | null;
+  readonly fileName?: string;
 }
 
 /** A patch as the lines worth showing in a chat: no file headers, and a "⋯" where it skips. */
-export function stepDiffLines(patch: string): ReadonlyArray<StepDiffLine> | null {
+export function stepDiffLines(
+  patch: string,
+  fallbackFileName?: string,
+): ReadonlyArray<StepDiffLine> | null {
   const lines = diffFenceLines(patch);
   if (!lines) return null;
   const files = lines.filter(({ text }) => text.startsWith("+++ ")).length;
@@ -83,12 +91,29 @@ export function stepDiffLines(patch: string): ReadonlyArray<StepDiffLine> | null
   let before = 0;
   let after = 0;
   let startsFile = true;
+  let oldFileName: string | undefined;
+  let fileName = fallbackFileName;
+  let redact = fileName !== undefined && sourceHighlightLanguage(fileName) === "dotenv";
   for (const line of lines) {
     if (line.kind === "meta") {
       const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u.exec(line.text);
-      const name = files > 1 ? /^\+\+\+ (?:b\/)?([^\t]+)/u.exec(line.text)?.[1] : undefined;
-      if (name !== undefined) shown.push({ kind: "meta", text: name, marks: [], number: null });
-      if (line.text.startsWith("+++ ")) startsFile = true;
+      const header = /^(---|\+\+\+) ([^\t\r]+)/u.exec(line.text);
+      if (header) {
+        const name = header[2]!.replace(/^"|"$/gu, "").replace(/^[ab]\//u, "");
+        const path = name === "/dev/null" ? undefined : name;
+        if (header[1] === "---") {
+          oldFileName = path;
+        } else {
+          fileName = path ?? oldFileName ?? fallbackFileName;
+          redact = [oldFileName, fileName].some(
+            (file) => file !== undefined && sourceHighlightLanguage(file) === "dotenv",
+          );
+          if (files > 1 && fileName !== undefined) {
+            shown.push({ kind: "meta", text: fileName, fileName, marks: [], number: null });
+          }
+          startsFile = true;
+        }
+      }
       if (!hunk) continue;
       if (!startsFile) shown.push({ kind: "meta", text: "⋯", marks: [], number: null });
       startsFile = false;
@@ -96,7 +121,14 @@ export function stepDiffLines(patch: string): ReadonlyArray<StepDiffLine> | null
       after = Number(hunk[2]);
       continue;
     }
-    shown.push({ ...line, number: line.kind === "removed" ? before : after });
+    shown.push({
+      ...line,
+      ...(fileName === undefined ? {} : { fileName }),
+      ...(redact
+        ? { text: line.text.slice(0, 1) + dotenvNameLine(line.text.slice(1)), marks: [] }
+        : {}),
+      number: line.kind === "removed" ? before : after,
+    });
     if (line.kind !== "added") before += 1;
     if (line.kind !== "removed") after += 1;
   }

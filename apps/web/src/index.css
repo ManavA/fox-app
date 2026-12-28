@@ -2881,6 +2881,23 @@ code {
   --diffs-search-panel-inset-top: 40px;
 }
 
+.chat-markdown code[data-inline-syntax="tag"],
+.chat-markdown code[data-inline-syntax="identifier"] {
+  color: var(--update-foreground);
+}
+
+.chat-markdown code[data-inline-syntax="flag"] {
+  color: var(--warning-foreground);
+}
+
+.chat-markdown code[data-inline-syntax="path"] {
+  color: var(--info-foreground);
+}
+
+.chat-markdown code[data-inline-syntax="command"] {
+  color: var(--success-foreground);
+}
+
 /* A headerless file preview stays on the code surface, as the editable file view does. */
 .diff-render-surface.file-preview-virtualizer {
   --code-background: inherit;
