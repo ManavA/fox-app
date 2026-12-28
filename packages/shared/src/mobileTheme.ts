@@ -1,6 +1,8 @@
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 import {
   BASIC_THEME_ID,
+  FOX_THEME_ID,
+  HACKER_THEME_ID,
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
@@ -17,7 +19,9 @@ import {
   type ThemePreviewColors,
 } from "@t3tools/shared/themePreview";
 
-import { BASIC_THEME } from "./themes/basic.ts";
+import { BASIC_THEME, FOX_THEME } from "./themes/basic.ts";
+import { HACKER_THEME } from "./themes/terminal.ts";
+import { readableWorkspaceTheme } from "./themes/themeSeed.ts";
 
 export const PROJECT_ICON_COLORS: Record<ProjectIconColor, string> = {
   gray: "#6b7280",
@@ -43,8 +47,10 @@ export const PROJECT_ICON_COLORS: Record<ProjectIconColor, string> = {
 /** The stock look of Fox, which the generated default variables hold. */
 export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
 /** What a person sees who never chose a theme. */
-export const INITIAL_MOBILE_THEME_ID = BASIC_THEME_ID;
-const PALETTE_THEMES = [BASIC_THEME, ...BUILT_IN_THEMES];
+export const INITIAL_MOBILE_THEME_ID = FOX_THEME_ID;
+const PALETTE_THEMES = [FOX_THEME, BASIC_THEME, HACKER_THEME, ...BUILT_IN_THEMES].map(
+  readableWorkspaceTheme,
+);
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
 export type MobileThemeId = SharedMobileThemeId | "material-you";
 export type MobileThemeAppearance = ThemeAppearance;
@@ -55,8 +61,10 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   readonly id: MobileThemeId;
   readonly label: string;
 }> = [
-  { id: INITIAL_MOBILE_THEME_ID, label: BASIC_THEME.label },
-  { id: DEFAULT_MOBILE_THEME_ID, label: "Fox" },
+  { id: INITIAL_MOBILE_THEME_ID, label: "Fox" },
+  { id: BASIC_THEME_ID, label: "OLED" },
+  { id: HACKER_THEME_ID, label: "Hacker" },
+  { id: DEFAULT_MOBILE_THEME_ID, label: "Classic" },
   { id: "material-you", label: "Material You" },
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];

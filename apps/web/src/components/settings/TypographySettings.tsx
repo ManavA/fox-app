@@ -1,3 +1,5 @@
+import { SettingsScopeSentence } from "./SettingsScopeSentence";
+import { TerminalBehaviorSettings } from "./TerminalBehaviorSettings";
 import { CodeTheme } from "@t3tools/contracts/settings";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -449,7 +451,6 @@ function FontSettingsGroup() {
       <InterfaceFontRow />
       <PromptFontRow />
       <CodeFontRow />
-      <TerminalFontRow />
     </>
   );
 }
@@ -529,20 +530,33 @@ export function TypographySection() {
   const showAdvanced =
     advanced || (searchTargetId !== null && isAdvancedTypographyTarget(searchTargetId));
   return (
-    <SettingsSection id="typography" title={gt`Typography`}>
-      {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
-      <TerminalColorsRow />
-      <TerminalCursorRow />
-      <TerminalLookRow />
-      <CodeThemeRow />
-      <WordWrapRow />
-      <AdvancedSettings
-        targetIds={[searchableSetting("separate-fonts").id, searchableSetting("font-smoothing").id]}
+    <>
+      <SettingsSection id="typography" title={gt`Typography`}>
+        {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+        <CodeThemeRow />
+        <WordWrapRow />
+        <AdvancedSettings
+          targetIds={[
+            searchableSetting("separate-fonts").id,
+            searchableSetting("font-smoothing").id,
+          ]}
+        >
+          <SeparateFontsRow checked={showAdvanced} onCheckedChange={setAdvanced} />
+          <FontSmoothingRow />
+        </AdvancedSettings>
+      </SettingsSection>
+      <SettingsSection
+        id="terminal"
+        title={gt`Terminal`}
+        description={<SettingsScopeSentence showOnDevicePage />}
       >
-        <SeparateFontsRow checked={showAdvanced} onCheckedChange={setAdvanced} />
-        <FontSmoothingRow />
-      </AdvancedSettings>
-    </SettingsSection>
+        {showAdvanced ? <TerminalFontRow /> : null}
+        <TerminalColorsRow />
+        <TerminalCursorRow />
+        <TerminalLookRow />
+        <TerminalBehaviorSettings />
+      </SettingsSection>
+    </>
   );
 }
 

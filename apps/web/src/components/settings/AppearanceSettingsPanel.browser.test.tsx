@@ -69,7 +69,7 @@ it("filters themes, changes only the requested appearance, and resets theme and 
       themeHalves: { dark: own.id },
     });
     await search.fill("Nord");
-    await expect.element(page.getByRole("radio", { name: "Basic" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("radio", { name: "OLED" })).not.toBeInTheDocument();
     await page.getByRole("radio", { name: /^Nord/ }).click();
     expect(getThemeSnapshot()).toMatchObject({
       theme: "fox-basic",
@@ -93,7 +93,7 @@ it("filters themes, changes only the requested appearance, and resets theme and 
     await expect
       .poll(() => getThemeSnapshot())
       .toMatchObject({
-        theme: "fox-basic",
+        theme: "fox-default",
         themeHalves: null,
         appearanceMode: "system",
       });
@@ -108,7 +108,7 @@ it("filters themes, changes only the requested appearance, and resets theme and 
 });
 
 it("can restore device defaults when terminal colors are the only change", async () => {
-  setTheme("fox-basic");
+  setTheme("fox-default");
   setAppearanceMode("system");
   try {
     await using _screen = await render(<AppearanceFixture />);
@@ -194,5 +194,24 @@ it("switches among the three looks immediately", async () => {
     }
   } finally {
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});
+
+it("applies the theme and its look in one choice", async () => {
+  const previous = getThemeSnapshot();
+  try {
+    setTheme("fox-default");
+    setAppearanceMode("dark");
+    await using _screen = await render(<AppearanceFixture />);
+    await page.getByRole("radio", { name: /^Hacker/ }).click();
+    expect(getThemeSnapshot().theme).toBe("fox-hacker");
+    await expect.poll(() => getClientSettings().look).toBe("terminal");
+    await page.getByRole("radio", { name: /^OLED/ }).click();
+    expect(getThemeSnapshot().theme).toBe("fox-basic");
+    await expect.poll(() => getClientSettings().look).toBe("standard");
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    setTheme(previous.theme);
+    setAppearanceMode(previous.appearanceMode);
   }
 });

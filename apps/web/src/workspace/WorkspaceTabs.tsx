@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { Undo2Icon, XIcon } from "lucide-react";
+import { CircleAlertIcon, CircleDotIcon, CircleIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -10,6 +10,7 @@ import {
 import { observeResize } from "../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "../textDirection";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useQuietThreadShell } from "../state/entities";
 import type { WorkspaceTab } from "./workspaceLayout";
 
@@ -29,11 +30,13 @@ export function WorkspaceTabPanel({
 
 export function WorkspaceChatPane({
   thread,
+  focused,
   onFocusPane,
   onClose,
   children,
 }: {
   readonly thread: ScopedThreadRef;
+  readonly focused: boolean;
   readonly onFocusPane: () => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -44,11 +47,12 @@ export function WorkspaceChatPane({
     <section
       aria-label={title}
       data-side-chat-pane={thread.threadId}
+      data-focused-workspace-pane={focused || undefined}
       onPointerDownCapture={onFocusPane}
       onFocusCapture={onFocusPane}
-      className="flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
+      className="workspace-pane flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
     >
-      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
+      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs font-medium">
         <span className="min-w-0 truncate" dir={textDirection(title)}>
           {title}
         </span>
@@ -56,7 +60,7 @@ export function WorkspaceChatPane({
           type="button"
           aria-label={gt`Close ${{ title }}`}
           onClick={onClose}
-          className="shrink-0 p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+          className="grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
         >
           <XIcon aria-hidden className="size-3.5" />
         </button>
@@ -84,11 +88,18 @@ function WorkspaceTabItem({
   const gt = useGT();
   const ids = tabIds(workspaceId, tab.id);
   const shell = useQuietThreadShell(tab.draftId === undefined ? tab.thread : null);
-  const title = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New thread`;
+  const title = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
+  const status = shell ? resolveThreadListStatus(shell) : "ready";
+  const working = status === "working" || status === "preparing";
+  const attention =
+    status === "approval" || status === "input" || status === "action" || status === "request";
+  const warning = attention || status === "failed" || status === "offline" || status === "limited";
+  const Mark = working ? CircleDotIcon : warning ? CircleAlertIcon : CircleIcon;
   return (
     <div
       role="presentation"
-      className="flex min-w-0 shrink-0 items-center border-e border-border font-mono text-xs"
+      data-selected={selected || undefined}
+      className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
     >
       <button
         type="button"
@@ -99,15 +110,29 @@ function WorkspaceTabItem({
         tabIndex={selected ? 0 : -1}
         onClick={onSelect}
         onKeyDown={onKeyDown}
-        className="max-w-52 truncate px-2 py-1.5 text-muted-foreground hover:text-foreground aria-selected:text-foreground focus-visible:outline-ring"
+        className="flex min-h-8 max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
       >
-        {title}
+        <Mark
+          className={
+            working
+              ? "size-3.5 shrink-0 text-ring"
+              : warning
+                ? "size-3.5 shrink-0 text-foreground"
+                : "size-3.5 shrink-0 text-icon-muted"
+          }
+          aria-hidden
+        />
+        <span className="truncate" dir={textDirection(title)}>
+          {title}
+        </span>
+        {working ? <span className="sr-only">{gt`Working`}</span> : null}
+        {attention ? <span className="sr-only">{gt`Needs you`}</span> : null}
       </button>
       <button
         type="button"
         aria-label={gt`Close ${{ title }}`}
         onClick={onClose}
-        className="me-1 p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+        className="me-1 grid size-7 place-items-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 group-data-selected/tab:opacity-100 pointer-coarse:size-11"
       >
         <XIcon className="size-3.5" aria-hidden />
       </button>
@@ -188,6 +213,15 @@ export function WorkspaceTabs({
   }, [active, tabs, workspaceId]);
 
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key === "Delete") {
+      event.preventDefault();
+      const buttons = event.currentTarget
+        .closest('[role="tablist"]')
+        ?.querySelectorAll<HTMLElement>('[role="tab"]');
+      (buttons?.item(index + 1) ?? buttons?.item(index - 1))?.focus();
+      onClose(tabs[index]!);
+      return;
+    }
     const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
     if (!step) return;
     event.preventDefault();
@@ -209,7 +243,7 @@ export function WorkspaceTabs({
         role="tablist"
         aria-label={gt`Workspace tabs`}
         ref={strip}
-        className="workspace-tabs-scroll flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden"
+        className="workspace-tabs-scroll flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden px-2 pt-1"
       >
         {tabs.map((tab, index) => (
           <WorkspaceTabItem
@@ -228,7 +262,7 @@ export function WorkspaceTabs({
           type="button"
           aria-label={gt`Reopen tab`}
           onClick={onReopen}
-          className="px-2 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+          className="m-1 grid size-7 shrink-0 place-items-center rounded-md border border-input bg-card text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
         >
           <Undo2Icon className="size-4" aria-hidden />
         </button>

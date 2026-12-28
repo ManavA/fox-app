@@ -52,23 +52,23 @@ it("shows the theme under the arrow keys, and Escape brings the chosen one back"
   using _theme = withBasic();
   await using screen = await render(<Page />);
   const chosen = shownTheme();
-  const basic = screen.getByRole("radio", { name: "Basic" });
+  const basic = screen.getByRole("radio", { name: "OLED" });
   await expect.element(basic).toBeChecked();
   (basic.element() as HTMLElement).focus();
 
-  await userEvent.keyboard("{ArrowRight}{ArrowDown}");
-  const chat = screen.getByRole("radio", { name: "T3 Chat" });
-  await expect.element(chat).toHaveFocus();
-  expect(shownTheme()).toBe("t3-chat");
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  const fox = screen.getByRole("radio", { name: "Fox", exact: true });
+  await expect.element(fox).toHaveFocus();
+  expect(shownTheme()).toBe("fox-default");
   expect(getThemeSnapshot().theme).toBe("fox-basic");
 
   await userEvent.keyboard("{Escape}");
   expect(shownTheme()).toBe(chosen);
   await expect.element(basic).toBeChecked();
 
-  await userEvent.keyboard("{ArrowRight}{Enter}");
-  await expect.element(screen.getByRole("radio", { name: "Grove" })).toBeChecked();
-  expect(getThemeSnapshot().theme).toBe("grove");
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{Enter}");
+  await expect.element(fox).toBeChecked();
+  expect(getThemeSnapshot().theme).toBe("fox-default");
 });
 
 it("shows the theme under the pointer until it leaves", async () => {

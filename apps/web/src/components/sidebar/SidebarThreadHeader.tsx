@@ -63,8 +63,8 @@ export function SidebarThreadHeader({
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
-    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
-    : gt`New thread`;
+    ? gt`New chat (${{ shortcut: newThreadShortcutLabel }})`
+    : gt`New chat`;
 
   return (
     <div data-sidebar-thread-header="" className="flex flex-col gap-1">
@@ -112,8 +112,8 @@ export function SidebarThreadHeader({
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
                   {newThreadInProjectShortcutLabel
-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
-                    : gt`New thread in current project: Shift+click`}
+                    ? gt`New chat in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+                    : gt`New chat in current project: Shift+click`}
                 </span>
               </span>
             ) : (
@@ -133,7 +133,7 @@ export function SidebarThreadHeader({
           }
         >
           <SquarePenIcon className="size-4" />
-          <span className="truncate">{gt`New thread`}</span>
+          <span className="truncate">{gt`New chat`}</span>
           {newThreadShortcutLabel ? (
             <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
               {newThreadShortcutLabel}
@@ -141,7 +141,7 @@ export function SidebarThreadHeader({
           ) : null}
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
-          label={gt`Create a project, open a folder or clone a repository`}
+          label={gt`Add project`}
           render={
             <Button
               type="button"
@@ -154,7 +154,7 @@ export function SidebarThreadHeader({
           }
         >
           <FolderPlusIcon className="size-4" />
-          <span className="truncate">{gt`New project`}</span>
+          <span className="truncate">{gt`Add project`}</span>
           <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
             ↵
           </kbd>

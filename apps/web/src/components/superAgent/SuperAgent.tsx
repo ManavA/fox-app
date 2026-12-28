@@ -160,17 +160,21 @@ export function SuperAgentMenuSwitch({ mode }: { mode: SuperAgentControl }) {
   );
 }
 
-/** Stays in the sidebar as long as the mode is on anywhere. */
 export function SuperAgentBanners() {
   const configs = useServerConfigs();
   const on = [...configs].filter(([, config]) => config.superAgent?.on === true);
-  return on.map(([environmentId, config]) => (
-    <SuperAgentEnvironmentBanner
-      key={environmentId}
-      environmentId={environmentId}
-      label={configs.size > 1 ? config.environment.label : null}
-    />
-  ));
+  if (on.length === 0) return null;
+  return (
+    <div className="flex flex-wrap justify-end gap-1 border-t border-border bg-sidebar px-2 py-1">
+      {on.map(([environmentId, config]) => (
+        <SuperAgentEnvironmentBanner
+          key={environmentId}
+          environmentId={environmentId}
+          label={configs.size > 1 ? config.environment.label : null}
+        />
+      ))}
+    </div>
+  );
 }
 
 function SuperAgentEnvironmentBanner({
@@ -181,43 +185,32 @@ function SuperAgentEnvironmentBanner({
   label: string | null;
 }) {
   const mode = useSuperAgentMode(environmentId);
-  return mode === null ? null : (
-    <SuperAgentBanner
-      mode={mode}
-      label={label}
-      missing={<SuperAgentPermissions environmentId={environmentId} className="mt-2" />}
-    />
-  );
+  return mode === null ? null : <SuperAgentBanner mode={mode} label={label} />;
 }
 
 export function SuperAgentBanner({
   mode,
   label,
-  missing,
 }: {
   mode: SuperAgentControl;
-  /** The computer's name, when there are several. */
   label: string | null;
-  missing?: React.ReactNode;
 }) {
   const gt = useGT();
   return (
-    <section
-      aria-label={gt`Super agent mode`}
-      className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-sm"
-    >
-      <div className="flex items-center gap-2">
-        <ZapIcon aria-hidden className="size-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">
-            <T>Super agent mode is on</T>
-          </span>
-          {label === null ? null : (
-            <span className="block truncate text-muted-foreground text-xs">{label}</span>
-          )}
+    <section aria-label={gt`Super agent mode`}>
+      <div className="flex min-h-8 items-center gap-2 rounded-md border border-warning-foreground bg-warning-surface px-2 text-xs text-warning-foreground">
+        <ZapIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">
+          <T>Super agent mode</T>
+          {label ? (
+            <>
+              {" "}
+              · <bdi>{label}</bdi>
+            </>
+          ) : null}
         </span>
         <Button
-          size="xs"
+          size="sm-touch"
           variant="outline"
           disabled={mode.change === null}
           onClick={() => mode.change?.(false)}
@@ -230,7 +223,6 @@ export function SuperAgentBanner({
           {mode.error}
         </p>
       )}
-      {missing}
     </section>
   );
 }

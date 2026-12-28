@@ -64,12 +64,12 @@ export function ComputerControlSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title={gt`Computer control`}>
+      <SettingsSection title={gt`Computer control`} hideTitle>
         <SettingsRow
           {...searchableSetting("computer-control")}
           serverScoped
           settingKeys={["enableComputerControl"]}
-          description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Chats that are already open get it with your next message.`}
+          description={gt`Agents with Full access can use the screen and apps. Use Stop on that computer to end access. Open chats pick up changes on the next message.`}
           status={<ComputerControlAnswer asking={asking && !isHere} answer={answer} />}
           control={
             <ScopedSwitch

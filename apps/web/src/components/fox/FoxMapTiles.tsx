@@ -49,9 +49,6 @@ export function FoxMapTiles({
   const incoming = new Map(calls.calledBy.map((row) => [row.id, row]));
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="text-xs text-muted-foreground">
-        {gt`The most important module comes first. A larger tile has more symbols, and a stronger shade means more use. Select a tile to see its calls; the arrow keys move between tiles.`}
-      </p>
       {calls.calls.length + calls.calledBy.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           {gt`A thick border marks the modules that call ${{ module: selected.id }} or are called by it. The border is dashed when Fox only guessed the calls.`}
@@ -59,7 +56,7 @@ export function FoxMapTiles({
       ) : null}
       <ToggleGroup
         ref={measure}
-        aria-label={gt`Modules, the most important first`}
+        aria-label={gt`Modules`}
         className="relative w-full overflow-hidden"
         style={{ height }}
         value={[selected.id]}

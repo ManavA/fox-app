@@ -54,7 +54,7 @@ it("shows a sign that turns it off with one click", async () => {
   await using screen = await render(
     <SuperAgentBanner mode={control(changes, { on: true })} label="Studio" />,
   );
-  await expect.element(screen.getByText("Super agent mode is on")).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Super agent mode" })).toBeVisible();
   await expect.element(screen.getByText("Studio")).toBeVisible();
   await screen.getByRole("button", { name: "Turn off" }).click();
   expect(changes).toEqual([false]);

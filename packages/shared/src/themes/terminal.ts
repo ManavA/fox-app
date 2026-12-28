@@ -1,3 +1,4 @@
+import { HACKER_THEME_ID } from "../themePalettes.ts";
 import { seedTheme, type ThemeSeed } from "./themeSeed.ts";
 
 const AMBER: ThemeSeed = {
@@ -119,8 +120,18 @@ const PAPER: ThemeSeed = {
 
 export const AMBER_THEME = seedTheme("fox-amber", "Amber", { dark: AMBER });
 
-export const GREEN_PHOSPHOR_THEME = seedTheme("fox-green-phosphor", "Green phosphor", {
+export const GREEN_PHOSPHOR_THEME = seedTheme("fox-green-phosphor", "Terminal", {
   dark: GREEN_PHOSPHOR,
 });
 
 export const PAPER_THEME = seedTheme("fox-paper", "Paper", { light: PAPER });
+
+export const HACKER_THEME = seedTheme(HACKER_THEME_ID, "Hacker", {
+  dark: {
+    ...GREEN_PHOSPHOR,
+    canvas: "#000000",
+    sidebar: "#020a05",
+    panel: "#0a1a0e",
+    amber: "#ffc35a",
+  },
+});

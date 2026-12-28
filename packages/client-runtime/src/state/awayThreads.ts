@@ -83,8 +83,7 @@ export function awayThreadCandidate(
       snapshot?.state === "open" &&
       !snapshot.isDraft &&
       snapshot.mergeability === "mergeable" &&
-      snapshot.checksState !== "failing" &&
-      snapshot.checksState !== "pending" &&
+      snapshot.checksState === "passing" &&
       snapshot.reviewDecision !== "changes-requested" &&
       snapshot.reviewDecision !== "review-required" &&
       snapshot.rebaseRequired !== true,
