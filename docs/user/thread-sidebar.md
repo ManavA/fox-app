@@ -76,7 +76,7 @@ Mobile cannot drag threads or add several selected threads to a group; use web o
 
 ### List agents by state (beta)
 
-Enable **Settings → Labs → Agents by state** on web or desktop (per device) to see at a glance which agent needs you. Threads from all your projects and machines go into four sections:
+This list shows at a glance which agent needs you. A new Fox starts with it. If you had Fox before, your own list stays. The button beside the project filter switches between this list and your own, project folders or plain, with one click (web and desktop, per device). **Settings → Labs → Agents by state** does the same. Threads from all your projects and machines go into four sections:
 
 - **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
 - **Done**: finished, and you have not looked yet. The open thread stays here until you leave it.
@@ -89,7 +89,7 @@ Press `mod+;` to open the next agent that needs you, in any layout. It covers ev
 
 To answer without leaving your page, point at a row and choose the eye button, or press `mod+shift+;`. The thread opens over the right side with its chat, approvals, and composer. While the agent works, its newest line shows at the top. **Next** goes to the next agent that needs you, **Open** shows the thread as a page, and `Esc` closes it.
 
-This list replaces project folders, thread groups, and your own order while it is on. Turn it off to get them back unchanged. The phone apps do not have it yet. The newest line needs an up-to-date Fox on the machine that runs the agent.
+This list replaces project folders, thread groups, and your own order while it is on. Switch back to get them unchanged. The phone apps do not have it yet. The newest line needs an up-to-date Fox on the machine that runs the agent.
 
 ### Group threads by project (beta)
 

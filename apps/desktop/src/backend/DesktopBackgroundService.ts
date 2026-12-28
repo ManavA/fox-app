@@ -23,6 +23,7 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
+import { PERMISSION_CARD_OPEN_FILE } from "../permissions/MacPermission.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
@@ -254,6 +255,11 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     Effect.orElseSucceed(() => false),
   );
 
+  // macOS and the card restart Fox to apply a permission, so the person does not leave.
+  const permissionCardOpen = fileSystem
+    .exists(environment.path.join(environment.stateDir, PERMISSION_CARD_OPEN_FILE))
+    .pipe(Effect.orElseSucceed(() => false));
+
   const confirmQuit = Effect.gen(function* () {
     const current = yield* settings.get;
     if (!supported || !current.localEnvironmentEnabled) return true;
@@ -261,6 +267,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
       yield* Ref.set(quitAction, current.quitAction);
       return true;
     }
+    if (yield* permissionCardOpen) return true;
     const isJoined = yield* Ref.get(joined);
     if (!isJoined && (!(yield* Ref.get(backendReady)) || (yield* computerControlOn))) return true;
     const response = yield* ports.ask(quitPrompt(isJoined));

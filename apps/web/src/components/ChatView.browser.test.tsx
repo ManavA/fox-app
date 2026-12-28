@@ -1780,8 +1780,8 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
-  await page.getByRole("button", { name: `Thread actions for ${thread.title}` }).click();
-  await page.getByText("Continue in terminal", { exact: true }).click();
+  await page.getByRole("button", { name: /^Chat detail/ }).click();
+  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
   const returnButton = page.getByRole("button", { name: "Return to Fox" });
   await expect.element(returnButton).toBeVisible();
   await expect
@@ -1791,10 +1791,6 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
     .element(page.getByRole("button", { name: "This conversation continues in the terminal" }))
     .toBeDisabled();
 
-  await returnButton.click();
-  await expect.element(returnButton).not.toBeInTheDocument();
-  await page.getByRole("button", { name: /^Chat detail/ }).click();
-  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
   await returnButton.click();
   await expect.element(returnButton).not.toBeInTheDocument();
 

@@ -1,3 +1,4 @@
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
 export type FirstRunDecision = "pending" | "app" | "wizard";
@@ -150,4 +151,21 @@ export function resolveHostedFirstRunDecision(hydrated: boolean): {
   readonly persistCompletion: boolean;
 } {
   return { decision: hydrated ? "app" : "pending", persistCompletion: false };
+}
+
+/**
+ * A first setup starts with agents listed by state, and project folders one click away. A later
+ * setup changes neither, because the person may have an order of their own by then.
+ */
+export function settingsAfterSetup(
+  current: ClientSettings,
+  onboardingCompletedAt: string,
+): ClientSettings {
+  if (current.onboardingCompletedAt !== null) return { ...current, onboardingCompletedAt };
+  return {
+    ...current,
+    onboardingCompletedAt,
+    sidebarAgentsByState: true,
+    boringSidebarEnabled: true,
+  };
 }

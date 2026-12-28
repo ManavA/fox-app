@@ -193,7 +193,7 @@ export function WelcomePage({
 
     holdPageRef.current = true;
     setIsFinishing(true);
-    const completion = completeOnboarding()
+    const completion = completeOnboarding({ throughSetup: true })
       .then(async () => {
         if (completionErrorToastIdRef.current !== null) {
           toastManager.close(completionErrorToastIdRef.current);

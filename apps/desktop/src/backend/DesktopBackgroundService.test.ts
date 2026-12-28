@@ -24,6 +24,7 @@ const run = <A, E>(
     readonly answer?: number;
     readonly action?: "ask" | "keep" | "stop";
     readonly computerControl?: boolean;
+    readonly permissionCard?: boolean;
     readonly platform?: NodeJS.Platform;
   },
   body: (seen: {
@@ -41,6 +42,9 @@ const run = <A, E>(
     yield* fs.makeDirectory(`${home}/userdata`, { recursive: true });
     if (input.computerControl) {
       yield* fs.writeFileString(`${home}/userdata/settings.json`, '{"enableComputerControl":true}');
+    }
+    if (input.permissionCard) {
+      yield* fs.writeFileString(`${home}/userdata/permission-card-open`, "1");
     }
     const commands: string[] = [];
     const questions = yield* Ref.make(0);
@@ -167,6 +171,7 @@ describe("quitting", () => {
 
   it.effect.each([
     { label: "with computer control on", computerControl: true },
+    { label: "while the permission card restarts Fox", permissionCard: true },
     { label: "on Windows", platform: "win32" as const },
   ])("does not offer the service $label", (input) =>
     run(input, ({ commands, questions }) =>
