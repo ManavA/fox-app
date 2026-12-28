@@ -31,6 +31,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { toastManager } from "../ui/toast";
 import { AgentsStep } from "./steps/AgentsStep";
 import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
+import { ColorsStep } from "./steps/ColorsStep";
 import { LookStep } from "./steps/LookStep";
 import { PhoneStep } from "./steps/PhoneStep";
 import { ReadyStep } from "./steps/ReadyStep";
@@ -45,6 +46,7 @@ import { WorkStep } from "./steps/WorkStep";
 const WIDTH = {
   welcome: "narrow",
   look: "tiles",
+  colors: "grid",
   work: "tiles",
   agents: "list",
   phone: "narrow",
@@ -319,7 +321,14 @@ export function WelcomePage({
     },
     look: {
       title: gt`Choose your look`,
-      sentence: gt`Every choice changes Fox right away. Settings has more themes.`,
+      sentence: gt`Every choice changes Fox right away.`,
+      drawing: null,
+      main: next,
+      skip: null,
+    },
+    colors: {
+      title: gt`Choose your colors`,
+      sentence: gt`Point at a theme to see all of Fox in it. Click to keep it.`,
       drawing: null,
       main: next,
       skip: null,
@@ -450,6 +459,7 @@ export function WelcomePage({
       }
     >
       {step === "look" ? <LookStep /> : null}
+      {step === "colors" ? <ColorsStep ghostty={ghostty} /> : null}
       {step === "work" ? (
         <WorkStep
           environmentId={environmentId}

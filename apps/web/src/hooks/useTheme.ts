@@ -1,6 +1,7 @@
 import * as Function from "effect/Function";
 import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
+import { BASIC_THEME_ID } from "@t3tools/shared/themePalettes";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import {
@@ -12,6 +13,7 @@ import {
   getThemePreferenceMode,
   getThemePreviewAppearance,
   parseThemeHalves,
+  previewThemePalette,
   resolveDesktopTheme,
   resolveThemeAppearance,
   resolveThemeHalf,
@@ -41,7 +43,7 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "system",
+  theme: BASIC_THEME_ID,
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -143,7 +145,7 @@ function getSystemDark() {
 }
 
 function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boolean {
-  if (typeof window === "undefined") return theme === "system";
+  if (typeof window === "undefined") return true;
 
   try {
     const raw = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
@@ -153,7 +155,7 @@ function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boole
     onReadFailure?.();
   }
 
-  return theme === "system";
+  return theme === "system" || theme === BASIC_THEME_ID;
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {
@@ -190,6 +192,15 @@ function writeAppearanceModePreference(appearanceMode: ThemePreferenceMode): voi
   }
 }
 
+/**
+ * A theme for one appearance alone was once stored without the theme it was chosen over, which was
+ * the stock look. Anyone else without a stored theme never chose one.
+ */
+function themeOfNoChoice(): Theme {
+  const halves = readStoredThemeHalvesRaw();
+  return halves.light === undefined && halves.dark === undefined ? BASIC_THEME_ID : "system";
+}
+
 export function readThemePreference(): Theme {
   if (typeof window === "undefined") return DEFAULT_THEME_SNAPSHOT.theme;
   let raw: string | null;
@@ -202,10 +213,9 @@ export function readThemePreference(): Theme {
       cause,
     });
   }
-  if (raw !== null && isKnownThemePreference(raw)) {
-    return canonicalThemePreference(raw);
-  }
-  return DEFAULT_THEME_SNAPSHOT.theme;
+  if (raw === null) return themeOfNoChoice();
+  // A theme that is gone, or not here yet, leaves the stock look it was chosen over.
+  return isKnownThemePreference(raw) ? canonicalThemePreference(raw) : "system";
 }
 
 function writeThemePreference(theme: Theme): void {
@@ -596,6 +606,8 @@ export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): bool
 export function setThemeHalf(appearance: ThemeAppearance, themeId: string | null): boolean {
   if (typeof window === "undefined") return false;
   try {
+    // Without it, the other appearance would change with this one.
+    if (window.localStorage.getItem(STORAGE_KEY) === null) writeThemePreference(getStored());
     const current = readStoredThemeHalvesRaw();
     const next: { light?: string; dark?: string } = { ...current };
     if (themeId === null) delete next[appearance];
@@ -650,6 +662,26 @@ export function refreshTheme({ preservePreview = false } = {}): void {
   lastAppliedTheme = null;
   applyTheme(readSnapshot(), { suppressTransitions: true, preservePreview });
   emitChange();
+}
+
+// The theme editor shows its draft the same way, and that must stay.
+const isThemeDraftShown = () => document.documentElement.dataset.themeId === THEME_PREVIEW_ID;
+
+/** Shows a theme in the whole app until `endThemePreview`, without choosing it. */
+export function previewTheme(
+  theme: Theme,
+  appearance: ThemeAppearance = getSnapshot().resolvedTheme,
+): void {
+  if (isThemeDraftShown()) return;
+  previewThemePalette(theme, resolveThemeAppearance(theme, false, false, appearance));
+  syncBrowserChromeTheme();
+}
+
+/** Brings the chosen theme back. False when no preview was on. */
+export function endThemePreview(): boolean {
+  if (getThemePreviewAppearance() === null || isThemeDraftShown()) return false;
+  refreshTheme();
+  return true;
 }
 
 export function useTheme() {

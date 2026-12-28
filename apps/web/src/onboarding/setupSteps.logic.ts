@@ -1,5 +1,13 @@
 /** Every step of setup, in order. */
-export const SETUP_STEPS = ["welcome", "look", "work", "agents", "phone", "ready"] as const;
+export const SETUP_STEPS = [
+  "welcome",
+  "look",
+  "colors",
+  "work",
+  "agents",
+  "phone",
+  "ready",
+] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 /** The steps this computer and this connection can use. */

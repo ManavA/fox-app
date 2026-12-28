@@ -19,6 +19,7 @@
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
+        const BASIC_THEME_ID = "fox-basic";
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -123,6 +124,107 @@
             },
           },
         };
+        // Background, text, accent and chrome of the theme collection, as in themeCollection.ts.
+        const COLLECTION_THEME_PALETTES = {
+          "fox-basic": {
+            light: "#ffffff #171717 #2f5f9e #ffffff",
+            dark: "#000000 #ededed #8fb0d9 #000000",
+          },
+          "fox-t3-code": {
+            light: "#fcfcfc #27272a #1b4ed8 #fcfcfc",
+            dark: "#000000 #f5f5f5 #346bf1 #000000",
+          },
+          "fox-catppuccin": {
+            light: "#eff1f5 #4c4f69 #8839ef #eff1f5",
+            dark: "#1e1e2e #cdd6f4 #cba6f7 #1e1e2e",
+          },
+          "fox-tokyo-night": {
+            light: "#e1e2e7 #284fac #2e7de9 #e1e2e7",
+            dark: "#1a1b26 #c0caf5 #7aa2f7 #1a1b26",
+          },
+          "fox-dracula": {
+            dark: "#282a36 #f8f8f2 #bd93f9 #282a36",
+          },
+          "fox-nord": {
+            dark: "#2e3440 #eceff4 #88c0d0 #2e3440",
+          },
+          "fox-gruvbox": {
+            light: "#fbf1c7 #3c3836 #af3a03 #fbf1c7",
+            dark: "#282828 #ebdbb2 #fe8019 #282828",
+          },
+          "fox-one": {
+            light: "#fafafa #383a42 #4078f2 #fafafa",
+            dark: "#282c34 #abb2bf #61afef #282c34",
+          },
+          "fox-solarized": {
+            light: "#fdf6e3 #51666d #268bd2 #fdf6e3",
+            dark: "#002b36 #9caaaa #268bd2 #002b36",
+          },
+          "fox-kanagawa": {
+            light: "#f2ecbc #545464 #4d699b #f2ecbc",
+            dark: "#1f1f28 #dcd7ba #7e9cd8 #1f1f28",
+          },
+          "fox-rose-pine": {
+            light: "#faf4ed #464261 #907aa9 #faf4ed",
+            dark: "#191724 #e0def4 #c4a7e7 #191724",
+          },
+          "fox-vesper": {
+            dark: "#101010 #ffffff #ffc799 #101010",
+          },
+          "fox-synthwave": {
+            dark: "#1a0f2e #f7ecff #ff4fb8 #1a0f2e",
+          },
+          "fox-candy": {
+            light: "#fff5f9 #45203f #d42668 #fff5f9",
+            dark: "#17152e #fff3fa #ff6f9c #17152e",
+          },
+          "fox-dragon": {
+            dark: "#0b0e1c #e4ecff #b26bff #0b0e1c",
+          },
+          "fox-retro": {
+            light: "#f5e9cc #3a2716 #b3430f #f5e9cc",
+            dark: "#261b12 #f8e8c6 #f0803c #261b12",
+          },
+          "fox-gaming": {
+            dark: "#090a0b #f3f6f7 #4dff2e #090a0b",
+          },
+          "fox-retro-gaming": {
+            dark: "#0f1440 #ffffff #ffcc29 #0f1440",
+          },
+          "fox-futuristic": {
+            light: "#f4f8fb #15212b #0b7189 #f4f8fb",
+            dark: "#13171c #eef6fb #74e4f5 #13171c",
+          },
+          "fox-amber": {
+            dark: "#120b02 #ffc766 #ffb000 #120b02",
+          },
+          "fox-green-phosphor": {
+            dark: "#030d07 #86ffa6 #35ff6e #030d07",
+          },
+          "fox-paper": {
+            light: "#f8f4ea #2b2822 #2c4f86 #f8f4ea",
+          },
+          "fox-red-green-safe": {
+            light: "#ffffff #12181f #0b5cad #ffffff",
+            dark: "#0e1217 #f2f5f9 #5fb4ff #0e1217",
+          },
+          "fox-blue-yellow-safe": {
+            light: "#ffffff #1a1616 #00695f #ffffff",
+            dark: "#121011 #f8f3f4 #3fd9c4 #121011",
+          },
+          "fox-high-contrast": {
+            light: "#ffffff #000000 #003a9e #ffffff",
+            dark: "#000000 #ffffff #7cc4ff #000000",
+          },
+        };
+        for (const [id, modes] of Object.entries(COLLECTION_THEME_PALETTES)) {
+          BUILT_IN_THEME_PALETTES[id] = Object.fromEntries(
+            Object.entries(modes).map(([mode, colors]) => {
+              const [background, foreground, accent, chrome] = colors.split(" ");
+              return [mode, { background, foreground, accent, chrome }];
+            }),
+          );
+        }
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
             id,
@@ -133,11 +235,7 @@
           "system",
           "light",
           "dark",
-          "t3-chat",
-          "grove",
-          "ocean",
-          "ember",
-          "iris",
+          ...Object.keys(BUILT_IN_THEME_PALETTES),
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
@@ -219,7 +317,14 @@
         };
 
         try {
-          const storedTheme = window.localStorage.getItem("t3code:theme");
+          // As in useTheme: nobody chose a theme yet, unless one for light or dark alone is stored.
+          const storedTheme =
+            window.localStorage.getItem("t3code:theme") ??
+            (/"(?:light|dark)":\s*"/.test(
+              window.localStorage.getItem(THEME_HALVES_STORAGE_KEY) ?? "",
+            )
+              ? "system"
+              : BASIC_THEME_ID);
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
@@ -229,8 +334,7 @@
             "t3-iris": "iris",
           };
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
-          const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+          const themeId = LEGACY_THEME_IDS[storedTheme] ?? storedTheme;
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
           const customTheme = builtInModes ? null : findCustomTheme(themeId);
@@ -246,9 +350,11 @@
             storedTheme === "dark" ||
             storedTheme === "system" ||
             themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
+          const theme = isKnownTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme
+            ? customTheme.appearance
+            : (builtInModes?.[0] ?? "light");
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,
@@ -262,7 +368,7 @@
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system"
+                : theme === "system" || theme === BASIC_THEME_ID
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
@@ -354,7 +460,7 @@
           }
           // A resolved half is a selection even when the base theme is gone
           // (deleting the base leaves the mix pointing at a real theme).
-          const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
+          const hasSelection = halfThemeId !== null || isKnownTheme;
           if (hasSelection) {
             document.documentElement.dataset.themeSelected = "true";
           } else {

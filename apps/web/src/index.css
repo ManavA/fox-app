@@ -1592,8 +1592,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* Theme files are expressed in app color roles and mapped to the existing
    semantic surface tokens here. Keep this block after the sidebar-version
    compatibility overrides so both navigation implementations receive the
-   same palette. Success, info, provider, and channel identity colors remain
-   independent; error, warning, and update roles are themeable below. */
+   same palette. Provider and channel identity colors remain independent. A theme
+   without colors for success, info, and diffs keeps the stock ones. */
 /* The non-empty marker adds enough specificity to outrank the generated root
    dark variant without reintroducing raw `.dark` selectors. */
 html[data-theme-id]:not([data-theme-id=""]) {
@@ -2794,6 +2794,25 @@ code {
 
 :root[data-html-preview-width="full"] {
   --html-preview-max-width: 100%;
+}
+
+:root[data-theme-states] {
+  --success: var(--app-theme-success);
+  --success-foreground: var(--app-theme-success-foreground);
+  --info: var(--app-theme-info);
+  --info-foreground: var(--app-theme-info-foreground);
+  --diff-addition: var(--app-theme-added);
+  --diff-deletion: var(--app-theme-removed);
+  --diff-addition-foreground: var(--app-theme-added-foreground);
+  --diff-deletion-foreground: var(--app-theme-removed-foreground);
+  --diffs-addition-color-override: var(--diff-addition);
+  --diffs-deletion-color-override: var(--diff-deletion);
+  --trees-status-added-override: var(--diff-addition-foreground);
+  --trees-status-deleted-override: var(--diff-deletion-foreground);
+  --trees-status-untracked-override: var(--diff-addition-foreground);
+  --trees-git-added-color-override: var(--diff-addition-foreground);
+  --trees-git-deleted-color-override: var(--diff-deletion-foreground);
+  --trees-git-untracked-color-override: var(--diff-addition-foreground);
 }
 
 :root[data-diff-color-scheme="blue-orange"] {

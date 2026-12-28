@@ -7,13 +7,8 @@ import {
 } from "@t3tools/shared/themePreview";
 import { cn } from "../../lib/utils";
 import {
-  EMBER_THEME,
   getThemeColorsForMode,
   getThemeModes,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
-  T3_CHAT_THEME,
   type ThemeAppearance,
   type ThemeDefinition,
 } from "../../themePalette";
@@ -70,14 +65,6 @@ export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
       colors: STANDARD_THEME_PREVIEW_COLORS[mode],
     })),
   },
-];
-
-export const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  T3_CHAT_THEME,
-  GROVE_THEME,
-  OCEAN_THEME,
-  EMBER_THEME,
-  IRIS_THEME,
 ];
 
 export function previewColorsOf(
