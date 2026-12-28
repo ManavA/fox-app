@@ -70,6 +70,12 @@ When a program asks for you, finishes, fails, sends a notification or rings the 
 
 Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for progress, OSC 9, 99 and 777 for notifications, and the bell. The host's server reads them, so a terminal that no window shows still reports.
 
+## Names and folders
+
+A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
+
+A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
+
 ## Quick terminal
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.

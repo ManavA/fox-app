@@ -165,6 +165,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     const launched = terminalActions.launchTerminal({
       place,
       location: { cwd, worktreePath: effectiveWorktreePath },
+      startIn: terminalUiState.activeTerminalId,
     });
     if (!launched) return;
     if (visible) focusTerminal(threadRef, launched.terminalId);
@@ -244,6 +245,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             keybindings={keybindings}
             onActiveTerminalChange={activateTerminal}
             onCloseTerminal={closeTerminal}
+            onRenameTerminal={terminalActions.renameTerminal}
             onHeightChange={setTerminalHeight}
             onAddTerminalContext={handleAddTerminalContext}
             terminalLabelsById={terminalLabelsById}
@@ -267,6 +269,7 @@ export interface PersistentThreadTerminalPanelProps {
   onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
   onActiveTerminalChange: (terminalId: string) => void;
+  onRenameTerminal: (terminalId: string, name: string) => void;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   splitShortcutLabel?: string | undefined;
   splitVerticalShortcutLabel?: string | undefined;
@@ -286,6 +289,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   onNewTerminal,
   onActiveTerminalChange,
   onCloseTerminal,
+  onRenameTerminal,
   splitShortcutLabel,
   splitVerticalShortcutLabel,
   newShortcutLabel,
@@ -383,6 +387,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         closeShortcutLabel={closeShortcutLabel}
         onActiveTerminalChange={onActiveTerminalChange}
         onCloseTerminal={onCloseTerminal}
+        onRenameTerminal={onRenameTerminal}
         onHeightChange={() => undefined}
         onAddTerminalContext={onAddTerminalContext}
         terminalLabelsById={terminalLabelsById}

@@ -256,6 +256,8 @@ export const TerminalOpenInput = Schema.Struct({
   env: Schema.optional(TerminalEnvSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
+  /** Start in this terminal's current folder, or in `cwd` when it has none. */
+  startIn: Schema.optional(TerminalIdSchema),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -340,6 +342,13 @@ export type TerminalResizeInput = typeof TerminalResizeInput.Encoded;
 
 export const TerminalClearInput = TerminalSessionInput;
 export type TerminalClearInput = typeof TerminalClearInput.Encoded;
+
+export const TerminalRenameInput = Schema.Struct({
+  ...TerminalSessionInput.fields,
+  /** Null goes back to the name of what runs in the terminal. */
+  name: Schema.NullOr(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(64))),
+});
+export type TerminalRenameInput = typeof TerminalRenameInput.Encoded;
 
 export const TerminalCloseInput = Schema.Struct({
   ...TerminalThreadInput.fields,
@@ -593,7 +602,7 @@ export type TerminalCwdError = typeof TerminalCwdError.Type;
 export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryError>()(
   "TerminalHistoryError",
   {
-    operation: Schema.Literals(["read", "truncate", "migrate"]),
+    operation: Schema.Literals(["read", "truncate", "migrate", "rename"]),
     threadId: Schema.String,
     terminalId: Schema.String,
     cause: Schema.optional(Schema.Defect()),

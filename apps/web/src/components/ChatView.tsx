@@ -2341,6 +2341,7 @@ export default function ChatView(props: ChatViewProps) {
     runFoxCommandStable,
     setTerminalOpenStable,
     splitPanelTerminalStable,
+    renameTerminal,
     splitPanelTerminalVerticalStable,
     toggleTerminalVisibilityStable,
     shortcuts: terminalShortcuts,
@@ -4136,6 +4137,7 @@ export default function ChatView(props: ChatViewProps) {
         onNewTerminal: addTerminalSurfaceStable,
         onActiveTerminalChange: activatePanelTerminalStable,
         onCloseTerminal: closePanelTerminalStable,
+        onRenameTerminal: renameTerminal,
         splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
         splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
         newShortcutLabel: newTerminalShortcutLabel ?? undefined,
@@ -5021,16 +5023,19 @@ export default function ChatView(props: ChatViewProps) {
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
           onOpenInMainView={openSurfaceInMainView}
-          onRenameDevice={(surfaceId, title) => {
-            if (activeThreadRef)
-              useRightPanelStore
-                .getState()
-                .renameDevice(
-                  activeThreadRef,
-                  surfaceId,
-                  title,
-                  messages(msg({ context: "a simulator or emulator" })`Device`),
-                );
+          onRenameSurface={(surface, name) => {
+            if (surface.kind === "terminal") {
+              renameTerminal(surface.activeTerminalId, name);
+              return;
+            }
+            useRightPanelStore
+              .getState()
+              .renameDevice(
+                activeThreadRef,
+                surface.id,
+                name,
+                messages(msg({ context: "a simulator or emulator" })`Device`),
+              );
           }}
           onCloseOtherSurfaces={closeOtherRightPanelSurfacesStable}
           onCloseSurfacesToRight={closeRightPanelSurfacesToRightStable}

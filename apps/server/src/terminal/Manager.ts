@@ -34,6 +34,7 @@ import {
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalClearInput,
+  type TerminalRenameInput,
   type TerminalCloseInput,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
@@ -297,6 +298,9 @@ export class TerminalManager extends Context.Service<
 
     readonly clear: (input: TerminalClearInput) => Effect.Effect<void, TerminalError>;
 
+    /** The person's own name for a terminal. It wins over every other label until it is null. */
+    readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
+
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
       input: TerminalCloseInput & { readonly expectedPid?: number },
@@ -365,6 +369,7 @@ export interface ShellCandidate {
 
 interface TerminalStartInput {
   readonly cwd: string;
+  readonly startDirectory?: string | undefined;
   readonly worktreePath?: string | null;
   readonly cols: number;
   readonly rows: number;
@@ -422,6 +427,10 @@ interface TerminalSessionState {
   commandTimer: CommandTimer | null;
   finishedCommand: TerminalFinishedCommand | null;
   programSignals: ProgramSignals;
+  /** What the person called this terminal. */
+  name: string | null;
+  /** Where the shell starts, which is not always the folder the terminal belongs to. */
+  startDirectory: string;
   /** A report to clients is on its way and will carry whatever changes before it leaves. */
   signalReportPending: boolean;
 }
@@ -508,7 +517,10 @@ const hasForegroundWork = (session: TerminalSessionState) =>
   session.hasRunningSubprocess || (session.command !== null && session.status === "running");
 
 function terminalWireLabel(session: TerminalSessionState): string {
+  if (session.name !== null) return truncateTerminalWireLabel(session.name);
   if (session.command !== null) return truncateTerminalWireLabel(session.command.label);
+  const { title } = session.programSignals;
+  if (session.hasRunningSubprocess && title !== null) return truncateTerminalWireLabel(title);
   if (session.hasRunningSubprocess && session.childCommandLabel) {
     const trimmed = session.childCommandLabel.trim();
     if (trimmed.length > 0) {
@@ -3292,12 +3304,37 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
   });
 
+  const namePath = (threadId: string, terminalId: string) =>
+    historyPath(threadId, terminalId).replace(/\.log$/, ".tab");
+
+  const readName = (threadId: string, terminalId: string) =>
+    fileSystem.readFileString(namePath(threadId, terminalId)).pipe(
+      Effect.map((name) => truncateTerminalWireLabel(name.trim()) || null),
+      Effect.orElseSucceed(() => null),
+    );
+
+  /** Undefined when that terminal is gone, never told its folder, or the folder no longer exists. */
+  const currentDirectoryOf = Effect.fn("terminal.currentDirectoryOf")(function* (
+    threadId: string,
+    terminalId: string | undefined,
+  ) {
+    if (terminalId === undefined) return undefined;
+    const session = yield* getSession(threadId, terminalId);
+    const directory = Option.getOrUndefined(session)?.programSignals.currentDirectory;
+    if (!directory) return undefined;
+    const isDirectory = yield* fileSystem.stat(directory).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+    return isDirectory ? directory : undefined;
+  });
+
   const deleteHistory = Effect.fn("terminal.deleteHistory")(function* (
     threadId: string,
     terminalId: string,
   ) {
     yield* Effect.forEach(
-      historyPaths(threadId, terminalId),
+      [...historyPaths(threadId, terminalId), namePath(threadId, terminalId)],
       (filePath) =>
         Effect.gen(function* () {
           if (yield* historyExists(filePath)) {
@@ -3327,7 +3364,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       entries.filter(
         (name) =>
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
-          threadParts.some((part) => name === `${part}.log` || name.startsWith(`${part}_`)),
+          threadParts.some(
+            (part) =>
+              name === `${part}.log` || name === `${part}.tab` || name.startsWith(`${part}_`),
+          ),
       ),
       (name) =>
         fileSystem.remove(path.join(logsDir, name), { force: true }).pipe(
@@ -3700,7 +3740,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       options.ptyAdapter.spawn({
         shell: launch.command,
         ...(launch.args.length > 0 ? { args: [...launch.args] } : {}),
-        cwd: session.cwd,
+        cwd: session.startDirectory,
         cols: session.cols,
         rows: session.rows,
         env,
@@ -3764,6 +3804,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.startupError = null;
       session.shell = null;
       session.cwd = input.cwd;
+      session.startDirectory = input.startDirectory ?? input.cwd;
       session.worktreePath = input.worktreePath ?? null;
       session.cols = input.cols;
       session.rows = input.rows;
@@ -4307,9 +4348,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         commandTimer: null,
         finishedCommand: null,
         programSignals: makeProgramSignals(),
+        name: yield* readName(input.threadId, terminalId),
+        startDirectory: input.cwd,
         signalReportPending: false,
       };
 
+      const startDirectory = yield* currentDirectoryOf(input.threadId, input.startIn);
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
       yield* modifyManagerState((state) => {
@@ -4323,6 +4367,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             session,
             {
               cwd: input.cwd,
+              startDirectory,
               ...(input.worktreePath !== undefined ? { worktreePath: input.worktreePath } : {}),
               cols,
               rows,
@@ -5230,6 +5275,28 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const rename: TerminalManager["Service"]["rename"] = (input) =>
+    withThreadLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const { threadId, terminalId, name } = input;
+        const session = yield* requireSession(threadId, terminalId);
+        const file = namePath(threadId, terminalId);
+        yield* (
+          name === null
+            ? fileSystem.remove(file, { force: true })
+            : fileSystem.writeFileString(file, name)
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new TerminalHistoryError({ operation: "rename", threadId, terminalId, cause }),
+          ),
+        );
+        session.name = name;
+        enqueueMetadataChange({ type: "changed", threadId, terminalId });
+      }),
+    );
+
   const close: TerminalManager["Service"]["close"] = (input) =>
     withThreadLock(
       input.threadId,
@@ -5367,6 +5434,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     writeAuthorized,
     resize,
     clear,
+    rename,
     close,
     closeIdle,
     closeOnSettle,

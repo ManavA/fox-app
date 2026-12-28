@@ -27,6 +27,7 @@ export interface TerminalLaunchLocation {
 export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
   const openTerminalCommand = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
+  const renameTerminalCommand = useAtomCommand(terminalEnvironment.rename, "terminal rename");
   const closeTerminalCommand = useAtomCommand(terminalEnvironment.close, "terminal close");
   const serverWorkspace = useThreadWorkspace(threadRef);
   const draftThread = useComposerDraftStore((store) =>
@@ -87,6 +88,8 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     readonly place: (terminalId: string) => void;
     readonly terminalId?: string;
     readonly location?: TerminalLaunchLocation | null;
+    /** The terminal whose current folder this one starts in. */
+    readonly startIn?: string | undefined;
     readonly extraEnv?: Record<string, string>;
     readonly stopOnSettle?: boolean;
     readonly size?: { readonly cols: number; readonly rows: number };
@@ -108,6 +111,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
           worktreePath: location.worktreePath,
           ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
         }),
+        ...(input.startIn ? { startIn: input.startIn } : {}),
         ...input.size,
         ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
       },
@@ -132,6 +136,19 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
       ) {
         await writeTerminal({ environmentId, input: { threadId, terminalId, data: "exit\n" } });
       }
+    });
+  };
+
+  /** An empty name goes back to the automatic one. */
+  const renameTerminal = (terminalId: string, name: string) => {
+    if (!threadRef || !canWrite()) return;
+    void renameTerminalCommand({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        terminalId,
+        name: name.trim().slice(0, 64).trim() || null,
+      },
     });
   };
 
@@ -166,6 +183,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     canWrite: useStableCallback(canWrite),
     allocateTerminalId: useStableCallback(allocateTerminalId),
     launchTerminal: useStableCallback(launchTerminal),
+    renameTerminal: useStableCallback(renameTerminal),
     closeTerminalSession: useStableCallback(closeTerminalSession),
     writeToTerminal: useStableCallback(writeToTerminal),
   };

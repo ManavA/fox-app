@@ -183,6 +183,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         direction === "vertical"
           ? storeSplitTerminalVertical(activeThreadRef, terminalId)
           : storeSplitTerminal(activeThreadRef, terminalId),
+      startIn: terminalUiState.activeTerminalId,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -193,6 +194,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (!activeThreadRef) return;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) => storeNewTerminal(activeThreadRef, terminalId),
+      startIn: terminalUiState.activeTerminalId,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -348,6 +350,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
         useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+      startIn:
+        activeRightPanelSurface?.kind === "terminal"
+          ? activeRightPanelSurface.activeTerminalId
+          : undefined,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -368,6 +374,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         useRightPanelStore
           .getState()
           .splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
+      startIn: activeRightPanelSurface.activeTerminalId,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -485,6 +492,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,
     splitTerminalStable,
+    renameTerminal: terminalActions.renameTerminal,
     toggleTerminalVisibilityStable,
   };
 }

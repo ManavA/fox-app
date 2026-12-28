@@ -36,6 +36,7 @@ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
@@ -96,6 +97,7 @@ import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
+import { TabNameInput } from "./TabNameInput";
 import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
@@ -1580,6 +1582,7 @@ interface ThreadTerminalDrawerProps {
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
   onActiveTerminalChange: (terminalId: string) => void;
+  onRenameTerminal?: (terminalId: string, name: string) => void;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   onHeightChange: (height: number) => void;
   onAddTerminalContext: (selection: TerminalContextSelection) => void;
@@ -1739,6 +1742,7 @@ function TerminalSidebarGroup({
   canOperateTerminal,
   onActiveTerminalChange,
   onCloseTerminal,
+  onRenameTerminal,
 }: {
   terminalGroup: ThreadTerminalGroup;
   activeTerminalId: string;
@@ -1749,8 +1753,25 @@ function TerminalSidebarGroup({
   canOperateTerminal: boolean;
   onActiveTerminalChange: (terminalId: string) => void;
   onCloseTerminal: (terminalId: string) => void;
+  onRenameTerminal: ((terminalId: string, name: string) => void) | undefined;
 }) {
   const gt = useGT();
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const openTabMenu = async (event: ReactMouseEvent, terminalId: string) => {
+    const api = readLocalApi();
+    if (!api || !onRenameTerminal) return;
+    event.preventDefault();
+    const action = await api.contextMenu.show(
+      [
+        { id: "rename", label: gt`Rename` },
+        { id: "close", label: gt`Close` },
+      ],
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    if (action === "rename") setRenamingId(terminalId);
+    if (action === "close") onCloseTerminal(terminalId);
+  };
   const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
   const groupActiveTerminalId = isGroupActive
     ? activeTerminalId
@@ -1798,6 +1819,7 @@ function TerminalSidebarGroup({
           return (
             <div
               key={terminalId}
+              onContextMenu={(event) => void openTabMenu(event, terminalId)}
               onClick={(event) => {
                 if (event.target === event.currentTarget) onActiveTerminalChange(terminalId);
               }}
@@ -1819,19 +1841,34 @@ function TerminalSidebarGroup({
               ) : (
                 <TerminalProgramIcon status={program} />
               )}
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
-                aria-pressed={isActive}
-                onClick={() => onActiveTerminalChange(terminalId)}
-              >
-                <span className="min-w-0 flex-1 truncate">{terminalLabel}</span>
-                {program?.state === "working" && program.progress !== null ? (
-                  <span aria-hidden className="text-3xs text-muted-foreground tabular-nums">
-                    {program.progress}%
-                  </span>
-                ) : null}
-              </button>
+              {renamingId === terminalId ? (
+                <TabNameInput
+                  label={gt`Terminal name`}
+                  name={terminalLabel}
+                  className="mr-1 flex-1"
+                  onFinish={(name) => {
+                    setRenamingId(null);
+                    if (name !== terminalLabel) onRenameTerminal?.(terminalId, name);
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
+                  aria-pressed={isActive}
+                  onClick={() => onActiveTerminalChange(terminalId)}
+                  onDoubleClick={() => {
+                    if (canOperateTerminal && onRenameTerminal) setRenamingId(terminalId);
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{terminalLabel}</span>
+                  {program?.state === "working" && program.progress !== null ? (
+                    <span aria-hidden className="text-3xs text-muted-foreground tabular-nums">
+                      {program.progress}%
+                    </span>
+                  ) : null}
+                </button>
+              )}
             </div>
           );
         })}
@@ -1864,6 +1901,7 @@ export default function ThreadTerminalDrawer({
   newShortcutLabel,
   closeShortcutLabel,
   onActiveTerminalChange,
+  onRenameTerminal,
   onCloseTerminal,
   onHeightChange,
   onAddTerminalContext,
@@ -2374,6 +2412,7 @@ export default function ThreadTerminalDrawer({
                     canOperateTerminal={canOperateTerminal}
                     onActiveTerminalChange={onActiveTerminalChange}
                     onCloseTerminal={confirmCloseTerminal}
+                    onRenameTerminal={onRenameTerminal}
                   />
                 ))}
               </div>

@@ -6,8 +6,9 @@ import type { ShellCandidate } from "./Manager.ts";
 
 /**
  * Startup files that make zsh, bash and fish report each command with OSC 133 marks: where the
- * prompt (A), the typed text (B) and the output (C) start, and the exit code (D). They load the
- * person's own startup files and leave those untouched.
+ * prompt (A), the typed text (B) and the output (C) start, and the exit code (D). At each prompt they
+ * also report the current folder with OSC 7. They load the person's own startup files and leave
+ * those untouched.
  */
 
 // redraw=0: the terminal would otherwise erase the prompt on every resize and wait for a redraw,
@@ -42,6 +43,7 @@ typeset -ga precmd_functions preexec_functions
 
 _fox_precmd() {
   local -i code=$?
+  local REPLY
   emulate -L zsh -o extendedglob
   if (( _fox_state == 0 )); then
     # The rc files have run by now. A shell that already reports its commands is left to it.
@@ -66,6 +68,8 @@ _fox_precmd() {
     print -n '\e]${PROMPT_START}\a' >$TTY
   fi
   _fox_state=1
+  _fox_encode $PWD
+  print -n "\e]7;file://$HOST$REPLY\a" >$TTY
   if [[ $PS1 != *']133;'* ]]; then
     # A lone % at the end would swallow the mark that follows it.
     [[ $PS1 == (|*[^%])%(%%)# ]] && PS1+=%
@@ -73,13 +77,18 @@ _fox_precmd() {
   fi
 }
 
-_fox_preexec() {
+_fox_encode() {
   emulate -L zsh -o extendedglob -o no_multibyte
   local MATCH MBEGIN MEND
-  local text=\${1[1,512]}
-  text=\${text//(#m)[^a-zA-Z0-9\/_.~-]/%\${(l:2::0:)$(( [##16] #MATCH ))}}
+  REPLY=\${1//(#m)[^a-zA-Z0-9\/_.~-]/%\${(l:2::0:)$(( [##16] #MATCH ))}}
+}
+
+_fox_preexec() {
+  emulate -L zsh -o no_multibyte
+  local REPLY
+  _fox_encode "\${1[1,512]}"
   _fox_state=2
-  print -n "\e]133;C;cmdline_url=$text\a" >$TTY
+  print -n "\e]133;C;cmdline_url=$REPLY\a" >$TTY
 }
 
 precmd_functions+=(_fox_precmd)
@@ -119,10 +128,30 @@ __fox_before() {
   return "$__fox_code"
 }
 
+# Leaves the text, encoded for a URL, in __fox_encoded.
+__fox_encode() {
+  local LC_ALL=C text=$1 char code i
+  __fox_encoded=
+  for ((i = 0; i < \${#text}; i++)); do
+    char=\${text:i:1}
+    case $char in
+      [a-zA-Z0-9/_.~-]) __fox_encoded+=$char ;;
+      *)
+        builtin printf -v code %d "'$char"
+        builtin printf -v char '%%%02X' $((code & 255))
+        __fox_encoded+=$char
+        ;;
+    esac
+  done
+}
+
 __fox_after() {
   if [[ $PS1 != *']133;'* ]]; then
     PS1='\[\e]${PROMPT_START}\a\]'$PS1'\[\e]133;B\a\]'
   fi
+  local __fox_encoded
+  __fox_encode "$PWD"
+  builtin printf '\e]7;file://%s%s\a' "$HOSTNAME" "$__fox_encoded"
   local number='\!'
   __fox_history=\${number@P}
   # bash-preexec takes the next command for the typed one once this has run, and the first time it
@@ -133,22 +162,11 @@ __fox_after() {
 # Prints the command that is about to run, unless history left it out.
 __fox_command() {
   [[ $1 != "$__fox_history" ]] || return
-  local LC_ALL=C text char code encoded= i
+  local LC_ALL=C text __fox_encoded
   text=$(HISTTIMEFORMAT= builtin history 1)
   [[ $text =~ ^[[:space:]]*[0-9]+[*]?[[:space:]]+(.*)$ ]] || return
-  text=\${BASH_REMATCH[1]:0:512}
-  for ((i = 0; i < \${#text}; i++)); do
-    char=\${text:i:1}
-    case $char in
-      [a-zA-Z0-9/_.~-]) encoded+=$char ;;
-      *)
-        builtin printf -v code %d "'$char"
-        builtin printf -v char '%%%02X' $((code & 255))
-        encoded+=$char
-        ;;
-    esac
-  done
-  builtin printf ';cmdline_url=%s' "$encoded"
+  __fox_encode "\${BASH_REMATCH[1]:0:512}"
+  builtin printf ';cmdline_url=%s' "$__fox_encoded"
 }
 
 PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command \!)\a'
@@ -196,6 +214,7 @@ function __fox_prompt --on-event fish_prompt
         end
     end
     printf '\e]${PROMPT_START}\a'
+    printf '\e]7;file://%s%s\a' "$hostname" (string escape --style=url -- "$PWD")
 end
 function __fox_preexec --on-event fish_preexec
     printf '\e]133;C;cmdline_url=%s\a' (string sub -l 512 -- "$argv[1]" | string collect | string escape --style=url)

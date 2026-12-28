@@ -310,6 +310,12 @@ export function createTerminalEnvironmentAtoms<R, E>(
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),
+    rename: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:rename",
+      tag: WS_METHODS.terminalRename,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
     continueThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:terminal:continue-thread",
       tag: WS_METHODS.terminalContinueThread,

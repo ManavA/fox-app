@@ -1,5 +1,6 @@
 import { selectUrgentTerminalProgram } from "@t3tools/client-runtime/state/terminal";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import { TabNameInput } from "./TabNameInput";
 import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
@@ -162,7 +163,8 @@ export interface RightPanelTabsProps {
   terminalProgramsById?: ReadonlyMap<string, TerminalProgramStatus>;
   onActivate: (surface: RightPanelSurface) => void;
   onKeepFile?: (relativePath: string) => void;
-  onRenameDevice?: (surfaceId: string, title: string) => void;
+  /** Renames a tab that holds a device or a terminal. */
+  onRenameSurface?: (surface: RightPanelSurface, name: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
   onCloseSelectedSurfaces: (surfaces: readonly RightPanelSurface[]) => void;
   /** Moves a subagent, side chat or linked thread tab to the main screen. */
@@ -1094,7 +1096,7 @@ interface RightPanelTabHandlers {
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onStartRename: (surfaceId: string) => void;
-  onFinishRename: (surfaceId: string, title: string) => void;
+  onFinishRename: (surface: RightPanelSurface, name: string) => void;
 }
 
 // Chromium on Linux only suppresses primary-selection paste when mouseup is cancelled.
@@ -1226,28 +1228,11 @@ function RightPanelTab(
         />
       )}
       {props.renaming ? (
-        <input
-          aria-label={gt`Device tab name`}
-          dir={textDirection(title) ?? "auto"}
-          className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
-          defaultValue={title}
-          ref={(element) => {
-            element?.focus();
-            element?.select();
-          }}
-          onInput={(event) => {
-            event.currentTarget.dir = textDirection(event.currentTarget.value) ?? "auto";
-          }}
-          onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter") event.currentTarget.blur();
-            if (event.key === "Escape") {
-              event.currentTarget.value = title;
-              event.currentTarget.blur();
-            }
-          }}
+        <TabNameInput
+          label={surface.kind === "device" ? gt`Device tab name` : gt`Terminal name`}
+          name={title}
+          className="w-24"
+          onFinish={(name) => onFinishRename(surface, name)}
         />
       ) : (
         <SharedTooltipTrigger
@@ -1258,7 +1243,7 @@ function RightPanelTab(
                 if (!event.shiftKey && isPreviewFileSurface(surface)) {
                   onKeepFile(surface.relativePath);
                 }
-                if (!event.shiftKey && surface.kind === "device" && props.canRename) {
+                if (!event.shiftKey && props.canRename) {
                   onStartRename(surface.id);
                 }
               }}
@@ -1570,6 +1555,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     action.onClick();
   };
 
+  const canRename = (surface: RightPanelSurface) =>
+    props.onRenameSurface !== undefined &&
+    (surface.kind === "device" || (surface.kind === "terminal" && props.terminalAvailable));
+
   const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1587,8 +1576,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (isPreviewFileSurface(surface) && props.onKeepFile) {
       items.push({ id: "keep-open", label: gt`Keep open` });
     }
-    if (surface.kind === "device" && props.onRenameDevice)
-      items.push({ id: "rename", label: gt`Rename` });
+    if (canRename(surface)) items.push({ id: "rename", label: gt`Rename` });
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: gt`Copy path` });
     }
@@ -1720,8 +1708,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     },
   );
   const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingDevice(surfaceId));
-  const onFinishRenameTab = useStableCallback((surfaceId: string, title: string) => {
-    props.onRenameDevice?.(surfaceId, title);
+  const onFinishRenameTab = useStableCallback((surface: RightPanelSurface, name: string) => {
+    if (name !== surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages)) {
+      props.onRenameSurface?.(surface, name);
+    }
     setRenamingDevice(null);
   });
 
@@ -1882,7 +1872,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                           : undefined
                       }
                       renaming={renamingDevice === surface.id}
-                      canRename={props.onRenameDevice !== undefined}
+                      canRename={canRename(surface)}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
                       onActivate={onActivateTab}
                       onKeepFile={onKeepFileTab}

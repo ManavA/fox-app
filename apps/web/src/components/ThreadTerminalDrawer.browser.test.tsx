@@ -354,6 +354,7 @@ function Drawer(props: {
   activeTerminalId?: string;
   onActiveTerminalChange?: (terminalId: string) => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
+  onRenameTerminal?: (terminalId: string, name: string) => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
   const activeTerminalId = props.activeTerminalId ?? "term-1";
@@ -375,6 +376,7 @@ function Drawer(props: {
       onHeightChange={() => {}}
       onAddTerminalContext={props.onAddTerminalContext ?? (() => {})}
       keybindings={props.keybindings ?? []}
+      {...(props.onRenameTerminal ? { onRenameTerminal: props.onRenameTerminal } : {})}
       {...(props.visible === undefined ? {} : { visible: props.visible })}
     />
   );
@@ -968,4 +970,28 @@ it("drops stale queued chunks on session reattach and terminal remount without s
     { data: "after-remount", expectedPid: undefined },
   ]);
   expect(fixture.messages).toEqual([]);
+});
+
+it("renames a terminal in the list, and leaves the name alone on Escape", async () => {
+  const { other: threadRef } = setup("running");
+  const onRenameTerminal = vi.fn();
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      terminalIds={["term-1", "term-2"]}
+      onCloseTerminal={() => {}}
+      onRenameTerminal={onRenameTerminal}
+    />,
+  );
+  const tab = screen.getByRole("button", { name: "Terminal 2", exact: true });
+  const name = screen.getByRole("textbox", { name: "Terminal name" });
+
+  await tab.dblClick();
+  await userEvent.fill(name, "Logs");
+  await userEvent.keyboard("{Escape}");
+  await tab.dblClick();
+  await userEvent.fill(name, "Build");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(tab).toBeVisible();
+  expect(onRenameTerminal.mock.calls).toEqual([["term-2", "Build"]]);
 });
