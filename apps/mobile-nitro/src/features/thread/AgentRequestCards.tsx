@@ -425,7 +425,7 @@ function PendingSecretRequest(props: {
   );
 }
 
-const FEEDBACK_TITLE = msg("Feedback for the T3 team");
+const FEEDBACK_TITLE = msg("Feedback report");
 
 function FeedbackRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -507,12 +507,12 @@ function PendingFeedbackRequest(props: {
     <Card>
       <View layout={{ gap: 4 }}>
         <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-          {m(msg("Send this report to the T3 team?"))}
+          {m(msg("Save this report?"))}
         </Text>
         <RequestNote>
           {m(
             msg(
-              "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
+              "Reports are saved on the host. They can be sent to a configured collector if telemetry allows.",
             ),
           )}
         </RequestNote>
@@ -538,18 +538,18 @@ function PendingFeedbackRequest(props: {
         <RequestError message={error} />
       ) : !canAnswer ? (
         <RequestNote>
-          {m(msg("Only someone who can run agents on this machine can send or decline it."))}
+          {m(msg("Only someone who can run agents on this host can save or decline the report."))}
         </RequestNote>
       ) : null}
       <Button
-        label={m(msg("Send"))}
+        label={m(msg("Save"))}
         tone="primary"
         fullWidth
         disabled={disabled}
         onPress={() => void send("send")}
       />
       <Button
-        label={m(msg("Don't send"))}
+        label={m(msg("Don't save"))}
         tone="text"
         fullWidth
         disabled={disabled}

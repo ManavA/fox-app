@@ -248,7 +248,7 @@ function makeSubcommandEntries(
     {
       name: "feedback",
       description:
-        "Send feedback about T3 Code to the T3 team. Set Agent feedback to Automatic in Settings > Maintenance to send from the CLI. To review a report first, ask your agent in a thread.",
+        "Save an agent feedback report. The host can send it to a configured feedback collector if telemetry allows. Set Agent feedback to Automatic in Settings > Maintenance to use this command. To review a report first, ask your agent in a thread.",
       load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
     },
     {

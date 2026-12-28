@@ -1051,7 +1051,7 @@ function MaintenanceSections(props: {
         <Note key="feedback-note">
           {m(
             msg(
-              "Reports go to the T3 team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
+              "Reports are saved on the host. They can be sent to a configured collector if telemetry allows. You can include the conversation when you review a report.",
             ),
           )}
         </Note>
@@ -1065,16 +1065,16 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly title: string;
   readonly description: string;
 }> = [
-  { mode: "off", title: msg("Off"), description: msg("Agents send no feedback to the T3 team.") },
+  { mode: "off", title: msg("Off"), description: msg("Agents do not save feedback reports.") },
   {
     mode: "on-request",
     title: msg("When I ask"),
-    description: msg("When you ask, you see a short report and send it if you approve."),
+    description: msg("You review reports you ask for before saving them."),
   },
   {
     mode: "auto",
     title: msg("Automatic"),
-    description: msg("Agents also report T3 Code problems they hit on their own."),
+    description: msg("Agents also report problems they run into on their own."),
   },
 ];
 

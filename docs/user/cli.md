@@ -52,7 +52,7 @@ See [Install Fox](./install.md#command-line) for installation. The desktop app b
 | `fox-app browser open`  | Open a URL in the thread's built-in browser or the default browser; Linux terminals use it as `BROWSER`.   |
 | `fox-app trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
 | `fox-app triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
-| `fox-app feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |
+| `fox-app feedback`      | Save or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |
 
 ## Terminal commands
 

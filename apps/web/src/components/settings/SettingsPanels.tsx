@@ -2626,11 +2626,9 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
   auto: msg("Automatic"),
 };
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the T3 team."),
-  "on-request": msg(
-    "When you ask, agents show you a short report about Fox and send it to the configured collector if you approve.",
-  ),
-  auto: msg("Agents also report Fox problems they hit, such as a tool that failed."),
+  off: msg("Agents do not save feedback reports."),
+  "on-request": msg("You review reports you ask for before saving them."),
+  auto: msg("Agents also report problems they run into on their own."),
 };
 
 function AgentFeedbackRow() {
@@ -2658,7 +2656,7 @@ function AgentFeedbackRow() {
       description={
         mixed
           ? gt`The selected machines use different agent feedback modes.`
-          : m(AGENT_FEEDBACK_MODE_DESCRIPTIONS[settings.agentFeedback.mode])
+          : gt`${{ modeDetails: m(AGENT_FEEDBACK_MODE_DESCRIPTIONS[settings.agentFeedback.mode]) }} Reports are saved on the host. They can be sent to a configured collector if telemetry allows.`
       }
       control={
         <Select
