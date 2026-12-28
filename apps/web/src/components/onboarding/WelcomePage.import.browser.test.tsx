@@ -438,7 +438,8 @@ it("offers the host install command and waits for the opened project to index", 
   expect(pageText()).toContain("existing is indexed.");
   expect(state.onDone).not.toHaveBeenCalled();
   await click("Continue");
-  await click("Open existing");
+  await click("Continue");
+  await click("Start a new thread");
   expect(state.onDone).toHaveBeenCalledWith({
     environmentId: primaryId,
     projectId: created.input.projectId,
@@ -507,10 +508,11 @@ it("completes accepted imports when permission is revoked after the final server
   });
   expect(state.createProject).toHaveBeenCalledOnce();
   expect(state.importThreads).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(pageText()).toContain("Fox is ready"));
+  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
+  await click("Continue");
   expect(state.completeOnboarding).not.toHaveBeenCalled();
 
-  await click("Open first");
+  await click("Start a new thread");
   expect(state.completeOnboarding).toHaveBeenCalledOnce();
   const created = state.createProject.mock.calls[0]?.[0] as CreateProjectInput;
   expect(state.onDone).toHaveBeenCalledExactlyOnceWith({
@@ -551,10 +553,9 @@ it("waits for a ready agent to go on, and setup still finishes without one", asy
   expect(button("Continue").disabled).toBe(true);
   await click("Skip this step");
   // With no agent turned on there is no history to look through.
-  expect(pageText()).not.toContain("Find my projects");
+  expect(document.querySelector("[aria-label^='Your work, step']")).toBeNull();
   expect(state.scan).not.toHaveBeenCalled();
 
-  await click("Continue");
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
@@ -626,9 +627,10 @@ it("returns to the open step with its choices after a restart, until setup ends"
   // The project that already exists stays checked, so its history still comes over.
   await vi.waitFor(() => button("Import 1 project"));
   await click("Import 1 project");
-  await vi.waitFor(() => button("Open first"));
+  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
   expect(state.importThreads).toHaveBeenCalledTimes(3);
-  await click("Open first");
+  await click("Continue");
+  await click("Start a new thread");
   expect(localStorage.getItem(setupStepKey(primaryId))).toBeNull();
   expect(localStorage.getItem(welcomeImportSelectionKey(primaryId))).toBeNull();
 });
@@ -647,17 +649,18 @@ it("runs from the keyboard, and applies a look at once", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Use my Ghostty look" }))
     .not.toBeInTheDocument();
-  await screen.getByRole("group", { name: "Code colors" }).getByText("Fox").click();
+  const chat = screen.getByRole("group", { name: "How much of the agent's work a chat shows" });
+  await chat.getByText("Normal").click();
   // Inside a group the arrows choose; Enter still goes on.
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(screen.getByRole("radio", { name: "GitHub" })).toBeChecked();
-  expect(getClientSettings().codeTheme).toBe("github");
+  await expect.element(screen.getByRole("radio", { name: "Everything" })).toBeChecked();
+  expect(getClientSettings().chatDetail).toBe("everything");
   await userEvent.keyboard("{Enter}");
-  await title("Set up an agent").toBeVisible();
+  await title("Bring your work").toBeVisible();
   await userEvent.keyboard("{ArrowLeft}");
   await title("Choose your look").toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await title("Set up an agent").toBeVisible();
+  await title("Bring your work").toBeVisible();
   expect(state.onDone).not.toHaveBeenCalled();
 });
 
@@ -679,7 +682,7 @@ it("keeps a project unchecked after the others were imported", async () => {
   await click("Review all 2");
   await screen.getByRole("checkbox", { name: /second/ }).click();
   await click("Import 1 project");
-  await vi.waitFor(() => button("Open first"));
+  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
   await click("Back");
   await vi.waitFor(() => button("Review all 2"));
   await click("Review all 2");
@@ -724,7 +727,7 @@ it("offers this computer's Ghostty look, and Undo puts the theme and terminal se
       setAppearanceMode("system");
     },
   };
-  await using screen = await mountWelcome({ step: "look" });
+  await using screen = await mountWelcome({ step: "work", findProjects: false });
 
   await screen.getByRole("button", { name: "Use my Ghostty look" }).click();
   const undo = screen.getByRole("button", { name: "Undo" });

@@ -20,7 +20,9 @@ import { Checkbox } from "../../ui/checkbox";
 import { ScrollArea } from "../../ui/scroll-area";
 import { toastManager } from "../../ui/toast";
 import { cn } from "../../../lib/utils";
+import { TerminalLookRow } from "../../settings/TerminalLookCard";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
+import type { GhosttyLook } from "./useGhosttyLook";
 import type { useProjectImport } from "./useProjectImport";
 import { isImportSource, useWelcomeAgents } from "./useWelcomeAgents";
 import { SetupCard } from "./SetupCard";
@@ -346,6 +348,7 @@ export function WorkStep({
   onIndexed,
   indexedProject,
   onAgents,
+  ghostty,
 }: {
   readonly environmentId: EnvironmentId;
   /** Opened from Settings to import projects, and for nothing else. */
@@ -361,14 +364,24 @@ export function WorkStep({
   readonly onIndexed: (project: ScopedProjectRef) => void;
   readonly indexedProject: string | null;
   readonly onAgents: () => void;
+  readonly ghostty: GhosttyLook;
 }) {
   const gt = useGT();
   const canRunFoxdb = useAtomValue(projectEnvironment.foxdbIndex.permissionAtom(environmentId));
   const canOpenProject = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   return (
     <>
+      {ghostty.look === null ? null : (
+        <TerminalLookRow
+          look={ghostty.look}
+          actionLabel={gt`Use my Ghostty look`}
+          disabled={ghostty.isBusy}
+          onUse={ghostty.use}
+          onUndo={ghostty.undo}
+        />
+      )}
       {agentReady || importOnly ? (
-        <div id={`projects:${environmentId}`}>
+        <div id={`projects:${environmentId}`} className="not-first:mt-4">
           {scanRequested ? (
             <ProjectsSection
               environmentId={environmentId}

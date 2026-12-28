@@ -334,7 +334,7 @@ it("comes back to the open step from the computer control page", async () => {
 it("lands the icon on the last step, and keeps it still with reduced motion", async () => {
   const { app, screen } = await openSetup("/welcome", "ready", true);
   await using _app = app;
-  await expect.element(screen.getByText("Good to know")).toBeVisible();
+  await expect.element(screen.getByText("Find anything or run a command")).toBeVisible();
   // The first run has no thread list.
   expect(screen.getByRole("combobox", { name: "Search threads" }).query()).toBeNull();
   const animation = () =>

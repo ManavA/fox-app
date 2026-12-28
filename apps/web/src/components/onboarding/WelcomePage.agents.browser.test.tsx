@@ -357,8 +357,8 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   // Installs go on while another step is open.
   await click("Skip this step");
-  expect(pageText()).toContain("Set up an agent first.");
-  await click("Go to agents");
+  expect(pageText()).toContain("One thing is missing");
+  await click("Set up an agent");
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   expect(state.cancelProviderInstall).not.toHaveBeenCalled();
   await click("Show command");
