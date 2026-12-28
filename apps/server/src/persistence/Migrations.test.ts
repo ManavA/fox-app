@@ -136,6 +136,7 @@ describe("runMigrations", () => {
         [
           [188, "SwarmRemoteStops"],
           [190, "SwarmPlacementReason"],
+          [191, "ReturnedTerminalPositions"],
         ],
       );
       assert.deepStrictEqual(backupCalls, [189]);
