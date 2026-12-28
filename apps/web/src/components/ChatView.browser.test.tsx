@@ -10,11 +10,16 @@ import {
   addWorkspacePalettePane,
   openWorkspaceTab,
   openWorkspaceTerminalTab,
+  EMPTY_WORKSPACE_LAYOUT,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
   type WorkspacePaneKind,
 } from "../workspace/workspaceLayout";
-import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
+import {
+  createWorkspaceLayoutStore,
+  WORKSPACE_LAYOUT_STORAGE_KEY,
+  workspaceLayoutStore,
+} from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
@@ -1967,6 +1972,128 @@ function openTabsApp(path: string) {
     });
   });
 }
+
+it.each([
+  { name: "draft", terminalId: null, expected: "draft" },
+  { name: "terminal tab", terminalId: "terminal-startup", expected: "draft", tabName: "Terminal" },
+  {
+    name: "native tab",
+    terminalId: "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+    expected: "draft",
+    tabName: "Codex",
+  },
+  { name: "a missing active tab", terminalId: null, missing: true, expected: "remembered" },
+  { name: "a missing draft", terminalId: null, missingDraft: true, expected: "remembered" },
+  {
+    name: "a missing active tab and remembered chat",
+    terminalId: null,
+    missing: true,
+    missingRemembered: true,
+    expected: "home",
+  },
+  { name: "a saved chat", terminalId: null, savedChat: true, expected: "other chat" },
+  { name: "an explicit address", terminalId: null, explicit: true, expected: "other chat" },
+  { name: "classic layout", terminalId: null, classic: true, expected: "remembered" },
+])("opens the right page at startup with $name", async (scenario) => {
+  await page.viewport(1400, 900);
+  const remembered = threadWithHistory("remembered-at-startup", 1);
+  const explicit = threadWithHistory("explicit-at-startup", 1);
+  const otherProject = scopeProjectRef(ENVIRONMENT_ID, ProjectId.make("startup-space"));
+  using _environment = installFakeEnvironment(
+    scenario.missingRemembered ? [] : [remembered, explicit],
+    { extraProjects: [{ id: otherProject.projectId, title: "startup-space" }] },
+  );
+  const rememberedRef = scopeThreadRef(
+    ENVIRONMENT_ID,
+    scenario.missingRemembered ? ThreadId.make("missing-chat") : remembered.id,
+  );
+  const rememberedPath = `/${ENVIRONMENT_ID}/${rememberedRef.threadId}`;
+  const explicitPath = `/${ENVIRONMENT_ID}/${explicit.id}`;
+  const draftId = DraftId.make("active-at-startup");
+  const draftRef = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("draft-thread-at-startup"));
+  if (!scenario.missingDraft) {
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId(otherProject, draftId, { threadId: draftRef.threadId });
+    window.dispatchEvent(new Event("beforeunload"));
+    await useComposerDraftStore.persist.rehydrate();
+  }
+  const store = createWorkspaceLayoutStore(localStorage);
+  store.getState().initialize([]);
+  store.getState().updateLayout(() => {
+    const withChat = openWorkspaceTab(
+      EMPTY_WORKSPACE_LAYOUT,
+      scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+      rememberedRef,
+    );
+    if (scenario.savedChat) {
+      return openWorkspaceTab(
+        withChat,
+        scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+        scopeThreadRef(ENVIRONMENT_ID, explicit.id),
+      );
+    }
+    const layout = scenario.terminalId
+      ? openWorkspaceTerminalTab(withChat, otherProject, draftRef, scenario.terminalId, draftId)
+      : openWorkspaceTab(withChat, otherProject, draftRef, draftId);
+    if (!scenario.missing) return layout;
+    return {
+      ...layout,
+      spaces: layout.spaces.map((space) =>
+        space.project.projectId === otherProject.projectId
+          ? { ...space, activeTab: "missing-tab" }
+          : space,
+      ),
+    };
+  });
+  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+  const rememberedKey = "t3code:last-open-thread";
+  localStorage.setItem(rememberedKey, JSON.stringify(rememberedRef));
+  let stopTracking: (() => void) | undefined;
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      stopTracking?.();
+      useComposerDraftStore.getState().clearDraftThread(draftId);
+      localStorage.removeItem(rememberedKey);
+      localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+      workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+    },
+  };
+  await using app = await openApp(scenario.explicit ? explicitPath : "/", (router) => {
+    stopTracking = startMainAppLocationTracking(router, { rememberThread: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      windowLayout: scenario.classic ? "classic" : "tabs",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  if (scenario.expected === "home") {
+    await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+    expect(app.router.state.location.pathname).toMatch(/^\/draft\//);
+    expect(app.router.state.location.pathname).not.toBe(`/draft/${draftId}`);
+    return;
+  }
+
+  const expected =
+    scenario.expected === "draft"
+      ? `/draft/${draftId}`
+      : scenario.expected === "other chat"
+        ? explicitPath
+        : rememberedPath;
+  await expect.poll(() => app.router.state.location.pathname).toBe(expected);
+  if (scenario.expected === "draft") {
+    await expect
+      .element(
+        page.getByRole("tablist", { name: "Workspace tabs" }).getByRole("tab", {
+          selected: true,
+          name: scenario.tabName ?? "New chat",
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+  }
+});
 
 it.each([
   ["model", [CODEX_PROVIDER]],

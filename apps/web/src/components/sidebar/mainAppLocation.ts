@@ -1,5 +1,6 @@
 import { useNavigate, useRouter, type AnyRouter, type HistoryState } from "@tanstack/react-router";
 
+import { readWorkspaceStartupTab } from "../../workspaceLayoutStore";
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import {
@@ -75,6 +76,7 @@ const DISMISSED_APP_MODAL_ENTRIES_KEY = "t3code:dismissed-app-modal-entries";
 
 const REMEMBERED_THREAD_KEY = "t3code:last-open-thread";
 let startupThread: ReturnType<typeof readRememberedThread> = null;
+let startupWorkspaceTab: ReturnType<typeof readWorkspaceStartupTab> = null;
 
 export function readRememberedThread() {
   try {
@@ -100,6 +102,10 @@ export function getStartupThread() {
   return startupThread;
 }
 
+export function getStartupWorkspaceTab() {
+  return startupWorkspaceTab;
+}
+
 function readDismissedAppModalEntryKeys(): string[] {
   try {
     const keys: unknown = JSON.parse(
@@ -123,7 +129,9 @@ export function startMainAppLocationTracking(
   router: AnyRouter,
   { rememberThread = false }: { readonly rememberThread?: boolean } = {},
 ): () => void {
-  const { pathname: entryPath } = router.state.location;
+  const { pathname: entryPath, href, state } = router.state.location;
+  startupWorkspaceTab =
+    rememberThread && href === "/" && !state.workspaceEmpty ? readWorkspaceStartupTab() : null;
   startupThread =
     rememberThread && (entryPath === "/" || isAppModalPage(entryPath))
       ? readRememberedThread()
@@ -174,7 +182,10 @@ export function startMainAppLocationTracking(
     }
     const href = withoutAssistantCitationHash(router.state.location.href);
     const threadTarget = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-    if (pathname !== "/") startupThread = null;
+    if (pathname !== "/") {
+      startupThread = null;
+      startupWorkspaceTab = null;
+    }
     if (rememberThread && threadTarget?.kind === "server") {
       try {
         localStorage.setItem(REMEMBERED_THREAD_KEY, JSON.stringify(threadTarget.threadRef));

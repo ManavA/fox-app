@@ -5009,7 +5009,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const modelArgs = (() => {
       switch (native.agent) {
         case "codex":
-          return codexTerminalModelArgs(selection);
+          return [...codexTerminalModelArgs(selection), "-c", 'tui.terminal_title=["thread-name"]'];
         case "claude":
           return [
             "--model",

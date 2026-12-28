@@ -4,10 +4,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../hooks/useSettings";
 import { workspaceTabFocus } from "../workspace/workspaceLayout";
-import { readWorkspaceStartupTab } from "../workspaceLayoutStore";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
-import { getStartupThread } from "../components/sidebar/mainAppLocation";
+import { getStartupThread, getStartupWorkspaceTab } from "../components/sidebar/mainAppLocation";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
@@ -86,7 +85,7 @@ function IndexDraftLanding() {
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const [startupThread] = useState(getStartupThread);
-  const [savedTab] = useState(() => (isElectron ? readWorkspaceStartupTab() : null));
+  const [savedTab] = useState(getStartupWorkspaceTab);
   const windowLayout = useClientSettings((settings) => settings.windowLayout);
   const hydration = useClientSettingsHydrationStatus();
   const workspaceEmpty = useRouterState({

@@ -30,6 +30,11 @@ import {
 
 export const WORKSPACE_LAYOUT_STORAGE_KEY = "t3code:workspace-layout";
 const VERSION = 1;
+const browserStorage: StateStorage = {
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+  removeItem: (key) => window.localStorage.removeItem(key),
+};
 
 interface WorkspaceSeedTab {
   readonly project: ScopedProjectRef;
@@ -140,43 +145,51 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
   };
 }
 
-function restoreLayout(raw: string | null): WorkspaceLayout | null {
+function decodeLayout(raw: string | null) {
   if (raw === null) return null;
   try {
-    const { layout } = decodeSavedLayout(JSON.parse(raw));
-    const spaces = layout.spaces.map((space) => {
-      const tabs = space.tabs.map(restoreTab);
-      const activeTab = tabs.find((tab) => tab.id === space.activeTab)?.id ?? tabs[0]?.id ?? null;
-      return { ...space, tabs, activeTab };
-    });
-    return {
-      spaces,
-      activeSpace: spaces.some((space) => scopedProjectKey(space.project) === layout.activeSpace)
-        ? layout.activeSpace
-        : spaces[0]
-          ? scopedProjectKey(spaces[0].project)
-          : null,
-      closedTab:
-        layout.closedTab === null
-          ? null
-          : {
-              ...layout.closedTab,
-              index: Math.max(0, layout.closedTab.index),
-              tab: restoreTab(layout.closedTab.tab),
-            },
-    };
+    return decodeSavedLayout(JSON.parse(raw)).layout;
   } catch {
     return null;
   }
 }
 
-export function readWorkspaceStartupTab(storage?: StateStorage): WorkspaceTab | null {
+function restoreLayout(raw: string | null): WorkspaceLayout | null {
+  const layout = decodeLayout(raw);
+  if (layout === null) return null;
+  const spaces = layout.spaces.map((space) => {
+    const tabs = space.tabs.map(restoreTab);
+    const activeTab = tabs.find((tab) => tab.id === space.activeTab)?.id ?? tabs[0]?.id ?? null;
+    return { ...space, tabs, activeTab };
+  });
+  return {
+    spaces,
+    activeSpace: spaces.some((space) => scopedProjectKey(space.project) === layout.activeSpace)
+      ? layout.activeSpace
+      : spaces[0]
+        ? scopedProjectKey(spaces[0].project)
+        : null,
+    closedTab:
+      layout.closedTab === null
+        ? null
+        : {
+            ...layout.closedTab,
+            index: Math.max(0, layout.closedTab.index),
+            tab: restoreTab(layout.closedTab.tab),
+          },
+  };
+}
+
+export function readWorkspaceStartupTab(storage = browserStorage): WorkspaceTab | null {
   const raw = resolveStorage(storage).getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
-  const layout = typeof raw === "string" ? restoreLayout(raw) : null;
+  const layout = typeof raw === "string" ? decodeLayout(raw) : null;
   const space = layout?.spaces.find(
     (candidate) => scopedProjectKey(candidate.project) === layout.activeSpace,
   );
-  return space?.tabs.find((candidate) => candidate.id === space.activeTab) ?? null;
+  const tab = space?.tabs.find(
+    (candidate) => scopedThreadKey(candidate.thread) === space.activeTab,
+  );
+  return tab === undefined ? null : restoreTab(tab);
 }
 
 function seedLayout(tabs: readonly WorkspaceSeedTab[]): WorkspaceLayout {
@@ -264,18 +277,11 @@ export function createWorkspaceLayoutStore(storage?: StateStorage, flush?: () =>
   });
 }
 
-export const workspaceLayoutStore = createWorkspaceLayoutStore(
-  {
-    getItem: (key) => window.localStorage.getItem(key),
-    setItem: (key, value) => window.localStorage.setItem(key, value),
-    removeItem: (key) => window.localStorage.removeItem(key),
-  },
-  () => {
-    if (typeof window !== "undefined") {
-      void window.desktopBridge?.flushLocalStorage?.().catch(() => undefined);
-    }
-  },
-);
+export const workspaceLayoutStore = createWorkspaceLayoutStore(browserStorage, () => {
+  if (typeof window !== "undefined") {
+    void window.desktopBridge?.flushLocalStorage?.().catch(() => undefined);
+  }
+});
 
 function workspacePanelsEnabled(): boolean {
   return typeof window !== "undefined" && getClientSettings().windowLayout === "tabs";

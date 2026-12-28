@@ -292,7 +292,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
                     "\n" +
                     JSON.stringify({
                       type: "event_msg",
-                      payload: { type: "user_message", message: "Find the failing test" },
+                      payload: { type: "user_message", message: "Find the failing test | repo" },
                     }) +
                     "\n" +
                     JSON.stringify({ type: "tool_output", output: "x".repeat(80 * 1024) }) +
@@ -311,9 +311,10 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
           const stop = yield* terminals.attachStream(input, () => Effect.void);
           stop();
           expect(yield* terminals.listMetadata).toMatchObject([
-            { terminalId: input.terminalId, label: "Find the failing test" },
+            { terminalId: input.terminalId, label: "Find the failing test | repo" },
           ]);
           expect(launches[0]).toContain("--no-daemon");
+          expect(launches[0]).toContain('tui.terminal_title=["thread-name"]');
           expect(launches[0]).toContain("gpt-6.2-sol");
           expect(launches[0]).toContain('service_tier="default"');
           expect(launches[0]?.join(" ")).not.toContain("hooks.SessionStart");
@@ -336,6 +337,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
             },
           });
           expect(opened.status).toBe("running");
+          expect(opened.label).toBe("Find the failing test | repo");
           expect(launches[1]).toEqual([
             "resume",
             sessionId,
@@ -346,6 +348,8 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
             'model_reasoning_effort="low"',
             "-c",
             'service_tier="fast"',
+            "-c",
+            'tui.terminal_title=["thread-name"]',
           ]);
         }),
       );
