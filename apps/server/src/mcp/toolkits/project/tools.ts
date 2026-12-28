@@ -20,6 +20,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
+  OrchestratorMcpTarget,
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts/orchestratorMcp";
@@ -29,7 +30,7 @@ import {
   ProjectCreatePayload,
   ProjectUpdatePayload,
 } from "@t3tools/contracts/project";
-import { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { ExecutionEnvironmentPlatformOs, RepositoryIdentity } from "@t3tools/contracts/environment";
 import { RuntimeMode, ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import {
   SourceControlCloneRepositoryInput,
@@ -38,10 +39,12 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -242,6 +245,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    swarmTarget: Schema.optional(
+      OrchestratorMcpTarget.mapFields(Struct.pick(["driverKind", "model"])),
+    ),
+    swarmBundle: Schema.optional(TrimmedNonEmptyString),
+    swarmSystem: Schema.optional(ExecutionEnvironmentPlatformOs),
+    swarmCancel: Schema.optional(Schema.Literal(true)),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),
@@ -263,6 +272,9 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ServerSettings.ServerSettingsService,
     ProviderRegistry.ProviderRegistry,
     DocumentText.DocumentText,
+    HandoffImport.HandoffImport,
+    PendingUploadOwners.PendingUploadOwners,
+    ServerEnvironment.ServerEnvironment,
     Digest.Digest,
   ],
 })

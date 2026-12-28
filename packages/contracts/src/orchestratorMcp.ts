@@ -43,6 +43,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
+  OrchestrationV2PendingRuntimeRequestSummary,
   OrchestrationV2FileOperation,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
@@ -607,6 +608,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   runCount: NonNegativeInt,
   itemCount: NonNegativeInt,
   pendingRequestCount: NonNegativeInt,
+  pendingRuntimeRequest: Schema.optional(OrchestrationV2PendingRuntimeRequestSummary),
   /** Live questions the active turn waits on; answer them with `t3_pending_request`. Absent when none. */
   pendingQuestionRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   archived: Schema.Boolean,
@@ -1300,6 +1302,8 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
   {
     code: Schema.Literals([
       "capability_denied",
+      "swarm_at_capacity",
+      "swarm_base_missing",
       "parent_not_active",
       "provider_unavailable",
       "model_unavailable",

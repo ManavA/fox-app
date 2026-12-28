@@ -1,8 +1,16 @@
-import { ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure, OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
 import { MAX_SWARM_WORKERS } from "@t3tools/contracts/settings";
 import {
   Swarm,
+  SwarmCapacity,
+  SwarmCommitBundle,
+  SwarmGitCommit,
   SwarmCounts,
   SwarmSendFailure,
   SwarmTask,
@@ -17,8 +25,14 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Swarms from "../../../swarm/Swarms.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as AssetSigner from "../../../assets/AssetSigner.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as HandoffGit from "../../../peer/handoff/HandoffGit.ts";
+import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 
-export const SWARM_READ_ACTIONS = ["list"] as const;
+export const SWARM_READ_ACTIONS = ["list", "capacity", "export-branch"] as const;
 
 /** A worker as an agent reads it: what is unknown or usual is left out. */
 export const SwarmWorkerRow = Schema.Struct({
@@ -26,6 +40,8 @@ export const SwarmWorkerRow = Schema.Struct({
   title: Schema.String,
   state: SwarmWorkerState,
   threadId: Schema.optional(ThreadId),
+  environmentId: Schema.optional(EnvironmentId),
+  disconnected: Schema.optional(Schema.Literal(true)),
   branch: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
   lastLine: Schema.optional(Schema.String),
@@ -46,6 +62,9 @@ const SwarmTool = Tool.make("t3_swarm", {
     message: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120_000))),
     until: Schema.optional(Schema.Literals(["any", "all"])),
     group: Schema.optional(TrimmedNonEmptyString),
+    projectId: Schema.optional(ProjectId),
+    target: Schema.optional(OrchestratorMcpTarget),
+    base: Schema.optional(SwarmGitCommit),
     threadId: Schema.optional(
       ThreadId.annotate({ description: "Outside a thread: the chat that leads the group." }),
     ),
@@ -62,6 +81,8 @@ const SwarmTool = Tool.make("t3_swarm", {
     swarms: Schema.optional(Schema.Array(Swarm)),
     running: Schema.optional(Schema.Int),
     limit: Schema.optional(Schema.Int),
+    capacity: Schema.optional(SwarmCapacity),
+    bundle: Schema.optional(SwarmCommitBundle),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -69,6 +90,12 @@ const SwarmTool = Tool.make("t3_swarm", {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     Swarms.Swarms,
+    AssetSigner.AssetSigner,
+    ServerConfig.ServerConfig,
+    HandoffGit.HandoffGit,
+    GitVcsDriver.GitVcsDriver,
+    FileSystem.FileSystem,
+    Path.Path,
   ],
 })
   .annotate(Tool.Title, "Agent group")

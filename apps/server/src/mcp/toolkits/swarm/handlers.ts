@@ -15,11 +15,13 @@ const required = <A>(value: A | undefined, name: string) =>
     : Effect.succeed(value);
 const isRead = (action: string) => (SWARM_READ_ACTIONS as ReadonlyArray<string>).includes(action);
 
-const workerRow = (worker: SwarmWorker) => ({
+const workerRow = (worker: SwarmWorker, here: SwarmWorker["environmentId"]) => ({
   worker: worker.workerId,
   title: worker.title,
   state: worker.state,
   ...(worker.threadId === null ? {} : { threadId: worker.threadId }),
+  ...(worker.environmentId === here ? {} : { environmentId: worker.environmentId }),
+  ...(worker.disconnected === true ? { disconnected: true as const } : {}),
   ...(worker.branch === null ? {} : { branch: worker.branch }),
   ...(worker.reason === null ? {} : { reason: worker.reason }),
   ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
@@ -39,7 +41,7 @@ const groupResult = (
     workers: swarm.workers.map((worker) => {
       const result = results.find(({ workerId }) => workerId === worker.workerId);
       return {
-        ...workerRow(worker),
+        ...workerRow(worker, scope.environmentId),
         ...(result === undefined ? {} : { result: result.text }),
         ...(result?.cut === true ? { resultCut: true as const } : {}),
       };
@@ -59,7 +61,26 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
-        const listed = yield* (yield* Swarms.Swarms).list(scope, input.threadId);
+        const swarms = yield* Swarms.Swarms;
+        if (input.action === "export-branch") {
+          const threadId = yield* required(input.threadId, "threadId");
+          const base = yield* required(input.base, "base");
+          return { bundle: yield* swarms.exportBranch(scope, threadId, base) };
+        }
+        if (input.action === "capacity") {
+          if (scope.client?.linked !== true) {
+            return yield* invalid("A paired machine must ask for worker capacity.");
+          }
+          if (scope.client.access === "read-only") {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This machine's link is read-only.",
+            });
+          }
+          const projectId = yield* required(input.projectId, "projectId");
+          return { capacity: yield* swarms.peerCapacity(projectId, input.target) };
+        }
+        const listed = yield* swarms.list(scope, input.threadId);
         if (scope.thread === undefined) return listed;
         const swarm = listed.swarms.find(
           ({ swarmId }) => input.group === undefined || swarmId === input.group,
@@ -92,7 +113,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
             const message = yield* required(input.message, "message");
             if (input.worker !== undefined) {
               const worker = yield* swarms.send(scope, { workerId: input.worker, message });
-              return { workers: [workerRow(worker)] };
+              return { workers: [workerRow(worker, scope.environmentId)] };
             }
             if (scope.thread === undefined) yield* required(input.group, "group");
             const { workers, failures } = yield* swarms.sendAll(scope, {
@@ -100,7 +121,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
               message,
             });
             return {
-              workers: workers.map(workerRow),
+              workers: workers.map((worker) => workerRow(worker, scope.environmentId)),
               ...(failures.length === 0 ? {} : { failures }),
             };
           }
@@ -109,7 +130,14 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
               scope,
               yield* required(input.worker, "worker"),
             );
-            return { workers: [{ ...workerRow(worker), ...(result === null ? {} : { result }) }] };
+            return {
+              workers: [
+                {
+                  ...workerRow(worker, scope.environmentId),
+                  ...(result === null ? {} : { result }),
+                },
+              ],
+            };
           }
           case "stop":
             if (scope.thread === undefined && input.worker === undefined) {

@@ -11614,6 +11614,8 @@
   "8888d3200324e38b": "Standardmodell für Worker ohne ausgewählten Agenten oder ausgewähltes Modell.",
   "ad0eb9abb7c7e425": "Swarm-Worker auf Automatisch zurücksetzen",
   "a62f9c03db5b387a": "Swarm-Worker",
+  "e2a4cba610b65154": "Gekoppelte Geräte dürfen hier Gruppen-Worker starten.",
+  "10efdfa06b9ba082": "Worker von gekoppelten Geräten annehmen",
   "86461eaa5d33badf": "Gleichzeitig arbeitende Agenten",
   "54213df064a6096f": "Wie viele Worker von Agentengruppen gleichzeitig auf diesem Rechner laufen. Weitere Aufgaben warten auf einen freien Platz.",
   "2045078d4ff0bd4f": "Gleichzeitig arbeitende Agenten auf Standard zurücksetzen",

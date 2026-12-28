@@ -11358,6 +11358,8 @@
   "8888d3200324e38b": "Modelo predeterminado para los trabajadores sin agente ni modelo asignado.",
   "ad0eb9abb7c7e425": "Restablecer los trabajadores del grupo a Automático",
   "a62f9c03db5b387a": "Trabajadores del grupo",
+  "e2a4cba610b65154": "Permite que los equipos vinculados inicien agentes de grupo aquí.",
+  "10efdfa06b9ba082": "Aceptar agentes de equipos vinculados",
   "86461eaa5d33badf": "Agentes que trabajan a la vez",
   "54213df064a6096f": "Cuántos agentes de los grupos trabajan al mismo tiempo en este equipo. Las demás tareas esperan un lugar libre.",
   "2045078d4ff0bd4f": "Restablecer los agentes que trabajan a la vez",

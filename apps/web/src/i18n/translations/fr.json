@@ -11415,6 +11415,8 @@
   "8888d3200324e38b": "Modèle par défaut des agents du groupe sans agent ni modèle indiqué.",
   "ad0eb9abb7c7e425": "Rétablir le réglage automatique des agents du groupe",
   "a62f9c03db5b387a": "Agents du groupe",
+  "e2a4cba610b65154": "Autorise les machines associées à démarrer ici des agents de groupe.",
+  "10efdfa06b9ba082": "Accepter les agents des machines associées",
   "86461eaa5d33badf": "Agents travaillant en même temps",
   "54213df064a6096f": "Nombre d’agents des groupes qui travaillent en même temps sur cette machine. Les autres tâches attendent une place libre.",
   "2045078d4ff0bd4f": "Réinitialiser le nombre d’agents travaillant en même temps",

@@ -12049,6 +12049,8 @@
   "8888d3200324e38b": "Domyślny model dla wykonawców bez wskazanego agenta lub modelu.",
   "ad0eb9abb7c7e425": "Przywróć automatyczny wybór dla wykonawców grupy",
   "a62f9c03db5b387a": "Wykonawcy grupy",
+  "e2a4cba610b65154": "Zezwala sparowanym komputerom na uruchamianie tutaj agentów grupowych.",
+  "10efdfa06b9ba082": "Przyjmuj agentów ze sparowanych komputerów",
   "86461eaa5d33badf": "Agenci pracujący jednocześnie",
   "54213df064a6096f": "Ilu agentów z grup pracuje jednocześnie na tym komputerze. Pozostałe zadania czekają na wolne miejsce.",
   "2045078d4ff0bd4f": "Przywróć domyślną liczbę agentów pracujących jednocześnie",

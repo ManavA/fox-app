@@ -164,6 +164,7 @@ type PreparationInput = Pick<
   | "workspaceStrategy"
   | "initialMessage"
   | "linkOrigin"
+  | "delegatedFrom"
   | "projectCheckStartedAt"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
@@ -915,6 +916,16 @@ const make = Effect.gen(function* () {
               refName: startRef === "-" ? "@{-1}" : startRef,
             })
             .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId))));
+        if (
+          input.delegatedFrom?.swarmWorker === true &&
+          (!recordedBaseResolves || !projectIsRepository)
+        ) {
+          return yield* mapError(
+            input,
+            "provision-worktree",
+            threadId,
+          )("The swarm worker's starting commit is missing from this repository.");
+        }
         if (!recordedBaseResolves) {
           const remoteName =
             remote?.remoteName ??
@@ -2053,6 +2064,7 @@ const make = Effect.gen(function* () {
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
+        ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
         ...askedByAgent(thread, message),
         ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),
         ...(message === undefined

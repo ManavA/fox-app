@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
+import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -32,6 +33,7 @@ const shared = {
     ServerSecretStore.ServerSecretStore,
     FileSystem.FileSystem,
     SecureRandom.SecureRandom,
+    PendingUploadOwners.PendingUploadOwners,
   ],
 };
 const AttachmentUploadTool = Tool.make("t3_attachment_prepare_upload", {

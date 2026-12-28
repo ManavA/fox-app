@@ -12625,9 +12625,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.remoteChild?.environmentId === command.remoteChild.environmentId &&
         task.remoteChild.threadId === command.remoteChild.threadId,
     );
-    // Finding the last run scans the parent's history, so only an idle parent's follow-up does it.
+    const mayUseEndedRun = followsUp || command.afterParentRun === true;
     const parentRuns =
-      followsUp && parentProjection.runs.length === 0
+      mayUseEndedRun && parentProjection.runs.length === 0
         ? (yield* projectionStore
             .getThreadRecords(command.parentThreadId, ["runs"], {
               runStatuses: [],
@@ -12643,7 +12643,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const parentRun = parentRuns.find((candidate) => candidate.id === command.parentRunId);
     if (
       parentRun === undefined ||
-      (followsUp ? parentRun.id !== followUpOwnerRun(parentRuns)?.id : !isActiveRun(parentRun)) ||
+      (mayUseEndedRun
+        ? parentRun.id !== followUpOwnerRun(parentRuns)?.id
+        : !isActiveRun(parentRun)) ||
       parentRun.rootNodeId === null
     ) {
       return yield* new OrchestratorDispatchError({

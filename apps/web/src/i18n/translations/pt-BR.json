@@ -11322,6 +11322,8 @@
   "8888d3200324e38b": "Modelo padrão para trabalhadores sem agente ou modelo definido.",
   "ad0eb9abb7c7e425": "Redefinir os trabalhadores do grupo para Automático",
   "a62f9c03db5b387a": "Trabalhadores do grupo",
+  "e2a4cba610b65154": "Permite que máquinas pareadas iniciem agentes de grupo aqui.",
+  "10efdfa06b9ba082": "Aceitar agentes de máquinas pareadas",
   "86461eaa5d33badf": "Agentes trabalhando ao mesmo tempo",
   "54213df064a6096f": "Quantos agentes dos grupos trabalham ao mesmo tempo nesta máquina. As outras tarefas esperam um lugar livre.",
   "2045078d4ff0bd4f": "Redefinir agentes trabalhando ao mesmo tempo para o padrão",

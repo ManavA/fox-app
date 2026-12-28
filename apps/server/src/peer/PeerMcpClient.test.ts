@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -53,35 +54,40 @@ const layerFixedPeerLink = (
   box: ReturnType<typeof descriptorOf>,
   overrides: Partial<PeerLinks.PeerLinks["Service"]> = {},
 ) =>
-  Layer.succeed(
+  Layer.effect(
     PeerLinks.PeerLinks,
-    PeerLinks.PeerLinks.of({
-      link: () => Effect.die("unused"),
-      linkUnlessLinked: () => Effect.die("unused"),
-      list: Effect.succeed([]),
-      names: Effect.succeed([]),
-      get: () => Effect.succeedNone,
-      unlink: () => Effect.die("unused"),
-      resolve: () =>
-        Effect.succeed({
-          link: {
-            environmentId: box.environmentId,
-            label: box.label,
-            urls: ["https://peer.example"],
-            access: "auto",
-            linkedAt: DateTime.makeUnsafe(0),
-            expiresAt: DateTime.makeUnsafe(1),
-            lastReachedAt: null,
-            lastError: null,
-          },
-          url: "https://peer.example",
-          token: "fixture",
-          capabilities: box.capabilities,
-        }),
-      recordOutcome: () => Effect.void,
-      recordExpiry: () => Effect.void,
-      ...overrides,
-    }),
+    Effect.map(PubSub.sliding<typeof box.environmentId>(1), (reachabilityChanges) =>
+      PeerLinks.PeerLinks.of({
+        link: () => Effect.die("unused"),
+        linkUnlessLinked: () => Effect.die("unused"),
+        list: Effect.succeed([]),
+        names: Effect.succeed([]),
+        get: () => Effect.succeedNone,
+        unlink: () => Effect.die("unused"),
+        resolve: () =>
+          Effect.succeed({
+            link: {
+              environmentId: box.environmentId,
+              label: box.label,
+              urls: ["https://peer.example"],
+              access: "auto",
+              linkedAt: DateTime.makeUnsafe(0),
+              expiresAt: DateTime.makeUnsafe(1),
+              lastReachedAt: null,
+              lastError: null,
+            },
+            url: "https://peer.example",
+            token: "fixture",
+            capabilities: box.capabilities,
+          }),
+        recordOutcome: () => Effect.void,
+        recordExpiry: () => Effect.void,
+        reachabilityChanges: Effect.succeed(reachabilityChanges),
+        markReachability: () => Effect.void,
+        lastReachable: () => Effect.undefined,
+        ...overrides,
+      }),
+    ),
   );
 
 /** One `probe` call to a linked peer at a remote address, answered by `http`. */

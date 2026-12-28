@@ -1260,6 +1260,14 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "remote-swarm-workers",
+    title: msg("Accept workers from paired machines"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    environmentOnly: true,
+  },
+
+  {
     id: "swarm-worker-limit",
     title: msg("Agents working at once"),
     to: "/settings/threads",

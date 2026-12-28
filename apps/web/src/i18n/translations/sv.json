@@ -11100,6 +11100,8 @@
   "8888d3200324e38b": "Standardmodell för grupparbetare utan angiven agent eller modell.",
   "ad0eb9abb7c7e425": "Återställ grupparbetare till Automatiskt",
   "a62f9c03db5b387a": "Grupparbetare",
+  "e2a4cba610b65154": "Låter parkopplade datorer starta gruppagenter här.",
+  "10efdfa06b9ba082": "Ta emot agenter från parkopplade datorer",
   "86461eaa5d33badf": "Agenter som arbetar samtidigt",
   "54213df064a6096f": "Hur många agenter i agentgrupper som arbetar samtidigt på den här datorn. Övriga uppgifter väntar på en ledig plats.",
   "2045078d4ff0bd4f": "Återställ antalet agenter som arbetar samtidigt",

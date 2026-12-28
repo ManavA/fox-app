@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -29,6 +30,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -38,6 +40,11 @@ import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as Ws from "../ws.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as ServerHttp from "../http.ts";
+import * as AssetSigner from "../assets/AssetSigner.ts";
+import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
+import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -45,8 +52,9 @@ import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -137,10 +145,12 @@ const personScope = (access: "full-access" | "approval-required"): McpInvocation
 const makeMachine = Effect.fnUntraced(function* (
   settings: { readonly swarmWorkerLimit?: number; readonly swarmDepthLimit?: number } = {},
   providerSnapshots = [provider(claude), provider(codex)],
+  descriptor = descriptorOf(environmentId, "Swarm"),
+  checkout?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const cwd = yield* checkpointWorkspace("swarm");
+  const cwd = checkout ?? (yield* checkpointWorkspace("swarm"));
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fox-swarm-" });
   const databaseLayer = SqlitePersistence.layerFromPath(path.join(directory, "state.sqlite")).pipe(
     Layer.provide(NodeServices.layer),
@@ -245,10 +255,8 @@ const makeMachine = Effect.fnUntraced(function* (
     });
 
   /** A server on this machine; the next one finds what the last one left. */
-  const serverLayer = () =>
-    McpHttpServer.layerSwarmToolkit.pipe(
-      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provideMerge(Swarms.layer),
+  const runtimeLayer = () =>
+    Swarms.layer.pipe(
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
@@ -268,13 +276,18 @@ const makeMachine = Effect.fnUntraced(function* (
           providerRegistry: ProviderRegistryMock.layer(providerSnapshots),
           recoverOnStartup: true,
           settings,
-          environmentDescriptor: descriptorOf(environmentId, "Swarm"),
+          environmentDescriptor: descriptor,
         }),
       ),
       Layer.fresh,
     );
 
-  return { cwd, turns, memory, end, serverLayer };
+  const serverLayer = () =>
+    McpHttpServer.layerSwarmToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(AssetSigner.layer.pipe(Layer.provideMerge(runtimeLayer()))),
+    );
+  return { cwd, turns, memory, end, serverLayer, runtimeLayer };
 });
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
@@ -358,8 +371,8 @@ const everything = Effect.all([
   FileSystem.FileSystem,
   Path.Path,
 ]);
-const onMachine = <E>(
-  test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything>>,
+const onMachine = <E, R>(
+  test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything> | R>,
   settings?: Parameters<typeof makeMachine>[0],
   providerSnapshots?: ReadonlyArray<ServerProvider>,
 ) =>
@@ -573,6 +586,220 @@ it.live("stopping the lead stops its workers and drops the waiting ones", () =>
         });
         yield* eventually(statesOf(lead), (states) => states === "stopped stopped");
         expect(machine.turns.filter((entry) => entry.turn.threadId !== lead)).toHaveLength(1);
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live.each(["Box", "any"] as const)(
+  "a paired machine runs the worker from the lead commit within the lead's mode (%s)",
+  (machineChoice) =>
+    onMachine((machine) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-swarm-peer-" });
+        const clone = path.join(home, "checkout");
+        for (const [cwd, args] of [
+          [home, ["clone", "--local", "--", machine.cwd, clone]],
+          [clone, ["remote", "set-url", "origin", "https://example.invalid/team/swarm.git"]],
+          [machine.cwd, ["remote", "add", "origin", "https://example.invalid/team/swarm.git"]],
+        ] as const) {
+          yield* git.execute({ operation: "test.swarm.peer.clone", cwd, args });
+        }
+        if (machineChoice === "any") {
+          yield* fs.writeFileString(path.join(machine.cwd, "README.md"), "Unpushed lead commit.\n");
+          yield* git.execute({
+            operation: "test.swarm.peer.commit",
+            cwd: machine.cwd,
+            args: ["commit", "-am", "Prepare worker inputs"],
+          });
+          yield* fs.writeFileString(path.join(machine.cwd, "draft.txt"), "Untracked lead notes.\n");
+        }
+        const descriptor = {
+          ...descriptorOf("swarm-box", "Box"),
+          platform: { os: "darwin", arch: "arm64" } as const,
+        };
+        const box = yield* makeMachine({ swarmWorkerLimit: 1 }, undefined, descriptor, clone);
+        const boxContext = yield* Layer.build(
+          Layer.mergeAll(
+            AssetSigner.layer,
+            DocumentText.layer,
+            NativeAppIconResolver.layer,
+            WorkspacePreviewRevisions.layer,
+          ).pipe(Layer.provideMerge(box.runtimeLayer())),
+        );
+        const boxRuntime = Layer.succeedContext(boxContext);
+        const createProject = (root: string) =>
+          Effect.flatMap(ProjectService.ProjectService, (projects) =>
+            projects.create({
+              commandId: CommandId.make("create-project"),
+              projectId: ProjectId.make("project:swarm"),
+              title: "Swarm",
+              workspaceRoot: root,
+            }),
+          );
+        yield* createProject(machine.cwd);
+        yield* createProject(clone).pipe(Effect.provide(boxRuntime));
+        const peer = yield* servePeer(
+          descriptor,
+          Layer.mergeAll(
+            McpHttpServer.layerProjectWithSwarmAdmission,
+            McpHttpServer.layerOrchestratorToolkit,
+            McpHttpServer.layerThreadToolkit,
+            McpHttpServer.layerSwarmToolkit,
+            McpHttpServer.layerAttachmentToolkit,
+          ).pipe(Layer.provide(boxRuntime)),
+          Layer.mergeAll(ServerHttp.layerAttachmentUploadRoute, ServerHttp.layerAssetRoute).pipe(
+            Layer.provide(boxRuntime),
+          ),
+        ).pipe(Effect.provide(boxRuntime));
+        yield* linkTo(yield* PeerLinks.PeerLinks, peer, "full-access");
+
+        yield* openLead(machine, "approval-required");
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [
+            {
+              task: "Run tests.",
+              machine: machineChoice,
+              system: "darwin",
+              provider: "codex",
+              model: codex.model,
+            },
+            { task: "Review tests.", machine: machineChoice, system: "darwin" },
+          ],
+        });
+        const first = workers[0]!.threadId!;
+        const remoteThread = yield* Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
+          service.getThreadShell(first),
+        ).pipe(Effect.provide(boxRuntime));
+        expect(
+          workers.map(({ state }) => state),
+          JSON.stringify({
+            reasons: workers.map(({ reason }) => reason),
+            workerThread: first,
+            taskId: workers[0]!.taskId,
+            remoteMode: remoteThread?.runtimeMode,
+            remoteLink: remoteThread?.linkOrigin !== undefined,
+            remoteStatus: remoteThread?.status,
+            remoteRun: remoteThread?.activeRunId !== null,
+          }),
+        ).toEqual(["working", "queued"]);
+        expect(workers[0]?.environmentId).toBe(descriptor.environmentId);
+        yield* working(box, first).pipe(Effect.provide(boxRuntime));
+        expect(remoteThread).toMatchObject({
+          runtimeMode: "approval-required",
+          providerInstanceId: codex.instanceId,
+        });
+        const worktree = remoteThread!.worktreePath!;
+        const leadBase = yield* git.resolveCommit({ cwd: machine.cwd, revision: "HEAD" });
+        expect(yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" })).toEqual(leadBase);
+        expect(yield* fs.exists(path.join(worktree, "draft.txt"))).toBe(false);
+
+        yield* fs.writeFileString(
+          path.join(worktree, "peer-result.txt"),
+          "Result committed on the paired machine.\n",
+        );
+        yield* git.execute({
+          operation: "test.swarm.peer.add",
+          cwd: worktree,
+          args: ["add", "peer-result.txt"],
+        });
+        yield* git.execute({
+          operation: "test.swarm.peer.result",
+          cwd: worktree,
+          args: [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "Record worker result",
+          ],
+        });
+        const resultTip = yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" });
+        if (machineChoice === "Box") {
+          yield* Ref.set(peer.offline, true);
+          yield* service
+            .send(scopeOf(lead), {
+              workerId: workers[0]!.workerId,
+              message: "This cannot be delivered while the link is down.",
+            })
+            .pipe(Effect.flip);
+          const disconnected = yield* groupOf(lead);
+          expect(disconnected.workers[0]).toMatchObject({ state: "working", disconnected: true });
+        }
+        yield* box.end(first, "completed", "Peer tests pass.");
+        yield* Ref.set(peer.offline, false);
+        yield* eventually(statesOf(lead), (states) => states === "done working");
+        const after = yield* groupOf(lead);
+        expect((yield* service.read(scopeOf(lead), after.workers[0]!.workerId)).result).toBe(
+          "Peer tests pass.",
+        );
+        const branch = `swarm/${after.workers[0]!.workerId}`;
+        yield* eventually(
+          git.resolveCommit({ cwd: machine.cwd, revision: branch }).pipe(Effect.option),
+          Option.isSome,
+        );
+        expect(yield* git.resolveCommit({ cwd: machine.cwd, revision: branch })).toEqual(resultTip);
+        expect(yield* git.resolveCommit({ cwd: machine.cwd, revision: "HEAD" })).toEqual(leadBase);
+        expect(box.turns.filter(({ turn }) => turn.threadId === first)).toHaveLength(1);
+        yield* service.stop(scopeOf(lead), {});
+        yield* eventually(statesOf(lead), (states) => states === "done stopped");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("a named machine must be paired before the group can start there", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const task = { ...read("Review there"), machine: "Unpaired box" };
+      const refused = yield* Effect.flip(
+        service.start(scopeOf(lead), { leadThreadId: lead, tasks: [task] }),
+      );
+      expect(refused.message).toBe('No paired machine named "Unpaired box".');
+      expect((yield* service.list(scopeOf(lead))).swarms).toHaveLength(0);
+      expect(machine.turns.map(({ turn }) => turn.threadId)).toEqual([lead]);
+    }),
+  ),
+);
+
+it.live("incoming workers share the local worker limit and memory check", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const started = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("Use the last place")],
+        });
+        const { threadId } = started.workers[0]!;
+        yield* working(machine, threadId!);
+        const accept = service.acceptPeer(Effect.succeed("accepted"));
+
+        expect(yield* Effect.flip(accept)).toMatchObject({ code: "swarm_at_capacity" });
+        yield* machine.end(threadId!, "completed");
+        yield* eventually(statesOf(lead), (states) => states === "done");
+
+        machine.memory.level = "severe";
+        expect(yield* Effect.flip(accept)).toMatchObject({ code: "swarm_at_capacity" });
+        machine.memory.level = "none";
+        expect(yield* accept).toBe("accepted");
+        const late = ThreadId.make("thread:late-peer-launch");
+        yield* service.cancelPeer(late, Effect.void);
+        expect(
+          yield* Effect.flip(service.acceptPeer(Effect.succeed("accepted"), late)),
+        ).toMatchObject({
+          code: "invalid_request",
+          message: "This swarm worker was stopped before it started.",
+        });
       }),
     { swarmWorkerLimit: 1 },
   ),
@@ -910,6 +1137,69 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       const listed = yield* callTool(personScope("full-access"), { action: "list" });
       expect(listed.swarms[0].counts.stopped).toBe(2);
     }).pipe(Effect.scoped),
+  ),
+);
+
+it.live("counts changed files relative to the task folder across nested repositories", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-swarm-nested-" });
+      const trackedFolders = yield* Effect.forEach(
+        ["api", "web"],
+        Effect.fnUntraced(function* (name) {
+          const checkout = path.join(root, name);
+          yield* git.execute({
+            operation: "test.swarm.nested.clone",
+            cwd: root,
+            args: ["clone", "--local", "--", machine.cwd, checkout],
+          });
+          return { name, path: checkout };
+        }),
+      );
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Nested project",
+        workspaceRoot: root,
+        trackedFolders,
+      });
+      yield* openLead({ ...machine, cwd: root });
+      const service = yield* swarms;
+      const {
+        workers: [worker],
+      } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [{ task: "Change both repositories." }],
+      });
+      yield* working(machine, worker!.threadId!);
+      const shell = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(worker!.threadId!);
+      const checkout = shell!.worktreePath!;
+      yield* fs.writeFileString(path.join(checkout, "api", "README.md"), "API update.\n");
+      yield* fs.writeFileString(path.join(checkout, "web", "README.md"), "Web update.\n");
+      yield* fs.writeFileString(path.join(checkout, "web", "draft.txt"), "Web draft.\n");
+      yield* git.execute({
+        operation: "test.swarm.nested.commit",
+        cwd: path.join(checkout, "api"),
+        args: [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-am",
+          "Update API",
+        ],
+      });
+
+      const { worker: actual } = yield* service.read(personScope("full-access"), worker!.workerId);
+      expect(actual.changedFiles).toEqual({
+        count: 3,
+        paths: ["api/README.md", "web/README.md", "web/draft.txt"],
+      });
+    }),
   ),
 );
 
