@@ -2425,6 +2425,60 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   ]);
 });
 
+it("keeps an exited native terminal visible with recovery actions", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-native-exit", 1);
+  using _environment = installFakeEnvironment([thread], {
+    nativeTerminalAgents: ["claude"],
+    providers: [CLAUDE_PROVIDER],
+  });
+  let launch: TerminalOpenInput | undefined;
+  const stopped = (input: TerminalOpenInput): TerminalSessionSnapshot => ({
+    threadId: input.threadId,
+    terminalId: input.terminalId,
+    cwd: input.cwd,
+    worktreePath: null,
+    pid: null,
+    status: "exited",
+    history: "Program output before exit\r\n",
+    exitCode: 1,
+    exitSignal: null,
+    label: "Claude Code",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    launch = input;
+    return Effect.succeed(stopped(input));
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
+    launch ? Stream.make({ type: "snapshot" as const, snapshot: stopped(launch) }) : Stream.empty,
+  );
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+  await vi.waitFor(() => {
+    expect(launch).toBeDefined();
+    if (launch)
+      expect(
+        pushTerminalMetadata({
+          type: "upsert",
+          terminal: { ...stopped(launch), hasRunningSubprocess: false },
+        }),
+      ).toBe(true);
+  });
+  await expect
+    .element(page.getByRole("tab", { name: "Claude Code" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByText("The program exited.", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Open a chat instead", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Claude Code", exact: true }))
+    .toBeVisible();
+});
+
 it("keeps a new thread beside chats and restores it after Settings", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("workspace-draft-first", 1);
@@ -2855,51 +2909,44 @@ it("offers a finished Codex session in the chat title menu", async () => {
   await expect.element(page.getByText("No saved session", { exact: true })).toBeVisible();
 });
 
-it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
-  const thread = coldClaudeThread();
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    providers: [CLAUDE_PROVIDER],
-  });
-  await page.viewport(1400, 900);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+it.each(["standard", "terminal"] as const)(
+  "returns keyboard focus after a native terminal in %s look",
+  async (look) => {
+    const thread = coldClaudeThread();
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      providers: [CLAUDE_PROVIDER],
+    });
+    await page.viewport(1400, 900);
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await act(async () => updateClientSettings({ look }));
 
-  await page.getByRole("button", { name: /^Chat detail:/ }).click();
-  await expect
-    .element(page.getByRole("menuitem", { name: "Open in program" }))
-    .not.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
-  await page.getByRole("button", { name: /^Chat actions/ }).click();
-  await page.getByRole("menuitem", { name: /Open in program/ }).click();
-  const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
-  await expect.element(returnButton).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "This conversation continues in the terminal" }))
-    .toBeDisabled();
-
-  await returnButton.click();
-  await expect.element(returnButton).not.toBeInTheDocument();
-
-  await act(async () => updateClientSettings({ look: "terminal" }));
-  try {
+    if (look === "standard") {
+      await page.getByRole("button", { name: /^Chat detail:/ }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: "Open in program" }))
+        .not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+    }
     await page.getByRole("button", { name: /^Chat actions/ }).click();
     await page.getByRole("menuitem", { name: /Open in program/ }).click();
+    const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
     await expect.element(returnButton).toBeVisible();
+    await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
+
     await returnButton.click();
     await expect.element(returnButton).not.toBeInTheDocument();
-  } finally {
-    await act(async () => updateClientSettings({ look: "standard" }));
-  }
 
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("back in Fox{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({ type: "message.dispatch", text: "back in Fox" }),
-    ),
-  );
-});
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toHaveFocus();
+    await userEvent.keyboard("back in Fox{Enter}");
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "message.dispatch", text: "back in Fox" }),
+      ),
+    );
+  },
+);
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();

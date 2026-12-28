@@ -5,6 +5,8 @@ import {
   makeProgramSignals,
   programStatus,
   readProgramSignals,
+  readClaudeTrustPrompt,
+  clearClaudeTrustPrompt,
   type ProgramSignals,
 } from "./ProgramSignals.ts";
 
@@ -136,4 +138,18 @@ describe("readProgramSignals", () => {
     read(signals, "\x1b]7;file:///C:/work\x07");
     assert.equal(signals.currentDirectory, "C:/work");
   });
+});
+
+it("reports Claude's split trust prompt until the person answers", () => {
+  const signals = makeProgramSignals();
+  readClaudeTrustPrompt(signals, "\x1b[1mTrust this ");
+  readClaudeTrustPrompt(signals, "folder?\x1b[0m");
+  assert.deepEqual(programStatus(signals), {
+    state: "blocked",
+    kind: "permission",
+    progress: null,
+    message: "Trust this folder?",
+  });
+  assert.isTrue(clearClaudeTrustPrompt(signals));
+  assert.isNull(programStatus(signals));
 });

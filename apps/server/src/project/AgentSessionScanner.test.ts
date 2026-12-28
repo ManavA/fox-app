@@ -342,6 +342,108 @@ const awaitGateReader = (gatePath: string) =>
   );
 
 it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "reads only new %s native messages and tools",
+    (source) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const claudeHomePath = yield* makeTempDir("claude-record-");
+        const codexHomePath = yield* makeTempDir("codex-record-");
+        const cwd = yield* makeTempDir("native-workspace-");
+        const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+        const timestamps = [0, 1, 2, 3, 4].map((i) => `2026-03-17T19:12:2${i}.000Z`);
+        const records =
+          source === "codex"
+            ? [
+                { type: "session_meta", payload: { id: sessionId, cwd } },
+                { type: "event_msg", payload: { type: "user_message", message: "Old question" } },
+                { type: "event_msg", payload: { type: "user_message", message: "New question" } },
+                {
+                  type: "response_item",
+                  payload: {
+                    type: "function_call",
+                    name: "exec_command",
+                    call_id: "call",
+                    arguments: '{"cmd":"pwd"}',
+                  },
+                },
+                {
+                  type: "response_item",
+                  payload: {
+                    type: "message",
+                    role: "assistant",
+                    content: [{ type: "output_text", text: "New answer" }],
+                  },
+                },
+              ]
+            : [
+                { type: "system", cwd, sessionId },
+                { type: "user", message: { role: "user", content: "Old question" } },
+                { type: "user", message: { role: "user", content: "New question" } },
+                {
+                  type: "assistant",
+                  message: {
+                    role: "assistant",
+                    content: [
+                      {
+                        type: "tool_use",
+                        id: "call",
+                        name: "Edit",
+                        input: { file_path: "app.ts" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  type: "user",
+                  message: {
+                    role: "user",
+                    content: [{ type: "tool_result", tool_use_id: "call", content: "Updated" }],
+                  },
+                },
+                {
+                  type: "assistant",
+                  message: {
+                    role: "assistant",
+                    model: "sonnet",
+                    content: [{ type: "text", text: "New answer" }],
+                  },
+                },
+              ];
+        yield* writeTranscript({
+          filePath:
+            source === "codex"
+              ? path.join(
+                  codexHomePath,
+                  "sessions",
+                  "2026",
+                  "03",
+                  "17",
+                  `rollout-2026-03-17T19-12-20-${sessionId}.jsonl`,
+                )
+              : path.join(claudeHomePath, "projects", "workspace", `${sessionId}.jsonl`),
+          contents: records
+            .map((record, i) => JSON.stringify({ ...record, timestamp: timestamps[i - 1] }))
+            .join("\n"),
+          mtimeMs: Date.parse(timestamps[4]!),
+        });
+        const history = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.readNativeHistory({
+            source,
+            providerInstanceId: ProviderInstanceId.make(source),
+            sessionId,
+            cwd,
+            since: Date.parse(timestamps[1]!),
+          });
+        }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+        expect(history?.map((entry) => ("role" in entry ? entry.text : entry.type))).toEqual(
+          source === "codex"
+            ? ["New question", "command_execution", "New answer"]
+            : ["New question", "dynamic_tool", "file_change", "New answer"],
+        );
+      }),
+  );
   describe("scan", () => {
     it.effect("reads Claude project cwds from transcripts, newest first", () =>
       Effect.gen(function* () {

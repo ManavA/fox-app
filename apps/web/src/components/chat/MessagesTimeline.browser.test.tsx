@@ -278,6 +278,7 @@ async function renderElement(element: ReactElement, options: { router?: false } 
       return typeof name === "string" ? label === name : name.test(label);
     });
   return Object.assign(screen, {
+    container,
     text: () => container.textContent ?? "",
     buttons,
     button: (name: string | RegExp) => {
@@ -4185,7 +4186,7 @@ it("folds terminal output to three lines and opens it with Ctrl+O", async () => 
     const command = v2Item("command_execution", {
       id: "terminal-output",
       input: "npm test",
-      output: "first\nsecond\nthird\nfourth\nfifth\n",
+      output: `first ${"a long line ".repeat(16)}\nsecond\nthird\nfourth\nfifth\n`,
       status: "completed",
       exitCode: 0,
     }) as { item: unknown };
@@ -4204,6 +4205,17 @@ it("folds terminal output to three lines and opens it with Ctrl+O", async () => 
     const more = screen.getByRole("button", { name: "+2 lines (ctrl+o)" });
     await expect.element(more).toBeVisible();
     expect(screen.text()).not.toContain("fourth");
+    for (const width of [880, 440, 320, 500, 880]) {
+      screen.container.style.width = `${width}px`;
+      await vi.waitFor(() => {
+        const excerpt = screen.container.querySelector("[data-command-excerpt]")!;
+        const range = document.createRange();
+        range.selectNodeContents(excerpt);
+        expect(range.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          more.element().getBoundingClientRect().top + 1,
+        );
+      });
+    }
     (more.element() as HTMLButtonElement).focus();
     await userEvent.keyboard("{Control>}{o}{/Control}");
     await expect.element(screen.getByText(/fourth/)).toBeVisible();

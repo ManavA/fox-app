@@ -1,3 +1,6 @@
+import { AgentSessionScanner } from "../project/AgentSessionScanner.ts";
+import { CheckpointServiceV2 } from "./CheckpointService.ts";
+import { importedMessageEvents } from "./importedHistory.ts";
 import { type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   AGENT_TERMINAL_ID,
@@ -25,8 +28,7 @@ import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { ThreadsInTerminal } from "./ThreadsInTerminal.ts";
 
-export const RETURNED_FROM_TERMINAL_NOTICE =
-  "This conversation was open in the terminal. The agent remembers what was said there, but those messages are not shown in this thread.";
+export const RETURNED_FROM_TERMINAL_NOTICE = "The program’s conversation could not be read.";
 
 export class ThreadTerminalService extends Context.Service<
   ThreadTerminalService,
@@ -54,8 +56,10 @@ const make = Effect.gen(function* () {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const inTerminal = yield* ThreadsInTerminal;
+  const scanner = yield* AgentSessionScanner;
+  const checkpoints = yield* CheckpointServiceV2;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
-  const exits = new Map<ThreadId, Deferred.Deferred<void>>();
+  const exits = new Map<ThreadId, { done: Deferred.Deferred<void>; processExited: boolean }>();
 
   const announceReturn = Effect.fn("ThreadTerminalService.announceReturn")(
     function* (threadId: ThreadId) {
@@ -113,7 +117,12 @@ const make = Effect.gen(function* () {
 
     const readIdleThread = Effect.gen(function* () {
       const records = yield* orchestrator
-        .getThreadRecords(threadId, ["runs", "runtimeRequests", "providerThreads"])
+        .getThreadRecords(threadId, [
+          "runs",
+          "runtimeRequests",
+          "providerThreads",
+          "checkpointScopes",
+        ])
         .pipe(failed);
       if (Orchestrator.threadHasUnfinishedWork(records)) return yield* unavailable("turn-running");
       const { rollbackRequestId } = records.thread;
@@ -137,23 +146,24 @@ const make = Effect.gen(function* () {
       }),
     );
 
-    const exited = yield* Deferred.make<void>();
+    const done = yield* Deferred.make<void>();
+    const exit = { done, processExited: false };
     let started = false;
     const release = () => {
       exits.delete(threadId);
       inTerminal.delete(threadId);
-      Deferred.doneUnsafe(exited, Effect.void);
+      Deferred.doneUnsafe(done, Effect.void);
     };
 
     return yield* Effect.gen(function* () {
-      const { thread, runs, providerThreads } = yield* readIdleThread;
+      const { thread, runs, providerThreads, checkpointScopes } = yield* readIdleThread;
       const providerThread = providerThreads.find(({ id }) => id === thread.activeProviderThreadId);
       const instanceId = thread.modelSelection.instanceId;
       const adapter = yield* registry.get(instanceId).pipe(failed);
       if (adapter.terminalCommand === undefined) return yield* unavailable("unsupported");
       if (
         thread.deletedAt !== null ||
-        providerThread?.nativeThreadRef == null ||
+        providerThread?.nativeThreadRef?.nativeId == null ||
         providerThread.providerInstanceId !== instanceId ||
         (runs.length === 0 && thread.historyOrigin !== "v1_import")
       ) {
@@ -186,10 +196,74 @@ const make = Effect.gen(function* () {
       const { env, ...command } = yield* adapter.terminalCommand({
         threadId,
         providerThread,
-        modelSelection: thread.modelSelection,
+        modelSelection:
+          input.modelSelection?.instanceId === instanceId
+            ? input.modelSelection
+            : thread.modelSelection,
         runtimePolicy: policy,
       });
-      exits.set(threadId, exited);
+      const nativeId = providerThread.nativeThreadRef.nativeId;
+      const openedAt = yield* DateTime.now;
+      const importId = yield* ids.allocate.event({ threadId }).pipe(failed);
+      const cwd = policy.cwd;
+      const scope = checkpointScopes.findLast(
+        (candidate) => candidate.kind === "root_run" && candidate.cwd === cwd,
+      );
+      const ordinal = Math.max(0, ...runs.map((run) => run.ordinal));
+      const reconcile = Effect.gen(function* () {
+        const [history] = yield* Effect.all(
+          [
+            scanner
+              .readNativeHistory({
+                source: providerThread.driver,
+                providerInstanceId: instanceId,
+                sessionId: nativeId,
+                cwd,
+                since: DateTime.toEpochMillis(openedAt),
+              })
+              .pipe(
+                Effect.timeoutOption("8 seconds"),
+                Effect.map(Option.getOrNull),
+                Effect.orElseSucceed(() => null),
+              ),
+            scope === undefined
+              ? Effect.void
+              : checkpoints
+                  .captureBaseline({
+                    scope,
+                    thread,
+                    ordinalWithinScope: ordinal,
+                    nativeHandoff: true,
+                  })
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("thread-terminal.baseline-failed", { threadId, cause }),
+                    ),
+                  ),
+          ],
+          { concurrency: 2 },
+        );
+        if (history === null) {
+          yield* announceReturn(threadId);
+        } else if (history.length > 0) {
+          yield* eventSink.write({
+            events: history.flatMap((message, index) =>
+              importedMessageEvents({
+                prefix: `native-return:${importId}`,
+                threadId,
+                index,
+                message,
+              }),
+            ),
+          });
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("thread-terminal.reconcile-failed", { threadId, cause }),
+        ),
+        Effect.ensuring(Effect.sync(release)),
+      );
+      exits.set(threadId, exit);
       const snapshot = yield* terminals
         .open(
           {
@@ -206,15 +280,16 @@ const make = Effect.gen(function* () {
             command: {
               ...command,
               onExit: () => {
+                if (exit.processExited) return;
+                exit.processExited = true;
                 started = true;
-                release();
-                runFork(announceReturn(threadId));
+                runFork(reconcile);
               },
             },
           },
         )
         .pipe(failed);
-      if (snapshot.status === "error") return yield* unavailable("start-failed", snapshot.error);
+      if (snapshot.status === "error") return snapshot;
       started = true;
       return snapshot;
     }).pipe(
@@ -228,17 +303,18 @@ const make = Effect.gen(function* () {
   )(function* (threadId) {
     const exited = exits.get(threadId);
     if (exited === undefined) return;
-    yield* terminals.close({ threadId, terminalId: AGENT_TERMINAL_ID, onlyIfIdle: true }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ThreadTerminalUnavailableError({
-            threadId,
-            reason: cause._tag === "TerminalProgramBusyError" ? "turn-running" : "still-closing",
-            cause,
-          }),
-      ),
-    );
-    const done = yield* Deferred.await(exited).pipe(Effect.timeoutOption("15 seconds"));
+    if (!exited.processExited)
+      yield* terminals.close({ threadId, terminalId: AGENT_TERMINAL_ID, onlyIfIdle: true }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadTerminalUnavailableError({
+              threadId,
+              reason: cause._tag === "TerminalProgramBusyError" ? "turn-running" : "still-closing",
+              cause,
+            }),
+        ),
+      );
+    const done = yield* Deferred.await(exited.done).pipe(Effect.timeoutOption("15 seconds"));
     if (Option.isNone(done)) {
       return yield* new ThreadTerminalUnavailableError({ threadId, reason: "still-closing" });
     }

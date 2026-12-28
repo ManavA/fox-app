@@ -7489,6 +7489,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             .permissionMode,
           model: selection.apiModelId,
           effort: selection.effort,
+          settings: selection.settings,
           directories: runtimePolicy.workspace?.extraRoots ?? [],
         }),
         label: "Claude",

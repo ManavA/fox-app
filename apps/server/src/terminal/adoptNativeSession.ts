@@ -75,7 +75,7 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
             )
             .pipe(failed);
           yield* history
-            .importNativeHistory({ threadId, workspaceRoot: session.cwd })
+            .importNativeHistory({ threadId, workspaceRoot: session.cwd, preferRecord: true })
             .pipe(Effect.ignore);
           return { threadId };
         }),

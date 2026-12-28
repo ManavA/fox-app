@@ -12,6 +12,8 @@ const REPLACED_LAUNCH_FLAGS = new Set([
   "add-dir",
   "plugin-dir",
   "permission-mode",
+  "model",
+  "effort",
   "dangerously-skip-permissions",
   "allow-dangerously-skip-permissions",
   "resume",
@@ -38,6 +40,7 @@ export function claudeTerminalArgs(input: {
   readonly permissionMode: PermissionMode;
   readonly model: string;
   readonly effort?: string | undefined;
+  readonly settings?: Readonly<Record<string, boolean>>;
   readonly directories: ReadonlyArray<string>;
 }): ReadonlyArray<string> {
   const { flags } = parseCliArgs(input.launchArgs, claudeLaunchArgParseOptions);
@@ -53,6 +56,11 @@ export function claudeTerminalArgs(input: {
     "--model",
     input.model,
     ...(input.effort === undefined ? [] : ["--effort", input.effort]),
+    ...(flags.settings !== undefined ||
+    input.settings === undefined ||
+    Object.keys(input.settings).length === 0
+      ? []
+      : ["--settings", JSON.stringify(input.settings)]),
     ...[...input.directories, ...claudeLaunchArgDirectories(input.launchArgs)].map(
       (directory) => `--add-dir=${directory}`,
     ),

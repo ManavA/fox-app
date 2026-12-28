@@ -452,6 +452,8 @@ const layerThreadTerminalProvided = ThreadTerminalService.layer.pipe(
       layerOrchestratorProvided,
       layerProviderSessionManagerProvided,
       layerEventSink,
+      layerCheckpointServiceProvided,
+      layerAgentSessionScannerProvided,
       EffectOutbox.layer,
       IdAllocator.layer,
       ThreadCommandExecutor.layer,

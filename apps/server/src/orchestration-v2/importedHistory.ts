@@ -13,6 +13,19 @@ export interface ImportedHistoryMessage {
   readonly createdAt: string;
 }
 
+export type ImportedHistoryEntry =
+  | ImportedHistoryMessage
+  | ({ readonly createdAt: string } & (
+      | {
+          readonly type: "dynamic_tool";
+          readonly toolName: string;
+          readonly input: unknown;
+          readonly output?: unknown;
+        }
+      | { readonly type: "command_execution"; readonly input: string; readonly output?: string }
+      | { readonly type: "file_change"; readonly fileName: string }
+    ));
+
 /**
  * The run-less events for one imported message. A thread marked `v1_import` hands these to its
  * first run as context. `prefix` names the importer, so two importers' ids never collide.
@@ -21,11 +34,13 @@ export function importedMessageEvents(input: {
   readonly prefix: string;
   readonly threadId: ThreadId;
   readonly index: number;
-  readonly message: ImportedHistoryMessage;
+  readonly message: ImportedHistoryEntry;
 }): ReadonlyArray<OrchestrationV2DomainEvent> {
   const ordinal = input.index + 1;
   const suffix = String(input.index).padStart(6, "0");
-  const messageId = MessageId.make(`${input.threadId}:${suffix}`);
+  const messageId = MessageId.make(
+    `${input.threadId}:${input.prefix.startsWith("native-return:") ? input.prefix + ":" : ""}${suffix}`,
+  );
   const turnItemId = TurnItemId.make(`${input.prefix}:turn-item:${input.threadId}:${suffix}`);
   const at = DateTime.makeUnsafe(input.message.createdAt);
   const common = {
@@ -51,6 +66,10 @@ export function importedMessageEvents(input: {
     occurredAt: at,
     payload,
   });
+  if ("type" in input.message) {
+    const { createdAt: _createdAt, ...activity } = input.message;
+    return [turnItemEvent({ ...common, ...activity })];
+  }
   if (input.message.role === "reasoning") {
     return [
       turnItemEvent({ ...common, type: "reasoning", text: input.message.text, streaming: false }),

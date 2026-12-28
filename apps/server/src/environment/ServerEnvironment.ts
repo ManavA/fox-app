@@ -203,7 +203,18 @@ export const make = Effect.gen(function* () {
   const environmentId = yield* identity.getEnvironmentId;
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostEnvironment = yield* HostProcess.Environment;
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* HostProcess.HomeDirectory;
   const nativeAgents = yield* Effect.gen(function* () {
+    const dshProfile = path.join(
+      hostEnvironment.DSH_HOME?.trim() || path.join(home, ".dsh"),
+      "profiles",
+      "tui",
+    );
+    const hasDshProfile = yield* fs.stat(dshProfile).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
     const env = yield* withVendorCliInstallPath(hostEnvironment);
     const managedPaths = yield* acpRegistryManagedBinaryDirectories({
       cacheDir: serverConfig.providerStatusCacheDir,
@@ -222,12 +233,14 @@ export const make = Effect.gen(function* () {
     return yield* Effect.forEach(
       Object.keys(NATIVE_TERMINAL_AGENTS) as NativeTerminalAgent[],
       (agent) =>
-        Effect.promise(async () => {
-          for (const command of NATIVE_TERMINAL_AGENTS[agent].commands) {
-            if (await resolveExecutable(command, hostPlatform, search)) return [agent];
-          }
-          return [];
-        }),
+        agent === "deepseek" && !hasDshProfile
+          ? Effect.succeed([])
+          : Effect.promise(async () => {
+              for (const command of NATIVE_TERMINAL_AGENTS[agent].commands) {
+                if (await resolveExecutable(command, hostPlatform, search)) return [agent];
+              }
+              return [];
+            }),
       { concurrency: "unbounded" },
     );
   }).pipe(

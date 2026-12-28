@@ -433,6 +433,7 @@ export type TerminalCloseInput = typeof TerminalCloseInput.Type;
 
 export const TerminalContinueThreadInput = Schema.Struct({
   threadId: ThreadId,
+  modelSelection: Schema.optional(ModelSelection),
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),
 });

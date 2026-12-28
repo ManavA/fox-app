@@ -55,6 +55,52 @@ const scopeFor = (
 
 const layerNoTrackedFolders = Layer.merge(NodeServices.layer, workspaceFoldersTestLayer());
 
+it.effect("compares the next Fox turn with the native handoff snapshot", () =>
+  Effect.gen(function* () {
+    const scope = scopeFor("native-handoff", "/repo/native-handoff");
+    const snapshots = new Map<string, string>();
+    let workspace = "old contents";
+    const comparisons: string[] = [];
+    const layerTest = CheckpointService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          layerNoTrackedFolders,
+          checkpointStoreTestLayer({
+            isGitRepository: () => Effect.succeed(true),
+            hasCheckpointRef: ({ checkpointRef }) => Effect.succeed(snapshots.has(checkpointRef)),
+            diffCheckpoints: () => Effect.succeed(""),
+            captureCheckpoint: ({ checkpointRef, previousCheckpointRef }) =>
+              Effect.sync(() => {
+                if (previousCheckpointRef)
+                  comparisons.push(snapshots.get(previousCheckpointRef) ?? "");
+                snapshots.set(checkpointRef, workspace);
+                return null;
+              }),
+          }),
+        ),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+      yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 1 });
+      workspace = "native edit";
+      yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 1, nativeHandoff: true });
+      yield* checkpoints.capture({
+        scope,
+        ordinalWithinScope: 2,
+        runId: scope.runId!,
+        nodeId: scope.nodeId!,
+        appRunOrdinal: 2,
+        capturedAt: scope.createdAt,
+      });
+      assert.deepEqual(comparisons, ["native edit"]);
+      assert.include([...snapshots.values()], "old contents");
+    }).pipe(Effect.provide(layerTest));
+  }),
+);
+
 it.effect(
   "skips unsupported baseline and turn checkpoints without swallowing capture failures",
   () =>

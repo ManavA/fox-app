@@ -108,6 +108,8 @@ import {
   makeProgramSignals,
   programStatus,
   readProgramSignals,
+  readClaudeTrustPrompt,
+  clearClaudeTrustPrompt,
   takeSignalChange,
   type ProgramSignals,
 } from "./ProgramSignals.ts";
@@ -3772,6 +3774,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
             hostname,
           });
+          if (session.command?.nativeAgent === "claude") {
+            readClaudeTrustPrompt(session.programSignals, nextEvent.data);
+          }
           const nativeReport =
             session.nativeSessionId === previousId ? undefined : session.nativeSessionId;
           reportSignalChange(session);
@@ -4879,7 +4884,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             "--model",
             model ?? DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")]!,
             "--effort",
-            effort ?? "medium",
+            effort ?? (/^(?:claude-)?opus(?:-|$)/u.test(model ?? "") ? "low" : "medium"),
             "--settings",
             JSON.stringify({
               fastMode: getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false,
@@ -4915,7 +4920,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       nativeAgent: native.agent,
       command: agent.commands[0],
       fallbackCommands: agent.commands.slice(1),
-      ...(native.agent === "deepseek" && action === "start" ? { fallbackArgs: [] } : {}),
       label: agent.label,
       args: [
         ...args,
@@ -4949,7 +4953,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (
       action === "resume"
         ? saved === null
-        : saved !== null && (native.agent === "claude" || existing?.status !== "error")
+        : saved !== null && existing?.status !== "error" && existing?.status !== "exited"
     ) {
       return yield* unavailable;
     }
@@ -5602,6 +5606,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         try: () => {
           session.inputCount += 1;
           process.write(PtyAdapter.ptyInput(data, binary));
+          if (
+            !input.reply &&
+            /[\r\x03\x1b]$/u.test(data) &&
+            clearClaudeTrustPrompt(session.programSignals)
+          ) {
+            reportSignalChange(session);
+          }
         },
         catch: writeError,
       });

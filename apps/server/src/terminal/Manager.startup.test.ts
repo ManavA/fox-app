@@ -51,7 +51,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
       let emitOutput: ((data: string) => void) | undefined;
       const modelArgs = [
         "--model",
-        "claude-opus-5-6",
+        "claude-sonnet-5-6",
         "--effort",
         "medium",
         "--settings",
@@ -262,7 +262,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
                   rollout,
                   JSON.stringify({
                     type: "session_meta",
-                    payload: { id: sessionId, cwd },
+                    payload: { id: sessionId, cwd, instructions: "x".repeat(30 * 1024) },
                   }) + "\n",
                 )
                 .pipe(Effect.orDie);
@@ -442,7 +442,8 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         ).toMatchObject({ _tag: "Failure" });
         expect(launches).toHaveLength(1);
         expect(launches[0]?.shell).toBe(command);
-        if (agent !== "codex") expect(launches[0]?.args).toEqual([]);
+        if (agent !== "codex")
+          expect(launches[0]?.args).toEqual(agent === "deepseek" ? ["--profile", "tui"] : []);
       }),
   );
 
