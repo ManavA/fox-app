@@ -110,3 +110,6 @@ export function macPermissionCardSetup(input: {
     },
   };
 }
+
+/** There while the permission card is open, so it outlives a restart that macOS asks for. */
+export const PERMISSION_CARD_OPEN_FILE = "permission-card-open";

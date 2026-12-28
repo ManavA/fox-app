@@ -22,6 +22,7 @@ import {
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
+  listSwitch: ReactNode;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   onNewProject: () => void;
@@ -42,6 +43,7 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   hasProjects,
+  listSwitch,
   projectScope,
   onNewThread,
   onNewProject,
@@ -95,7 +97,12 @@ export function SidebarThreadHeader({
             </Button>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center">{hasProjects ? projectScope : null}</div>
+        {hasProjects ? (
+          <div className="flex shrink-0 items-center">
+            {listSwitch}
+            {projectScope}
+          </div>
+        ) : null}
       </div>
       <div className="flex flex-col gap-0.5">
         <SharedTooltipTrigger

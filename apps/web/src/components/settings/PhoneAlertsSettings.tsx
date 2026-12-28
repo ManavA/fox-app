@@ -158,33 +158,34 @@ function TurnOnHere({
   const obstacle = usePhoneObstacle(state);
   if (status.phones.some((phone) => phone.current)) return null;
 
-  const start = async () => {
+  const signUp = async () => {
+    const subscription = await subscribePhone(status.publicKey);
+    setState(readPhonePushState());
+    if (subscription === null) return;
+    const result = await turnOn({
+      environmentId,
+      input: { subscription, texts: phoneAlertTexts(m) },
+    });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    savePhoneId(result.value.id);
+    onChanged();
+  };
+  const start = () => {
     setBusy(true);
     setProblem(null);
-    try {
-      const subscription = await subscribePhone(status.publicKey);
-      setState(readPhonePushState());
-      if (subscription === null) return;
-      const result = await turnOn({
-        environmentId,
-        input: { subscription, texts: phoneAlertTexts(m) },
-      });
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      savePhoneId(result.value.id);
-      onChanged();
-    } catch {
-      setProblem(
-        gt`The phone could not sign up for alerts. Check that it is online and try again.`,
-      );
-    } finally {
-      setBusy(false);
-    }
+    void signUp()
+      .catch(() =>
+        setProblem(
+          gt`The phone could not sign up for alerts. Check that it is online and try again.`,
+        ),
+      )
+      .finally(() => setBusy(false));
   };
   const text = obstacle ?? problem ?? (busy ? gt`This can take up to a minute.` : null);
   return (
     <div className="flex max-w-sm flex-col items-start gap-2">
       {obstacle === null ? (
-        <Button size="sm" disabled={busy} onClick={() => void start()}>
+        <Button size="sm" disabled={busy} onClick={start}>
           {busy ? gt`Turning on…` : gt`Turn on for this phone`}
         </Button>
       ) : null}

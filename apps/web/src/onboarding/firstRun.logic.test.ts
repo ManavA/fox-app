@@ -1,9 +1,11 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
+  settingsAfterSetup,
   transitionFirstRunGateState,
 } from "./firstRun.logic";
 
@@ -148,5 +150,18 @@ describe("isFreshFirstRunWorkspace", () => {
         threads: [bootstrapThread],
       }),
     ).toBe(false);
+  });
+});
+
+describe("settingsAfterSetup", () => {
+  it("lists agents by state after the first setup, and leaves the list alone after a later one", () => {
+    const first = settingsAfterSetup(DEFAULT_CLIENT_SETTINGS, "2026-01-01T00:00:00.000Z");
+    expect(first).toMatchObject({ sidebarAgentsByState: true, boringSidebarEnabled: true });
+
+    const own = { ...first, sidebarAgentsByState: false, boringSidebarEnabled: false };
+    expect(settingsAfterSetup(own, "2026-02-01T00:00:00.000Z")).toEqual({
+      ...own,
+      onboardingCompletedAt: "2026-02-01T00:00:00.000Z",
+    });
   });
 });

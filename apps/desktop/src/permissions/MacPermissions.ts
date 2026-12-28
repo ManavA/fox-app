@@ -24,6 +24,7 @@ import {
   type MacPermissionState,
   type MacPermissionStates,
   macPermissionCardSetup,
+  PERMISSION_CARD_OPEN_FILE,
   OPTIONAL_MAC_PERMISSIONS,
 } from "./MacPermission.ts";
 
@@ -66,8 +67,6 @@ const encodeLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** macOS says nothing about notifications, so Fox keeps what it learned from the last one. */
 const NOTIFICATIONS_FILE = "notifications-allowed";
-/** There while the card is open, so it outlives a restart that macOS asks for. */
-const OPEN_FILE = "permission-card-open";
 /** A later start of Fox must not open the card by itself. */
 const RESUME_MS = 10 * 60_000;
 /** Between two tries while the person looks for the switch. The first that works is seen. */
@@ -106,7 +105,7 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
   const owner = yield* Effect.scope;
   const opening = yield* Semaphore.make(1);
   const notificationsFile = path.join(mac.stateDir, NOTIFICATIONS_FILE);
-  const openFile = path.join(mac.stateDir, OPEN_FILE);
+  const openFile = path.join(mac.stateDir, PERMISSION_CARD_OPEN_FILE);
   const markOpen = Clock.currentTimeMillis.pipe(
     Effect.flatMap((now) => fileSystem.writeFileString(openFile, String(now))),
     Effect.ignore,

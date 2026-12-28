@@ -16,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { settingsAfterSetup } from "~/onboarding/firstRun.logic";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
   dispatchedCommands,
@@ -263,4 +264,24 @@ it("shows a working agent's newest line in the list and the peek", async () => {
   await expect
     .element(page.getByTestId("agent-peek").getByText("session.test.ts 42 passed"))
     .toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByTestId("agent-peek")).not.toBeInTheDocument();
+});
+
+it("switches between agents by state and project folders with one click", async () => {
+  using _environment = installFakeEnvironment(AGENTS);
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/Old question`, () => {
+    localStorage.removeItem("t3code:sidebar:agent-sections-collapsed");
+    __setClientSettingsForTests(
+      settingsAfterSetup(DEFAULT_CLIENT_SETTINGS, "2026-01-01T00:00:00.000Z"),
+    );
+  });
+  const needsYou = page.getByTestId("sidebar-agents-needs-you");
+  await expect.element(needsYou).toBeVisible();
+  await page.getByRole("button", { name: "Show project folders" }).click();
+  await expect.element(needsYou).not.toBeInTheDocument();
+  await expect.element(page.getByTestId(/^sidebar-row-folder/).first()).toBeVisible();
+  await page.getByRole("button", { name: "List agents by state" }).click();
+  await expect.element(needsYou).toBeVisible();
 });
