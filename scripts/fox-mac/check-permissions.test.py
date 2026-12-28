@@ -59,7 +59,7 @@ class PermissionBundleTest(unittest.TestCase):
             if missing != HELPER:
                 helper = app / HELPER
                 helper.parent.mkdir()
-                markers = [b"--permission-card"]
+                markers = [b"helper"]
                 if missing != "draggingSession":
                     markers.append(b"draggingSession:endedAtPoint:operation:")
                 if missing != HELPER + ":notNow":

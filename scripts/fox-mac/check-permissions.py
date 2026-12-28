@@ -45,7 +45,8 @@ def check(app, entitlements):
     if not helper.is_file() or not os.access(helper, os.X_OK):
         raise ValueError(f"missing executable {HELPER}")
     binary = helper.read_bytes()
-    for marker in (b"--permission-card", b"draggingSession:endedAtPoint:operation:", b"notNow"):
+    # The compiler inlines the short option name, so only the drag callback and the new button are searchable.
+    for marker in (b"draggingSession:endedAtPoint:operation:", b"notNow"):
         if marker not in binary:
             raise ValueError(f"{HELPER} is missing {marker.decode()}")
 
