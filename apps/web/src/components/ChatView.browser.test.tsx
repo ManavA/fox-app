@@ -70,12 +70,15 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { reviewEnvironment } from "../state/review";
 import { vcsEnvironment } from "../state/vcs";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it as baseTest, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
+// The shared-panel test opens a PR detail and a side chat back to back.
+// Transform the PR detail and its review guide before timing those opens.
+import "~/components/pullRequest/PullRequestDetailPanel";
 import "~/index.css";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
@@ -123,9 +126,26 @@ import {
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
+import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "./threadSidebarWidth";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, stubGlobal } from "../../test/render";
+
+const it = baseTest.extend("resetWindow", { auto: true }, async () => {
+  for (const key of [
+    "chat_thread_sidebar_open",
+    "terminal_chat_list_open",
+    "terminal_chat_list_open_mobile",
+    THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+    WORKSPACE_LAYOUT_STORAGE_KEY,
+  ]) {
+    localStorage.removeItem(key);
+  }
+  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+  useRightPanelStore.persist.clearStorage();
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  await page.viewport(1400, 900);
+});
 
 const PNG = Uint8Array.from(
   atob(
@@ -1962,8 +1982,6 @@ function coldClaudeThread(threadId = "thread-claude") {
 }
 
 function openTabsApp(path: string) {
-  localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
-  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
   return openApp(path, () => {
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -4056,12 +4074,11 @@ it.each(["standard", "terminal"] as const)(
     expect(opaque(menu.element())).toBe(255);
     await userEvent.keyboard("{Escape}");
 
-    if (
-      look === "terminal" &&
-      document
-        .querySelector('[data-slot="sidebar-wrapper"]')
-        ?.getAttribute("data-sidebar-state") === "collapsed"
-    ) {
+    expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toHaveAttribute(
+      "data-sidebar-state",
+      look === "terminal" ? "collapsed" : "expanded",
+    );
+    if (look === "terminal") {
       await page.getByRole("button", { name: "Chats", exact: true }).click();
     }
     const settings = page.getByRole("button", { name: "Settings", exact: true });

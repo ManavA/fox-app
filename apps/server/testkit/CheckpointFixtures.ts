@@ -18,6 +18,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
@@ -156,6 +157,12 @@ export function checkpointStoreTestLayer(
     captureCheckpoint: unused("CheckpointStore.captureCheckpoint"),
     resolveCleanHead: () => Effect.succeed(null),
     captureHeadCheckpoint: unused("CheckpointStore.captureHeadCheckpoint"),
+    findCheckpointRef: (cwd, refs) =>
+      Effect.findFirst(
+        refs,
+        (checkpointRef) =>
+          overrides.hasCheckpointRef?.({ cwd, checkpointRef }) ?? Effect.succeed(false),
+      ).pipe(Effect.map(Option.getOrUndefined)),
     hasCheckpointRef: () => Effect.succeed(false),
     copyCheckpointRef: () => Effect.succeed(false),
     copyCheckpointRefIfUnchanged: () => Effect.succeed(false),

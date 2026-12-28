@@ -2630,20 +2630,27 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                   "-c",
                   "log.showSignature=false",
                   "log",
-                  "--no-walk",
+                  "--no-walk=unsorted",
+                  "--ignore-missing",
+                  "-z",
                   "--format=%H %T %ct %P%n%B",
+                  ...(input.preferredCheckpointRef === undefined
+                    ? []
+                    : [`${input.preferredCheckpointRef}^{commit}`]),
                   `${previousCheckpointRef}^{commit}`,
+                  "--",
                 ],
                 allowNonZeroExit: true,
               }).pipe(
                 Effect.map((result) => {
                   if (result.exitCode !== 0) return null;
-                  const [commit = "", tree = "", capturedAt = "", head = ""] = result.stdout
-                    .slice(0, result.stdout.indexOf("\n"))
+                  const message = result.stdout.split("\0", 1)[0] ?? "";
+                  const [commit = "", tree = "", capturedAt = "", head = ""] = message
+                    .slice(0, message.indexOf("\n"))
                     .split(" ");
                   return commit === "" || tree === ""
                     ? null
-                    : { commit, tree, capturedAt, head, message: result.stdout };
+                    : { commit, tree, capturedAt, head, message };
                 }),
                 Effect.catch((cause) =>
                   Effect.logWarning("previous checkpoint lookup failed", {
@@ -3104,6 +3111,19 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       },
     ),
 
+    findCheckpointRef: Effect.fn("GitVcsDriver.checkpoints.findCheckpointRef")(
+      function* (cwd, refs) {
+        if (refs.length === 0) return undefined;
+        const result = yield* execute({
+          operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
+          cwd,
+          args: ["cat-file", "--batch-check=%(objecttype)"],
+          stdin: refs.map((ref) => `${ref}^{commit}\n`).join(""),
+        });
+        const objects = result.stdout.split("\n");
+        return refs.find((_, index) => objects[index] === "commit");
+      },
+    ),
     hasCheckpointRef: (input) =>
       resolveCheckpointCommit(input.cwd, input.checkpointRef).pipe(
         Effect.map((commit) => commit !== null),

@@ -70,10 +70,12 @@ it.effect("compares the next Fox turn with the native handoff snapshot", () =>
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: ({ checkpointRef }) => Effect.succeed(snapshots.has(checkpointRef)),
             diffCheckpoints: () => Effect.succeed(""),
-            captureCheckpoint: ({ checkpointRef, previousCheckpointRef }) =>
+            captureCheckpoint: ({ checkpointRef, previousCheckpointRef, preferredCheckpointRef }) =>
               Effect.sync(() => {
-                if (previousCheckpointRef)
-                  comparisons.push(snapshots.get(previousCheckpointRef) ?? "");
+                if (previousCheckpointRef) {
+                  const native = preferredCheckpointRef && snapshots.get(preferredCheckpointRef);
+                  comparisons.push(native ?? snapshots.get(previousCheckpointRef) ?? "");
+                }
                 snapshots.set(checkpointRef, workspace);
                 return null;
               }),

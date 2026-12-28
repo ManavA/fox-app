@@ -403,17 +403,6 @@ export const layer: Layer.Layer<
       scopeRef(input.scopeId, `native-handoff/${input.ordinalWithinScope}`).pipe(
         Effect.provideService(Digest.Digest, crypto),
       );
-    const comparisonRef = Effect.fnUntraced(function* (
-      scope: OrchestrationV2CheckpointScope,
-      ordinalWithinScope: number,
-    ) {
-      const key = { scopeId: scope.id, ordinalWithinScope };
-      const native = yield* nativeBaselineRef(key);
-      const exists = yield* checkpointStore
-        .hasCheckpointRef({ cwd: scope.cwd, checkpointRef: native })
-        .pipe(Effect.orElseSucceed(() => false));
-      return exists ? native : yield* checkpointRefFor(key);
-    });
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const workspaceLocks = yield* KeyedLock.make<string>();
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
@@ -741,6 +730,7 @@ export const layer: Layer.Layer<
       input: Parameters<CheckpointServiceV2Shape["capture"]>[0] & {
         /** The commit a clean folder matches, which then needs no staging to snapshot. */
         readonly cleanHead?: string;
+        readonly previousCheckpointRef?: CheckpointRef;
       },
     ) =>
       withCaptureLock(input.scope.cwd, input.capturesBeforeLock, (capturesBeforeLock) =>
@@ -760,10 +750,12 @@ export const layer: Layer.Layer<
             scopeId: input.scope.id,
             ordinalWithinScope: input.ordinalWithinScope,
           });
-          const previousCheckpointRef = yield* comparisonRef(
-            input.scope,
-            Math.max(0, input.ordinalWithinScope - 1),
-          );
+          const previousKey = {
+            scopeId: input.scope.id,
+            ordinalWithinScope: Math.max(0, input.ordinalWithinScope - 1),
+          };
+          const previousCheckpointRef =
+            input.previousCheckpointRef ?? (yield* checkpointRefFor(previousKey));
 
           const repository =
             input.forceMissing === true ? "missing" : yield* probeRepository(input.scope);
@@ -805,7 +797,14 @@ export const layer: Layer.Layer<
               ? captureWorkspaceCheckpoint({
                   cwd: input.scope.cwd,
                   checkpointRef,
-                  ...(input.ordinalWithinScope > 0 ? { previousCheckpointRef } : {}),
+                  ...(input.ordinalWithinScope > 0
+                    ? {
+                        previousCheckpointRef,
+                        ...(input.previousCheckpointRef === undefined
+                          ? { preferredCheckpointRef: yield* nativeBaselineRef(previousKey) }
+                          : {}),
+                      }
+                    : {}),
                   ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
                 }).pipe(Effect.map((range) => ({ status: "ready" as const, range })))
               : checkpointStore
@@ -1248,7 +1247,13 @@ export const layer: Layer.Layer<
           const cleanAtStart = known?.cleanHead ?? null;
           const unchanged = { changed: false as const, cleanHead };
           if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;
-          const baselineRef = yield* comparisonRef(input.scope, baselineOrdinal);
+          const key = { scopeId: id, ordinalWithinScope: baselineOrdinal };
+          const standardRef = yield* checkpointRefFor(key);
+          const nativeRef = yield* nativeBaselineRef(key);
+          const foundRef = yield* checkpointStore
+            .findCheckpointRef(cwd, [nativeRef, standardRef])
+            .pipe(Effect.orElseSucceed(() => undefined));
+          const baselineRef = foundRef ?? standardRef;
           // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
           // copied instead of every file being staged: most repositories of a turn are untouched.
           if (
@@ -1268,10 +1273,7 @@ export const layer: Layer.Layer<
           ) {
             return unchanged;
           }
-          const baselineExists = yield* checkpointStore
-            .hasCheckpointRef({ cwd, checkpointRef: baselineRef })
-            .pipe(Effect.orElseSucceed(() => false));
-          if (!baselineExists) {
+          if (foundRef === undefined) {
             // The turn started on a clean folder; its snapshot was left until one was needed.
             if (known !== undefined && cleanAtStart !== null) {
               yield* checkpointStore
@@ -1287,7 +1289,7 @@ export const layer: Layer.Layer<
               return unchanged;
             }
           }
-          return { changed: true as const, cleanHead };
+          return { changed: true as const, cleanHead, baselineRef };
         }),
       );
       const settled = { ordinal: input.ordinalWithinScope, cleanHead: start.cleanHead };
@@ -1311,6 +1313,7 @@ export const layer: Layer.Layer<
         appRunOrdinal: null,
         capturedAt: input.capturedAt,
         capturesBeforeLock,
+        previousCheckpointRef: start.baselineRef,
         ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
         ...(start.cleanHead === null ? {} : { cleanHead: start.cleanHead }),
       });
