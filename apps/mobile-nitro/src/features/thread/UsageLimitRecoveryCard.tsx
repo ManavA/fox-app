@@ -1,261 +1,152 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { useNowAfter } from "../../state/threadList.ts";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  limitRecoveryOwnsSnooze,
-  threadLimitNoticeResetAt,
+  swarmLimitContinuationState,
+  threadLimitContinuationState,
+  threadLimitWaitAt,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  CHATGPT_USAGE_LIMIT_CODE,
-  CHATGPT_USAGE_URL,
-  CHATGPT_WORKSPACE_ADMIN_REQUEST,
-  CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
-} from "@t3tools/shared/usageLimits";
+import { MessageId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { LIMIT_CONTINUATION_PROMPT } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
-
-import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { copyText, t3Platform } from "../../platform/native.ts";
+import { useMessages } from "../../i18n/messages.ts";
+import { randomUUID } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useDeadlinePassed, useNowAfter } from "../../state/threadList.ts";
 import { threadEnvironment } from "../../state/threads.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { colorWithAlpha, useTheme } from "../../ui/theme.ts";
-import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 
-const formatResetDate = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
-/**
- * apps/mobile's UsageLimitRecoveryCard above the composer: a failed run's usage limit, with
- * auto-resume and snooze at the reported reset, and ChatGPT's own notice and action.
- */
-export function UsageLimitRecoveryCard(props: {
-  readonly thread: EnvironmentThreadShell;
-  readonly environmentId: EnvironmentId;
+export function UsageLimitRecoveryCard({
+  thread,
+  environmentId,
+  providers = [],
+  workers,
+  canOperate = true,
+}: {
+  thread: EnvironmentThreadShell;
+  environmentId: EnvironmentId;
+  providers?: ReadonlyArray<ServerProvider>;
+  workers?: ReadonlyArray<EnvironmentThreadShell>;
+  canOperate?: boolean;
 }) {
-  if (props.thread.runtime?.status !== "failed" || !props.thread.latestRun?.runId) return null;
-  return <UsageLimitRecoveryCardContent {...props} />;
-}
-
-function UsageLimitRecoveryCardContent(props: {
-  readonly thread: EnvironmentThreadShell;
-  readonly environmentId: EnvironmentId;
-}) {
-  const theme = useTheme();
   const m = useMessages();
-  const { thread, environmentId } = props;
+  const theme = useTheme();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [actionPending, setActionPending] = useState(false);
+  const now = useNowAfter(
+    thread.runtime?.usageLimitResetAt ? Date.parse(thread.runtime.usageLimitResetAt) : null,
+  );
   const runId = thread.latestRun?.runId;
-  const recovery = thread.limitRecovery;
-  const nowMs = useNowAfter(thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null);
-  const resetAt = threadLimitNoticeResetAt(thread, nowMs);
-  const canSchedule =
-    thread.settledOverride !== "settled" &&
-    resetAt !== null &&
-    Date.parse(resetAt) >
-      Date.parse(
-        thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
-      );
-  const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
-  const scheduled =
-    recovery?.runId === runId && recovery?.resetAt === resetAt && recovery?.autoResume;
-  const displayAt =
-    canSchedule &&
-    scheduled &&
-    resetAt &&
-    thread.snoozedUntil &&
-    Date.parse(thread.snoozedUntil) > Date.parse(resetAt)
-      ? thread.snoozedUntil
-      : resetAt;
-  const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
-  const code = thread.runtime?.lastErrorCode;
-  // OpenAI's partner guidelines specify the ChatGPT notice and its action.
-  const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
-  const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;
   if (
     thread.runtime?.status !== "failed" ||
-    // Older servers report ChatGPT sharing limits as provider errors.
-    (thread.runtime.lastErrorClass !== "usage_limit" && !chatGptLimit) ||
+    thread.runtime.lastErrorClass !== "usage_limit" ||
     !runId
   )
     return null;
-  const resumes = canSchedule && scheduled;
-  const resumesUpcoming = resumes && !displayPassed;
-  const isRetry = resetAt !== (thread.runtime.usageLimitResetAt ?? null);
-  const retryPending = displayPassed && isRetry;
-  const shownAt = resumesUpcoming ? displayAt : resetAt;
-  const resetDate = shownAt ? formatResetDate(shownAt) : null;
-  const resetText = retryPending
-    ? m(msg("Waiting to retry."))
-    : resetDate === null
-      ? null
-      : resumesUpcoming
-        ? m(msg`Resumes ${{ date: resetDate }}.`)
-        : resetPassed
-          ? m(msg`Reset ${{ date: resetDate }}.`)
-          : m(msg`Resets ${{ date: resetDate }}.`);
-  const snoozed =
-    limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil: thread.snoozedUntil }) &&
-    !resetPassed;
 
-  async function toggle(action: "resume" | "snooze") {
-    if (!resetAt || !runId || !canSchedule) return;
-    if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {
-      setError(mNow(msg("The reset time has passed. Retry the thread manually.")));
-      return;
-    }
+  const ownState = threadLimitContinuationState(thread, providers, now);
+  const state = workers
+    ? (swarmLimitContinuationState(workers, providers, now, m(msg("Agent group"))) ?? ownState)
+    : ownState;
+  const { agent, resetAt, waitAt, waiting, choices } = state;
+  const time =
+    resetAt === null
+      ? null
+      : new Date(resetAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+  async function act(selection: ModelSelection | null) {
+    if (!runId || (selection === null && waitAt === null)) return;
     setPending(true);
     setError(null);
-    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
-      environmentId,
-      input: {
-        threadId: thread.id,
-        limitRecovery: {
-          runId,
-          resetAt,
-          ...(action === "resume" ? { autoResume: !scheduled } : { snooze: !snoozed }),
-        },
-      },
-    });
-    setPending(false);
-    if (result._tag === "Failure") {
-      setError(
-        errorDisplayMessage(squashAtomCommandFailure(result), mNow) ??
-          mNow(msg("Could not change limit recovery.")),
+    try {
+      await Promise.all(
+        (workers ?? [thread]).map(async (worker) => {
+          const runId = worker.latestRun?.runId;
+          const workerWaitAt = threadLimitWaitAt(worker, now);
+          if (!runId || (selection === null && workerWaitAt === null)) return;
+          const result =
+            selection === null
+              ? await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+                  environmentId: worker.environmentId ?? environmentId,
+                  input: {
+                    threadId: worker.id,
+                    limitRecovery: { runId, resetAt: workerWaitAt!, autoResume: !waiting },
+                  },
+                })
+              : await runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
+                  environmentId: worker.environmentId ?? environmentId,
+                  input: {
+                    threadId: worker.id,
+                    creationSource: "mobile",
+                    manualContinuationOfRunId: runId,
+                    modelSelection: selection,
+                    message: {
+                      messageId: MessageId.make(randomUUID()),
+                      role: "user",
+                      text: LIMIT_CONTINUATION_PROMPT,
+                      attachments: [],
+                    },
+                    runtimeMode: worker.runtimeMode,
+                    interactionMode: worker.interactionMode,
+                    dispatchMode: "start",
+                  },
+                });
+          if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+        }),
       );
+    } catch (cause) {
+      setError(errorDisplayMessage(cause, m) ?? m(msg("Could not continue the thread")));
+    } finally {
+      setPending(false);
     }
   }
 
-  const action = workspaceLimit
-    ? {
-        label: m(msg("Copy request for admin")),
-        run: () => {
-          setError(null);
-          copyText(CHATGPT_WORKSPACE_ADMIN_REQUEST);
-          setCopied(true);
-        },
-      }
-    : {
-        label: m(msg("Manage usage")),
-        run: () => {
-          setError(null);
-          setActionPending(true);
-          void t3Platform()
-            .openURL(CHATGPT_USAGE_URL)
-            .then((opened) => {
-              if (!opened)
-                setError(
-                  mNow(msg("Could not open ChatGPT. Go to chatgpt.com → Settings → Usage.")),
-                );
-            })
-            .finally(() => setActionPending(false));
-        },
-      };
-  const message = workspaceLimit
-    ? copied
-      ? m(msg("Request copied. Send it to your workspace admin."))
-      : m(
-          msg(
-            "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.",
-          ),
-        )
-    : chatGptLimit
-      ? (resetText ?? m(msg("Review your usage settings in ChatGPT.")))
-      : retryPending
-        ? m(msg("Usage limit reached. Waiting to retry."))
-        : resetDate !== null
-          ? resumesUpcoming
-            ? m(msg`Usage limit reached. Resumes ${{ date: resetDate }}.`)
-            : resetPassed
-              ? m(msg`Usage limit reached. Reset ${{ date: resetDate }}.`)
-              : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
-          : m(
-              msg(
-                "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
-              ),
-            );
-
   return (
     <View
-      layout={{ flexDirection: "row", gap: 8, padding: 12, borderWidth: 1 }}
+      layout={{ gap: 4, padding: 12, borderWidth: 1 }}
       style={{
         background: theme.screen,
-        borderColor: colorWithAlpha(theme.warningForeground, 0x40 / 255),
+        borderColor: colorWithAlpha(theme.warningForeground, 0.25),
         cornerRadius: 12,
       }}
     >
-      {chatGptLimit ? (
-        <View layout={{ paddingTop: 2 }}>
-          <ProviderIcon driver="codex" size={16} />
+      <Text fontSize={14} color={theme.warningForeground}>
+        {time === null
+          ? m(msg`${{ agent }} reached its limit.`)
+          : m(msg`${{ agent }} reached its limit until ${{ time }}.`)}
+      </Text>
+      {canOperate &&
+      thread.settledOverride !== "settled" &&
+      !thread.hasPendingApprovals &&
+      !thread.hasPendingUserInput ? (
+        <View layout={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12 }}>
+          {choices.slice(0, 4).map(({ name, selection }) => (
+            <RecoveryAction
+              key={selection.instanceId}
+              disabled={pending}
+              onPress={() => void act(selection)}
+              label={m(msg`Continue with ${{ name }}`)}
+            />
+          ))}
+          {waitAt ? (
+            <RecoveryAction
+              disabled={pending}
+              onPress={() => void act(null)}
+              label={waiting ? m(msg("Cancel wait")) : m(msg("Wait"))}
+            />
+          ) : null}
         </View>
       ) : null}
-      <View layout={{ flex: 1, gap: 4 }}>
-        {chatGptLimit ? (
-          <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-            {m(msg("ChatGPT usage limit reached"))}
-          </Text>
-        ) : null}
-        <Text fontSize={14} color={chatGptLimit ? theme.muted : theme.warningForeground}>
-          {message}
+      {error ? (
+        <Text fontSize={14} color={theme.warningForeground}>
+          {error}
         </Text>
-        {workspaceLimit && isRetry && resumes && resetText !== null ? (
-          <Text fontSize={14} color={theme.muted}>
-            {resetText}
-          </Text>
-        ) : null}
-        {chatGptLimit || canSchedule ? (
-          // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
-          <View
-            layout={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              columnGap: 16,
-              marginTop: -8,
-              marginBottom: -12,
-            }}
-          >
-            {chatGptLimit ? (
-              <RecoveryAction label={action.label} disabled={actionPending} onPress={action.run} />
-            ) : null}
-            {canSchedule ? (
-              <>
-                <RecoveryAction
-                  label={
-                    scheduled
-                      ? m(msg("Cancel auto-resume"))
-                      : resetPassed
-                        ? m(msg("Resume now"))
-                        : m(msg("Resume at reset"))
-                  }
-                  disabled={pending}
-                  onPress={() => void toggle("resume")}
-                />
-                <RecoveryAction
-                  label={snoozed ? m(msg("Wake now")) : m(msg("Snooze until reset"))}
-                  disabled={pending || (!snoozed && resetPassed)}
-                  onPress={() => void toggle("snooze")}
-                />
-              </>
-            ) : null}
-          </View>
-        ) : null}
-        {error ? (
-          <Text fontSize={14} color={theme.danger}>
-            {error}
-          </Text>
-        ) : null}
-      </View>
+      ) : null}
     </View>
   );
 }

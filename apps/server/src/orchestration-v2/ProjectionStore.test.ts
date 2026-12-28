@@ -1,3 +1,4 @@
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";
@@ -466,6 +467,78 @@ it.effect("loads a shell snapshot while the writer connection is occupied", () =
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(writer);
       assert.deepEqual(snapshot.threads, []);
+    }).pipe(Effect.provide(projectionLayer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("recovers a persisted wait with no reset after reopening the database", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "limit-restart-" });
+    const projectionLayer = ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provideMerge(SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"))),
+    );
+    const stoppedAt = DateTime.makeUnsafe("2026-09-03T12:00:00.000Z");
+    const dueAt = DateTime.add(stoppedAt, { minutes: 2 });
+    const threadId = ThreadId.make("thread:wait-restart");
+    const runId = RunId.make("run:wait-restart");
+    const requestId = CommandId.make("wait-restart");
+
+    yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const run = makeRun(threadId, runId, stoppedAt, { status: "failed", completedAt: stoppedAt });
+      yield* store.apply(
+        threadCreatedEvent(
+          "event:wait-thread",
+          makeThread(threadId, stoppedAt, {
+            limitRecovery: {
+              runId,
+              resetAt: DateTime.formatIso(dueAt),
+              autoResume: true,
+              requestId,
+            },
+          }),
+          stoppedAt,
+        ),
+      );
+      yield* store.apply(runEvent("event:wait-run", "run.created", run, stoppedAt));
+      yield* store.apply(
+        turnItemUpdatedEvent(
+          "event:wait-error",
+          makeTurnItem(threadId, TurnItemId.make("wait-error"), stoppedAt, {
+            type: "error",
+            runId,
+            nodeId: run.rootNodeId,
+            status: "failed",
+            failure: {
+              class: "usage_limit",
+              message: "You have reached your plan limit.",
+              code: null,
+              retryable: null,
+            },
+          }),
+          stoppedAt,
+        ),
+      );
+    }).pipe(Effect.provide(projectionLayer));
+
+    yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const preferences = { threadId, autoResume: false, snooze: false };
+      assert.equal(yield* store.getLimitRecoveryWakeAt(stoppedAt), DateTime.toEpochMillis(dueAt));
+      assert.deepEqual(
+        yield* store.getLimitRecoveryCandidates({ ...preferences, now: stoppedAt }),
+        [],
+      );
+      const [candidate] = yield* store.getLimitRecoveryCandidates({ ...preferences, now: dueAt });
+      assert.isDefined(candidate);
+      assert.include(limitRecoveryCommand(candidate!, false, DateTime.toEpochMillis(dueAt)), {
+        type: "message.dispatch",
+        usageLimitContinuationOfRunId: runId,
+        usageLimitRecoveryRequestId: requestId,
+      });
     }).pipe(Effect.provide(projectionLayer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -9458,9 +9531,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.isTrue(
         (yield* store.getLimitRecoveryCandidates(activeLimits)).some((row) => row.id === threadId),
       );
-      assert.isFalse(
-        (yield* store.getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })).some(
-          (row) => row.id === threadId,
+      const retry = (yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+      })).find((row) => row.id === threadId);
+      assert.equal(
+        retry?.usageLimitResetAt,
+        DateTime.formatIso(
+          DateTime.add(original.completedAt ?? original.requestedAt, { minutes: 2 }),
         ),
       );
       yield* sql`UPDATE orchestration_v2_projection_turn_items

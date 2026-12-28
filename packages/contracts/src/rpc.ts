@@ -2977,6 +2977,7 @@ const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
   payload: Schema.Struct({
     threadId: Schema.optionalKey(ThreadId),
     clashesOnly: Schema.optionalKey(Schema.Boolean),
+    includeActivity: Schema.optionalKey(Schema.Boolean),
   }),
   success: SwarmListResult,
   error: SwarmRpcError,

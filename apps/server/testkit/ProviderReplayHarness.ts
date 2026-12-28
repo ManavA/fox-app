@@ -1,3 +1,4 @@
+import type * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -212,6 +213,7 @@ export interface ProviderReplayLayerOptions {
     readonly run: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   };
   /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
+  readonly providerRegistry?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
   readonly providerInstances?: Partial<
     ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
   >;
@@ -446,6 +448,7 @@ export function layerWithRegistry<Error>(
                 }),
               ),
             ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        ...(options.providerRegistry === undefined ? [] : [options.providerRegistry]),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
         layerServerSettings,

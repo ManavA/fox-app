@@ -1,3 +1,4 @@
+import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
   T3_TOOLS_TITLE,
@@ -751,25 +752,22 @@ export function ServerSettingsScreen() {
               )}
             </GroupedSection>
             {!projectSelected && autoSettleRef !== null ? (
-              <GroupedSection title={m(msg("Usage limits"))}>
-                {toggle(
-                  "autoResumeLimitedThreads",
-                  m(msg("Resume after usage limits")),
-                  m(
-                    msg(
-                      "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
-                    ),
-                  ),
-                )}
-                {toggle(
-                  "snoozeLimitedThreads",
-                  m(msg("Snooze until limits reset")),
-                  m(
-                    msg(
-                      "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
-                    ),
-                  ),
-                )}
+              <GroupedSection title={m(msg("At a limit"))}>
+                {(
+                  [
+                    { value: "ask", title: m(msg("Ask")) },
+                    { value: "continue", title: m(msg("Continue with another agent")) },
+                    { value: "wait", title: m(msg("Wait")) },
+                  ] as const
+                ).map(({ value, title }) => (
+                  <ChoiceRow
+                    key={value}
+                    title={title}
+                    selected={resolveAtUsageLimit(autoSettleRef.settings) === value}
+                    disabled={disabledFor("atUsageLimit")}
+                    onPress={() => write({ atUsageLimit: value })}
+                  />
+                ))}
               </GroupedSection>
             ) : null}
             {autoSettleRef !== null ? (

@@ -3497,14 +3497,14 @@ export const layerSwarmWsRpc = (
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly }) =>
+        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly, includeActivity }) =>
           Stream.unwrap(
             Effect.gen(function* () {
               if (!canReadClashes) {
                 if (clashesOnly === true)
                   return Stream.succeed({ swarms: [], running: 0, limit: 0 });
-                const groupChanges = yield* swarms.subscribeChanges;
-                const list = swarms.list(scope, threadId).pipe(
+                const groupChanges = yield* swarms.subscribeChanges(includeActivity);
+                const list = swarms.list(scope, threadId, includeActivity).pipe(
                   Effect.map((groups): typeof SwarmListResult.Type => ({
                     ...groups,
                     swarms: groups.swarms.map(({ clashes: _clashes, ...group }) => group),
@@ -3533,9 +3533,9 @@ export const layerSwarmWsRpc = (
                   Stream.concat(clashChanges.pipe(Stream.mapEffect(() => list))),
                 );
               }
-              const groupChanges = yield* swarms.subscribeChanges;
+              const groupChanges = yield* swarms.subscribeChanges(includeActivity);
               const list = Effect.all({
-                groups: swarms.list(scope, threadId),
+                groups: swarms.list(scope, threadId, includeActivity),
                 clashes: current,
               }).pipe(
                 Effect.map(({ groups, clashes }) => ({

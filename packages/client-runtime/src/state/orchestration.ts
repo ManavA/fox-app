@@ -217,6 +217,11 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         tag: WS_METHODS.swarmTellClash,
       }),
     },
+    swarmGroups: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:swarm-groups",
+      tag: WS_METHODS.swarmSubscribe,
+      idleTtlMs: 0,
+    }),
     v2: {
       dispatchCommand: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:orchestration-v2:dispatch-command",

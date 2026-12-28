@@ -181,6 +181,7 @@ export interface SwarmsShape {
   readonly list: (
     scope: McpInvocationScope,
     threadId?: ThreadId,
+    includeActivity?: boolean,
   ) => Effect.Effect<
     { readonly swarms: ReadonlyArray<Swarm>; readonly running: number; readonly limit: number },
     OrchestratorMcpFailure
@@ -191,7 +192,9 @@ export interface SwarmsShape {
     input: { readonly workerId?: string | undefined; readonly swarmId?: string | undefined },
   ) => Effect.Effect<Swarm, OrchestratorMcpFailure>;
   /** Emits when a group may look different. Subscribed once this returns, so look after it. */
-  readonly subscribeChanges: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly subscribeChanges: (
+    includeActivity?: boolean,
+  ) => Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
 }
 
 export class Swarms extends Context.Service<Swarms, SwarmsShape>()("t3/swarm/Swarms") {}
@@ -1016,6 +1019,13 @@ const make = Effect.gen(function* () {
         }
         return;
       }
+      if (
+        event.type === "run.updated" &&
+        event.payload.manualContinuationOfRunId !== undefined &&
+        (yield* store.workerOnThread(hereId, event.threadId)) !== undefined
+      ) {
+        yield* announce;
+      }
       if (event.type === "runtime-request.updated") return yield* announce;
       if (
         event.type === "message.updated" &&
@@ -1372,14 +1382,18 @@ const make = Effect.gen(function* () {
     return { worker, result };
   });
 
-  const list: SwarmsShape["list"] = Effect.fn("Swarms.list")(function* (scope, threadId) {
+  const list: SwarmsShape["list"] = Effect.fn("Swarms.list")(function* (
+    scope,
+    threadId,
+    includeActivity = true,
+  ) {
     const of = scope.thread?.threadId ?? threadId;
     const swarms = yield* stored(of === undefined ? store.recent : store.swarmsOf(hereId, of));
     const running = yield* stored(Effect.flatMap(store.open, occupied));
     return {
       swarms: yield* Effect.forEach(swarms, (swarm) =>
         Effect.flatMap(stored(store.workersOf(swarm.swarmId)), (rows) =>
-          swarmView(swarm, rows, scope.thread === undefined),
+          swarmView(swarm, rows, includeActivity && scope.thread === undefined),
         ),
       ),
       running,
@@ -1464,8 +1478,9 @@ const make = Effect.gen(function* () {
     read,
     list,
     stop,
-    subscribeChanges: Effect.gen(function* () {
+    subscribeChanges: Effect.fn("Swarms.subscribeChanges")(function* (includeActivity = true) {
       const state = yield* PubSub.subscribe(changed);
+      if (!includeActivity) return Stream.fromSubscription(state);
       const activity = yield* PubSub.subscribe(outputChanged);
       return Stream.merge(Stream.fromSubscription(state), Stream.fromSubscription(activity));
     }),

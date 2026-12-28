@@ -588,16 +588,12 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
-    id: "snooze-limited-threads",
-    title: msg("Snooze until limits reset"),
+    id: "at-a-limit",
+    title: msg("At a limit"),
     to: "/settings/threads",
-    searchTerms: [msg("usage quota rate limit reset wake recover continue")],
-  },
-  {
-    id: "auto-resume-limited-threads",
-    title: msg("Resume after usage limits"),
-    to: "/settings/threads",
-    searchTerms: [msg("usage quota rate limit reset recover continue")],
+    searchTerms: [msg("usage quota rate limit reset recover wait continue")],
+    environmentOnly: true,
+    scope: "environment-defaults",
   },
   {
     id: "working-shelf",

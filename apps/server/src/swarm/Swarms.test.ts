@@ -301,7 +301,7 @@ const eventually = <A, E, R>(look: Effect.Effect<A, E, R>, ready: (value: A) => 
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const sink = yield* EventSink.EventSinkV2;
-    const changes = yield* (yield* Swarms.Swarms).subscribeChanges;
+    const changes = yield* (yield* Swarms.Swarms).subscribeChanges();
     const events = orchestrator.streamDomainEventsFrom(yield* sink.latestSequence());
     const first = yield* look;
     if (ready(first)) return first;

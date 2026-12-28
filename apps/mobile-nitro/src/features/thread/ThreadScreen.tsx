@@ -129,6 +129,7 @@ import {
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
+  swarmLimitGroupsAtom,
   projectAtomOrNone,
   threadEnvironment,
   threadStateAtom,
@@ -699,6 +700,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef);
+  const limitGroups = useAtomValue(swarmLimitGroupsAtom(hasSubagents ? threadRef : null));
   const openAgents = useCallback(() => {
     if (canUseInspectorColumn) toggleInspectorMode("agents");
     else navigation.push("ThreadAgents", threadRef);
@@ -1302,8 +1304,20 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             key={shell.latestRun?.runId}
             thread={shell}
             environmentId={environmentId}
+            providers={providers ?? []}
+            canOperate={canOperate}
           />
         ) : null}
+        {limitGroups.map(({ id, workers }) => (
+          <UsageLimitRecoveryCard
+            key={id}
+            thread={workers[0]!}
+            workers={workers}
+            environmentId={environmentId}
+            providers={providers ?? []}
+            canOperate={canOperate}
+          />
+        ))}
         <ChildThreadApprovals threadRef={threadRef} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
@@ -1348,10 +1362,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       canUseInspectorColumn,
       environmentId,
       guestShare,
+      limitGroups,
       hasSubagents,
       hideAccessory,
       missingWorkspace,
       openThreadReview,
+      providers,
       runControls.queuedCount,
       shell,
       sideChatsShown,
