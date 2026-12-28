@@ -1,3 +1,4 @@
+import GitActionsControl from "../GitActionsControl";
 import type { ComponentProps, ReactNode } from "react";
 
 import {
@@ -63,6 +64,29 @@ export function ThreadFilePreviewDialogHost(
     <FilePreviewDialogHost
       {...rest}
       workspaceMutationId={useThreadFilesMutationId(workspace.detailRef, filesHead)}
+    />
+  );
+}
+
+export function ThreadCheckoutChanges({
+  workspace,
+  initializeInMenu = false,
+  ...props
+}: Pick<
+  ComponentProps<typeof GitActionsControl>,
+  "activeThreadRef" | "gitCwd" | "name" | "onOpenChanges"
+> & {
+  workspace: ThreadWorkspace;
+  initializeInMenu?: boolean;
+}) {
+  return (
+    <GitActionsControl
+      {...props}
+      composerStatus={!initializeInMenu}
+      initializeInMenu={initializeInMenu}
+      showActions={false}
+      showChanges={!initializeInMenu}
+      workspaceMutationId={useThreadWorkspaceRevision(workspace)}
     />
   );
 }

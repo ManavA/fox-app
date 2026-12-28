@@ -1147,6 +1147,7 @@ function UserTimelineRow({
   return (
     <div
       className="group @container flex flex-col items-end gap-1 terminal-view:items-start"
+      data-chat-user-row
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (

@@ -40,8 +40,10 @@ test(
     );
 
     await browser.setViewport({ width: 1920, height: 1000 });
-    await t3.open(firstThread, { threadDetailsItems: { gitActions: true } });
+    await t3.open(firstThread);
     const openCommit = async (file: string) => {
+      const details = screen.getByRole("button", "Thread details", { exact: true });
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.tap();
       await screen.getByRole("button", "Git action options").tap();
       await screen.getByRole("menuitem", "Commit", { exact: true }).tap();
       await screen.getByRole("button", `Open ${file} in editor`, { exact: true }).waitFor();

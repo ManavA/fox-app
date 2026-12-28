@@ -1,3 +1,4 @@
+import { focusWorkWindow } from "./ui/WorkWindow";
 import { cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 import {
   addWorkspacePalettePane,
@@ -215,6 +216,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   dispatchCommandPalette,
   getCommandPaletteReturnFocus,
+  runAfterCommandPalette,
   runPendingPaletteCommand,
   useCommandPaletteMount,
   useCommandPalettePopupMount,
@@ -478,7 +480,6 @@ function CommandPaletteDialog(props: {
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
-        // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
         return false;
@@ -2119,6 +2120,34 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const checkoutThread = activeThread ?? activeDraftThread;
+  const checkoutThreadId = activeThread?.id ?? activeDraftThread?.threadId;
+  if (checkoutThread && checkoutThreadId && activeCopyProject) {
+    const threadKey = scopedThreadKey(
+      scopeThreadRef(checkoutThread.environmentId, checkoutThreadId),
+    );
+    const checkoutTrigger = () => {
+      const canvas = document.querySelector(`[data-chat-thread-key="${CSS.escape(threadKey)}"]`);
+      const trigger = canvas?.querySelector<HTMLButtonElement>("[data-checkout-menu-trigger]");
+      return trigger && trigger.getClientRects().length > 0 ? trigger : null;
+    };
+    if (checkoutTrigger())
+      actionItems.push({
+        kind: "action",
+        value: "action:checkout-menu",
+        searchTerms: ["checkout", "open in editor", "finder", "scripts", "project actions"],
+        title: gt`Checkout`,
+        icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          runAfterCommandPalette(() => {
+            const trigger = checkoutTrigger();
+            trigger?.focus();
+            trigger?.click();
+          });
+        },
+      });
+  }
+
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
@@ -2413,6 +2442,10 @@ function OpenCommandPaletteDialog(props: {
     icon: <ChartNoAxesColumnIcon className={ITEM_ICON_CLASS} />,
     shortcutCommand: "usage.open",
     run: async () => {
+      if (document.querySelector('[data-work-window="usage"][data-open]')) {
+        runAfterCommandPalette(() => focusWorkWindow("usage"));
+        return;
+      }
       await navigate({ to: "/usage" });
     },
   });
@@ -2480,6 +2513,10 @@ function OpenCommandPaletteDialog(props: {
     title: gt`Open settings`,
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
+      if (document.querySelector('[data-work-window="settings"][data-open]')) {
+        runAfterCommandPalette(() => focusWorkWindow("settings"));
+        return;
+      }
       await navigate({ to: "/settings" });
     },
   });

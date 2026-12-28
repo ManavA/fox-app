@@ -69,6 +69,7 @@ export function ChatDetailMenu({
         render={
           <Button
             type="button"
+            data-quiet-chat-header
             variant="ghost"
             size="sm"
             aria-description={terminal ? undefined : (shortcut ?? undefined)}

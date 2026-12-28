@@ -114,7 +114,6 @@ import {
   lazy,
   memo,
   Suspense,
-  type ReactNode,
   use,
   useEffect,
   useEffectEvent,
@@ -608,7 +607,6 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
-  terminalContext?: ReactNode;
   terminalStatus?: {
     readonly usedTokens: number | undefined;
   };
@@ -5792,7 +5790,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {terminalLook ? (
         <div data-look-status="" data-testid="terminal-status">
           {composerControls}
-          {props.terminalContext}
           <ComposerTokenCount usedTokens={props.terminalStatus?.usedTokens} />
         </div>
       ) : null}

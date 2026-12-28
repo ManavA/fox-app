@@ -1,3 +1,4 @@
+import { WorkWindow } from "../ui/WorkWindow";
 import { PermissionChecklist, PermissionContinueButton } from "../permissions/PermissionChecklist";
 import { usePermissionStatus } from "../permissions/usePermissionStatus";
 import { browserImportFailureMessage } from "@t3tools/client-runtime/contract-labels";
@@ -22,7 +23,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogPanel,
-  DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -128,8 +128,18 @@ export function BrowserImportWizard({
   const recheckFullDiskAccess = () => recheckSource("fullDiskAccess", fullDiskAccessRecheckStep);
 
   return (
-    <Dialog open onOpenChange={(open) => (open || !canCloseWizard(step) ? undefined : onClose())}>
-      <DialogPopup className="max-w-lg" showCloseButton={canCloseWizard(step)}>
+    <Dialog
+      modal={false}
+      disablePointerDismissal
+      open
+      onOpenChange={(open) => (open || !canCloseWizard(step) ? undefined : onClose())}
+    >
+      <WorkWindow
+        windowId="browser-import"
+        initialWidth={540}
+        initialHeight={650}
+        showCloseButton={canCloseWizard(step)}
+      >
         {step.step === "quit" ? (
           <QuitStep source={source} onCancel={onClose} onRechecked={recheckAfterQuit} />
         ) : step.step === "fullDiskAccess" ? (
@@ -185,7 +195,7 @@ export function BrowserImportWizard({
             onImport={runImport}
           />
         )}
-      </DialogPopup>
+      </WorkWindow>
     </Dialog>
   );
 }

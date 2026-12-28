@@ -756,7 +756,7 @@ export function SettingsPageContainer({
   banner,
   children,
   className,
-  width = "readable",
+  width = "wide",
   searchTargetFallbacks,
 }: {
   /** Goes above the scope sentence. */

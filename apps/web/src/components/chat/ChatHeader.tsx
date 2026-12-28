@@ -521,6 +521,7 @@ export const ChatHeader = memo(function ChatHeader({
               type="button"
               variant="ghost"
               size="sm"
+              data-quiet-chat-header
               aria-label={gt`Check & search`}
               pressed={foxOpen}
               onPressedChange={(pressed) => {

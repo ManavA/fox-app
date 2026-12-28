@@ -2069,6 +2069,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
               {footerStatus}
             </div>
           )}
+          {footer && !hideEmptyPlaceholder ? (
+            <div
+              className="chat-composer-lane absolute inset-x-0 z-10"
+              style={{ bottom: emptyPlaceholderInset }}
+            >
+              {footer}
+            </div>
+          ) : null}
           {hideEmptyPlaceholder ? null : (
             <Empty size="compact">
               <EmptyMedia variant="icon">

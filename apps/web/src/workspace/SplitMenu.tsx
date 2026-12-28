@@ -42,12 +42,11 @@ export function SplitMenu({
   const m = useMessages();
   return (
     <Menu>
-      <MenuTrigger
-        ref={triggerRef}
-        render={<Button type="button" variant="outline" size="sm-touch" />}
-      >
+      <MenuTrigger ref={triggerRef} render={<Button type="button" variant="ghost" size="xs" />}>
         <Columns2Icon />
-        <T>Split</T>
+        <span className="max-sm:sr-only">
+          <T>Split</T>
+        </span>
       </MenuTrigger>
       <MenuPopup align="end">
         {available.map((kind) => {

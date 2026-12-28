@@ -1,3 +1,4 @@
+import { WorkWindow } from "../ui/WorkWindow";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, PlusIcon } from "lucide-react";
 import type { TerminalLook } from "@t3tools/contracts/terminalLook";
@@ -29,7 +30,7 @@ import {
 import { isReservedThemeId } from "@t3tools/shared/themeFile";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogHeader, DialogPanel, DialogTitle } from "../ui/dialog";
 import { TerminalLookCard } from "./TerminalLookCard";
 import { ThemeSearchSection } from "./ThemeSearchSection";
 import { type M, useMessages, msg, T, useGT } from "gt-react";
@@ -216,13 +217,15 @@ export function ThemeImportDialog({
 
   return (
     <Dialog
+      modal={false}
+      disablePointerDismissal
       open={open}
       onOpenChange={(nextOpen) => {
         if (nextOpen) onOpenChange(true);
         else close();
       }}
     >
-      <DialogPopup className="max-w-3xl overflow-hidden">
+      <WorkWindow windowId="theme-import" initialWidth={760} initialHeight={620} showCloseButton>
         <DialogHeader>
           <DialogTitle>
             <T>Add a theme</T>
@@ -236,7 +239,7 @@ export function ThemeImportDialog({
           onImportedMany={onImportedMany}
           onLookApplied={onLookApplied}
         />
-      </DialogPopup>
+      </WorkWindow>
     </Dialog>
   );
 }

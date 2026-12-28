@@ -48,7 +48,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { closeAppModal, isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -310,15 +310,39 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   const readSidebarVisible = () =>
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
     "expanded";
+  const toggleSettings = () => {
+    if (/^\/settings(\/|$)/.test(router.state.location.pathname)) {
+      const doc = shellElement.ownerDocument;
+      const focused = doc.activeElement;
+      if (focused instanceof HTMLElement && focused.closest("[data-app-modal]")) focused.blur();
+      void closeAppModal(router);
+    } else {
+      void router.navigate({ to: "/settings" });
+    }
+  };
+  const view = shellElement.ownerDocument.defaultView;
+  const onSettingsKey = (event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.shiftKey ||
+      event.key !== "," ||
+      (!event.metaKey && !event.ctrlKey) ||
+      isKeybindingCaptureTarget(event)
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) toggleSettings();
+  };
+  if (!window.desktopBridge) view?.addEventListener("keydown", onSettingsKey);
   const disposers = [
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
-    registerMenuAction("open-settings", () => {
-      if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
-        void router.navigate({ to: "/settings" });
-    }),
+    registerMenuAction("open-settings", toggleSettings),
+    () => view?.removeEventListener("keydown", onSettingsKey),
   ];
   return () => {
     for (const dispose of disposers) dispose();
@@ -400,7 +424,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
+        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-[48] flex h-[var(--workspace-topbar-height)] items-center",
         (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
       )}
       data-sidebar-control=""

@@ -1,3 +1,4 @@
+import { WorkWindow } from "../ui/WorkWindow";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
@@ -18,7 +19,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogPanel,
-  DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
 import { Label } from "../ui/label";
@@ -78,13 +78,15 @@ export function ImportDialog({ requested }: { readonly requested: EnvironmentId 
 
   return (
     <Dialog
+      modal={false}
+      disablePointerDismissal
       open
       onOpenChange={(open) => {
         // An import stops only with its own button, not with a click beside the dialog.
         if (!open && !busy) closeImport();
       }}
     >
-      <DialogPopup className="sm:max-w-xl" showCloseButton={!busy}>
+      <WorkWindow windowId="import" initialWidth={600} initialHeight={550} showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>
             {view === "start"
@@ -176,7 +178,7 @@ export function ImportDialog({ requested }: { readonly requested: EnvironmentId 
             />
           </DialogPanel>
         )}
-      </DialogPopup>
+      </WorkWindow>
     </Dialog>
   );
 }

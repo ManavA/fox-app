@@ -677,7 +677,7 @@ export function WorkspaceView({
             }
           />
         )}
-        <div className="flex min-h-(--workspace-tab-height) shrink-0 items-center gap-1">
+        <div className="flex min-h-(--workspace-tab-height) shrink-0 items-center gap-1 pe-2 pb-0.5">
           {pinned !== "none" &&
           available.includes(pinned) &&
           !(pinned === "changes" && changedFiles > 0) &&

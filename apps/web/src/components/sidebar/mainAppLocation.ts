@@ -8,7 +8,7 @@ import {
   type ThreadRouteTarget,
 } from "../../threadRoutes";
 
-/** Settings and Usage open as modals over the last main-app view. */
+/** Settings and Usage open over the last main-app view. */
 export function isAppModalPage(pathname: string) {
   return (
     pathname === "/settings" ||
@@ -222,29 +222,30 @@ export function useNavigateToMainApp() {
 
 /** Leaves Settings or Usage for the page that opened it. */
 export function useCloseAppModal() {
-  const navigate = useNavigate();
   const router = useRouter();
-  return () => {
-    const returnLocation = appModalReturnLocations.at(-1);
-    const { href, state } = returnLocation ?? { href: "/", state: {} };
-    const returnIndex = returnLocation?.isHistoryEntry ? returnLocation.historyIndex : Number.NaN;
-    const steps = router.state.location.state.__TSR_index - returnIndex;
-    // Written as a negated comparison so a missing (NaN) history index also falls back to
-    // client navigation.
-    if (!(returnIndex >= initialHistoryIndex && steps > 0))
-      return navigate({ href, state, replace: true });
-    // Stepping back past this document's first entry reloads the page, so return to that entry
-    // itself: the modal stays a forward stop rather than becoming a duplicate back stop.
-    if (returnIndex === initialHistoryIndex) {
-      dismissAppModalEntries(appModalEntryKeys);
-      return router.history.go(-steps);
-    }
-    // Go back to the entry before the return page and push it again: only a push drops the
-    // modal's entries from forward history, and reusing the old entry avoids a duplicate stop.
-    const unsubscribe = router.history.subscribe(() => {
-      unsubscribe();
-      void navigate({ href, state });
-    });
-    router.history.go(-(steps + 1));
-  };
+  return () => closeAppModal(router);
+}
+
+export function closeAppModal(router: AnyRouter) {
+  const returnLocation = appModalReturnLocations.at(-1);
+  const { href, state } = returnLocation ?? { href: "/", state: {} };
+  const returnIndex = returnLocation?.isHistoryEntry ? returnLocation.historyIndex : Number.NaN;
+  const steps = router.state.location.state.__TSR_index - returnIndex;
+  // Written as a negated comparison so a missing (NaN) history index also falls back to
+  // client navigation.
+  if (!(returnIndex >= initialHistoryIndex && steps > 0))
+    return router.navigate({ href, state, replace: true });
+  // Stepping back past this document's first entry reloads the page, so return to that entry
+  // itself: the modal stays a forward stop rather than becoming a duplicate back stop.
+  if (returnIndex === initialHistoryIndex) {
+    dismissAppModalEntries(appModalEntryKeys);
+    return router.history.go(-steps);
+  }
+  // Go back to the entry before the return page and push it again: only a push drops the
+  // modal's entries from forward history, and reusing the old entry avoids a duplicate stop.
+  const unsubscribe = router.history.subscribe(() => {
+    unsubscribe();
+    void router.navigate({ href, state });
+  });
+  router.history.go(-(steps + 1));
 }

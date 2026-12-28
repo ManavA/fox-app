@@ -190,15 +190,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       if (!isFindShortcut && !isSlashShortcut) return;
 
       const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.closest("[data-app-modal]")) return;
       if (
-        target instanceof HTMLElement &&
-        ((isSlashShortcut &&
+        (isSlashShortcut &&
           (target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
             target.isContentEditable)) ||
-          target.closest(
-            '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
-          ) !== null)
+        target.closest(
+          '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
+        ) !== null
       ) {
         return;
       }
@@ -326,9 +326,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         }
       }}
       className={cn(
-        "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14",
+        "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground @max-3xl/settings-window:w-14",
         compactSearchOpen &&
-          "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10 max-md:w-full",
+          "@max-3xl/settings-window:absolute @max-3xl/settings-window:inset-y-0 @max-3xl/settings-window:start-0 @max-3xl/settings-window:z-10 @max-3xl/settings-window:w-full",
       )}
     >
       <SidebarContent className="overflow-x-hidden">
@@ -337,7 +337,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             <div
               className={cn(
                 "flex h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                !compactSearchOpen && "max-md:hidden",
+                !compactSearchOpen && "@max-3xl/settings-window:hidden",
               )}
             >
               <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
@@ -444,7 +444,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             ) : (
               <div className="flex flex-col gap-4">
                 {compactSearchOpen ? null : (
-                  <SidebarMenu className="md:hidden">
+                  <SidebarMenu className="@min-3xl/settings-window:hidden">
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         ref={compactSearchButtonRef}
@@ -491,7 +491,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             <span
                               className={cn(
                                 "min-w-0 text-xs",
-                                !compactSearchOpen && "max-md:sr-only",
+                                !compactSearchOpen && "@max-3xl/settings-window:sr-only",
                               )}
                             >
                               <span className="block whitespace-normal leading-tight">
@@ -511,13 +511,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   {navGroups.map((group, index) => (
                     <div
                       key={group.heading}
-                      className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
+                      className="flex flex-col gap-1 @max-3xl/settings-window:border-t @max-3xl/settings-window:border-sidebar-border @max-3xl/settings-window:pt-4 @max-3xl/settings-window:first:border-t-0 @max-3xl/settings-window:first:pt-0"
                     >
                       <h3
                         id={`settings-nav-group-${index}`}
                         className={cn(
                           "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                          group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
+                          group.headingHidden
+                            ? "sr-only"
+                            : !compactSearchOpen && "@max-3xl/settings-window:sr-only",
                         )}
                       >
                         {m(group.heading)}
@@ -542,7 +544,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                   <span
                                     className={cn(
                                       "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
+                                      !compactSearchOpen && "@max-3xl/settings-window:sr-only",
                                     )}
                                   >
                                     {m(SETTINGS_NAV_LABELS[to])}
@@ -561,7 +563,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           </div>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="max-md:hidden">
+      <SidebarFooter className="@max-3xl/settings-window:hidden">
         <Suspense fallback={null}>
           <T3ConnectSidebarSignIn />
         </Suspense>

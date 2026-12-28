@@ -1,3 +1,4 @@
+import { focusWorkWindow } from "../ui/WorkWindow";
 import { Menu, MenuItem, MenuPopup } from "../ui/menu";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import {
@@ -321,14 +322,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
-    void navigate({ to: "/settings" });
+    if (!focusWorkWindow("settings")) void navigate({ to: "/settings" });
   };
 
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
     }
-    void navigate({ to: "/usage" });
+    if (!focusWorkWindow("usage")) void navigate({ to: "/usage" });
   };
 
   const handleWrappedClick = () => {

@@ -18,7 +18,7 @@ function ChatRouteLayout() {
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
       {shownTarget ? (
-        <ThreadRouteView target={shownTarget} background={modalOpen} />
+        <ThreadRouteView target={shownTarget} />
       ) : modalOpen ? (
         <SidebarInset className="h-dvh" />
       ) : (
