@@ -133,7 +133,10 @@ describe("runMigrations", () => {
               assert.deepStrictEqual(recorded, beforeRepair);
             }),
         }),
-        [[188, "SwarmRemoteStops"]],
+        [
+          [188, "SwarmRemoteStops"],
+          [190, "SwarmPlacementReason"],
+        ],
       );
       assert.deepStrictEqual(backupCalls, [189]);
       assert.deepStrictEqual(yield* history, migrationManifest);
