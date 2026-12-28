@@ -37,6 +37,8 @@ import {
   TerminalProcessChangedError,
   type TerminalProgramStatus,
   type TerminalWriteInput,
+  AGENT_TERMINAL_ID,
+  readNativeTerminalId,
 } from "@t3tools/contracts/terminal";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
@@ -840,6 +842,7 @@ function TerminalSessionViewport({
         shouldHandleTerminalExit(status, synchronized, hasHandledExitRef.current, version)
       ) {
         hasHandledExitRef.current = true;
+        if (terminalId === AGENT_TERMINAL_ID || readNativeTerminalId(terminalId)) return;
         writeSystemMessage(
           terminal,
           status === "closed" ? m(msg("Terminal closed")) : m(msg("Process exited")),

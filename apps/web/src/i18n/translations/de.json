@@ -1199,7 +1199,6 @@
   "11f04a86fe8f5fdf": "Ready",
   "11f0d47a41e93859": "Neither",
   "11fc20f20336b19a": "Auf diese Antwort antworten",
-  "201d23b39a70d0df": "Fortsetzen",
   "414d93aabd4cca2f": "Fox-Werkzeuge in nativen Tabs",
   "4787f28ec655c641": "native terminal fox-db fox-dev",
   "4904d74e83d066b9": "Lädt fox-db und Fox-Skills beim Start eines nativen Tabs.",
@@ -14526,5 +14525,10 @@
   "ffef21f1029adbd8": "Möchte Dateien ändern",
   "fff08167428f5fd4": [["term", "select", { "cr": "Diese Änderungsanfrage erklären", "mr": "Diesen MR erklären", "other": "Diesen PR erklären" }]],
   "fff9042daecc812e": "Dieser Link verweist auf einen Pull Request, den Fox nicht lesen kann.",
-  "fffe0c4762768026": "Alle zurücksetzen"
+  "fffe0c4762768026": "Alle zurücksetzen",
+  "9cba43dc70d9f6e3": "DeepSeek-Chat",
+  "067eb65f24ebe8ac": "Füge in DeepSeek ein tui-Profil hinzu, um das Terminal zu nutzen.",
+  "845943e137b16ded": "Das Programm konnte nicht starten.",
+  "f3a28e4a4de0d260": "Das Programm wurde beendet.",
+  "8f8c2759eb7afcb7": "Stattdessen einen Chat öffnen"
 }

@@ -209,6 +209,7 @@ export interface CheckpointServiceV2Shape {
     readonly ordinalWithinScope: number;
     /** An earlier checkpoint that still holds this baseline: no run since it has run. */
     readonly sourceOrdinalWithinScope?: number | undefined;
+    readonly nativeHandoff?: boolean | undefined;
     /**
      * Also baselines the tracked repositories this thread reaches, a few at a time and all within
      * one budget, so many repositories delay a turn no longer than one. A repository that misses
@@ -398,6 +399,21 @@ export const layer: Layer.Layer<
     const crypto = yield* Digest.Digest;
     const checkpointRefFor = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
       checkpointRefForScopeOrdinal(input).pipe(Effect.provideService(Digest.Digest, crypto));
+    const nativeBaselineRef = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
+      scopeRef(input.scopeId, `native-handoff/${input.ordinalWithinScope}`).pipe(
+        Effect.provideService(Digest.Digest, crypto),
+      );
+    const comparisonRef = Effect.fnUntraced(function* (
+      scope: OrchestrationV2CheckpointScope,
+      ordinalWithinScope: number,
+    ) {
+      const key = { scopeId: scope.id, ordinalWithinScope };
+      const native = yield* nativeBaselineRef(key);
+      const exists = yield* checkpointStore
+        .hasCheckpointRef({ cwd: scope.cwd, checkpointRef: native })
+        .pipe(Effect.orElseSucceed(() => false));
+      return exists ? native : yield* checkpointRefFor(key);
+    });
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const workspaceLocks = yield* KeyedLock.make<string>();
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
@@ -549,6 +565,7 @@ export const layer: Layer.Layer<
       readonly scope: OrchestrationV2CheckpointScope;
       readonly ordinalWithinScope: number;
       readonly sourceOrdinalWithinScope?: number | undefined;
+      readonly nativeHandoff?: boolean | undefined;
       readonly excludePaths: ReadonlyArray<string> | undefined;
     }) =>
       withWorkspaceLock(
@@ -558,18 +575,21 @@ export const layer: Layer.Layer<
             return;
           }
 
-          const checkpointRef = yield* checkpointRefFor({
-            scopeId: input.scope.id,
-            ordinalWithinScope: input.ordinalWithinScope,
-          });
+          const checkpointRef = yield* (input.nativeHandoff ? nativeBaselineRef : checkpointRefFor)(
+            {
+              scopeId: input.scope.id,
+              ordinalWithinScope: input.ordinalWithinScope,
+            },
+          );
           const exists = yield* checkpointStore.hasCheckpointRef({
             cwd: input.scope.cwd,
             checkpointRef,
           });
-          if (exists) {
+          if (exists && !input.nativeHandoff) {
             return;
           }
           const copied =
+            !input.nativeHandoff &&
             input.sourceOrdinalWithinScope !== undefined &&
             (yield* checkpointStore
               .copyCheckpointRef({
@@ -586,7 +606,7 @@ export const layer: Layer.Layer<
               ));
           if (copied) return;
 
-          if (yield* skipBaselineAfterRepeatedTimeouts(input)) return;
+          if (!input.nativeHandoff && (yield* skipBaselineAfterRepeatedTimeouts(input))) return;
 
           yield* captureWorkspaceCheckpoint(
             {
@@ -618,6 +638,7 @@ export const layer: Layer.Layer<
       input: Parameters<typeof captureScopeBaselineLocked>[0],
     ) {
       if (
+        !input.nativeHandoff &&
         input.sourceOrdinalWithinScope === undefined &&
         (yield* skipBaselineAfterRepeatedTimeouts(input))
       ) {
@@ -739,10 +760,10 @@ export const layer: Layer.Layer<
             scopeId: input.scope.id,
             ordinalWithinScope: input.ordinalWithinScope,
           });
-          const previousCheckpointRef = yield* checkpointRefFor({
-            scopeId: input.scope.id,
-            ordinalWithinScope: Math.max(0, input.ordinalWithinScope - 1),
-          });
+          const previousCheckpointRef = yield* comparisonRef(
+            input.scope,
+            Math.max(0, input.ordinalWithinScope - 1),
+          );
 
           const repository =
             input.forceMissing === true ? "missing" : yield* probeRepository(input.scope);
@@ -1227,10 +1248,7 @@ export const layer: Layer.Layer<
           const cleanAtStart = known?.cleanHead ?? null;
           const unchanged = { changed: false as const, cleanHead };
           if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;
-          const baselineRef = yield* checkpointRefFor({
-            scopeId: id,
-            ordinalWithinScope: baselineOrdinal,
-          });
+          const baselineRef = yield* comparisonRef(input.scope, baselineOrdinal);
           // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
           // copied instead of every file being staged: most repositories of a turn are untouched.
           if (
@@ -1358,11 +1376,30 @@ export const layer: Layer.Layer<
       const [root] = yield* Effect.all(
         [
           Effect.exit(captureScopeBaseline({ ...input, excludePaths: nested.get(input.scope.id) })),
-          captureRepositoryBaselines({
-            scopes: repositories,
-            ordinalWithinScope: input.ordinalWithinScope,
-            nested,
-          }),
+          input.nativeHandoff
+            ? Effect.forEach(
+                repositories,
+                (scope) =>
+                  captureScopeBaseline({
+                    ...input,
+                    scope,
+                    excludePaths: nested.get(scope.id),
+                  }).pipe(
+                    Effect.tap(() => Effect.sync(() => repositoryStates.delete(scope.id))),
+                    Effect.catch((cause) =>
+                      Effect.logWarning("thread-terminal.repository-baseline-failed", {
+                        scopeId: scope.id,
+                        cause,
+                      }),
+                    ),
+                  ),
+                { concurrency: REPOSITORY_SCOPE_CONCURRENCY, discard: true },
+              ).pipe(Effect.timeoutOption(BASELINE_CAPTURE_BUDGET))
+            : captureRepositoryBaselines({
+                scopes: repositories,
+                ordinalWithinScope: input.ordinalWithinScope,
+                nested,
+              }),
         ],
         { concurrency: 2 },
       );

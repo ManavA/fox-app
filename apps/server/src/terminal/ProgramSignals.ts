@@ -1,3 +1,4 @@
+import * as NodeUtil from "node:util";
 import type { TerminalNotice, TerminalProgramStatus } from "@t3tools/contracts/terminal";
 
 /**
@@ -26,6 +27,7 @@ export interface ProgramSignals {
   partialNotice: { readonly id: string; readonly title: string; readonly body: string } | null;
   /** What clients were last told, to skip reports that change nothing. */
   published: string;
+  claudePromptTail: string;
 }
 
 const MAX_SEQUENCE_LENGTH = 4_096;
@@ -48,6 +50,7 @@ export const makeProgramSignals = (): ProgramSignals => ({
   notice: null,
   partialNotice: null,
   published: "",
+  claudePromptTail: "",
 });
 
 /** Whether there is something new to tell clients since this last returned true. */
@@ -98,6 +101,31 @@ export function programStatus(signals: ProgramSignals): TerminalProgramStatus | 
       message: record.message ?? record.title,
     }
   );
+}
+
+export function readClaudeTrustPrompt(signals: ProgramSignals, chunk: string): void {
+  if (signals.records.has("claude-trust")) return;
+  const text = signals.claudePromptTail + chunk;
+  const visible = NodeUtil.stripVTControlCharacters(text);
+  signals.claudePromptTail = text.slice(-256);
+  const match =
+    /(?:Trust this folder\?|Do you trust the files in this folder\?|Is this a project you created or one you trust\?)/iu.exec(
+      visible,
+    );
+  if (!match) return;
+  signals.records.set("claude-trust", {
+    title: null,
+    state: "blocked",
+    kind: "permission",
+    progress: null,
+    message: match[0],
+  });
+}
+
+export function clearClaudeTrustPrompt(signals: ProgramSignals): boolean {
+  if (!signals.records.delete("claude-trust")) return false;
+  signals.claudePromptTail = "";
+  return true;
 }
 
 interface ReadContext {

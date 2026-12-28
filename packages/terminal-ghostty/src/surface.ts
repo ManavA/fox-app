@@ -1616,7 +1616,6 @@ export class GhosttyTerminalSurface {
     }
     const start =
       this.inputHighlighter &&
-      this.focused &&
       !this.composing &&
       firstRow !== undefined &&
       snapshot.cursorVisible &&

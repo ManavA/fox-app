@@ -1,3 +1,4 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { getDefaultProviderInstanceModel } from "../providerInstances";
@@ -97,6 +98,14 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     const model = getDefaultProviderInstanceModel(providers, provider.instanceId);
     return model ? { instanceId: provider.instanceId, model } : undefined;
   };
+  const openChat = (modelSelection?: ModelSelection) =>
+    projectRef === null
+      ? undefined
+      : newChat(projectRef, modelSelection === undefined ? undefined : { modelSelection });
+  const deepSeekChat =
+    installed !== undefined && !installed.includes("deepseek")
+      ? modelSelectionFor("deepseek")
+      : undefined;
   const launch = async (kind: LaunchKind, inWorktree = false) => {
     if (projectRef === null || project === null) return;
     if (kind === "chat") {
@@ -138,7 +147,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
         ...(selection === undefined ? {} : { nativeModelSelection: selection }),
       },
     });
-    if (opened._tag === "Failure" && worktreePath === null) return;
+    if (opened._tag === "Failure" && kind === "terminal" && worktreePath === null) return;
     useComposerDraftStore
       .getState()
       .setLogicalProjectDraftThreadId(`terminal:${draftId}`, projectRef, draftId, {
@@ -148,14 +157,21 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
         envMode: inWorktree ? "worktree" : "local",
         workspaceExplicit: true,
       });
-    if (opened._tag === "Failure") {
+    if (opened._tag === "Failure" && kind === "terminal") {
       await navigate({ to: "/draft/$draftId", params: { draftId } });
       return;
     }
     workspaceLayoutStore
       .getState()
       .updateLayout((layout) =>
-        openWorkspaceTerminalTab(layout, projectRef, thread, terminalId, draftId),
+        openWorkspaceTerminalTab(
+          layout,
+          projectRef,
+          thread,
+          terminalId,
+          draftId,
+          opened._tag === "Failure",
+        ),
       );
     useRightPanelStore.getState().openTerminal(thread, terminalId);
     setLast(kind);
@@ -163,5 +179,12 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     await navigate({ to: "/draft/$draftId", params: { draftId } });
   };
 
-  return { choices, launch, modelSelectionFor, hasWorktree: canOperate && branch !== null };
+  return {
+    choices,
+    launch,
+    modelSelectionFor,
+    openChat,
+    deepSeekChat,
+    hasWorktree: canOperate && branch !== null,
+  };
 }

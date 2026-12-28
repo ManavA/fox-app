@@ -1161,7 +1161,6 @@
   "11f04a86fe8f5fdf": "Ready",
   "11f0d47a41e93859": "Neither",
   "11fc20f20336b19a": "Svara på det här svaret",
-  "201d23b39a70d0df": "Återuppta",
   "414d93aabd4cca2f": "Fox-verktyg i programflikar",
   "4787f28ec655c641": "native terminal fox-db fox-dev",
   "4904d74e83d066b9": "Läser in fox-db och Fox-färdigheter när en programflik startar.",
@@ -14038,5 +14037,10 @@
   "ffef21f1029adbd8": "Vill ändra filer",
   "fff08167428f5fd4": ["Förklara den här ", ["term", "select", { "cr": "ändringsbegäran", "mr": "MR:en", "other": "PR:en" }]],
   "fff9042daecc812e": "Den här länken pekar på en pull request som Fox inte kan läsa.",
-  "fffe0c4762768026": "Återställ alla"
+  "fffe0c4762768026": "Återställ alla",
+  "9cba43dc70d9f6e3": "DeepSeek-chatt",
+  "067eb65f24ebe8ac": "Lägg till en tui-profil i DeepSeek för att använda terminalen.",
+  "845943e137b16ded": "Programmet kunde inte starta.",
+  "f3a28e4a4de0d260": "Programmet avslutades.",
+  "8f8c2759eb7afcb7": "Öppna en chatt i stället"
 }

@@ -869,6 +869,7 @@ const make = Effect.gen(function* () {
   const importNativeHistory = Effect.fn("importNativeHistoryV2")(function* (input: {
     readonly threadId: ThreadId;
     readonly workspaceRoot: string;
+    readonly preferRecord?: boolean;
   }) {
     const pendingThread = Effect.map(
       orchestrator.getThreadRecords(input.threadId, ["providerThreads", "runs"]),
@@ -883,7 +884,7 @@ const make = Effect.gen(function* () {
     );
     // Thread commands write whole thread rows, so hold their lock from the
     // re-read through the write to keep both this marker and their changes.
-    const commit = (messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>) =>
+    const commit = (messages: ReadonlyArray<ImportedHistory.ImportedHistoryEntry>) =>
       threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
@@ -892,7 +893,12 @@ const make = Effect.gen(function* () {
           yield* eventSink.write({
             events: [
               ...messages.flatMap((message, index) =>
-                messageEvents({ threadId: input.threadId, index, message }),
+                ImportedHistory.importedMessageEvents({
+                  prefix: IMPORT_EVENT_PREFIX,
+                  threadId: input.threadId,
+                  index,
+                  message,
+                }),
               ),
               {
                 id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${input.threadId}:native-history`),
@@ -915,6 +921,22 @@ const make = Effect.gen(function* () {
     );
     const nativeThreadId = providerThread?.nativeThreadRef?.nativeId;
     if (providerThread === undefined || nativeThreadId == null) return 0;
+    if (input.preferRecord) {
+      const recorded = yield* scanner
+        .readNativeHistory({
+          source: providerThread.driver,
+          providerInstanceId: providerThread.providerInstanceId,
+          sessionId: nativeThreadId,
+          cwd: thread.worktreePath ?? input.workspaceRoot,
+          since: Number.NEGATIVE_INFINITY,
+        })
+        .pipe(
+          Effect.timeoutOption(NATIVE_HISTORY_READ_TIMEOUT),
+          Effect.map(Option.getOrNull),
+          Effect.orElseSucceed(() => null),
+        );
+      if (recorded !== null) return yield* commit(recorded);
+    }
     const providerSessionId = yield* idAllocator.allocate.providerSession({
       providerInstanceId: providerThread.providerInstanceId,
       threadId: input.threadId,

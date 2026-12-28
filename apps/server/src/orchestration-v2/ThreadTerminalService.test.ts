@@ -1,3 +1,6 @@
+import { AgentSessionScanner } from "../project/AgentSessionScanner.ts";
+import { CheckpointServiceV2 } from "./CheckpointService.ts";
+import type { ImportedHistoryEntry } from "./importedHistory.ts";
 import { assert, it } from "@effect/vitest";
 import { EventId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -36,13 +39,14 @@ interface Scenario {
   readonly secretEnvironment?: boolean;
   readonly unsupported?: boolean;
   readonly nativeBusy?: boolean;
+  readonly history?: ReadonlyArray<ImportedHistoryEntry>;
   readonly terminalStatus?: "running" | "error";
 }
 
 const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario: Scenario = {}) {
   const held = new Set<ThreadId>();
   const log: Array<string> = [];
-  const notices: Array<string> = [];
+  const payloads: Array<Record<string, unknown>> = [];
   const noticed = yield* Deferred.make<void>();
   const commands: Array<TerminalManager.TerminalCommand> = [];
   const partial = <I, S>(tag: { readonly of: (service: S) => S } & I, service: unknown) =>
@@ -50,6 +54,18 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
 
   const context = Layer.mergeAll(
     Layer.succeed(ThreadsInTerminal, held),
+    Layer.succeed(
+      AgentSessionScanner,
+      partial(AgentSessionScanner, {
+        readNativeHistory: () => Effect.succeed(scenario.history ?? null),
+      }),
+    ),
+    Layer.succeed(
+      CheckpointServiceV2,
+      partial(CheckpointServiceV2, {
+        captureBaseline: () => Effect.sync(() => void log.push("baseline")),
+      }),
+    ),
     Layer.succeed(
       Orchestrator.OrchestratorV2,
       partial(Orchestrator.OrchestratorV2, {
@@ -64,7 +80,10 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
               modelSelection: { instanceId, model: "claude" },
               ...(scenario.rollback === undefined ? {} : { rollbackRequestId: "rollback" }),
             },
-            runs: scenario.noRuns ? [] : [{ status: scenario.runStatus ?? "completed" }],
+            runs: scenario.noRuns
+              ? []
+              : [{ status: scenario.runStatus ?? "completed", ordinal: 1 }],
+            checkpointScopes: [{ kind: "root_run", cwd: "/workspace" }],
             runtimeRequests: [],
             providerThreads: [
               {
@@ -163,10 +182,10 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
     Layer.succeed(
       EventSink.EventSinkV2,
       partial(EventSink.EventSinkV2, {
-        write: ({ events }: { events: ReadonlyArray<{ payload: { message: string } }> }) =>
-          Effect.sync(
-            () => void notices.push(...events.map(({ payload }) => payload.message)),
-          ).pipe(Effect.andThen(Deferred.succeed(noticed, undefined))),
+        write: ({ events }: { events: ReadonlyArray<{ payload: Record<string, unknown> }> }) =>
+          Effect.sync(() => void payloads.push(...events.map(({ payload }) => payload))).pipe(
+            Effect.andThen(Deferred.succeed(noticed, undefined)),
+          ),
       }),
     ),
     Layer.succeed(
@@ -182,7 +201,7 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
       ThreadTerminalService.ThreadTerminalService.pipe(Effect.provide(built)),
     ),
   );
-  return { service, held, log, notices, noticed, commands };
+  return { service, held, log, payloads, noticed, commands };
 });
 
 it.effect("closes the session first, holds the thread until the program exits, then says so", () =>
@@ -204,7 +223,10 @@ it.effect("closes the session first, holds the thread until the program exits, t
     yield* Fiber.join(returning);
     assert.isFalse(h.held.has(threadId));
     yield* Deferred.await(h.noticed);
-    assert.deepEqual(h.notices, [ThreadTerminalService.RETURNED_FROM_TERMINAL_NOTICE]);
+    assert.deepEqual(
+      h.payloads.map(({ message }) => message),
+      [ThreadTerminalService.RETURNED_FROM_TERMINAL_NOTICE],
+    );
   }).pipe(Effect.scoped),
 );
 
@@ -230,7 +252,6 @@ it.effect.each([
   [{ secretEnvironment: true }, "stored-credentials", []],
   [{ release: "background-work" }, "background-work", ["release"]],
   [{ release: "turn-running" }, "turn-running", ["release"]],
-  [{ terminalStatus: "error" }, "start-failed", ["release", "command", "open"]],
 ] as const)("refuses %j as %s and frees the thread", ([scenario, reason, log]) =>
   Effect.gen(function* () {
     const h = yield* setup(scenario);
@@ -239,5 +260,37 @@ it.effect.each([
     assert.equal(error.reason, reason);
     assert.deepEqual(h.log, [...log]);
     assert.equal(h.held.size, 0);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("imports native activity once and captures its baseline before admitting Fox turns", () =>
+  Effect.gen(function* () {
+    const createdAt = "2026-03-17T19:12:28Z";
+    const h = yield* setup({
+      history: [
+        { role: "user", text: "Edit the file", createdAt },
+        { type: "file_change", fileName: "app.ts", createdAt },
+        { role: "assistant", text: "Done", createdAt },
+      ],
+    });
+    yield* h.service.continueInTerminal({ threadId });
+    h.commands[0]!.onExit();
+    yield* h.service.returnToFox(threadId);
+    yield* h.service.returnToFox(threadId);
+    assert.equal(h.log.at(-1), "baseline");
+    assert.deepEqual(
+      h.payloads.filter(({ type }) => type !== undefined).map(({ type }) => type),
+      ["user_message", "file_change", "assistant_message"],
+    );
+    assert.isFalse(h.held.has(threadId));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("keeps a failed start available to display in the tab", () =>
+  Effect.gen(function* () {
+    const h = yield* setup({ terminalStatus: "error" });
+    const snapshot = yield* h.service.continueInTerminal({ threadId });
+    assert.equal(snapshot.status, "error");
+    assert.isFalse(h.held.has(threadId));
   }).pipe(Effect.scoped),
 );

@@ -395,6 +395,7 @@ const makeImporter = Effect.fn(function* (
             AgentSessionScanner.AgentSessionScanner.of({
               scan: Effect.succeed({ candidates: [], scannedAt: timestamp }),
               scanPeriod: () => Effect.succeed({ candidates: [], scannedAt: timestamp }),
+              readNativeHistory: () => Effect.succeed(null),
               recentThreads: (_root, _completed, options) =>
                 Stream.unwrap(
                   (options?.onTotal(candidates.length) ?? Effect.void).pipe(

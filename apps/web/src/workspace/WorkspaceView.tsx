@@ -150,7 +150,7 @@ export function WorkspaceView({
   const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
-  const { returnToFox } = useAgentTerminal();
+  const { continueInTerminal, returnToFox } = useAgentTerminal();
   const [returningToFox, setReturningToFox] = useState(false);
   const tabLaunch = useWorkspaceTabLaunch(project);
   const adoptNative = useAtomCommand(terminalEnvironment.adoptNative, "adopt native session");
@@ -190,7 +190,19 @@ export function WorkspaceView({
   const active = scopedThreadKey(thread);
   const key = scopedProjectKey(project);
   const space = layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
-  const tab = space?.tabs.find((candidate) => candidate.id === active);
+  const savedTab = space?.tabs.find((candidate) => candidate.id === active);
+  const agentInTab = savedTab?.terminalTabId === AGENT_TERMINAL_ID;
+  const tab =
+    savedTab && agentInTab
+      ? {
+          ...setWorkspaceSecondPane(
+            { ...savedTab, root: "chat", panes: { chat: { kind: "chat", thread } } },
+            { kind: "terminal", thread, terminalId: AGENT_TERMINAL_ID },
+          ),
+          focusedPane: "beside",
+          zoomed: true,
+        }
+      : savedTab;
   const tabPane = tab?.panes.beside;
   const paneKey = tab ? workspaceTabFocus(tab).paneId : "chat";
   const selectedSurface = useRightPanelStore((state) =>
@@ -198,7 +210,11 @@ export function WorkspaceView({
   );
   const panelKind = selectedSurface ? workspacePaneForSurface(selectedSurface.kind) : null;
   const side = tab && workspaceSidePane(tab);
-  const displayRoot = tab ? workspaceDisplayTree(tab, dockWidth, panelKind) : "chat";
+  const displayRoot = tab
+    ? agentInTab
+      ? tab.root
+      : workspaceDisplayTree(tab, dockWidth, panelKind)
+    : "chat";
   const shownPanes = paneIds(displayRoot);
   const compact = tab !== undefined && shownPanes.length < paneIds(tab.root).length;
   const besideDocked = shownPanes.includes("beside");
@@ -261,6 +277,9 @@ export function WorkspaceView({
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const threadWorkspace = useThreadWorkspace(thread);
   const workspaceProject = useProject(project);
+  const draftWorktree = useComposerDraftStore((state) =>
+    draftId === undefined ? null : state.getDraftSession(draftId)?.worktreePath,
+  );
   const terminalSession = useKnownTerminalSessions({
     environmentId: tab?.terminalTabId ? environmentId : null,
     threadId: tab?.terminalTabId ? threadId : null,
@@ -275,13 +294,22 @@ export function WorkspaceView({
         ?.providers.filter((provider) => nativeAgentMatchesProvider(nativeAgent.agent, provider))
         .length === 1,
   );
+  const worktreePath =
+    threadWorkspace?.worktreePath ??
+    terminalSession?.state.summary?.worktreePath ??
+    draftWorktree ??
+    null;
+  const launchCwd =
+    terminalSession?.state.summary?.cwd ?? worktreePath ?? workspaceProject?.workspaceRoot;
+  const terminalFailed =
+    tab?.nativeLaunchFailed === true || terminalSession?.state.status === "error";
   const nativeAction = terminalSession?.state.summary?.nativeSessionHandoffPending
     ? null
     : (terminalSession?.state.summary?.nativeSessionAvailable === true ||
           nativeAgent?.agent === "claude") &&
         (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
       ? "resume"
-      : nativeAgent && terminalSession?.state.status === "error"
+      : nativeAgent && (terminalFailed || terminalSession?.state.status === "exited")
         ? "start"
         : null;
   const nativeSelection = nativeAgent ? tabLaunch.modelSelectionFor(nativeAgent.agent) : undefined;
@@ -289,23 +317,23 @@ export function WorkspaceView({
     ? NATIVE_TERMINAL_AGENTS[nativeAgent.agent].label
     : m(WORKSPACE_SPLIT_PANES.terminal.label);
   const standaloneTerminal = kind === "terminal" && tab?.terminalTabId !== undefined;
+  const terminalStopped = terminalFailed || terminalSession?.state.status === "exited";
   const terminalHeaderHidden =
-    standaloneTerminal &&
-    (zoomed || shownPanes.length === 1) &&
-    (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1);
+    agentInTab ||
+    (standaloneTerminal &&
+      (zoomed || shownPanes.length === 1) &&
+      (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1));
   const nativeActionInput =
-    canOperateTerminal && terminalSession?.state.summary?.cwd && nativeAction
+    canOperateTerminal && tab?.terminalTabId && launchCwd && nativeAction
       ? ({
           threadId,
-          terminalId: terminalSession.target.terminalId,
-          cwd: terminalSession.state.summary.cwd,
-          worktreePath: terminalSession.state.summary.worktreePath,
+          terminalId: tab.terminalTabId,
+          cwd: launchCwd,
+          worktreePath,
           nativeAgentAction: nativeAction,
           ...(nativeSelection === undefined ? {} : { nativeModelSelection: nativeSelection }),
         } as const)
       : null;
-  const worktreePath =
-    threadWorkspace?.worktreePath ?? terminalSession?.state.summary?.worktreePath ?? null;
   const workspaceRevision = useWorkspaceMutationId(thread);
   const changedFiles = useChangesFileCount({
     thread,
@@ -355,6 +383,7 @@ export function WorkspaceView({
     }
   };
   const focusPane = (paneId: string) => {
+    if (agentInTab) return;
     changeTab((value) =>
       value.focusedPane === paneId ? value : { ...value, focusedPane: paneId },
     );
@@ -444,9 +473,18 @@ export function WorkspaceView({
   };
   const closeSplit = () => {
     if (!tabPane || kind === null) return;
-    changeTab((value) => setWorkspaceSecondPane(value, tabPane));
+    changeTab((value) => {
+      if (!agentInTab) return setWorkspaceSecondPane(value, tabPane);
+      const { terminalTabId: _terminal, ...chat } = value;
+      return { ...chat, focusedPane: "chat" };
+    });
     if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
-    queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
+    view?.requestAnimationFrame(() => {
+      const chat = chatRegion.current;
+      (chat?.querySelector<HTMLElement>('[data-testid="composer-editor"]') ?? chat)?.focus({
+        preventScroll: true,
+      });
+    });
   };
   const canAdoptNative =
     nativeProviderAvailable &&
@@ -479,16 +517,38 @@ export function WorkspaceView({
   };
   const nativeControls = (
     <>
-      {nativeActionInput ? (
+      {nativeActionInput || (agentInTab && terminalStopped) ? (
         <Button
           size="xs"
           variant="ghost"
-          onClick={() => void resumeTerminal({ environmentId, input: nativeActionInput })}
+          onClick={async () => {
+            if (nativeActionInput) {
+              const result = await resumeTerminal({ environmentId, input: nativeActionInput });
+              if (result._tag === "Success" && tab?.nativeLaunchFailed) {
+                changeTab(({ nativeLaunchFailed: _failed, ...value }) => value);
+              }
+            } else if (await returnToFox(thread)) {
+              await continueInTerminal(thread);
+            }
+          }}
         >
-          {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
+          {gt`Try again`}
         </Button>
       ) : null}
-      {canOperateTerminal && (tabPane?.terminalId === AGENT_TERMINAL_ID || canAdoptNative) ? (
+      {terminalStopped && (nativeAgent || agentInTab) ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            if (agentInTab) void switchToFox();
+            else void tabLaunch.openChat(nativeSelection);
+          }}
+        >
+          {gt`Open a chat instead`}
+        </Button>
+      ) : null}
+
+      {canOperateTerminal && ((agentInTab && !terminalStopped) || canAdoptNative) ? (
         <Button
           size="xs"
           variant="ghost"
@@ -502,7 +562,11 @@ export function WorkspaceView({
   );
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
-    if (kind !== "terminal" || !terminalId || terminalId === AGENT_TERMINAL_ID || !view) {
+    if (terminalId === AGENT_TERMINAL_ID) {
+      await switchToFox();
+      return;
+    }
+    if (kind !== "terminal" || !terminalId || !view) {
       closeSplit();
       return;
     }
@@ -581,13 +645,8 @@ export function WorkspaceView({
         : { ...value, terminalId, panes: { ...value.panes, beside: { ...beside, terminalId } } };
     });
   const showAgentTerminal = (terminalId: string) => {
-    changeTab((value) =>
-      value.panes.beside?.kind === "terminal"
-        ? value
-        : setWorkspaceSecondPane(value, { kind: "terminal", thread, terminalId }),
-    );
-    rememberTerminal(terminalId);
-    presentBeside();
+    changeTab((value) => ({ ...value, terminalTabId: terminalId }));
+    focusTerminal(thread, terminalId);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the saved layout with the route opened by links, history and notifications.
   useLayoutEffect(() => {
@@ -634,7 +693,9 @@ export function WorkspaceView({
       return;
     }
     const pane = nextTab.panes[workspaceTabFocus(nextTab).paneId];
-    if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
+    if (nextTab.terminalTabId === AGENT_TERMINAL_ID) {
+      focusTerminalOnNavigation(nextTab.thread, AGENT_TERMINAL_ID);
+    } else if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
       focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
     }
     navigateToTab(nextTab);
@@ -890,6 +951,12 @@ export function WorkspaceView({
                       {title}
                     </MenuItem>
                   ))}
+                  {tabLaunch.deepSeekChat ? (
+                    <MenuItem onClick={() => void tabLaunch.openChat(tabLaunch.deepSeekChat)}>
+                      <span>{gt`DeepSeek chat`}</span>
+                      <span className="text-muted-foreground">{gt`Add a tui profile in DeepSeek to use the terminal.`}</span>
+                    </MenuItem>
+                  ) : null}
                   {tabLaunch.hasWorktree ? (
                     <MenuSub>
                       <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
@@ -910,7 +977,8 @@ export function WorkspaceView({
           />
         )}
         <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center gap-1 pe-2">
-          {pinned !== "none" &&
+          {!agentInTab &&
+          pinned !== "none" &&
           available.includes(pinned) &&
           !(pinned === "changes" && (changedFiles > 0 || isPaneOpen("changes"))) &&
           !(pinned === "plan" && plan) ? (
@@ -981,7 +1049,7 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {terminalHeaderHidden ? nativeControls : null}
-          {available.length > 0 ? (
+          {!agentInTab && available.length > 0 ? (
             <SplitMenu
               available={
                 standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available
@@ -1023,7 +1091,7 @@ export function WorkspaceView({
             : {
                 kind,
                 mount,
-                detailsInPanel: detailsPane !== undefined,
+                detailsInPanel: detailsPane !== undefined && !terminalHeaderHidden,
                 detailsExpanded,
                 toggleDetails: () => setDetailsExpanded((expanded) => !expanded),
                 changedFiles,
@@ -1158,6 +1226,13 @@ export function WorkspaceView({
                         </div>
                       </header>
                     )}
+                    {terminalStopped && (nativeAgent || agentInTab) ? (
+                      <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
+                        {terminalFailed
+                          ? gt`The program could not start.`
+                          : gt`The program exited.`}
+                      </p>
+                    ) : null}
                     {kind === "output" && tabPane?.itemId ? (
                       <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
                         <CommandOutputPanel

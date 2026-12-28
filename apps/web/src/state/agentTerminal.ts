@@ -1,3 +1,11 @@
+import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
+import { readThreadShell } from "./entities";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { getClientSettings } from "../hooks/useSettings";
+import { useRightPanelStore } from "../rightPanelStore";
+import { updateWorkspaceTab } from "../workspace/workspaceLayout";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { requestConfirmDialog } from "../confirmDialog";
 import { knownTerminalSessionsAtom } from "./terminalSessions";
 import type { ServerConfig } from "@t3tools/contracts/server";
@@ -81,6 +89,22 @@ export function useAgentTerminal() {
     );
   };
   const showTerminal = (threadRef: ScopedThreadRef) => {
+    if (getClientSettings().windowLayout === "tabs") {
+      const id = scopedThreadKey(threadRef);
+      const store = workspaceLayoutStore.getState();
+      const space = store.layout.spaces.find((space) => space.tabs.some((tab) => tab.id === id));
+      if (space) {
+        store.updateLayout((layout) =>
+          updateWorkspaceTab(layout, space.project, id, (tab) => ({
+            ...tab,
+            terminalTabId: AGENT_TERMINAL_ID,
+          })),
+        );
+        useRightPanelStore.getState().openTerminal(threadRef, AGENT_TERMINAL_ID);
+        focusTerminal(threadRef, AGENT_TERMINAL_ID);
+        return;
+      }
+    }
     ensureTerminal(threadRef, AGENT_TERMINAL_ID, { open: true, active: true });
     focusTerminal(threadRef, AGENT_TERMINAL_ID);
   };
@@ -98,7 +122,18 @@ export function useAgentTerminal() {
       );
       return;
     }
-    const result = await continueThread({ environmentId, input: { threadId } });
+    const draft = useComposerDraftStore.getState().getComposerDraft({ environmentId, threadId });
+    const modelSelection =
+      draftModelSelectionApplies(
+        draft,
+        threadHasStarted(readThreadShell({ environmentId, threadId })),
+      ) && draft?.activeProvider
+        ? draft.modelSelectionByProvider[draft.activeProvider]
+        : undefined;
+    const result = await continueThread({
+      environmentId,
+      input: { threadId, ...(modelSelection === undefined ? {} : { modelSelection }) },
+    });
     if (result._tag === "Success") show({ environmentId, threadId });
     else report(m(msg("Could not continue in the terminal")), result);
   };

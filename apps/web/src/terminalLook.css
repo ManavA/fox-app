@@ -625,11 +625,6 @@ html[data-app-look="terminal"]
   user-select: none;
 }
 
-[data-terminal-output] [data-command-excerpt] {
-  max-block-size: 3lh;
-  text-overflow: ellipsis;
-}
-
 [data-terminal-diff] pre {
   margin: 0;
   padding: 0;

@@ -67,6 +67,7 @@ export interface WorkspaceTab {
   readonly focusedPane: string;
   readonly zoomed?: boolean;
   readonly terminalTabId?: string;
+  readonly nativeLaunchFailed?: boolean;
   readonly terminalId?: string;
   readonly paneWidths?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
   readonly paneRatios?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
@@ -141,12 +142,14 @@ export function openWorkspaceTerminalTab(
   thread: ScopedThreadRef,
   terminalId: string,
   draftId?: DraftId,
+  nativeLaunchFailed = false,
 ): WorkspaceLayout {
   const opened = openWorkspaceTab(layout, project, thread, draftId);
   return updateWorkspaceTab(opened, project, scopedThreadKey(thread), (tab) => ({
     ...setWorkspaceSecondPane(tab, { kind: "terminal", thread, terminalId }),
     focusedPane: SECOND_PANE,
     terminalTabId: terminalId,
+    ...(nativeLaunchFailed ? { nativeLaunchFailed } : {}),
     zoomed: true,
   }));
 }

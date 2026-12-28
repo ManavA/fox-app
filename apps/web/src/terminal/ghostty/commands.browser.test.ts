@@ -262,6 +262,10 @@ describe("terminal surface commands", () => {
       return pixels.some((red, index) => index % 4 === 0 && red > 180 && pixels[index + 1]! < 15);
     };
     expect(hasRed()).toBe(true);
+    surface.input.blur();
+    surface.write("!");
+    await vi.waitFor(() => expect(highlight).toHaveBeenCalledWith("echo typed!"));
+    expect(hasRed()).toBe(true);
     surface.setInputHighlighter(null);
     await vi.waitFor(() => expect(hasRed()).toBe(false));
   });

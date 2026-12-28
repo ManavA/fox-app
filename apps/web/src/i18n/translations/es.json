@@ -1195,7 +1195,6 @@
   "11f04a86fe8f5fdf": "Ready",
   "11f0d47a41e93859": "Neither",
   "11fc20f20336b19a": "Responder a esta respuesta",
-  "201d23b39a70d0df": "Reanudar",
   "414d93aabd4cca2f": "Herramientas de Fox en pestañas nativas",
   "4787f28ec655c641": "native terminal fox-db fox-dev",
   "4904d74e83d066b9": "Carga fox-db y las habilidades de Fox al abrir una pestaña nativa.",
@@ -14298,5 +14297,10 @@
   "ffef21f1029adbd8": "Quiere cambiar archivos",
   "fff08167428f5fd4": ["Explicar esta ", ["term", "select", { "cr": "solicitud de cambios", "mr": "MR", "other": "PR" }]],
   "fff9042daecc812e": "Este enlace apunta a una pull request que Fox no puede leer.",
-  "fffe0c4762768026": "Restablecer todo"
+  "fffe0c4762768026": "Restablecer todo",
+  "9cba43dc70d9f6e3": "Chat de DeepSeek",
+  "067eb65f24ebe8ac": "Añade un perfil tui en DeepSeek para usar la terminal.",
+  "845943e137b16ded": "No se pudo iniciar el programa.",
+  "f3a28e4a4de0d260": "El programa se cerró.",
+  "8f8c2759eb7afcb7": "Abrir un chat en su lugar"
 }

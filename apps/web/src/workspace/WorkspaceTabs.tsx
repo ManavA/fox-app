@@ -165,7 +165,9 @@ function WorkspaceTabItem({
           {title}
         </span>
         {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
-        {!terminal && attention ? <span className="sr-only">{gt`Needs you`}</span> : null}
+        {terminal?.status?.state === "blocked" || (!terminal && attention) ? (
+          <span className="sr-only">{gt`Needs you`}</span>
+        ) : null}
       </button>
       <button
         type="button"

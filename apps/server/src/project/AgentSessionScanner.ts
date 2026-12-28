@@ -1,3 +1,4 @@
+import type { ImportedHistoryEntry } from "../orchestration-v2/importedHistory.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
@@ -147,6 +148,17 @@ const MAX_BLOCKED_GIT_FILE_PATHS = 1024;
 const TranscriptContentBlock = Schema.Struct({
   type: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  tool_use_id: Schema.optional(Schema.String),
+  is_error: Schema.optional(Schema.Boolean),
+  input: Schema.optional(
+    Schema.Struct({
+      command: Schema.optional(Schema.String),
+      file_path: Schema.optional(Schema.String),
+    }),
+  ),
+  content: Schema.optional(Schema.Unknown),
 });
 
 const TranscriptMessage = Schema.Struct({
@@ -192,6 +204,15 @@ const TranscriptRecord = Schema.Struct({
       model: Schema.optional(Schema.String),
       cwd: Schema.optional(Schema.String),
       history_base: Schema.optional(Schema.Unknown),
+      name: Schema.optional(Schema.String),
+      call_id: Schema.optional(Schema.String),
+      success: Schema.optional(Schema.Boolean),
+      arguments: Schema.optional(Schema.String),
+      input: Schema.optional(Schema.String),
+      output: Schema.optional(Schema.Unknown),
+      changes: Schema.optional(
+        Schema.Record(Schema.String, Schema.Struct({ type: Schema.optional(Schema.String) })),
+      ),
       content: Schema.optional(Schema.Array(TranscriptContentBlock)),
       internal_chat_message_metadata_passthrough: Schema.optional(Schema.Unknown),
     }),
@@ -214,7 +235,19 @@ const decodePiEntryLinks = Schema.decodeUnknownOption(
     parentId: TranscriptRecord.fields.parentId,
   }),
 );
-const selectTranscriptPath = createTranscriptJsonSelector(TranscriptRecord);
+const selectNativeTranscriptPath = createTranscriptJsonSelector(TranscriptRecord);
+const selectTranscriptPath: typeof selectNativeTranscriptPath = (path) => {
+  const field = path.at(-1);
+  if (
+    field === "arguments" ||
+    field === "output" ||
+    field === "input" ||
+    field === "changes" ||
+    (field === "content" && path.length > 2)
+  )
+    return false;
+  return selectNativeTranscriptPath(path);
+};
 // Only the fields extractCwd reads, so a cwd record carrying a large image stays small in memory.
 const selectCwdPath = createTranscriptJsonSelector(
   Schema.Struct({
@@ -296,6 +329,7 @@ export interface AgentSessionThreadMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly createdAt: string;
+  readonly sourceIndex?: number;
 }
 
 export interface AgentSessionThread {
@@ -340,6 +374,13 @@ export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    readonly readNativeHistory: (input: {
+      readonly source: string;
+      readonly providerInstanceId: ProviderInstanceId;
+      readonly sessionId: string;
+      readonly cwd: string;
+      readonly since: number;
+    }) => Effect.Effect<ReadonlyArray<ImportedHistoryEntry> | null, AgentSessionScanError>;
     /** Counts only sessions of the period, and reads past the limits of `scan`. */
     readonly scanPeriod: (
       period: AgentSessionPeriod,
@@ -742,6 +783,7 @@ function parseAgentSessionRecords(
   records: ReadonlyArray<DecodedTranscriptRecord>,
   claudeFields: ClaudeFields,
   droppedMessageCount: number,
+  nativeSince?: number,
 ): AgentSessionThread | "empty" | null {
   if (input.source === "claudeAgent" && claudeFields.customTitle === CLAUDE_COMPACTION_TITLE)
     return "empty";
@@ -825,6 +867,8 @@ function parseAgentSessionRecords(
   }
 
   let conversationMessageCount = 0;
+  let recordIndex = -1;
+  const maxMessages = nativeSince === undefined ? MAX_IMPORTED_MESSAGES : MAX_IMPORT_RECORDS;
   const retainMessage = (
     message: AgentSessionThreadMessage & { readonly codexResponseUser: boolean },
     titleText = message.text,
@@ -838,8 +882,8 @@ function parseAgentSessionRecords(
     }
     hasAssistantMessage ||= message.role === "assistant";
     conversationMessageCount += 1;
-    messages.push(message);
-    if (messages.length > MAX_IMPORTED_MESSAGES) messages.shift();
+    messages.push(nativeSince === undefined ? message : { ...message, sourceIndex: recordIndex });
+    if (messages.length > maxMessages) messages.shift();
   };
 
   const hasMatchingCodexEventInTurn = (text: string) => {
@@ -858,7 +902,6 @@ function parseAgentSessionRecords(
     return false;
   };
 
-  let recordIndex = -1;
   for (const record of input.source === "pi" ? activePiBranch(records) : records) {
     recordIndex += 1;
     if (input.source === "pi") {
@@ -974,7 +1017,7 @@ function parseAgentSessionRecords(
   const { codexResponseUser: _codexResponseUser, ...visibleFirstUserMessage } = firstUserMessage;
   const retainedMessages = firstUserMessageRetained
     ? visibleMessages
-    : [visibleFirstUserMessage, ...visibleMessages.slice(-(MAX_IMPORTED_MESSAGES - 1))];
+    : [visibleFirstUserMessage, ...visibleMessages.slice(-(maxMessages - 1))];
 
   return {
     source: input.source,
@@ -996,6 +1039,95 @@ const nonBlankCwd = (value: unknown): string | null =>
 function extractDecodedCwd(record: DecodedTranscriptRecord): string | null {
   // A recorded working directory is a literal path, not a pasted form value.
   return nonBlankCwd(record.cwd) ?? nonBlankCwd(record.payload?.cwd);
+}
+
+function nativeTranscriptActivity(
+  records: ReadonlyArray<DecodedTranscriptRecord>,
+  since: number,
+): ReadonlyArray<ImportedHistoryEntry & { readonly sourceIndex: number }> {
+  const results = new Map<string, unknown>();
+  const successfulClaudeTools = new Set<string>();
+  for (const { payload, message, timestamp, isSidechain } of records) {
+    if (isSidechain || !(Date.parse(timestamp ?? "") >= since)) continue;
+    if (payload?.call_id && payload.type?.endsWith("_call_output") && payload.output !== undefined)
+      results.set(payload.call_id, payload.output);
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (block.type !== "tool_result" || !block.tool_use_id) continue;
+      if (block.content !== undefined) results.set(block.tool_use_id, block.content);
+      if (!block.is_error) successfulClaudeTools.add(block.tool_use_id);
+    }
+  }
+  const activity: Array<ImportedHistoryEntry & { readonly sourceIndex: number }> = [];
+  const seen = new Set<string>();
+  const recordTool = (
+    sourceIndex: number,
+    createdAt: string,
+    id: string | undefined,
+    name: string,
+    input: unknown,
+  ) => {
+    if (!name.trim() || (id && seen.has(id))) return;
+    if (id) seen.add(id);
+    const output = id ? results.get(id) : undefined;
+    let args: unknown = input;
+    if (typeof input === "string") {
+      try {
+        args = JSON.parse(input) as unknown;
+      } catch {
+        /* Some tools take plain text. */
+      }
+    }
+    const object = args !== null && typeof args === "object" ? args : {};
+    const command = "command" in object ? object.command : "cmd" in object ? object.cmd : undefined;
+    if (typeof command === "string") {
+      activity.push({
+        sourceIndex,
+        createdAt,
+        type: "command_execution",
+        input: command,
+        ...(typeof output !== "string" ? {} : { output }),
+      });
+    } else {
+      activity.push({
+        sourceIndex,
+        createdAt,
+        type: "dynamic_tool",
+        toolName: name,
+        input: args ?? null,
+        ...(output === undefined ? {} : { output }),
+      });
+    }
+    const file = "file_path" in object ? object.file_path : undefined;
+    if (
+      id &&
+      successfulClaudeTools.has(id) &&
+      typeof file === "string" &&
+      /^(?:Edit|Write|MultiEdit|NotebookEdit)$/u.test(name)
+    )
+      activity.push({ sourceIndex, createdAt, type: "file_change", fileName: file });
+  };
+  for (const [sourceIndex, { timestamp, payload, message, isSidechain }] of records.entries()) {
+    if (timestamp === undefined || isSidechain || !(Date.parse(timestamp) >= since)) continue;
+    if (payload?.name && (payload.type === "function_call" || payload.type === "custom_tool_call"))
+      recordTool(
+        sourceIndex,
+        timestamp,
+        payload.call_id,
+        payload.name,
+        payload.arguments ?? payload.input,
+      );
+    if (payload?.type === "patch_apply_end" && payload.success !== false) {
+      for (const fileName of Object.keys(payload.changes ?? {}))
+        activity.push({ sourceIndex, createdAt: timestamp, type: "file_change", fileName });
+    }
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (block.type === "tool_use" && block.name)
+        recordTool(sourceIndex, timestamp, block.id, block.name, block.input);
+    }
+  }
+  return activity;
 }
 
 function shouldRetainDecodedRecord(
@@ -1665,10 +1797,11 @@ export const make = Effect.gen(function* () {
 
   const readTranscript = Effect.fn("AgentSessionScanner.readTranscript")(function* (
     filePath: string,
-    expected: ReturnType<typeof transcriptIdentity>,
+    expected: TranscriptIdentity,
     source: AgentSessionSource,
     decompressionBudget: { bytesRemaining: number },
     prefix?: { readonly endByteOffset: number; readonly historyBytes: number },
+    activitySince?: number,
   ) {
     const compressed = isCompressedTranscript(filePath);
     const readToEnd = compressed && prefix === undefined;
@@ -1704,7 +1837,9 @@ export const make = Effect.gen(function* () {
                 });
               }
             };
-            let reader = createTranscriptJsonReader(reserve, selectTranscriptPath);
+            const selectPath =
+              activitySince === undefined ? selectTranscriptPath : selectNativeTranscriptPath;
+            let reader = createTranscriptJsonReader(reserve, selectPath);
             let decoder = new TextDecoder();
             let recordStarted = false;
 
@@ -1725,7 +1860,13 @@ export const make = Effect.gen(function* () {
                 if (source === "claudeAgent") {
                   claudeFields = foldClaudeFields(claudeFields, decoded.value);
                 }
-                if (shouldRetainDecodedRecord(source, decoded.value)) {
+                if (
+                  activitySince !== undefined &&
+                  Date.parse(decoded.value.timestamp ?? "") >= activitySince
+                ) {
+                  records.push(decoded.value);
+                  historyBytes += recordBytes;
+                } else if (shouldRetainDecodedRecord(source, decoded.value)) {
                   if (source === "claudeAgent") {
                     historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
                   } else if (
@@ -1743,7 +1884,7 @@ export const make = Effect.gen(function* () {
                 }
               }
               recordBytes = 0;
-              reader = createTranscriptJsonReader(reserve, selectTranscriptPath);
+              reader = createTranscriptJsonReader(reserve, selectPath);
               decoder = new TextDecoder();
               recordStarted = false;
               return records.length <= MAX_IMPORT_RECORDS;
@@ -1795,7 +1936,8 @@ export const make = Effect.gen(function* () {
               return "limit";
             return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
               ? {
-                  records: source === "claudeAgent" ? claudeHistory.records() : records,
+                  records:
+                    source === "claudeAgent" ? [...claudeHistory.records(), ...records] : records,
                   droppedMessageCount: claudeHistory.droppedMessageCount(),
                   cwd,
                   claudeFields,
@@ -2293,7 +2435,9 @@ export const make = Effect.gen(function* () {
     }));
   });
 
-  const resolveHomes = Effect.fn("AgentSessionScanner.resolveHomes")(function* () {
+  const resolveHomes = Effect.fn("AgentSessionScanner.resolveHomes")(function* (
+    onlyInstance?: ProviderInstanceId,
+  ) {
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-settings", cause })),
     );
@@ -2332,6 +2476,7 @@ export const make = Effect.gen(function* () {
       const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
       const seenHomes = new Set<string>();
       for (const { instanceId, config: instance } of instances) {
+        if (onlyInstance !== undefined && instanceId !== onlyInstance) continue;
         const environmentHome = (name: "CLAUDE_CONFIG_DIR" | "CODEX_HOME") => {
           const configured = instance.environment?.findLast(
             (variable) => variable.name === name,
@@ -3045,7 +3190,81 @@ export const make = Effect.gen(function* () {
     options,
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, options));
 
-  return AgentSessionScanner.of({ scan: scanWithin(), scanPeriod, recentThreads });
+  const readNativeHistory: AgentSessionScanner["Service"]["readNativeHistory"] = Effect.fn(
+    "AgentSessionScanner.readNativeHistory",
+  )(function* (input) {
+    const source = input.source;
+    if (source !== "codex" && source !== "claudeAgent" && source !== "pi") return null;
+    const home = (yield* resolveHomes(input.providerInstanceId)).get(source)?.[0];
+    if (home === undefined) return null;
+    const discover =
+      source === "codex"
+        ? discoverCodexTranscripts
+        : source === "claudeAgent"
+          ? discoverClaudeTranscripts
+          : discoverPiTranscripts;
+    const { transcripts } = yield* discover(
+      home.homePath,
+      home.providerInstanceId,
+      QUICK_LIMITS.discoveryOperations,
+      false,
+    );
+    const candidates = transcripts
+      .filter(({ filePath }) =>
+        source === "codex"
+          ? codexThreadId(filePath) === input.sessionId
+          : path.basename(filePath, ".jsonl") === input.sessionId,
+      )
+      .sort(compareTranscriptsNewestFirst);
+    for (const candidate of candidates) {
+      const snapshot = yield* readTranscript(
+        candidate.filePath,
+        candidate.identity,
+        source,
+        { bytesRemaining: MAX_IMPORTED_TRANSCRIPT_BYTES },
+        undefined,
+        input.since,
+      );
+      if (snapshot === null || snapshot === "limit" || Option.isNone(snapshot.cwd)) continue;
+      const cwd = path.resolve(snapshot.cwd.value);
+      const target = path.resolve(input.cwd);
+      if (cwd !== target) {
+        const actual = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+        const expected = yield* fileSystem
+          .realPath(target)
+          .pipe(Effect.orElseSucceed(() => target));
+        if (actual !== expected) continue;
+      }
+      const history = parseAgentSessionRecords(
+        {
+          source,
+          providerInstanceId: input.providerInstanceId,
+          fallbackSessionId: input.sessionId,
+          lastActiveAtMs: Number.isFinite(input.since) ? 0 : candidate.mtimeMs,
+        },
+        snapshot.records,
+        snapshot.claudeFields,
+        snapshot.droppedMessageCount,
+        input.since,
+      );
+      if (history !== null && history !== "empty" && history.providerSessionId !== input.sessionId)
+        continue;
+      const messages =
+        history === null || history === "empty"
+          ? []
+          : history.messages.filter(({ createdAt }) => Date.parse(createdAt) >= input.since);
+      return [...messages, ...nativeTranscriptActivity(snapshot.records, input.since)]
+        .sort((a, b) => (a.sourceIndex ?? 0) - (b.sourceIndex ?? 0))
+        .map(({ sourceIndex: _index, ...entry }) => entry);
+    }
+    return null;
+  });
+  return AgentSessionScanner.of({
+    scan: scanWithin(),
+    scanPeriod,
+    recentThreads,
+    readNativeHistory,
+  });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

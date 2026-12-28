@@ -63,6 +63,7 @@ const SavedTab = Schema.Struct({
   focusedPane: Schema.String,
   zoomed: Schema.optionalKey(Schema.Boolean),
   terminalTabId: Schema.optionalKey(Schema.String),
+  nativeLaunchFailed: Schema.optionalKey(Schema.Boolean),
   terminalId: Schema.optionalKey(Schema.String),
   paneWidths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -123,6 +124,7 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
     focusedPane: restoredIds.includes(tab.focusedPane) ? tab.focusedPane : "chat",
     ...(tab.zoomed === undefined ? {} : { zoomed: tab.zoomed }),
     ...(tab.terminalTabId === undefined ? {} : { terminalTabId: tab.terminalTabId }),
+    ...(tab.nativeLaunchFailed === true ? { nativeLaunchFailed: true } : {}),
     ...(tab.terminalId === undefined ? {} : { terminalId: tab.terminalId }),
     ...(tab.paneWidths === undefined ? {} : { paneWidths: tab.paneWidths }),
     ...(paneRatios === undefined
