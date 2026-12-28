@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VERSION = "2.0.0-beta.1"
+VERSION = json.loads((Path(__file__).resolve().parents[2] / "apps/desktop/package.json").read_bytes())["version"]
 MAIN = "apps/desktop/dist-electron/main.cjs"
 RENDERER = "apps/server/dist/client"
 write_asar = runpy.run_path(str(HERE / "check-permissions.test.py"))["write_asar"]

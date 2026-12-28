@@ -11,7 +11,7 @@ import struct
 import sys
 from pathlib import Path
 
-VERSION = "2.0.0-beta.1"
+VERSION = json.loads((Path(__file__).resolve().parents[2] / "apps/desktop/package.json").read_bytes())["version"]
 PACKAGE_FILES = (
     "apps/server/package.json",
     "apps/desktop/package.json",

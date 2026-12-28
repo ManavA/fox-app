@@ -78,6 +78,6 @@ The public beta uses the Fox packaging path and ships a single Apple silicon DMG
 2. Run `scripts/fox-mac/build.sh --foxdb-dir <output>` with `FOX_MAC_HOST` and `FOX_MAC_DIR` set. It checks the unsigned app and transfers it to the Mac.
 3. On the Mac, use `release-mac.sh --identity "Developer ID Application" Fox.app <output>` with the notarization configuration in that script. If running a copied script, set `FOX_RELEASE_CHECK` to `scripts/fox-release-check.sh` in the Fox checkout.
 4. The signing script verifies the mounted disk image before saving it. If it was built under a different account, set `FOX_BUILD_USER` and `FOX_BUILD_ROOT` to that account name and checkout path for the scan.
-5. Copy the DMG's SHA-256 into the [release notes](../releases/2.0.0-beta.1.md). Use those notes and the checked DMG for the public release.
+5. Copy the DMG's SHA-256 into the version's file in [release notes](../releases/). Use those notes and the checked DMG for the public release.
 
 The app exposes the full release version from its package manifest. The two standard macOS bundle version fields use the numeric version, and the DMG name uses the full version carried in `FoxReleaseVersion`.
