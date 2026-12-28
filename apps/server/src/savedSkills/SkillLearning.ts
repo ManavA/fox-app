@@ -14,8 +14,10 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -32,6 +34,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Terminal from "../terminal/Manager.ts";
 import { makeCodexImprovement } from "./improvementCodex.ts";
+import { trialCommand } from "./improvementSandbox.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
 import { readSkillHistory } from "./improvementHistory.ts";
 import * as SavedSkills from "./SavedSkills.ts";
@@ -66,10 +69,37 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
-  const codex =
-    platform === "linux"
-      ? Option.getOrUndefined(yield* makeCodexImprovement(stateDir).pipe(Effect.option))
-      : undefined;
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* HostProcess.HomeDirectory;
+  const path = yield* Path.Path;
+  const setup = yield* Effect.gen(function* () {
+    if (platform !== "linux" && platform !== "darwin") return { reason: "platform" } as const;
+    const temp = yield* fs
+      .makeTempDirectoryScoped()
+      .pipe(Effect.flatMap(fs.realPath), Effect.option);
+    if (temp._tag === "None") return { reason: "trial-storage" } as const;
+    const cwd = temp.value;
+    const probe = yield* runner
+      .run({
+        ...trialCommand(platform, { kind: "judge", cwd, home, temp: cwd, writable: false }, [
+          "/bin/sh",
+          "-c",
+          "command -v node >/dev/null || exit 127; exec node --version",
+        ]),
+        cwd,
+        timeout: "3 seconds",
+      })
+      .pipe(Effect.option);
+    if (probe._tag === "Some" && probe.value.code === 127) return { reason: "node" } as const;
+    if (probe._tag === "None" || probe.value.code !== 0) {
+      return { reason: platform === "linux" ? "bubblewrap" : "mac-sandbox" } as const;
+    }
+    const codex = yield* makeCodexImprovement(stateDir).pipe(Effect.option);
+    return codex._tag === "Some"
+      ? ({ codex: codex.value } as const)
+      : ({ reason: "trial-storage" } as const);
+  }).pipe(Effect.scoped);
+  const codex = setup.codex;
   let requested: string | undefined;
 
   const idle = Effect.gen(function* () {
@@ -94,9 +124,66 @@ const make = Effect.gen(function* () {
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
   let activeCases: Effect.Success<ReturnType<typeof history>> = [];
 
+  const account = Effect.gen(function* () {
+    if (setup.reason) return { reason: setup.reason } as const;
+    if (
+      env.CODEX_HOME !== undefined ||
+      (yield* fs.exists("/etc/codex").pipe(Effect.orElseSucceed(() => true)))
+    ) {
+      return { reason: "codex-setup" } as const;
+    }
+    const server = yield* settings.getSettings.pipe(Effect.option);
+    if (server._tag === "None") return { reason: "codex-setup" } as const;
+    const configured = server.value.providerInstances[codexId];
+    const config = decodeCodex(configured?.config ?? {});
+    const instance = yield* providers.getInstance(codexId);
+    if (
+      (configured?.environment?.length ?? 0) > 0 ||
+      config._tag === "None" ||
+      config.value.setupMode === "managed" ||
+      config.value.homePath ||
+      config.value.shadowHomePath ||
+      config.value.binaryPath !== "codex" ||
+      config.value.launchArgs.length > 0 ||
+      !instance ||
+      !instance.enabled ||
+      instance.driverKind !== "codex"
+    ) {
+      return { reason: "codex-setup" } as const;
+    }
+    const snapshot = yield* instance.snapshot.getSnapshot;
+    const { auth, usageLimits } = snapshot;
+    if (
+      auth.status !== "authenticated" ||
+      auth.type !== "chatgpt" ||
+      auth.endpoint ||
+      auth.endpointUnknown ||
+      !(yield* fs
+        .exists(path.join(home, ".codex", "auth.json"))
+        .pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return { reason: "codex-sign-in" } as const;
+    }
+    if (!snapshot.models.some(({ slug }) => slug === DEFAULT_MODEL)) {
+      return { reason: "codex-setup" } as const;
+    }
+    if (
+      !usageLimits ||
+      usageLimits.unavailable ||
+      usageLimits.needsUsageAccess ||
+      usageLimits.zeroSpendCap ||
+      (yield* Clock.currentTimeMillis) - Date.parse(usageLimits.checkedAt) > 15 * 60_000
+    ) {
+      return { reason: "codex-usage" } as const;
+    }
+    const windows = usageLimits.windows.filter(
+      ({ modelIds }) => !modelIds || modelIds.includes(DEFAULT_MODEL),
+    );
+    return { usedPercent: windows.map(({ usedPercent }) => usedPercent) };
+  });
   const loop = yield* makeStoredSkillImprovement(stateDir, skills, {
     readiness: Effect.fn("SkillImprovement.readiness")(function* (projectId) {
-      if (!codex || env.CODEX_HOME !== undefined || !(yield* idle)) return;
+      if (!codex || !(yield* idle)) return;
       const project = Option.getOrUndefined(
         yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none)),
       );
@@ -105,47 +192,12 @@ const make = Effect.gen(function* () {
         (project.defaultModelSelection &&
           (project.defaultModelSelection.instanceId !== codexId ||
             project.defaultModelSelection.model !== DEFAULT_MODEL))
-      )
+      ) {
         return;
-      const server = yield* settings.getSettings.pipe(Effect.option);
-      if (server._tag === "None") return;
-      const configured = server.value.providerInstances[codexId];
-      if ((configured?.environment?.length ?? 0) > 0) return;
-      const config = decodeCodex(configured?.config ?? {});
-      if (
-        config._tag === "None" ||
-        config.value.setupMode === "managed" ||
-        config.value.homePath ||
-        config.value.shadowHomePath ||
-        config.value.binaryPath !== "codex" ||
-        config.value.launchArgs.length > 0
-      )
-        return;
-      const instance = yield* providers.getInstance(codexId);
-      if (!instance || !instance.enabled || instance.driverKind !== "codex") return;
-      const snapshot = yield* instance.snapshot.getSnapshot;
-      const { auth, usageLimits } = snapshot;
-      if (
-        auth.status !== "authenticated" ||
-        auth.type !== "chatgpt" ||
-        auth.endpoint ||
-        auth.endpointUnknown ||
-        !usageLimits ||
-        usageLimits.unavailable ||
-        usageLimits.needsUsageAccess ||
-        usageLimits.zeroSpendCap ||
-        (yield* Clock.currentTimeMillis) - Date.parse(usageLimits.checkedAt) > 15 * 60_000 ||
-        !snapshot.models.some(({ slug }) => slug === DEFAULT_MODEL)
-      )
-        return;
-      const windows = usageLimits.windows.filter(
-        ({ modelIds }) => !modelIds || modelIds.includes(DEFAULT_MODEL),
-      );
-      return {
-        idle: true,
-        billing: "subscription" as const,
-        usedPercent: windows.map(({ usedPercent }) => usedPercent),
-      };
+      }
+      const status = yield* account;
+      if (status.reason) return;
+      return { idle: true, billing: "subscription" as const, usedPercent: status.usedPercent };
     }),
     cases: (project) =>
       history(project).pipe(
@@ -305,9 +357,15 @@ const make = Effect.gen(function* () {
   });
 
   return SkillLearning.of({
-    view: loop.view.pipe(
-      Effect.map((view) => (requested === undefined ? view : { ...view, requestedId: requested })),
-    ),
+    view: Effect.gen(function* () {
+      const view = yield* loop.view;
+      const { reason } = yield* account;
+      return {
+        ...view,
+        ...(reason === undefined ? {} : { unavailable: reason }),
+        ...(requested === undefined ? {} : { requestedId: requested }),
+      };
+    }),
     stop: loop.stop,
     suggestion,
     setMode: Effect.fn("SkillImprovement.setMode")((mode) =>

@@ -118,6 +118,18 @@ export const SkillImprovementView = Schema.Struct({
   mode: SkillImprovementMode,
   entries: Schema.Array(SkillImprovementEntry),
   requestedId: Schema.optionalKey(Schema.String),
+  unavailable: Schema.optionalKey(
+    Schema.Literals([
+      "platform",
+      "bubblewrap",
+      "mac-sandbox",
+      "node",
+      "trial-storage",
+      "codex-setup",
+      "codex-sign-in",
+      "codex-usage",
+    ]),
+  ),
 });
 
 export type SkillImprovementView = typeof SkillImprovementView.Type;

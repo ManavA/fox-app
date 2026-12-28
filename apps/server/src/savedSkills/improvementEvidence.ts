@@ -1,10 +1,27 @@
+import * as NodeUtil from "node:util";
 import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { SkillImprovementEvidence } from "@t3tools/contracts/savedSkills";
 import { commandLine, recordedCheckKinds } from "@t3tools/shared/recorded-checks";
+import { scrubFeedback, scrubPersonalText } from "@t3tools/shared/telemetryScrub";
 import * as DateTime from "effect/DateTime";
+import { recordedReplayCheck } from "./improvementChecks.ts";
+
+export function failedCheckDetail(name: string, output: string, cwd?: string) {
+  const outputLines = NodeUtil.stripVTControlCharacters(output.slice(-16_384)).split(/\r?\n/u);
+  const lines = outputLines
+    .flatMap((raw, i) => {
+      const line = raw.trim();
+      if (/^error: [|>][-+]?$/iu.test(line)) return [outputLines[i + 1]?.trim() ?? ""];
+      return /^(?:not ok\b|error\b|[\w]*Error:|FAIL\b|Expected\b)/iu.test(line) ? [line] : [];
+    })
+    .slice(0, 5);
+  return scrubFeedback(scrubPersonalText([name, ...lines].join("\n")), cwd ? [cwd] : [])
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+}
 
 function isCorrection(item: OrchestrationV2TurnItem) {
   return (
@@ -60,7 +77,15 @@ export function noticeFinishedWork(
       const invocation = JSON.stringify([item.cwd, command]);
       if (item.exitCode !== 0) {
         failed.add(invocation);
-        evidence.push({ id: `${item.id}:check`, kind: "failed-check", detail: kinds.join(", ") });
+        evidence.push({
+          id: `${item.id}:check`,
+          kind: "failed-check",
+          detail: failedCheckDetail(
+            recordedReplayCheck(command) ?? kinds.join(", "),
+            item.output ?? "",
+            item.cwd,
+          ),
+        });
       } else if (failed.has(invocation) && !fixed.has(invocation)) {
         fixed.add(invocation);
         evidence.push({ id: `${item.id}:fixed`, kind: "fixed-check", detail: kinds.join(", ") });

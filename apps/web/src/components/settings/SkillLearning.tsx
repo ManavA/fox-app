@@ -61,7 +61,7 @@ export function SkillLearningRows({
   readonly onAction: (action: SkillImprovementAction) => void;
 }) {
   const m = useMessages();
-  const labels = skillLearningLabels(m);
+  const labels = skillLearningLabels(m, view.unavailable);
   const entries = skillLearningRows(view, m);
   return (
     <>

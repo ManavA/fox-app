@@ -1,9 +1,11 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SavedSkillError } from "@t3tools/contracts/savedSkills";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { trialCommand } from "./improvementSandbox.ts";
 
 const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const trialDirectory = /^trial-[a-zA-Z0-9]{6}$/u;
@@ -15,6 +17,10 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const processes = yield* ProcessRunner.ProcessRunner;
+  const platform = yield* HostProcess.Platform;
+  if (platform !== "linux" && platform !== "darwin")
+    return yield* filesError("Unsupported trial platform.");
+  const trialPlatform = platform;
   const root = path.join(stateDir, "skill-trials");
   const remove = (directory: string) => fs.remove(directory, { recursive: true, force: true });
 
@@ -48,33 +54,17 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
     }
     const rootForTrial = yield* fs
       .makeTempDirectoryScoped({ directory: root, prefix: "trial-" })
-      .pipe(Effect.mapError(filesError));
+      .pipe(Effect.flatMap(fs.realPath), Effect.mapError(filesError));
     const directory = path.join(rootForTrial, "checkout");
     const repository = path.join(rootForTrial, "objects");
     const git = Effect.fn("SkillImprovement.git")(function* (args: ReadonlyArray<string>) {
       const result = yield* processes
         .run({
-          command: "bwrap",
-          args: [
-            "--unshare-all",
-            "--new-session",
-            "--die-with-parent",
-            "--clearenv",
-            "--ro-bind",
-            "/",
-            "/",
-            "--bind",
-            rootForTrial,
-            rootForTrial,
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--chdir",
-            rootForTrial,
-            ...gitProcess,
-            ...args,
-          ],
+          ...trialCommand(
+            trialPlatform,
+            { kind: "git", cwd: rootForTrial, writable: rootForTrial },
+            [...gitProcess, ...args],
+          ),
           cwd: rootForTrial,
           timeout: "25 seconds",
           maxOutputBytes: 16_384,
@@ -108,22 +98,11 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
 });
 
 const gitProcess = [
-  "--setenv",
-  "PATH",
-  "/usr/local/bin:/usr/bin:/bin",
-  "--setenv",
-  "GIT_CONFIG_NOSYSTEM",
-  "1",
-  "--setenv",
-  "GIT_CONFIG_GLOBAL",
-  "/dev/null",
-  "--setenv",
-  "GIT_TERMINAL_PROMPT",
-  "0",
-  "--",
   "git",
   "-c",
   "core.hooksPath=/dev/null",
+  "-c",
+  "core.fsmonitor=false",
   "-c",
   "protocol.file.allow=always",
   "-c",
@@ -136,29 +115,17 @@ export const resolveTrialBase = Effect.fn("SkillImprovement.resolveTrialBase")(f
   ref: string,
   object: "commit" | "tree" = "commit",
 ) {
+  const platform = yield* HostProcess.Platform;
+  if (platform !== "linux" && platform !== "darwin") return;
   if (!source.startsWith("/") || !/^refs\/[a-zA-Z0-9/_-]+$/u.test(ref)) return;
   const result = yield* runner
     .run({
-      command: "bwrap",
-      args: [
-        "--unshare-all",
-        "--new-session",
-        "--die-with-parent",
-        "--clearenv",
-        "--ro-bind",
-        "/",
-        "/",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--chdir",
-        source,
+      ...trialCommand(platform, { kind: "git", cwd: source }, [
         ...gitProcess,
         "rev-parse",
         "--verify",
         `${ref}^{${object}}`,
-      ],
+      ]),
       cwd: source,
       timeout: "5 seconds",
       maxOutputBytes: 256,

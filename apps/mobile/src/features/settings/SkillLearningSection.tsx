@@ -29,7 +29,7 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
   if (!query.data) return null;
 
   const { mode } = query.data;
-  const labels = skillLearningLabels(m);
+  const labels = skillLearningLabels(m, query.data.unavailable);
   const rows = skillLearningRows(query.data, m);
   return (
     <>

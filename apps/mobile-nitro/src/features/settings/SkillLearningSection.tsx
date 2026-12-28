@@ -31,7 +31,7 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
   if (!view) return null;
 
   const { mode } = view;
-  const labels = skillLearningLabels(m);
+  const labels = skillLearningLabels(m, view.unavailable);
   const rows = skillLearningRows(view, m);
   return (
     <>

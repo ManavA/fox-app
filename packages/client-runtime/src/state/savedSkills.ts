@@ -62,10 +62,24 @@ export function createSkillLearningEnvironmentAtoms<R, E>(
 
 export const skillLearningModes = ["off", "ask", "automatic"] as const;
 
-export function skillLearningLabels(m: M) {
+export function skillLearningLabels(m: M, unavailable: SkillImprovementView["unavailable"]) {
+  const reasons = {
+    platform: msg("Learning needs macOS or Linux."),
+    bubblewrap: msg("Bubblewrap is unavailable."),
+    "mac-sandbox": msg("The macOS sandbox is unavailable."),
+    node: msg("Node.js is unavailable for checks."),
+    "trial-storage": msg("Trial storage is unavailable."),
+    "codex-setup": msg("Learning needs the default Codex setup."),
+    "codex-sign-in": msg("Learning needs a Codex subscription sign-in."),
+    "codex-usage": msg("Codex usage limits are unavailable."),
+  };
   return {
     title: m(msg("Learn from my work")),
-    description: m(msg("Fox tests changes to saved skills using checks from your finished work.")),
+    description: m(
+      unavailable === undefined
+        ? msg("Tests saved skills against past work.")
+        : reasons[unavailable],
+    ),
     learned: m(msg("What Fox learned")),
     empty: m(msg("Nothing yet")),
     modes: { off: m(msg("Off")), ask: m(msg("Ask me")), automatic: m(msg("Automatic")) },
@@ -90,7 +104,12 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
       const skill = JSON.stringify([projectId, name]);
       const acts: Array<{ action: SkillImprovementAction["action"]; disabled: boolean }> = [];
       if (status === "waiting" || status === "ready") {
-        if (status === "waiting") acts.push({ action: "try", disabled: view.requestedId === id });
+        if (status === "waiting") {
+          acts.push({
+            action: "try",
+            disabled: view.requestedId === id || view.unavailable !== undefined,
+          });
+        }
         acts.push(
           { action: "keep", disabled: status !== "ready" },
           { action: "dismiss", disabled: false },

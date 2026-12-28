@@ -108,3 +108,47 @@ it("attributes a recorded steer in the next message to the finished work", () =>
     noticeFinishedWork(run, [], false, { ...correction, inputIntent: "turn_start" })?.evidence,
   ).toEqual([]);
 });
+
+it("gives the proposer the failed check name and a short scrubbed diagnostic", () => {
+  const completedAt = DateTime.makeUnsafe(1_000);
+  const run = {
+    id: RunId.make("run"),
+    status: "completed" as const,
+    completedAt,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
+  };
+  const item: OrchestrationV2TurnItem = {
+    id: TurnItemId.make("check"),
+    threadId: ThreadId.make("thread"),
+    runId: run.id,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "completed",
+    title: null,
+    startedAt: null,
+    completedAt,
+    updatedAt: completedAt,
+    type: "command_execution",
+    input: "node --test tests/release.test.mjs",
+    exitCode: 1,
+    output: [
+      "unrelated command output",
+      "not ok 2 - release includes the fix",
+      "  error: missing fix for test@example.test",
+      "  Error: cannot read /example/private/file",
+      `  Error: ${"a".repeat(900)}`,
+    ].join("\n"),
+  };
+  const [failure] = noticeFinishedWork(run, [item], false)?.evidence ?? [];
+  expect(failure?.detail).toContain("tests/release.test.mjs");
+  expect(failure?.detail).toContain("not ok 2 - release includes the fix");
+  expect(failure?.detail).toContain("missing fix for [redacted]");
+  expect(failure?.detail).not.toMatch(
+    /unrelated command output|test@example\.test|\/example\/private/u,
+  );
+  expect(failure?.detail.length).toBeLessThanOrEqual(300);
+});

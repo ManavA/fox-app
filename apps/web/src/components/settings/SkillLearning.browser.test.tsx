@@ -73,3 +73,15 @@ it("offers trial and approval in order and shows measured checks for kept work",
   await screen.getByRole("button", { name: "Undo" }).click();
   expect(onAction).toHaveBeenCalledWith({ id: "2", action: "undo" });
 });
+
+it("shows the host's reason and disables the trial while learning is unavailable", async () => {
+  await using screen = await render(
+    <SkillLearningRows
+      view={{ mode: "ask", entries: [proposal], unavailable: "bubblewrap" }}
+      onMode={() => {}}
+      onAction={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("Bubblewrap is unavailable.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try it" })).toBeDisabled();
+});
