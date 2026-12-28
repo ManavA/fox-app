@@ -103,6 +103,10 @@ it.effect("wait asks again until the wait did not time out", () =>
     assert.isUndefined(error);
     const wait = { action: "wait", group: "swarm-1", until: "any" };
     assert.deepStrictEqual(calls, [wait, wait]);
+
+    const all = yield* runCli(["wait", "swarm-1"], answering(none));
+    assert.isUndefined(all.error);
+    assert.deepStrictEqual(all.calls, [{ ...wait, until: "all" }]);
   }),
 );
 

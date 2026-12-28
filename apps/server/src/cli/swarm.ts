@@ -82,6 +82,7 @@ const startCommand = Command.make("start", {
   ),
   shared: Flag.Boolean("shared").pipe(
     Flag.withDescription("Work in the chat's own folder. Only for tasks that change no files."),
+    Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription("Start a group of agents that work at the same time."),
@@ -147,6 +148,7 @@ const waitCommand = Command.make("wait", {
   group: groupArgument,
   any: Flag.Boolean("any").pipe(
     Flag.withDescription("Return when one worker ended or needs an answer. Default: all."),
+    Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription("Wait until the workers of a group ended or need an answer."),
