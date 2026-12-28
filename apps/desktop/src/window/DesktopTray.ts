@@ -1,3 +1,9 @@
+import {
+  ATTENTION_PANEL_CLOSE_ACTION,
+  ATTENTION_PANEL_MENU_ACTION,
+  type DesktopQuickTerminalState,
+} from "@t3tools/contracts/ipc";
+import { DEFAULT_CLIENT_SETTINGS, type SnapShotKeyChord } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,13 +22,31 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import {
+  isWaylandSession,
+  snapShotShortcutSystemConflict,
+  snapShotShortcutRegistrationFailureMessage,
+  toElectronAccelerator,
+} from "../snapShot/snapShot.ts";
+import { createAttentionTray } from "./attentionTray.ts";
+import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
+import { attentionTrayImage } from "./attentionTrayImage.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
 export class DesktopTray extends Context.Service<
   DesktopTray,
   {
     readonly initialize: Effect.Effect<void>;
-    readonly configure: (enabled: boolean) => Effect.Effect<void>;
+    readonly configure: (
+      keepRunning: boolean,
+      attentionEnabled: boolean,
+      shortcut: SnapShotKeyChord | null,
+    ) => Effect.Effect<void>;
+    readonly shortcutState: Effect.Effect<DesktopQuickTerminalState>;
+    readonly configureShortcut: (
+      shortcut: SnapShotKeyChord | null,
+    ) => Effect.Effect<DesktopQuickTerminalState>;
+    readonly setAttentionCount: (count: number) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/window/DesktopTray") {}
 
@@ -41,6 +65,51 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
   let tray: Electron.Tray | null = null;
+  let attentionIcon: Electron.Tray | null = null;
+  let accelerator: string | null = null;
+  const mac = environment.platform === "darwin";
+  const attentionSupported = mac || environment.platform === "linux";
+  const shortcutSupported =
+    attentionSupported && !isWaylandSession(environment.platform, process.env);
+  let shortcutMessage: string | null = null;
+  const setShortcut = (shortcut: SnapShotKeyChord | null) => {
+    shortcutMessage = null;
+    if (shortcut === null) {
+      if (accelerator !== null) Electron.globalShortcut.unregister(accelerator);
+      accelerator = null;
+      return;
+    }
+    if (!shortcutSupported) return;
+    const next = toElectronAccelerator(shortcut);
+    if (next === accelerator) return;
+    shortcutMessage = snapShotShortcutSystemConflict(shortcut);
+    if (shortcutMessage !== null) return;
+    try {
+      if (next !== null && Electron.globalShortcut.register(next, toggleAttention)) {
+        if (accelerator !== null) Electron.globalShortcut.unregister(accelerator);
+        accelerator = next;
+        return;
+      }
+    } catch {
+      // Registration can fail when the OS owns this shortcut.
+    }
+    shortcutMessage = snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform);
+  };
+  const shortcutState = Effect.sync(() => ({
+    supported: shortcutSupported,
+    registered: accelerator !== null,
+    message: shortcutMessage,
+  }));
+
+  const toggleAttention = () => {
+    void runPromise(
+      desktopWindow
+        .dispatchMenuAction(ATTENTION_PANEL_MENU_ACTION, { reveal: false })
+        .pipe(
+          Effect.catchCause((cause) => logWarning("failed to open the alert panel", { cause })),
+        ),
+    );
+  };
 
   const activate = () => {
     void runPromise(
@@ -50,25 +119,49 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const applyContextMenu = (target: Electron.Tray) => {
-    target.setContextMenu(
-      Electron.Menu.buildFromTemplate([
-        { label: m(msg`Open ${{ appName: environment.displayName }}`), click: activate },
-        { type: "separator" },
-        {
-          label: m(msg`Quit ${{ appName: environment.displayName }}`),
-          click: () => {
-            void runPromise(electronApp.quit);
-          },
+  const buildContextMenu = (attention: boolean) =>
+    Electron.Menu.buildFromTemplate([
+      ...(attention ? [{ label: m(msg("Alerts")), click: toggleAttention }] : []),
+      { label: m(msg`Open ${{ appName: environment.displayName }}`), click: activate },
+      { type: "separator" },
+      {
+        label: m(msg`Quit ${{ appName: environment.displayName }}`),
+        click: () => {
+          void runPromise(electronApp.quit);
         },
-      ]),
-    );
-  };
+      },
+    ]);
+
+  const applyContextMenu = (target: Electron.Tray) =>
+    target.setContextMenu(buildContextMenu(false));
+  const attentionTray = createAttentionTray(() => {
+    const icon = new Electron.Tray(attentionTrayImage(mac));
+    try {
+      icon.setToolTip(environment.displayName);
+      icon.on("click", toggleAttention);
+      if (mac) icon.on("right-click", () => icon.popUpContextMenu(buildContextMenu(true)));
+      else icon.setContextMenu(buildContextMenu(true));
+    } catch (error) {
+      icon.destroy();
+      throw error;
+    }
+    attentionIcon = icon;
+    return {
+      update: (count) => {
+        if (mac) icon.setTitle(count === 0 ? "" : String(count));
+        else icon.setImage(attentionTrayImage(false, count));
+      },
+      destroy: () => {
+        attentionIcon = null;
+        icon.destroy();
+      },
+    };
+  });
 
   const unsubscribeLocaleChange = onLocaleChange(() => {
-    if (tray === null) return;
     try {
-      applyContextMenu(tray);
+      if (tray !== null) applyContextMenu(tray);
+      if (attentionIcon !== null && !mac) attentionIcon.setContextMenu(buildContextMenu(true));
     } catch (error) {
       void runPromise(logWarning("failed to refresh the tray menu for locale change", { error }));
     }
@@ -83,6 +176,9 @@ export const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       unsubscribeLocaleChange();
+      setShortcut(null);
+      attentionTray.configure(false);
+      if (mac) Electron.app.dock?.setBadge("");
     }).pipe(Effect.andThen(Ref.set(state.closeToTray, false)), Effect.andThen(destroyTray)),
   );
 
@@ -126,7 +222,8 @@ export const make = Effect.gen(function* () {
   );
 
   const applyDisabled = Effect.gen(function* () {
-    if (tray === null) return;
+    const wasClosingToTray = yield* Ref.get(state.closeToTray);
+    if (!wasClosingToTray) return;
     yield* Ref.set(state.closeToTray, false);
     yield* destroyTray;
     const mainWindow = yield* electronWindow.currentMainOrFirst;
@@ -143,13 +240,57 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  const configure = Effect.fn("desktop.tray.configure")(function* (
+    keepRunning: boolean,
+    attentionEnabled: boolean,
+    shortcut: SnapShotKeyChord | null,
+  ) {
+    const enableAttention = attentionSupported && attentionEnabled;
+    const wasEnabled = attentionIcon !== null;
+    yield* Effect.sync(() => {
+      attentionTray.configure(enableAttention);
+      setShortcut(enableAttention ? shortcut : null);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        logWarning("failed to configure the alert icon or shortcut", { cause }),
+      ),
+    );
+    const main = yield* electronWindow.main;
+    if (Option.isSome(main) && !main.value.isDestroyed() && attentionSupported) {
+      holdBackgroundThrottlingOff(
+        main.value.webContents,
+        "attention-panel",
+        attentionIcon !== null && (main.value.isMinimized() || !main.value.isVisible()),
+      );
+    }
+    if (attentionIcon !== null) {
+      yield* destroyTray;
+      yield* Ref.set(state.closeToTray, true);
+      return;
+    }
+    if (wasEnabled) {
+      yield* desktopWindow
+        .dispatchMenuAction(ATTENTION_PANEL_CLOSE_ACTION, { reveal: false })
+        .pipe(
+          Effect.catchCause((cause) => logWarning("failed to close the alert panel", { cause })),
+        );
+    }
+    if (keepRunning && !mac) yield* applyEnabled;
+    else yield* applyDisabled;
+  });
+
   return DesktopTray.of({
     initialize: clientSettings.get.pipe(
-      Effect.flatMap((stored) =>
-        Option.isSome(stored) && stored.value.keepRunningInTray ? applyEnabled : Effect.void,
-      ),
-      // Covers the read too, so a toggle made meanwhile is applied after it, not overwritten.
-      configureMutex.withPermits(1),
+      Effect.flatMap((stored) => {
+        const settings = Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS);
+        return configureMutex.withPermits(1)(
+          configure(
+            settings.keepRunningInTray,
+            settings.attentionPanelEnabled,
+            settings.attentionPanelShortcut,
+          ),
+        );
+      }),
       Effect.catch((error) =>
         logWarning("could not read client settings for the tray toggle", {
           message: error.message,
@@ -157,13 +298,27 @@ export const make = Effect.gen(function* () {
       ),
       Effect.withSpan("desktop.tray.initialize"),
     ),
-    configure: Effect.fn("desktop.tray.configure")(function* (enabled) {
-      yield* configureMutex
-        .withPermits(1)(enabled ? applyEnabled : applyDisabled)
-        .pipe(
-          Effect.catchCause((cause) => logWarning("failed to update the system tray", { cause })),
-        );
-    }),
+    configure: Effect.fn("desktop.tray.configureSettings")(
+      (keepRunning: boolean, enabled: boolean, shortcut: SnapShotKeyChord | null) =>
+        configureMutex.withPermits(1)(configure(keepRunning, enabled, shortcut)),
+    ),
+    shortcutState,
+    configureShortcut: Effect.fn("desktop.tray.configureShortcut")(
+      (shortcut: SnapShotKeyChord | null) =>
+        configureMutex.withPermits(1)(
+          Effect.sync(() => setShortcut(attentionIcon === null ? null : shortcut)).pipe(
+            Effect.andThen(shortcutState),
+          ),
+        ),
+    ),
+    setAttentionCount: Effect.fn("desktop.tray.setAttentionCount")((count: number) =>
+      Effect.sync(() => {
+        if (mac) Electron.app.dock?.setBadge(count === 0 ? "" : String(count));
+        attentionTray.setCount(count);
+      }).pipe(
+        Effect.catchCause((cause) => logWarning("failed to update the alert count", { cause })),
+      ),
+    ),
   });
 });
 

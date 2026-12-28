@@ -135,6 +135,9 @@ export const DesktopAppBrandingSchema = Schema.Struct({
 });
 
 /** The desktop app opens a window with this name over other apps. It is admitted like a thread pop-out. */
+export const ATTENTION_PANEL_WINDOW_NAME = "t3-attention-panel";
+export const ATTENTION_PANEL_MENU_ACTION = "attention-panel.toggle";
+export const ATTENTION_PANEL_CLOSE_ACTION = "attention-panel.close";
 export const QUICK_TERMINAL_WINDOW_NAME = "t3-quick-terminal";
 /** The menu action that shows the quick terminal, or hides it when it has the keyboard. */
 export const QUICK_TERMINAL_MENU_ACTION = "quick-terminal.toggle";
@@ -1207,6 +1210,9 @@ export interface DesktopBridge {
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;
   restartAudioService?: () => Promise<boolean>;
+  getAttentionShortcutState?: () => Promise<DesktopQuickTerminalState>;
+  setAttentionShortcut?: (shortcut: SnapShotKeyChord | null) => Promise<DesktopQuickTerminalState>;
+  setAttentionCount?: (count: number) => Promise<void>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;

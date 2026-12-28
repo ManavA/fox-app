@@ -1,3 +1,6 @@
+import { mobileAlertModes } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import type { AlertMode, AlertModes } from "@t3tools/contracts/settings";
+import { SettingsSelectRow } from "./components/SettingsSelectRow";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -245,11 +248,20 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     ? preferencesResult.value.liveActivitiesEnabled !== false
     : true;
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
+  const [savingAlertModes, setSavingAlertModes] = useState(false);
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
-  const notificationsOnlyWhenNeeded =
-    AsyncResult.isSuccess(preferencesResult) &&
-    preferencesResult.value.notificationsOnlyWhenNeeded === true;
+  const alertModes = mobileAlertModes(
+    AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value : {},
+  );
+  const alertLabels = { off: gt`Off`, quiet: gt`Quiet`, sound: gt`Sound` } satisfies Record<
+    AlertMode,
+    string
+  >;
+  const alertRows = [
+    { key: "needsYouAlert", label: gt`Needs you` },
+    { key: "doneAlert", label: gt`Done` },
+    { key: "failedAlert", label: gt`Failed` },
+  ] as const;
   const canClearLiveActivitiesPreference =
     AsyncResult.isSuccess(preferencesResult) &&
     preferencesResult.value.liveActivitiesEnabled !== false;
@@ -312,12 +324,12 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     );
   };
 
-  const handleOnlyWhenNeededChange = async (value: boolean) => {
-    setSavingOnlyWhenNeeded(true);
-    const saved = await savePreferences({ notificationsOnlyWhenNeeded: value });
+  const saveAlertModes = async (alertModes: AlertModes) => {
+    setSavingAlertModes(true);
+    const saved = await savePreferences({ alertModes });
     if (saved._tag === "Success") {
       const registered = await runtime.runPromiseExit(
-        updateAgentAwarenessRegistrationPreferences({ notificationsOnlyWhenNeeded: value }),
+        updateAgentAwarenessRegistrationPreferences({ alertModes }),
       );
       if (Exit.isFailure(registered) && !Cause.hasInterruptsOnly(registered.cause)) {
         Dialog.alert(
@@ -326,7 +338,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         );
       }
     }
-    setSavingOnlyWhenNeeded(false);
+    setSavingAlertModes(false);
   };
 
   const promptSignIn = () => {
@@ -575,7 +587,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
-        <SettingsSection title={gt`Agent activity`}>
+        <SettingsSection title={gt`Alerts`}>
           <SettingsSwitchRow
             icon="bell.badge"
             label={gt`Device Notifications`}
@@ -591,19 +603,23 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             }
             onValueChange={handleDeviceNotificationsChange}
           />
-          <SettingsSwitchRow
-            icon="person.badge.clock"
-            label={gt`Only when a thread needs you`}
-            subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              !preferencesReady ||
-              savingOnlyWhenNeeded
-            }
-            value={notificationsOnlyWhenNeeded}
-            onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
-          />
+          {alertRows.map(({ key, label }) => (
+            <SettingsSelectRow
+              key={key}
+              label={label}
+              value={alertLabels[alertModes[key]]}
+              actions={
+                preferencesReady && !savingAlertModes
+                  ? Object.entries(alertLabels).map(([id, title]) => ({ id, title }))
+                  : []
+              }
+              onSelect={(value) => {
+                if (value === "off" || value === "quiet" || value === "sound") {
+                  void saveAlertModes({ ...alertModes, [key]: value });
+                }
+              }}
+            />
+          ))}
           <SettingsSwitchRow
             disabled={
               !agentAwarenessPlatform.supported ||

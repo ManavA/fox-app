@@ -1,3 +1,5 @@
+import { mobileAlertModes } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import type { AlertModes } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-i18n";
@@ -63,7 +65,7 @@ export function NotificationsScreen() {
   const [permission, setPermission] = useState<NotificationPermission | "checking">("checking");
   const [requesting, setRequesting] = useState(false);
   const [liveActivityUpdating, setLiveActivityUpdating] = useState(false);
-  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
+  const [savingAlertModes, setSavingAlertModes] = useState(false);
   const liveActivityWriteInFlight = useRef(false);
 
   const isAndroid = Platform.OS === "android";
@@ -157,11 +159,11 @@ export function NotificationsScreen() {
     );
   };
 
-  const onOnlyWhenNeededChange = async (notificationsOnlyWhenNeeded: boolean) => {
-    setSavingOnlyWhenNeeded(true);
+  const saveAlertModes = async (alertModes: AlertModes) => {
+    setSavingAlertModes(true);
     try {
       // The switch reads memory, so the relay follows it even if the file write fails.
-      await savePreferences({ notificationsOnlyWhenNeeded }).catch(() => undefined);
+      await savePreferences({ alertModes }).catch(() => undefined);
       if (!(await refreshPushRegistration())) {
         void showAlert(
           mNow(msg("Couldn't update notifications")),
@@ -171,7 +173,7 @@ export function NotificationsScreen() {
         );
       }
     } finally {
-      setSavingOnlyWhenNeeded(false);
+      setSavingAlertModes(false);
     }
   };
 
@@ -289,9 +291,20 @@ export function NotificationsScreen() {
         (preferences.liveActivitiesEnabled || liveActivityUpdating) &&
         deviceRegistered;
 
+  const alertModes = mobileAlertModes(preferences);
+  const alertOptions = [
+    { value: "off", title: m(msg("Off")) },
+    { value: "quiet", title: m(msg("Quiet")) },
+    { value: "sound", title: m(msg("Sound")) },
+  ] as const;
+  const alertRows = [
+    { key: "needsYouAlert", label: m(msg("Needs you")) },
+    { key: "doneAlert", label: m(msg("Done")) },
+    { key: "failedAlert", label: m(msg("Failed")) },
+  ] as const;
   return (
     <SettingsPage>
-      <GroupedSection title={m(msg("Agent activity"))}>
+      <GroupedSection title={m(msg("Alerts"))}>
         <ToggleRow
           title={m(msg("Device Notifications"))}
           description={m(
@@ -301,13 +314,24 @@ export function NotificationsScreen() {
           disabled={!accountLoaded || requesting}
           onChange={onNotificationsChange}
         />
-        <ToggleRow
-          title={m(msg("Only when a thread needs you"))}
-          description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
-          value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
-          disabled={savingOnlyWhenNeeded}
-          onChange={(value) => void onOnlyWhenNeededChange(value)}
-        />
+        {alertRows.map(({ key, label }) => (
+          <ActionRow
+            key={key}
+            icon="bell"
+            title={label}
+            line={alertOptions.find(({ value }) => value === alertModes[key])?.title}
+            disabled={!preferencesLoaded || savingAlertModes}
+            onPress={() => {
+              void showAlert(label, "", [
+                ...alertOptions,
+                { title: m(msg("Cancel")), style: "cancel" },
+              ]).then((index) => {
+                const next = alertOptions[index];
+                if (next) void saveAlertModes({ ...alertModes, [key]: next.value });
+              });
+            }}
+          />
+        ))}
         <ToggleRow
           title={liveActivityTitle}
           description={liveActivityDescription}

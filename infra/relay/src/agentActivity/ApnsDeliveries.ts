@@ -54,6 +54,9 @@ import {
   alertForTerminalAggregate,
   rowPhasesChanged,
   shouldAlertForActivity,
+  isQuietAgentAlert,
+  isAttentionPhase,
+  agentAlertSound,
 } from "./agentActivityAlerts.ts";
 const MIN_LIVE_ACTIVITY_UPDATE_INTERVAL_MS = 15_000;
 const FRESHLY_ARMED_GRACE_MS = 2 * 60 * 1_000;
@@ -204,7 +207,10 @@ function notificationForState(input: {
   }
   const preferences = parsePreferences(input.target.preferences_json);
   if (!shouldAlertForActivity({ ...state, preferences, nowMs: input.nowMs })) return null;
-  return notificationForActivity({ ...state, status: statusForPhase(state.phase) });
+  return {
+    ...notificationForActivity({ ...state, status: statusForPhase(state.phase) }),
+    ...(isQuietAgentAlert(preferences, state.phase) ? { quiet: true } : {}),
+  };
 }
 
 // Suppressed Live Activity updates must not fall back to alert pushes or unchanged replays would ring.
@@ -497,6 +503,9 @@ export class ApnsDeliveries extends Context.Service<
       readonly target: LiveActivities.TargetRow;
       readonly aggregate: RelayAgentActivityAggregateState | null;
       readonly state?: RelayAgentActivityState | null;
+      readonly answeredThread?:
+        | { readonly environmentId: string; readonly threadId: string }
+        | undefined;
       readonly nowMs: number;
       readonly replay?: boolean;
     }) => Effect.Effect<RelayDeliveryResult | null, ApnsDeliveryError>;
@@ -613,6 +622,16 @@ const make = Effect.gen(function* () {
     readonly userId: string;
     readonly notification: ApnsNotificationPayload;
   }) {
+    if (input.notification.clearAttention) {
+      const current = yield* activityRows
+        .getForUserThread({
+          userId: input.userId,
+          environmentId: input.notification.environmentId,
+          threadId: input.notification.threadId,
+        })
+        .pipe(Effect.orElseSucceed(() => undefined));
+      return current !== undefined && !isAttentionPhase(current?.phase ?? "");
+    }
     if (input.notification.phase === undefined || input.notification.updatedAt === undefined) {
       return true;
     }
@@ -836,10 +855,6 @@ const make = Effect.gen(function* () {
       "relay.environment_id": notification.environmentId,
       "relay.thread_id": notification.threadId,
     });
-    const request = apns.makePushNotificationRequest({
-      token: input.token,
-      notification,
-    });
     const recoverTransportError = (cause: Apns.ApnsError) =>
       recoverApnsDeliveryTransportError(
         {
@@ -909,13 +924,25 @@ const make = Effect.gen(function* () {
             nowMs: now.epochMilliseconds,
           })
         : preferences?.notificationsEnabled === true;
-    if (!alertAllowed) {
+    if (!alertAllowed && !notification.clearAttention) {
       yield* attempts.completeSourceJob({
         sourceJobId: input.sourceJobId,
         apnsReason: "Notification is disabled or no longer fresh.",
       });
       return staleJobResult({ deviceId: input.target.device_id, kind: "push_notification" });
     }
+    const quiet =
+      notification.phase === undefined
+        ? notification.quiet
+        : isQuietAgentAlert(preferences, notification.phase);
+    const sound =
+      notification.phase === undefined
+        ? notification.sound
+        : agentAlertSound(preferences, notification.phase);
+    const request = apns.makePushNotificationRequest({
+      token: input.token,
+      notification: { ...notification, quiet: quiet ? true : undefined, sound },
+    });
     const result = yield* apns
       .sendPushNotificationRequest({
         credentials: credentialsForTarget(config.apns, deliveryTarget),
@@ -1072,9 +1099,28 @@ const make = Effect.gen(function* () {
     processBatch,
     sendForTarget: Effect.fnUntraced(function* (input) {
       if (!config.apns) return null;
+      const answered = input.answeredThread;
+      const cleared =
+        answered && input.target.push_token
+          ? yield* deliveryQueue.enqueuePushNotification({
+              userId: input.target.user_id,
+              deviceId: input.target.device_id,
+              token: input.target.push_token,
+              bundleId: input.target.bundle_id,
+              apsEnvironment: input.target.aps_environment,
+              notification: {
+                ...answered,
+                title: "",
+                body: "",
+                deepLink: "",
+                clearAttention: true,
+                updatedAt: DateTime.formatIso(DateTime.makeUnsafe(input.nowMs)),
+              },
+            })
+          : null;
       const delivery = chooseDelivery(input);
       if (!delivery) {
-        return null;
+        return cleared;
       }
       if (delivery.kind === "push_notification") {
         const result = yield* deliveryQueue.enqueuePushNotification({

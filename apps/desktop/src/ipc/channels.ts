@@ -1,5 +1,8 @@
 export const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
 export const TO_LOCAL_BACKEND_PATH_CHANNEL = "desktop:to-local-backend-path";
+export const GET_ATTENTION_SHORTCUT_CHANNEL = "desktop:get-attention-shortcut";
+export const SET_ATTENTION_SHORTCUT_CHANNEL = "desktop:set-attention-shortcut";
+export const SET_ATTENTION_COUNT_CHANNEL = "desktop:set-attention-count";
 export const SET_NOTIFICATION_BADGE_CHANNEL = "desktop:set-notification-badge";
 export const PICK_PROJECT_FAVICON_CHANNEL = "desktop:pick-project-favicon";
 export const PICK_THEME_FILES_CHANNEL = "desktop:pick-theme-files";

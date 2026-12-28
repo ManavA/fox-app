@@ -33,7 +33,7 @@ function applyNotificationBadge(
           );
         }
       }
-    } else if (platform === "darwin" || platform === "linux") {
+    } else if (platform === "linux") {
       Electron.app.setBadgeCount(count);
     }
   } catch (error) {

@@ -205,13 +205,14 @@ public final class T3AppEvents: NSObject, UNUserNotificationCenterDelegate, @unc
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    let deepLink = (notification.request.content.userInfo["body"] as? [String: Any])?["deepLink"]
+    let body = notification.request.content.userInfo["body"] as? [String: Any]
+    let deepLink = body?["deepLink"]
     let suppressed = lock.withLock { suppressedDeepLink }
     // The thread on screen already shows what the notification says.
     if let deepLink = deepLink as? String, deepLink == suppressed {
       completionHandler([])
     } else {
-      completionHandler([.banner, .list, .sound])
+      completionHandler(body?["quiet"] as? Bool == true ? [.banner, .list] : [.banner, .list, .sound])
     }
   }
 

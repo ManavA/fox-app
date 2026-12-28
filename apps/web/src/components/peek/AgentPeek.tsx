@@ -106,15 +106,21 @@ function PeekedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
           {gt({ context: "verb, opens the thread as a page" })`Open`}
         </Button>
       </div>
-      <Suspense
-        fallback={
-          <p role="status" className="p-3 text-xs text-muted-foreground">
-            <T>Loading the thread…</T>
-          </p>
-        }
-      >
-        <ThreadPane threadRef={threadRef} />
-      </Suspense>
+      <AgentPeekConversation threadRef={threadRef} />
     </>
+  );
+}
+
+export function AgentPeekConversation({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-3 text-xs text-muted-foreground">
+          <T>Loading the thread…</T>
+        </p>
+      }
+    >
+      <ThreadPane threadRef={threadRef} />
+    </Suspense>
   );
 }

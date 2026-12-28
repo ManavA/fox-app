@@ -8,6 +8,7 @@ import {
   terminalTransitionRows,
   shouldAlertForActivity,
 } from "./agentActivityAlerts.ts";
+import { androidAlertForAggregate } from "./FcmDeliveries.ts";
 import { androidActivityData, fitFcmData } from "./fcmPayloads.ts";
 
 const state: RelayAgentActivityState = {
@@ -93,6 +94,45 @@ describe("shared agent activity policy", () => {
     expect(shouldAlertForActivity({ ...input, nowMs: 180_000 })).toBe(false);
   });
 
+  it("opens a chat from a grouped phone alert", () => {
+    const alert = androidAlertForAggregate({
+      previousAggregate: { activities: [] },
+      nextAggregate: aggregate([
+        { ...state, phase: "waiting_for_approval" },
+        {
+          ...state,
+          threadId: ThreadId.make("second"),
+          deepLink: "/threads/env/second",
+          phase: "waiting_for_input",
+        },
+      ]),
+      preferences,
+      nowMs: 0,
+    });
+    expect(alert).toMatchObject({ alert_grouped: "true", alert_path: "/threads/env/thread" });
+  });
+  it("keeps a quiet completion visible and turns off failures by preference", () => {
+    const input = {
+      preferences: {
+        ...preferences,
+        alertModes: { needsYouAlert: "sound", doneAlert: "quiet", failedAlert: "off" } as const,
+      },
+      previousAggregate: aggregate([state]),
+      nowMs: 0,
+    };
+    expect(
+      AgentActivityAlerts.alertForNewlyTerminal({
+        ...input,
+        nextAggregate: aggregate([{ ...state, phase: "completed" }]),
+      }),
+    ).toMatchObject({ title: "Thread", quiet: true });
+    expect(
+      AgentActivityAlerts.alertForNewlyTerminal({
+        ...input,
+        nextAggregate: aggregate([{ ...state, phase: "failed" }]),
+      }),
+    ).toBeNull();
+  });
   const hourMs = 60 * 60 * 1_000;
 
   it("drops expired rows from the aggregate", () => {

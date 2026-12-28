@@ -486,7 +486,35 @@ export const chosenTelemetryTier = (saved: {
 export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
 export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
 
+export const AlertMode = Schema.Literals(["off", "quiet", "sound"]);
+export type AlertMode = typeof AlertMode.Type;
+
+export const AlertModes = Schema.Struct({
+  needsYouAlert: AlertMode,
+  doneAlert: AlertMode,
+  failedAlert: AlertMode,
+});
+export type AlertModes = typeof AlertModes.Type;
+export const DEFAULT_ALERT_MODES: AlertModes = {
+  needsYouAlert: "sound",
+  doneAlert: "quiet",
+  failedAlert: "quiet",
+};
+
 export const ClientSettingsSchema = Schema.Struct({
+  needsYouAlert: AlertMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_ALERT_MODES.needsYouAlert)),
+  ),
+  doneAlert: AlertMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_ALERT_MODES.doneAlert)),
+  ),
+  failedAlert: AlertMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_ALERT_MODES.failedAlert)),
+  ),
+  attentionPanelEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  attentionPanelShortcut: Schema.NullOr(SnapShotKeyChord).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),

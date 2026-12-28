@@ -1,4 +1,4 @@
-import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import { mobileAlertRegistration } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
@@ -50,7 +50,7 @@ export function makeRelayDeviceRegistrationRequest(
     preferences: {
       liveActivitiesEnabled,
       notificationsEnabled: pushAvailable && input.notificationsEnabled,
-      ...resolveThreadAlertKinds(input.preferences.notificationsOnlyWhenNeeded === true),
+      ...mobileAlertRegistration(input.preferences),
     },
   };
 }

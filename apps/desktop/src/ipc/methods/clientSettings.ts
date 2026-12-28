@@ -1,4 +1,5 @@
-import { ClientSettingsSchema } from "@t3tools/contracts/settings";
+import { DesktopQuickTerminalState } from "@t3tools/contracts/ipc";
+import { ClientSettingsSchema, SnapShotKeyChord } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,8 +32,35 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
     const tray = yield* DesktopTray.DesktopTray;
     yield* clientSettings.set(settings);
     yield* snapShot.configure(settings);
-    yield* tray.configure(settings.keepRunningInTray);
+    yield* tray.configure(
+      settings.keepRunningInTray,
+      settings.attentionPanelEnabled,
+      settings.attentionPanelShortcut,
+    );
     yield* (yield* QuickTerminal.QuickTerminal).configure(settings.quickTerminalShortcut);
     yield* applyLanguage(settings.language);
   }),
+});
+
+export const setAttentionCount = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_ATTENTION_COUNT_CHANNEL,
+  payload: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
+  result: Schema.Void,
+  handler: (count) =>
+    Effect.flatMap(DesktopTray.DesktopTray, (tray) => tray.setAttentionCount(count)),
+});
+
+export const getAttentionShortcut = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_ATTENTION_SHORTCUT_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopQuickTerminalState,
+  handler: () => Effect.flatMap(DesktopTray.DesktopTray, (tray) => tray.shortcutState),
+});
+
+export const setAttentionShortcut = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_ATTENTION_SHORTCUT_CHANNEL,
+  payload: Schema.NullOr(SnapShotKeyChord),
+  result: DesktopQuickTerminalState,
+  handler: (shortcut) =>
+    Effect.flatMap(DesktopTray.DesktopTray, (tray) => tray.configureShortcut(shortcut)),
 });

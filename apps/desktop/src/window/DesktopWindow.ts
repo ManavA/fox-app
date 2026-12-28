@@ -13,7 +13,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
-import { type DesktopSnapShotEvent, QUICK_TERMINAL_WINDOW_NAME } from "@t3tools/contracts/ipc";
+import {
+  ATTENTION_PANEL_WINDOW_NAME,
+  type DesktopSnapShotEvent,
+  QUICK_TERMINAL_WINDOW_NAME,
+} from "@t3tools/contracts/ipc";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
@@ -905,6 +909,33 @@ export const make = Effect.gen(function* () {
       if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
         return openWebLink(details);
       }
+      if (details.frameName === ATTENTION_PANEL_WINDOW_NAME) {
+        const point = Electron.screen.getCursorScreenPoint();
+        const { workArea } = Electron.screen.getDisplayNearestPoint(point);
+        const width = Math.min(480, workArea.width);
+        const height = Math.min(620, workArea.height);
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            width,
+            height,
+            x: Math.min(
+              Math.max(workArea.x, point.x - width / 2),
+              workArea.x + workArea.width - width,
+            ),
+            y: Math.min(Math.max(workArea.y, point.y), workArea.y + workArea.height - height),
+            show: false,
+            frame: false,
+            alwaysOnTop: true,
+            skipTaskbar: true,
+            fullscreenable: false,
+            maximizable: false,
+            minimizable: false,
+            backgroundColor: window.getBackgroundColor(),
+            ...(environment.platform === "darwin" ? { type: "panel" } : {}),
+          },
+        };
+      }
       if (details.frameName === QUICK_TERMINAL_WINDOW_NAME) {
         const { workArea } = Electron.screen.getDisplayNearestPoint(
           Electron.screen.getCursorScreenPoint(),
@@ -1039,6 +1070,12 @@ export const make = Effect.gen(function* () {
           }
         });
         return;
+      }
+      if (frameName === ATTENTION_PANEL_WINDOW_NAME && environment.platform === "darwin") {
+        popout.setVisibleOnAllWorkspaces(true, {
+          visibleOnFullScreen: true,
+          skipTransformProcessType: true,
+        });
       }
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
@@ -1211,10 +1248,15 @@ export const make = Effect.gen(function* () {
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {
       if (window.isDestroyed()) return;
-      window.webContents.send(
-        WINDOW_HIDDEN_STATE_CHANNEL,
-        window.isMinimized() || !window.isVisible(),
-      );
+      const hidden = window.isMinimized() || !window.isVisible();
+      if (environment.platform === "darwin" || environment.platform === "linux") {
+        holdBackgroundThrottlingOff(
+          window.webContents,
+          "attention-panel",
+          hidden && runSync(Ref.get(desktopState.closeToTray)),
+        );
+      }
+      window.webContents.send(WINDOW_HIDDEN_STATE_CHANNEL, hidden);
     };
     window.on("minimize", sendHiddenState);
     window.on("restore", sendHiddenState);

@@ -194,6 +194,35 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun answeredRequestLeavesTheOtherMembersOfTheAlert() {
+    val alert = update("attention", false) - "alert_group" + mapOf(
+      "alert_title" to "2 agents need attention",
+      "alert_body" to "First, Second",
+      "alert_path" to "/",
+      "alert_attention_paths" to """["/threads/environment/first","/threads/environment/second"]""",
+      "alert_attention_titles" to """["First","Second"]""",
+    )
+    AgentNotifications.receive(context, alert)
+    val clear = update("answered", false) - "alert_id" + mapOf(
+      "clear_attention_group" to """["environment","first"]""",
+      "clear_attention_path" to "/threads/environment/first",
+    )
+    AgentNotifications.receive(context, clear)
+    assertEquals(
+      "Second",
+      manager.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE)
+    )
+    AgentNotifications.receive(
+      context,
+      clear + mapOf(
+        "clear_attention_group" to """["environment","second"]""",
+        "clear_attention_path" to "/threads/environment/second",
+      ),
+    )
+    assertTrue(manager.activeNotifications.isEmpty())
+  }
+
+  @Test
   fun foregroundGroupForOtherThreadsAlertsOnceAcrossBackgroundRetry() {
     val grouped = update("group-attention", true) - "alert_group" + mapOf(
       "alert_title" to "2 agents need attention",

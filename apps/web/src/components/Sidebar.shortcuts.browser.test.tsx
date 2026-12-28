@@ -8,6 +8,8 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { ATTENTION_PANEL_MENU_ACTION, type DesktopBridge } from "@t3tools/contracts/ipc";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -166,73 +168,121 @@ it("lists agents by state, says what each one asks, and goes through them with o
   await expect.element(subagent).not.toBeInTheDocument();
 });
 
-it("answers an approval from a peek and stays on the page", async () => {
-  const asking = threadWithHistory("Rename the column", 1);
-  const requestId = RuntimeRequestId.make("request-20:01");
-  const sessionId = ProviderSessionId.make("session");
-  const approval: OrchestrationV2TurnItem = {
-    id: TurnItemId.make("approval"),
-    threadId: asking.id,
-    runId: asking.runs[0]!.id,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 2,
-    title: null,
-    startedAt: at("20:01"),
-    updatedAt: at("20:01"),
-    completedAt: null,
-    status: "waiting",
-    type: "approval_request",
-    requestId,
-    requestKind: "command",
-    prompt: "pnpm db:migrate",
-  };
-  using _environment = installFakeEnvironment(
-    [
-      agent("Old question", {}),
-      {
-        ...asking,
-        title: "Rename the column",
-        shell: request("command", "pnpm db:migrate", "20:01"),
-        runs: [{ ...asking.runs[0]!, status: "waiting", completedAt: null }],
-        items: [...asking.items, approval],
-        runtimeRequests: [
-          {
-            id: requestId,
-            nodeId: NodeId.make("node-approval"),
-            providerTurnId: null,
-            nativeRequestRef: null,
-            kind: "command",
-            status: "pending",
-            responseCapability: { type: "live", providerSessionId: sessionId },
-            createdAt: at("20:01"),
-            resolvedAt: null,
-          },
-        ],
-      },
-    ],
-    { acceptCommands: true },
-  );
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-  await page.viewport(1400, 900);
-  await using app = await openAgents("Old question");
-  await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
+it.each(["peek", "alert panel"] as const)(
+  "answers an approval from %s and stays on page",
+  async (surface) => {
+    const asking = threadWithHistory("Rename the column", 1);
+    const requestId = RuntimeRequestId.make("request-20:01");
+    const sessionId = ProviderSessionId.make("session");
+    const approval: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("approval"),
+      threadId: asking.id,
+      runId: asking.runs[0]!.id,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 2,
+      title: null,
+      startedAt: at("20:01"),
+      updatedAt: at("20:01"),
+      completedAt: null,
+      status: "waiting",
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+      prompt: "pnpm db:migrate",
+    };
+    using _environment = installFakeEnvironment(
+      [
+        agent("Old question", {}),
+        {
+          ...asking,
+          title: "Rename the column",
+          shell: request("command", "pnpm db:migrate", "20:01"),
+          runs: [{ ...asking.runs[0]!, status: "waiting", completedAt: null }],
+          items: [...asking.items, approval],
+          runtimeRequests: [
+            {
+              id: requestId,
+              nodeId: NodeId.make("node-approval"),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "pending",
+              responseCapability: { type: "live", providerSessionId: sessionId },
+              createdAt: at("20:01"),
+              resolvedAt: null,
+            },
+          ],
+        },
+      ],
+      { acceptCommands: true },
+    );
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await page.viewport(1400, 900);
+    await using app = await openAgents("Old question");
+    await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
 
-  await userEvent.keyboard("{Control>}{Shift>};{/Shift}{/Control}");
-  const peek = page.getByTestId("agent-peek");
-  await peek.getByRole("button", { name: "Approve" }).click();
-  await expect
-    .poll(() => dispatchedCommands().map((command) => command.type))
-    .toContain("runtime-request.respond");
-  await userEvent.keyboard("{Escape}");
-  await expect.element(peek).not.toBeInTheDocument();
-  expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
-    `/${ENVIRONMENT_ID}/Old question`,
-  );
-});
+    if (surface === "alert panel") {
+      const frame = document.createElement("iframe");
+      document.body.append(frame);
+      const previousBridge = window.desktopBridge;
+      const restoreBridge = () => {
+        if (previousBridge) window.desktopBridge = previousBridge;
+        else delete window.desktopBridge;
+      };
+      const revealThreadPopout = vi.fn(async () => restoreBridge());
+      const open = vi.spyOn(window, "open").mockReturnValue(frame.contentWindow);
+      window.desktopBridge = {
+        ...previousBridge,
+        allowThreadPopout: async () => {},
+        revealThreadPopout,
+      } as unknown as DesktopBridge;
+      try {
+        dispatchMenuAction(ATTENTION_PANEL_MENU_ACTION);
+        await vi.waitFor(() => expect(revealThreadPopout).toHaveBeenCalledOnce());
+        const child = frame.contentDocument!;
+        await vi.waitFor(() => {
+          expect(child.querySelector("[data-attention-panel]")?.textContent).toContain(
+            "pnpm db:migrate",
+          );
+          expect(child.querySelector("[data-attention-panel]")?.textContent).toContain("Needs you");
+        });
+        await vi.waitFor(() => {
+          const approve = [...child.querySelectorAll("button")].find(
+            (button) => button.textContent?.trim() === "Approve",
+          );
+          expect(approve).toBeDefined();
+          approve?.click();
+        });
+        await expect
+          .poll(() => dispatchedCommands().map((command) => command.type))
+          .toContain("runtime-request.respond");
+        expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
+          `/${ENVIRONMENT_ID}/Old question`,
+        );
+      } finally {
+        open.mockRestore();
+        frame.remove();
+        restoreBridge();
+      }
+      return;
+    }
+    await userEvent.keyboard("{Control>}{Shift>};{/Shift}{/Control}");
+    const peek = page.getByTestId("agent-peek");
+    await peek.getByRole("button", { name: "Approve" }).click();
+    await expect
+      .poll(() => dispatchedCommands().map((command) => command.type))
+      .toContain("runtime-request.respond");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(peek).not.toBeInTheDocument();
+    expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
+      `/${ENVIRONMENT_ID}/Old question`,
+    );
+  },
+);
 
 it("shows a working agent's newest line in the list and the peek", async () => {
   const running = agent("Run the auth tests", {

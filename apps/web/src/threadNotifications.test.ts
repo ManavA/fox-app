@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-const SOUND_SECONDS = 0.6;
-
-const audio = { currentTime: 0, started: 0 };
-
+const audio = { currentTime: 0, frequencies: [] as number[] };
 class FakeAudioContext {
   state = "running";
   destination = {};
@@ -13,49 +10,47 @@ class FakeAudioContext {
   resume() {
     return Promise.resolve();
   }
-  decodeAudioData() {
-    return Promise.resolve({ duration: SOUND_SECONDS });
-  }
-  createBufferSource() {
+  createGain() {
     return {
-      buffer: null,
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {} },
       connect() {},
-      start() {
-        audio.started += 1;
-      },
+      disconnect() {},
     };
   }
-}
-
-async function loadUnlocked() {
-  const notifications = await import("./threadNotifications");
-  notifications.unlockNotificationAudio();
-  return notifications;
+  createOscillator() {
+    const oscillator = {
+      frequency: { value: 0 },
+      connect: (destination: unknown) => destination,
+      start() {
+        audio.frequencies.push(oscillator.frequency.value);
+      },
+      stop() {},
+      disconnect() {},
+    };
+    return oscillator;
+  }
 }
 
 beforeEach(() => {
   vi.resetModules();
   audio.currentTime = 0;
-  audio.started = 0;
+  audio.frequencies = [];
   vi.stubGlobal("AudioContext", FakeAudioContext);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ arrayBuffer: async () => new ArrayBuffer(0) })),
-  );
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.unstubAllGlobals());
 
-describe("playNotificationSound", () => {
-  it("preloads both sounds on unlock and reuses them for playback", async () => {
-    const { unlockNotificationAudio, playNotificationSound } = await loadUnlocked();
-    expect(fetch).toHaveBeenCalledTimes(2);
-    unlockNotificationAudio();
-    await playNotificationSound("completion", () => true);
-    await playNotificationSound("input", () => true);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(audio.started).toBe(2);
-  });
+it("plays distinct tones for each alert and skips overlapping or disabled sounds", async () => {
+  const { playNotificationSound, unlockNotificationAudio } = await import("./threadNotifications");
+  unlockNotificationAudio();
+  await playNotificationSound("input", () => true);
+  await playNotificationSound("failed", () => true);
+  expect(audio.frequencies).toEqual([660, 880]);
+  audio.currentTime += 1;
+  await playNotificationSound("failed", () => false);
+  expect(audio.frequencies).toEqual([660, 880]);
+  await playNotificationSound("failed", () => true);
+  audio.currentTime += 1;
+  await playNotificationSound("completion", () => true);
+  expect(audio.frequencies).toEqual([660, 880, 392, 294, 523, 659, 784]);
 });

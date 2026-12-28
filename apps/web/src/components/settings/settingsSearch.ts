@@ -967,15 +967,21 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "thread-notifications",
-    title: msg("Thread notifications"),
+    title: msg("Alerts"),
     to: "/settings/general",
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
-    id: "notifications-only-when-needed",
-    title: msg("Only when a thread needs you"),
+    id: "attention-panel",
+    title: msg("Alert panel"),
     to: "/settings/general",
-    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
+    desktopOnly: true,
+  },
+  {
+    id: "attention-panel-shortcut",
+    title: msg("Alert panel shortcut"),
+    to: "/settings/general",
+    desktopOnly: true,
   },
   {
     id: "phone-alerts",

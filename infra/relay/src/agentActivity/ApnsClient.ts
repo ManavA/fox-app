@@ -42,7 +42,8 @@ interface ApnsLiveActivityRequest {
 
 interface ApnsPushNotificationRequest {
   readonly token: string;
-  readonly priority: "10";
+  readonly priority: "5" | "10";
+  readonly pushType?: "background";
   readonly payload: unknown;
 }
 
@@ -111,7 +112,7 @@ function liveActivityAlertPayload(alert: ApnsLiveActivityAlert) {
     alert: {
       title: alert.title,
       body: alert.body,
-      sound: "default",
+      ...(alert.quiet ? {} : { sound: alert.sound ? `${alert.sound}.wav` : "default" }),
     },
   };
 }
@@ -227,6 +228,21 @@ function makePushNotificationRequest(input: {
   readonly token: string;
   readonly notification: ApnsNotificationPayload;
 }): ApnsPushNotificationRequest {
+  if (input.notification.clearAttention) {
+    return {
+      token: input.token,
+      priority: "5",
+      pushType: "background",
+      payload: {
+        aps: { "content-available": 1 },
+        clearAttention: {
+          environmentId: input.notification.environmentId,
+          threadId: input.notification.threadId,
+          updatedAt: input.notification.updatedAt,
+        },
+      },
+    };
+  }
   return {
     token: input.token,
     priority: "10",
@@ -236,7 +252,9 @@ function makePushNotificationRequest(input: {
           title: input.notification.title,
           body: input.notification.body,
         },
-        sound: "default",
+        ...(input.notification.quiet
+          ? {}
+          : { sound: input.notification.sound ? `${input.notification.sound}.wav` : "default" }),
         "thread-id": notificationThreadId(input.notification),
       },
       // Expo iOS exposes userInfo.body as notification.content.data for remote pushes.
@@ -244,6 +262,11 @@ function makePushNotificationRequest(input: {
         environmentId: input.notification.environmentId,
         threadId: input.notification.threadId,
         deepLink: input.notification.deepLink,
+        ...(input.notification.quiet ? { quiet: true } : {}),
+        ...(input.notification.phase === undefined ? {} : { phase: input.notification.phase }),
+        ...(input.notification.updatedAt === undefined
+          ? {}
+          : { updatedAt: input.notification.updatedAt }),
       },
     },
   };
@@ -370,7 +393,7 @@ const make = Effect.gen(function* () {
         HttpClientRequest.setHeaders({
           authorization: `bearer ${jwt}`,
           "apns-priority": input.request.priority,
-          "apns-push-type": "alert",
+          "apns-push-type": input.request.pushType ?? "alert",
           "apns-topic": input.credentials.bundleId,
         }),
         HttpClientRequest.bodyJson(input.request.payload),

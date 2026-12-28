@@ -193,6 +193,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         } as DesktopSnapShot.DesktopSnapShot["Service"]),
         Effect.provideService(DesktopTray.DesktopTray, {
           initialize: stub.record("tray"),
+          setAttentionCount: () => Effect.void,
+          shortcutState: Effect.succeed({ supported: true, registered: false, message: null }),
+          configureShortcut: () =>
+            Effect.succeed({ supported: true, registered: false, message: null }),
           configure: () => Effect.void,
         }),
         Effect.provideService(QuickTerminal.QuickTerminal, {

@@ -1,3 +1,4 @@
+import { AlertModes } from "@t3tools/contracts/settings";
 import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
@@ -200,6 +201,7 @@ export const MicrophoneEntrySchema = Schema.Union([
 export type MicrophonePreferenceEntry = typeof MicrophoneEntrySchema.Type;
 
 /** The PR list's environment and, per environment scope (`""` for all), its filters, as in apps/mobile. */
+const isAlertModes = Schema.is(AlertModes);
 const PullRequestListPreferences = Schema.Struct({
   environmentId: Schema.NullOr(Schema.String),
   controls: Schema.Record(Schema.String, PullRequestListControls),
@@ -308,6 +310,7 @@ const Preferences = Schema.Struct({
   liveActivitiesEnabled: Schema.Boolean,
   /** Push only approvals, questions and failures; finished turns stay quiet. */
   notificationsOnlyWhenNeeded: Schema.Boolean,
+  alertModes: Schema.optionalKey(AlertModes),
   /** Whether haptic ticks play while assistant replies stream in. */
   streamingHapticsEnabled: Schema.Boolean,
   /** Scale attached images down to 2000px on the longest edge. */
@@ -633,6 +636,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.liveActivitiesEnabled,
       DEFAULT_PREFERENCES.liveActivitiesEnabled,
     ),
+    ...(isAlertModes(record.alertModes) ? { alertModes: record.alertModes } : {}),
     notificationsOnlyWhenNeeded: boolOr(
       record.notificationsOnlyWhenNeeded,
       DEFAULT_PREFERENCES.notificationsOnlyWhenNeeded,

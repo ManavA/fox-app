@@ -139,6 +139,47 @@ describe("ApnsClient", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("uses a silent push to withdraw a request, and keeps quiet alerts visible", () =>
+    Effect.gen(function* () {
+      const apns = yield* ApnsClient.ApnsClient;
+      const notification = {
+        title: "Thread",
+        body: "Done: Project",
+        environmentId: "env",
+        threadId: "thread",
+        deepLink: "/threads/env/thread",
+        updatedAt: "2026-09-13T00:00:00.000Z",
+      };
+      expect(
+        apns.makePushNotificationRequest({
+          token: "push-token",
+          notification: { ...notification, quiet: true },
+        }).payload,
+      ).toMatchObject({
+        aps: { alert: { title: "Thread", body: "Done: Project" } },
+        body: { quiet: true },
+      });
+      expect(
+        apns.makePushNotificationRequest({
+          token: "push-token",
+          notification: { ...notification, clearAttention: true },
+        }),
+      ).toEqual({
+        token: "push-token",
+        priority: "5",
+        pushType: "background",
+        payload: {
+          aps: { "content-available": 1 },
+          clearAttention: {
+            environmentId: "env",
+            threadId: "thread",
+            updatedAt: notification.updatedAt,
+          },
+        },
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("shortens multibyte row titles so Live Activity updates fit within 4096 bytes", () =>
     Effect.gen(function* () {
       const apns = yield* ApnsClient.ApnsClient;

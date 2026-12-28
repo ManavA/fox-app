@@ -1,5 +1,4 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -27,11 +26,7 @@ import { environmentSummaries } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
-import {
-  hasDesktopNotifications,
-  hasNotificationSound,
-  playNotificationSound,
-} from "../../threadNotifications";
+import { playNotificationSound } from "../../threadNotifications";
 import { revealThreadPopout } from "../../threadPopoutStore";
 import { toastManager } from "../ui/toast";
 import { closingTerminalIds } from "./closingTerminals";
@@ -115,18 +110,15 @@ export function startTerminalNotifications(
     if (closingTerminalIds(threadRef).includes(terminalId)) return;
     if (isTerminalOnScreen(threadRef, terminalId)) return;
     const m = await getMessages();
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
-      getClientSettings();
+    const settings = getClientSettings();
     const { tone, title, body } = describeAlert(alert, m);
-    // A bell or a message may be the only way an agent asks for the person.
-    const mode =
-      tone !== "success" || resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
-        ? notificationMode
-        : "off";
-    if (hasNotificationSound(mode)) {
-      void playNotificationSound(tone === "success" ? "completion" : "input", () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+    const preference =
+      tone === "success" ? "doneAlert" : tone === "error" ? "failedAlert" : "needsYouAlert";
+    const mode = settings[preference];
+    if (mode === "off" || isTerminalOnScreen(threadRef, terminalId)) return;
+    if (mode === "sound") {
+      const sound = tone === "success" ? "completion" : tone === "error" ? "failed" : "input";
+      void playNotificationSound(sound, () => getClientSettings()[preference] === "sound");
     }
     const open = async () => {
       if (threadRef.threadId === QUICK_TERMINAL_THREAD_ID) {
@@ -152,7 +144,7 @@ export function startTerminalNotifications(
       focusTerminal(threadRef, terminalId);
     };
     if (document.visibilityState === "visible" && document.hasFocus()) {
-      if (!inAppNotificationsEnabled) return;
+      if (!settings.inAppNotificationsEnabled) return;
       const toastId = toastManager.add({
         type: tone,
         title,
@@ -171,12 +163,7 @@ export function startTerminalNotifications(
       });
       return;
     }
-    if (
-      !hasDesktopNotifications(mode) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     try {
       const notification = new Notification(title, {
         body,

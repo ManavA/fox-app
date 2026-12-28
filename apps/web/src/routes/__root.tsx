@@ -29,6 +29,7 @@ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachine
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { SaveAsSkillDialogHost } from "../components/skills/SaveAsSkillDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+import { AttentionPanelHost } from "../components/peek/AttentionPanel";
 import { QuickTerminalHost } from "../components/QuickTerminalHost";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -247,6 +248,7 @@ function RootRouteBranch() {
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
       <ThreadPopoutHost />
       {isElectron ? <QuickTerminalHost /> : null}
+      <AttentionPanelHost />
     </CommandPalette>
   );
 

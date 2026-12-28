@@ -138,6 +138,7 @@ object T3AgentNotifications {
     if (registered && fresh && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
       channels(context)
       val scheme = prefs.getString("scheme", "t3nitro") ?: "t3nitro"
+      clearAnsweredAlert(context, prefs, scheme, data)
       val alerted = showAlert(context, prefs, scheme, data)
       updateActivity(context, prefs, data, updatedAt, alerted)
     }
@@ -161,7 +162,8 @@ object T3AgentNotifications {
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
       }.getOrDefault(false)
       val visibleThread = threadOnScreen
-      val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
+      val onScreen = resumed && data["alert_grouped"] != "true" &&
+        visibleThread != null && data["alert_path"] == visibleThread
       val current = advanceThreadAlert(prefs, data)
       if (!onScreen && current) {
         postAlert(context, scheme, data, alertId)
@@ -179,6 +181,69 @@ object T3AgentNotifications {
     return false
   }
 
+  private fun clearAnsweredAlert(
+    context: Context,
+    prefs: SharedPreferences,
+    scheme: String,
+    data: Map<String, String>,
+  ) {
+    val group = data["clear_attention_group"] ?: return
+    val path = data["clear_attention_path"] ?: return
+    if (!advanceThreadAlert(prefs, data + ("alert_group" to group))) return
+    val notificationManager = manager(context)
+    notificationManager.activeNotifications.forEach { posted ->
+      val metadata = posted.notification.extras
+      val paths = metadata.getStringArrayList("agent_attention_paths")
+      val titles = metadata.getStringArrayList("agent_attention_titles")
+      if (paths != null && titles != null && paths.size == titles.size && path in paths) {
+        val remaining = paths.zip(titles).filterNot { (target, _) -> target == path }
+        if (remaining.isEmpty()) {
+          notificationManager.cancel(posted.tag, posted.id)
+        } else {
+          val updated = android.os.Bundle(metadata).apply {
+            putStringArrayList("agent_attention_paths", ArrayList(remaining.map { it.first }))
+            putStringArrayList("agent_attention_titles", ArrayList(remaining.map { it.second }))
+          }
+          val text = remaining.joinToString(", ") { it.second }
+          val title = if (remaining.size == 1) remaining.first().second
+            else "${remaining.size} agents need attention"
+          val target = remaining.first().first
+          val notification = android.app.Notification.Builder.recoverBuilder(context, posted.notification)
+            .setExtras(updated)
+            .setContentIntent(contentIntent(context, scheme, target, target.hashCode()))
+            .setOnlyAlertOnce(true)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .build()
+          notificationManager.notify(posted.tag, posted.id, notification)
+        }
+      } else if (posted.tag == "$ALERT_THREAD_TAG$group" && metadata.getBoolean("agent_attention")) {
+        notificationManager.cancel(posted.tag, posted.id)
+      }
+    }
+  }
+
+  private fun alertChannel(context: Context, sound: String?): String {
+    if (sound !in setOf("fox_attention_input", "fox_attention_completion", "fox_attention_failed")) {
+      return ALERT_CHANNEL
+    }
+    val channel = "$ALERT_CHANNEL-$sound"
+    if (Build.VERSION.SDK_INT >= 26) {
+      manager(context).createNotificationChannel(
+        NotificationChannel(channel, "Agent alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+          setSound(
+            android.net.Uri.parse("android.resource://${context.packageName}/raw/$sound"),
+            android.media.AudioAttributes.Builder()
+              .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+              .build(),
+          )
+        },
+      )
+    }
+    return channel
+  }
+
   private fun postAlert(
     context: Context,
     scheme: String,
@@ -191,7 +256,31 @@ object T3AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
+    val metadata = android.os.Bundle()
+    metadata.putBoolean("agent_attention", data["alert_attention"] == "true")
+    for (key in listOf("alert_attention_paths", "alert_attention_titles")) {
+      data[key]?.let { encoded ->
+        runCatching {
+          val values = org.json.JSONArray(encoded)
+          metadata.putStringArrayList("agent_${key.removePrefix("alert_")}", ArrayList(
+            (0 until values.length()).map { values.getString(it) },
+          ))
+        }
+      }
+    }
+    val notification = base(context, alertChannel(context, data["alert_sound"]))
+      .addExtras(metadata)
+      .apply {
+        val sound = data["alert_sound"]
+        if (Build.VERSION.SDK_INT < 26 && sound in setOf(
+            "fox_attention_input", "fox_attention_completion", "fox_attention_failed",
+          )
+        ) {
+          setPriority(NotificationCompat.PRIORITY_HIGH)
+          setSound(android.net.Uri.parse("android.resource://${context.packageName}/raw/$sound"))
+        }
+      }
+      .setSilent(data["alert_quiet"] == "true")
       .setContentTitle(title)
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -258,7 +347,9 @@ object T3AgentNotifications {
     alerted: Boolean,
   ) {
     val terminal = singleTerminal(data)
-    val covered = terminal?.takeIf { alerted && data["alert_path"] == data["activity_path"] }
+    val covered = terminal?.takeIf {
+      alerted && data["alert_grouped"] != "true" && data["alert_path"] == data["activity_path"]
+    }
     if (covered != null) coverTerminal(prefs, covered, updatedAt)
     if (updatedAt < prefs.getLong("lastUpdate", 0)) {
       if (isCovered(prefs, prefs.getString("lastTerminal", null))) cancelActivity(context)

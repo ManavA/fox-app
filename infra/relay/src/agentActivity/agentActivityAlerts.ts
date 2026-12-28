@@ -1,3 +1,4 @@
+import { attentionSoundName } from "@t3tools/shared/attentionTones";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
@@ -9,6 +10,8 @@ import * as Option from "effect/Option";
 export interface AgentActivityAlert {
   readonly title: string;
   readonly body: string;
+  readonly quiet?: true;
+  readonly sound?: string;
 }
 
 const TERMINAL_NOTIFICATION_FRESHNESS_MS = 2 * 60 * 1_000;
@@ -41,14 +44,37 @@ export function rowPhasesChanged(
   return nextAggregate.activities.some((row) => previousPhases.get(rowKey(row)) !== row.phase);
 }
 
-function isAttentionPhase(phase: string): boolean {
+export function isAttentionPhase(phase: string): boolean {
   return phase === "waiting_for_approval" || phase === "waiting_for_input";
+}
+
+function modeForPhase(preferences: RelayAgentAwarenessPreferences | null, phase: string) {
+  const modes = preferences?.alertModes;
+  if (!modes) return "sound";
+  if (isAttentionPhase(phase)) return modes.needsYouAlert;
+  if (phase === "completed") return modes.doneAlert;
+  if (phase === "failed") return modes.failedAlert;
+  return "off";
+}
+
+export function isQuietAgentAlert(
+  preferences: RelayAgentAwarenessPreferences | null,
+  phase: string,
+) {
+  return modeForPhase(preferences, phase) === "quiet";
+}
+
+export function agentAlertSound(preferences: RelayAgentAwarenessPreferences | null, phase: string) {
+  if (!preferences?.alertModes || modeForPhase(preferences, phase) !== "sound") return undefined;
+  if (isAttentionPhase(phase)) return attentionSoundName("input");
+  return attentionSoundName(phase === "failed" ? "failed" : "completion");
 }
 
 function alertAllowedForPhase(
   preferences: RelayAgentAwarenessPreferences | null,
   phase: string,
 ): boolean {
+  if (modeForPhase(preferences, phase) === "off") return false;
   if (preferences === null) return true;
   switch (phase) {
     case "waiting_for_approval":
@@ -115,26 +141,35 @@ export function terminalTransitionRows(
 
 export function alertForActivityRows(
   rows: ReadonlyArray<RelayAgentActivityAggregateRow>,
+  preferences: RelayAgentAwarenessPreferences | null = null,
 ): AgentActivityAlert | null {
   const first = rows[0];
   if (!first) return null;
+  const sounding = rows.find(({ phase }) => !isQuietAgentAlert(preferences, phase));
+  const sound = sounding && agentAlertSound(preferences, sounding.phase);
+  const audio = sounding ? (sound ? { sound } : {}) : { quiet: true as const };
   if (rows.length === 1) {
-    return { title: first.threadTitle, body: `${first.status}: ${first.projectTitle}` };
+    return {
+      title: first.threadTitle,
+      body: `${first.status}: ${first.projectTitle}`,
+      ...audio,
+    };
   }
   return {
     title: `${rows.length} agents ${isAttentionPhase(first.phase) ? "need attention" : "finished"}`,
     body: rows.map((row) => row.threadTitle).join(", "),
+    ...audio,
   };
 }
 
 export function alertForAttentionTransition(input: TransitionInput): AgentActivityAlert | null {
-  return alertForActivityRows(attentionTransitionRows(input));
+  return alertForActivityRows(attentionTransitionRows(input), input.preferences);
 }
 
 export function alertForNewlyTerminal(
   input: TransitionInput & { readonly nowMs: number; readonly includeUnobserved?: boolean },
 ): AgentActivityAlert | null {
-  return alertForActivityRows(terminalTransitionRows(input));
+  return alertForActivityRows(terminalTransitionRows(input), input.preferences);
 }
 
 /**
@@ -165,7 +200,9 @@ export function alertForTerminalAggregate(input: {
 }): AgentActivityAlert | null {
   const row = input.aggregate?.activities[0];
   if (!row || (row.phase !== "completed" && row.phase !== "failed")) return null;
-  return alertAllowedForPhase(input.preferences, row.phase) ? alertForActivityRows([row]) : null;
+  return alertAllowedForPhase(input.preferences, row.phase)
+    ? alertForActivityRows([row], input.preferences)
+    : null;
 }
 
 export function shouldAlertForActivity(input: {

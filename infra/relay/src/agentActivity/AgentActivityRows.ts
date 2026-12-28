@@ -11,6 +11,7 @@ import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import * as RelayDb from "../db.ts";
 import { relayAgentActivityRows, relayEnvironmentLinks } from "../persistence/schema.ts";
+import { isAttentionPhase } from "./agentActivityAlerts.ts";
 import { MAX_AGENT_ACTIVITY_ROW_TTL_MS } from "./agentActivityPayloads.ts";
 
 export class AgentActivityRowUpsertPersistenceError extends Schema.TaggedError<AgentActivityRowUpsertPersistenceError>()(
@@ -59,8 +60,8 @@ export class AgentActivityRows extends Context.Service<
   AgentActivityRows,
   {
     /**
-     * Stores a published state, or a tombstone for `null`. False when the proof was already
-     * applied to the thread, in which case nothing is written.
+     * Stores a published state, or a tombstone for `null`. A replay leaves
+     * the stored state unchanged.
      */
     readonly write: (input: {
       readonly environmentId: string;
@@ -68,7 +69,10 @@ export class AgentActivityRows extends Context.Service<
       readonly threadId: string;
       readonly state: RelayAgentActivityState | null;
       readonly proofJti: string;
-    }) => Effect.Effect<boolean, AgentActivityRowUpsertPersistenceError>;
+    }) => Effect.Effect<
+      "replayed" | "answered" | "written",
+      AgentActivityRowUpsertPersistenceError
+    >;
     /** Deletes finished rows after a short grace and any row the read side already treats as expired. */
     readonly prune: Effect.Effect<void, AgentActivityRowPrunePersistenceError>;
     readonly listForUser: (input: {
@@ -119,38 +123,61 @@ const make = Effect.gen(function* () {
             );
       const row = relayAgentActivityRows;
       const inWindow = sql`${row.proofWindowStart} > excluded.proof_window_start - ${sql.raw(String(PROOF_WINDOW_SECONDS))}`;
-      const written = yield* (
-        db
-          .insert(row)
-          .values({
-            environmentId: input.environmentId,
-            environmentPublicKey: input.environmentPublicKey,
-            threadId: input.threadId,
-            stateJson,
-            updatedAt: input.state?.updatedAt ?? DateTime.formatIso(now),
-            createdAt: DateTime.formatIso(now),
-            proofWindowStart: Math.floor(now.epochMilliseconds / 1_000),
-            proofJtis: [input.proofJti],
-          })
-          // The publish replay guard: `setWhere` skips a proof the row already applied. Order does not
-          // matter, because a host whose clock stepped back still signs valid proofs.
-          .onConflictDoUpdate({
-            target: [row.environmentId, row.environmentPublicKey, row.threadId],
-            set: {
-              stateJson: sql`excluded.state_json`,
-              updatedAt: sql`excluded.updated_at`,
-              proofWindowStart: sql`case when ${inWindow} then ${row.proofWindowStart} else excluded.proof_window_start end`,
-              proofJtis: sql`case when ${inWindow} then ${row.proofJtis} || excluded.proof_jtis else excluded.proof_jtis end`,
-              previousProofJtis: sql`case when ${inWindow} then ${row.previousProofJtis} else ${row.proofJtis} end`,
-            },
-            setWhere: sql`not coalesce(${row.proofJtis} @> excluded.proof_jtis, false) and not coalesce(${row.previousProofJtis} @> excluded.proof_jtis, false)`,
-          })
-          .returning({ threadId: row.threadId })
-          .pipe(Effect.mapError(persistenceError))
-      );
-      return written.length > 0;
+      const lockKey = `agent-activity:${input.environmentPublicKey}:${input.environmentId}:${input.threadId}`;
+      const apply = Effect.gen(function* () {
+        // Read the prior waiting state and apply the publish under the same per-thread lock.
+        yield* db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+        const waiting = isAttentionPhase(input.state?.phase ?? "")
+          ? []
+          : yield* db
+              .select({ threadId: row.threadId })
+              .from(row)
+              .where(
+                and(
+                  eq(row.environmentId, input.environmentId),
+                  eq(row.environmentPublicKey, input.environmentPublicKey),
+                  eq(row.threadId, input.threadId),
+                  sql`${row.stateJson} ->> 'phase' in ('waiting_for_approval', 'waiting_for_input')`,
+                ),
+              )
+              .limit(1);
+        const written = yield* (
+          db
+            .insert(row)
+            .values({
+              environmentId: input.environmentId,
+              environmentPublicKey: input.environmentPublicKey,
+              threadId: input.threadId,
+              stateJson,
+              updatedAt: input.state?.updatedAt ?? DateTime.formatIso(now),
+              createdAt: DateTime.formatIso(now),
+              proofWindowStart: Math.floor(now.epochMilliseconds / 1_000),
+              proofJtis: [input.proofJti],
+            })
+            // The publish replay guard: `setWhere` skips a proof the row already applied. Order does not
+            // matter, because a host whose clock stepped back still signs valid proofs.
+            .onConflictDoUpdate({
+              target: [row.environmentId, row.environmentPublicKey, row.threadId],
+              set: {
+                stateJson: sql`excluded.state_json`,
+                updatedAt: sql`excluded.updated_at`,
+                proofWindowStart: sql`case when ${inWindow} then ${row.proofWindowStart} else excluded.proof_window_start end`,
+                proofJtis: sql`case when ${inWindow} then ${row.proofJtis} || excluded.proof_jtis else excluded.proof_jtis end`,
+                previousProofJtis: sql`case when ${inWindow} then ${row.previousProofJtis} else ${row.proofJtis} end`,
+              },
+              setWhere: sql`not coalesce(${row.proofJtis} @> excluded.proof_jtis, false) and not coalesce(${row.previousProofJtis} @> excluded.proof_jtis, false)`,
+            })
+            .returning({ threadId: row.threadId })
+            .pipe(Effect.mapError(persistenceError))
+        );
+        return written.length === 0
+          ? ("replayed" as const)
+          : waiting.length > 0
+            ? ("answered" as const)
+            : ("written" as const);
+      });
+      return yield* db.$client.withTransaction(apply).pipe(Effect.mapError(persistenceError));
     }),
-
     prune: Effect.gen(function* () {
       const now = yield* DateTime.now;
       const terminalCutoff = DateTime.subtract(now, {

@@ -33,7 +33,7 @@ const DEFAULT_COLLAPSED: readonly string[] = ["idle"];
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
-function agentEntry(
+export function agentEntry(
   thread: EnvironmentThreadShell,
   localVisits: Readonly<Record<string, string>>,
   now: string,

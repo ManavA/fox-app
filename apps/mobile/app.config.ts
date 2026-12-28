@@ -286,7 +286,7 @@ const config: ExpoConfig = {
       NSPhotoLibraryAddUsageDescription:
         "Allow T3 Code to save images and videos to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
-      UIBackgroundModes: ["audio"],
+      UIBackgroundModes: ["audio", "remote-notification"],
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
@@ -386,6 +386,11 @@ const config: ExpoConfig = {
       {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
+        sounds: [
+          "./assets/attention-sounds/fox_attention_input.wav",
+          "./assets/attention-sounds/fox_attention_completion.wav",
+          "./assets/attention-sounds/fox_attention_failed.wav",
+        ],
         mode: APP_VARIANT === "development" ? "development" : "production",
       },
     ],

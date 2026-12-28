@@ -24,5 +24,7 @@ export function foregroundNotificationBehavior(
   if (target !== null && target === deepLinkOnScreen) {
     return SUPPRESS;
   }
-  return SHOW;
+  return notification.request.content.data?.quiet === true
+    ? { ...SHOW, shouldPlaySound: false }
+    : SHOW;
 }

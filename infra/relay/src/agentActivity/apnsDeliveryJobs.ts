@@ -36,6 +36,9 @@ export const ApnsNotificationPayload = Schema.Struct({
   threadId: Schema.String,
   deepLink: Schema.String,
   phase: Schema.optional(RelayAgentAwarenessPhase),
+  clearAttention: Schema.optional(Schema.Literal(true)),
+  quiet: Schema.optional(Schema.Literal(true)),
+  sound: Schema.optional(Schema.String),
   updatedAt: Schema.optional(Schema.String),
 });
 export type ApnsNotificationPayload = typeof ApnsNotificationPayload.Type;
@@ -43,6 +46,8 @@ export type ApnsNotificationPayload = typeof ApnsNotificationPayload.Type;
 export const ApnsLiveActivityAlert = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
+  quiet: Schema.optional(Schema.Literal(true)),
+  sound: Schema.optional(Schema.String),
 });
 export type ApnsLiveActivityAlert = typeof ApnsLiveActivityAlert.Type;
 

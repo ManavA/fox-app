@@ -91,6 +91,9 @@ const make = Effect.gen(function* () {
     readonly deliveryUser: EnvironmentLinks.AgentAwarenessDeliveryUserRecord;
     readonly targets: ReadonlyArray<LiveActivities.TargetRow>;
     readonly state: RelayAgentActivityState | null;
+    readonly answeredThread?:
+      | { readonly environmentId: string; readonly threadId: string }
+      | undefined;
     readonly nowMs: number;
   }) {
     const { targets } = input;
@@ -109,12 +112,17 @@ const make = Effect.gen(function* () {
       targets,
       Effect.fnUntraced(function* (target) {
         if (target.platform === "android") {
-          return yield* fcmDeliveries.enqueue({ target, state: input.state });
+          return yield* fcmDeliveries.enqueue({
+            target,
+            state: input.state,
+            answeredThread: input.answeredThread,
+          });
         }
         return yield* apnsDeliveries.sendForTarget({
           target,
           aggregate: liveActivityAggregate,
           state: input.deliveryUser.notificationsEnabled ? input.state : null,
+          answeredThread: input.answeredThread,
           nowMs: input.nowMs,
         });
       }),
@@ -218,7 +226,7 @@ const make = Effect.gen(function* () {
       });
       // Retain terminal rows until cron pruning so completed threads remain visible alongside active ones.
       const applied = yield* rows.write(input);
-      if (!applied) {
+      if (applied === "replayed") {
         return yield* new AgentActivityPublishReplayed({
           environmentId: input.environmentId,
           threadId: input.threadId,
@@ -237,6 +245,10 @@ const make = Effect.gen(function* () {
             deliveryUser,
             targets,
             state: input.state,
+            answeredThread:
+              applied === "answered"
+                ? { environmentId: input.environmentId, threadId: input.threadId }
+                : undefined,
             nowMs: now.epochMilliseconds,
           }),
         { concurrency: 4 },

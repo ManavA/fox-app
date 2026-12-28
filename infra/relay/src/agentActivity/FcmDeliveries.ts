@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { and, eq } from "drizzle-orm";
 import {
   RelayAgentActivityState,
@@ -30,9 +31,18 @@ import {
   attentionTransitionRows,
   terminalTransitionRows,
   shouldAlertForActivity,
+  isQuietAgentAlert,
+  agentAlertSound,
+  isAttentionPhase,
 } from "./agentActivityAlerts.ts";
 
+const AgentActivityThread = Schema.Struct({
+  environmentId: Schema.String,
+  threadId: Schema.String,
+});
+
 export const FcmDeliveryJob = Schema.Struct({
+  answeredThread: Schema.optional(AgentActivityThread),
   userId: Schema.String,
   deviceId: Schema.String,
   token: Schema.String,
@@ -57,6 +67,9 @@ export class FcmDeliveryError extends Schema.TaggedError<FcmDeliveryError>()("Fc
   }
 }
 
+const threadAlertGroup = (ref: { readonly environmentId: string; readonly threadId: string }) =>
+  JSON.stringify([ref.environmentId, ref.threadId]);
+
 export function androidAlertForState(
   state: RelayAgentActivityState,
   preferences: RelayAgentAwarenessPreferences,
@@ -64,12 +77,16 @@ export function androidAlertForState(
 ) {
   if (!shouldAlertForActivity({ ...state, preferences, nowMs })) return null;
   const notification = notificationForActivity({ ...state, status: statusForPhase(state.phase) });
+  const sound = agentAlertSound(preferences, state.phase);
   return {
     alert_id: JSON.stringify([state.environmentId, state.threadId, state.phase, state.updatedAt]),
-    alert_group: JSON.stringify([state.environmentId, state.threadId]),
+    alert_group: threadAlertGroup(state),
+    ...(isAttentionPhase(state.phase) ? { alert_attention: "true" } : {}),
     alert_title: notification.title,
     alert_body: notification.body,
     alert_path: notification.deepLink,
+    ...(isQuietAgentAlert(preferences, state.phase) ? { alert_quiet: "true" } : {}),
+    ...(sound ? { alert_sound: sound } : {}),
   };
 }
 
@@ -86,16 +103,19 @@ export function androidAlertForAggregate(input: {
       ? attention
       : terminalTransitionRows({ ...input, includeUnobserved: true });
   const first = activities[0];
-  const alert = alertForActivityRows(activities);
+  const alert = alertForActivityRows(activities, input.preferences);
   if (!first || !alert) return null;
   if (activities.length === 1) {
     const notification = notificationForActivity(first);
     return {
       alert_id: JSON.stringify([first.environmentId, first.threadId, first.phase, first.updatedAt]),
-      alert_group: JSON.stringify([first.environmentId, first.threadId]),
+      alert_group: threadAlertGroup(first),
+      ...(isAttentionPhase(first.phase) ? { alert_attention: "true" } : {}),
       alert_title: notification.title,
       alert_body: notification.body,
       alert_path: notification.deepLink,
+      ...(alert.quiet ? { alert_quiet: "true" } : {}),
+      ...(alert.sound ? { alert_sound: alert.sound } : {}),
     };
   }
   return {
@@ -105,10 +125,20 @@ export function androidAlertForAggregate(input: {
         .map((row) => [row.environmentId, row.threadId, row.phase, row.updatedAt])
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     ),
+    ...(isAttentionPhase(first.phase)
+      ? {
+          alert_attention_paths: JSON.stringify(activities.map((row) => row.deepLink)),
+          alert_attention_titles: JSON.stringify(
+            activities.map((row) => Array.from(row.threadTitle).slice(0, 48).join("")),
+          ),
+        }
+      : {}),
     alert_title: alert.title,
     alert_body: alert.body,
-    // Target the overview so one visible thread cannot suppress other threads' alerts.
-    alert_path: "/",
+    ...(alert.quiet ? { alert_quiet: "true" } : {}),
+    ...(alert.sound ? { alert_sound: alert.sound } : {}),
+    alert_grouped: "true",
+    alert_path: first.deepLink,
   };
 }
 
@@ -135,6 +165,9 @@ export class FcmDeliveries extends Context.Service<
   {
     readonly enqueue: (input: {
       readonly target: LiveActivities.TargetRow;
+      readonly answeredThread?:
+        | { readonly environmentId: string; readonly threadId: string }
+        | undefined;
       readonly state: RelayAgentActivityState | null;
       readonly replay?: boolean;
     }) => Effect.Effect<RelayDeliveryResult | null, FcmDeliveryError>;
@@ -167,7 +200,7 @@ const make = Effect.gen(function* () {
   return FcmDeliveries.of({
     enqueue: Effect.fn("relay.fcm.enqueue")(function* (input) {
       if (input.target.platform !== "android" || !input.target.push_token) return null;
-      if (showsNothing(input)) return null;
+      if (input.answeredThread === undefined && showsNothing(input)) return null;
       if (!config.fcmServiceAccount) {
         yield* Effect.logWarning("Android notifications are not configured for this relay");
         return {
@@ -186,6 +219,7 @@ const make = Effect.gen(function* () {
           deviceId: input.target.device_id,
           token: input.target.push_token,
           state: input.state,
+          ...(input.answeredThread ? { answeredThread: input.answeredThread } : {}),
           ...(input.replay ? { replay: true } : {}),
           queuedAt: now.epochMilliseconds,
         })
@@ -300,15 +334,38 @@ const make = Effect.gen(function* () {
           alert = androidAlertForState(state, preferences.value, now.epochMilliseconds);
         }
       }
+      const ref = job.answeredThread;
+      const current =
+        ref === undefined
+          ? null
+          : yield* rows.getForUserThread({
+              userId: job.userId,
+              environmentId: EnvironmentId.make(ref.environmentId),
+              threadId: ThreadId.make(ref.threadId),
+            });
+      const clearAttention = ref !== undefined && !isAttentionPhase(current?.phase ?? "");
       const displayedAggregate = preferences.value.liveActivitiesEnabled ? aggregate : null;
       const active = (displayedAggregate?.activeCount ?? 0) > 0;
-      if (!displayedAggregate && !alert && !previousAggregate && job.state !== null) return;
+      if (
+        !displayedAggregate &&
+        !alert &&
+        !previousAggregate &&
+        !clearAttention &&
+        job.state !== null
+      )
+        return;
       const data: Record<string, string> = {
         t3_kind: "agent_activity",
         ...androidRecipientData(job.userId, job.deviceId, target.app_version),
         updated_at: String(now.epochMilliseconds),
         ...androidActivityData(displayedAggregate),
         ...alert,
+        ...(clearAttention
+          ? {
+              clear_attention_group: threadAlertGroup(ref),
+              clear_attention_path: `/threads/${encodeURIComponent(ref.environmentId)}/${encodeURIComponent(ref.threadId)}`,
+            }
+          : {}),
       };
       if (alert) {
         // Hash the full stable group identity to stay within the payload budget.
@@ -321,7 +378,7 @@ const make = Effect.gen(function* () {
       const result = yield* client.send({
         token: job.token,
         packageName: target.bundle_id,
-        alert: alert !== null,
+        alert: alert !== null || Boolean(clearAttention),
         data: fitFcmData(data),
       });
       if (result.unregistered) {
