@@ -2,6 +2,144 @@
   "customNotices": [
     {
       "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Catppuccin color theme",
+      "sourceUrl": "https://github.com/catppuccin/palette",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2021 Catppuccin"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "Apache-2.0 AND MIT",
+      "name": "Tokyo Night color theme",
+      "sourceUrl": "https://github.com/folke/tokyonight.nvim",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "preamble": [
+            "Colors from folke/tokyonight.nvim, changed to fit the color roles of this app."
+          ]
+        },
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2018-present Enkia"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Dracula color theme",
+      "sourceUrl": "https://github.com/dracula/dracula-theme",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 Dracula Theme"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Nord color theme",
+      "sourceUrl": "https://github.com/nordtheme/nord",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2016-present Sven Greb"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Gruvbox color theme",
+      "sourceUrl": "https://github.com/morhetz/gruvbox",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Pavel Pertsev"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "One color theme",
+      "sourceUrl": "https://github.com/atom/one-dark-syntax",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2016 GitHub Inc."]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Solarized color theme",
+      "sourceUrl": "https://github.com/altercation/solarized",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2011 Ethan Schoonover"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Kanagawa color theme",
+      "sourceUrl": "https://github.com/rebelot/kanagawa.nvim",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2021 Tommaso Laurenzi"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Ros\u00e9 Pine color theme",
+      "sourceUrl": "https://github.com/rose-pine/rose-pine-theme",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 Ros\u00e9 Pine"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Vesper color theme",
+      "sourceUrl": "https://github.com/raunofreiberg/vesper",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 Rauno Freiberg"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "iTerm2 Color Schemes (Vesper terminal colors) color theme",
+      "sourceUrl": "https://github.com/mbadolato/iTerm2-Color-Schemes",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2011 to Present Mark Badolato"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
       "license": "AGPL-3.0-or-later",
       "name": "foxdb",
       "sourceUrl": "https://github.com/ManavA/fox-db",

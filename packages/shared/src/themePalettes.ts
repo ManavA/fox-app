@@ -1,8 +1,45 @@
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
+/** What a person sees who never chose a theme. */
+export const BASIC_THEME_ID = "fox-basic";
+
+/** The themes of themes/themeCollection.ts. The prefix keeps them apart from a theme that a person
+    imported under the plain name. */
+export const COLLECTION_THEME_IDS = [
+  BASIC_THEME_ID,
+  "fox-t3-code",
+  "fox-catppuccin",
+  "fox-tokyo-night",
+  "fox-dracula",
+  "fox-nord",
+  "fox-gruvbox",
+  "fox-one",
+  "fox-solarized",
+  "fox-kanagawa",
+  "fox-rose-pine",
+  "fox-vesper",
+  "fox-synthwave",
+  "fox-candy",
+  "fox-dragon",
+  "fox-retro",
+  "fox-gaming",
+  "fox-retro-gaming",
+  "fox-futuristic",
+  "fox-amber",
+  "fox-green-phosphor",
+  "fox-paper",
+  "fox-red-green-safe",
+  "fox-blue-yellow-safe",
+  "fox-high-contrast",
+] as const;
+
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
-export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
+/** The mobile themes that are palettes of their own, apart from the stock look. */
+export const MOBILE_PALETTE_THEME_IDS = [BASIC_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
+export type MobilePaletteThemeId = (typeof MOBILE_PALETTE_THEME_IDS)[number];
+
+export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...MOBILE_PALETTE_THEME_IDS] as const;
 
 /** Reserve appearance keywords, built-ins, and legacy aliases so custom themes cannot capture stored preferences. */
 export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
@@ -10,6 +47,7 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   ...BUILT_IN_THEME_IDS,
+  ...COLLECTION_THEME_IDS,
   "t3-chat-dark",
   "t3-grove",
   "t3-ocean",
@@ -103,6 +141,17 @@ export type ThemeSyntax = Readonly<
 >;
 /** The 16 ANSI colors, black to bright white, as `#rrggbb`. */
 export type ThemeTerminalPalette = ReadonlyArray<string>;
+/** Colours of finished, informing, added and removed things. Without them Fox's own apply. */
+export type ThemeStates = Readonly<{
+  success: string;
+  successForeground: string;
+  info: string;
+  infoForeground: string;
+  added: string;
+  addedForeground: string;
+  removed: string;
+  removedForeground: string;
+}>;
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
@@ -111,6 +160,7 @@ export type ThemeDefinition = Readonly<{
   variants?: ThemeVariants;
   syntax?: Readonly<Partial<Record<ThemeAppearance, ThemeSyntax>>>;
   terminalPalette?: Readonly<Partial<Record<ThemeAppearance, ThemeTerminalPalette>>>;
+  states?: Readonly<Partial<Record<ThemeAppearance, ThemeStates>>>;
   collection?: Readonly<{ id: string; label: string }>;
   sidebarArtwork?: boolean;
   managed?: boolean;

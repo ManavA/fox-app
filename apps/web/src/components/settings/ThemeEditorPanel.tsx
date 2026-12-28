@@ -483,6 +483,7 @@ export function ThemeEditorPanel({
       ? sourceTheme.syntax
       : undefined;
   const previewTerminalPalette = sourceTheme?.terminalPalette?.[activeAppearance];
+  const previewStates = sourceTheme?.states?.[activeAppearance];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the draft theme to the document while the editor is open
   useEffect(() => {
     if (!open) return;
@@ -492,6 +493,7 @@ export function ThemeEditorPanel({
       previewSyntax,
       cssForSave,
       previewTerminalPalette,
+      previewStates,
     );
   }, [
     activeAppearance,
@@ -500,6 +502,7 @@ export function ThemeEditorPanel({
     open,
     previewSyntax,
     previewTerminalPalette,
+    previewStates,
   ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
@@ -837,6 +840,7 @@ export function ThemeEditorPanel({
 
       const seedSyntax = { [activeAppearance]: previewSyntax?.[activeAppearance] };
       const seedTerminalPalette = { [activeAppearance]: previewTerminalPalette };
+      const seedStates = { [activeAppearance]: previewStates };
       let savedTheme: ThemeDefinition;
       let mergedAppearance: ThemeAppearance | null = null;
       let retiredTheme: ThemeDefinition | null = null;
@@ -878,6 +882,12 @@ export function ThemeEditorPanel({
                   editedModes.map((mode) => [mode, editingTheme.terminalPalette?.[mode]]),
                 ),
               },
+              states: {
+                ...mergeTarget.states,
+                ...Object.fromEntries(
+                  editedModes.map((mode) => [mode, editingTheme.states?.[mode]]),
+                ),
+              },
             },
             messages,
           ),
@@ -903,6 +913,7 @@ export function ThemeEditorPanel({
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: editingTheme.syntax,
               terminalPalette: editingTheme.terminalPalette,
+              states: editingTheme.states,
             },
             messages,
           ),
@@ -932,6 +943,7 @@ export function ThemeEditorPanel({
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: { ...mergeTarget.syntax, ...seedSyntax },
               terminalPalette: { ...mergeTarget.terminalPalette, ...seedTerminalPalette },
+              states: { ...mergeTarget.states, ...seedStates },
             },
             messages,
           ),
@@ -949,6 +961,7 @@ export function ThemeEditorPanel({
               ...(cssForSave ? { css: cssForSave } : {}),
               syntax: seedSyntax,
               terminalPalette: seedTerminalPalette,
+              states: seedStates,
             },
             messages,
           ),
