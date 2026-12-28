@@ -2,7 +2,7 @@ import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/envir
 import type { FoxEntry, FoxReadInput } from "@t3tools/contracts/fox";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { foxRead } from "../../state/fox";
 import { Button } from "../ui/button";
@@ -92,6 +92,20 @@ function FoxFeed({
       },
     }),
   );
+  const { refresh } = result;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reload notes written while the window was unfocused
+  useEffect(() => {
+    if (!visible || view !== "memory") return;
+    const whenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", whenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", whenVisible);
+    };
+  }, [visible, view, refresh]);
   const nextCursor = result.data?.nextCursor;
   const entries = result.data?.entries ?? [];
 
@@ -189,7 +203,7 @@ function FoxFeed({
             ? view === "memory"
               ? gt`No memories.`
               : gt`No handoffs.`
-            : reference !== null
+            : reference !== null && view === "board"
               ? nextCursor == null
                 ? gt`Handoff not found.`
                 : gt`Handoff not found on this page.`

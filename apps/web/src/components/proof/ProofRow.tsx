@@ -65,7 +65,9 @@ export function ProofRow({
         </strong>
         <span className={`truncate ${tone}`}>{labels.result(proof)}</span>
         <span className="ms-auto shrink-0 text-muted-foreground">
-          {gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })} · +${{ additions }} −${{ deletions }}`}
+          {additions !== null && deletions !== null
+            ? gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })} · +${{ additions }} −${{ deletions }}`
+            : gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })}`}
         </span>
       </summary>
       {open ? (
@@ -92,9 +94,11 @@ export function ProofRow({
                 <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
                   {file.path}
                 </span>
-                <span className="shrink-0 font-mono" dir="ltr">
-                  +{file.additions} −{file.deletions}
-                </span>
+                {file.additions !== null && file.deletions !== null ? (
+                  <span className="shrink-0 font-mono" dir="ltr">
+                    +{file.additions} −{file.deletions}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

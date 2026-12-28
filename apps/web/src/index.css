@@ -3345,3 +3345,18 @@ code {
 [data-thread-details-unit] > details:not([open]) > div {
   display: none;
 }
+
+/* An inline panel can use up to 70% of the viewport. */
+:root:has([data-notification-panel="open"])
+  [data-slot="toast-viewport"][data-position="top-right"] {
+  right: auto;
+  left: var(--toast-inset);
+  max-width: min(22.5rem, calc(30vw - 2 * var(--toast-inset)));
+}
+
+:root:has([data-notification-panel="maximized"])
+  [data-slot="toast-viewport"][data-position="top-right"] {
+  top: calc(var(--toast-inset) + 2 * var(--toast-header-offset));
+  right: auto;
+  left: var(--toast-inset);
+}

@@ -399,7 +399,7 @@ export const layer: Layer.Layer<
     const crypto = yield* Digest.Digest;
     const checkpointRefFor = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
       checkpointRefForScopeOrdinal(input).pipe(Effect.provideService(Digest.Digest, crypto));
-    const nativeBaselineRef = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
+    const comparisonBaselineRef = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
       scopeRef(input.scopeId, `native-handoff/${input.ordinalWithinScope}`).pipe(
         Effect.provideService(Digest.Digest, crypto),
       );
@@ -564,19 +564,31 @@ export const layer: Layer.Layer<
             return;
           }
 
-          const checkpointRef = yield* (input.nativeHandoff ? nativeBaselineRef : checkpointRefFor)(
-            {
-              scopeId: input.scope.id,
-              ordinalWithinScope: input.ordinalWithinScope,
-            },
-          );
+          const key = { scopeId: input.scope.id, ordinalWithinScope: input.ordinalWithinScope };
+          const standardRef = yield* checkpointRefFor(key);
           const exists = yield* checkpointStore.hasCheckpointRef({
             cwd: input.scope.cwd,
-            checkpointRef,
+            checkpointRef: standardRef,
           });
-          if (exists && !input.nativeHandoff) {
+          if (exists && input.sourceOrdinalWithinScope !== undefined && !input.nativeHandoff) {
             return;
           }
+          // Keep the previous turn's restore point while comparing with this turn's start.
+          const checkpointRef =
+            exists || input.nativeHandoff ? yield* comparisonBaselineRef(key) : standardRef;
+          if (
+            exists &&
+            !input.nativeHandoff &&
+            (yield* checkpointStore
+              .copyCheckpointRefIfUnchanged({
+                cwd: input.scope.cwd,
+                fromCheckpointRef: standardRef,
+                toCheckpointRef: checkpointRef,
+                ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+              })
+              .pipe(Effect.orElseSucceed(() => false)))
+          )
+            return;
           const copied =
             !input.nativeHandoff &&
             input.sourceOrdinalWithinScope !== undefined &&
@@ -647,16 +659,27 @@ export const layer: Layer.Layer<
         input.scope.cwd,
         Effect.gen(function* () {
           const { cwd, id } = input.scope;
-          // Usually the state its last run ended with, so most turns start without asking Git.
-          if (repositoryStates.get(id)?.ordinal === input.ordinalWithinScope) return;
           const cleanHead = yield* checkpointStore.resolveCleanHead(cwd);
+          const key = { scopeId: id, ordinalWithinScope: input.ordinalWithinScope };
+          const standardRef = yield* checkpointRefFor(key);
           if (cleanHead === null) {
-            const checkpointRef = yield* checkpointRefFor({
-              scopeId: id,
-              ordinalWithinScope: input.ordinalWithinScope,
-            });
             if (yield* FiberMap.has(preparations, cwd)) return;
-            if (!(yield* checkpointStore.hasCheckpointRef({ cwd, checkpointRef }))) {
+            const exists = yield* checkpointStore.hasCheckpointRef({
+              cwd,
+              checkpointRef: standardRef,
+            });
+            const checkpointRef = exists ? yield* comparisonBaselineRef(key) : standardRef;
+            const copied =
+              exists &&
+              (yield* checkpointStore
+                .copyCheckpointRefIfUnchanged({
+                  cwd,
+                  fromCheckpointRef: standardRef,
+                  toCheckpointRef: checkpointRef,
+                  ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+                })
+                .pipe(Effect.orElseSucceed(() => false)));
+            if (!copied) {
               yield* checkpointStore.captureCheckpoint({
                 cwd,
                 checkpointRef,
@@ -801,7 +824,7 @@ export const layer: Layer.Layer<
                     ? {
                         previousCheckpointRef,
                         ...(input.previousCheckpointRef === undefined
-                          ? { preferredCheckpointRef: yield* nativeBaselineRef(previousKey) }
+                          ? { preferredCheckpointRef: yield* comparisonBaselineRef(previousKey) }
                           : {}),
                       }
                     : {}),
@@ -1249,11 +1272,14 @@ export const layer: Layer.Layer<
           if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;
           const key = { scopeId: id, ordinalWithinScope: baselineOrdinal };
           const standardRef = yield* checkpointRefFor(key);
-          const nativeRef = yield* nativeBaselineRef(key);
+          const nativeRef = yield* comparisonBaselineRef(key);
           const foundRef = yield* checkpointStore
             .findCheckpointRef(cwd, [nativeRef, standardRef])
             .pipe(Effect.orElseSucceed(() => undefined));
-          const baselineRef = foundRef ?? standardRef;
+          const baselineRef =
+            known !== undefined && cleanAtStart !== null && foundRef !== undefined
+              ? nativeRef
+              : (foundRef ?? standardRef);
           // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
           // copied instead of every file being staged: most repositories of a turn are untouched.
           if (
@@ -1273,21 +1299,19 @@ export const layer: Layer.Layer<
           ) {
             return unchanged;
           }
-          if (foundRef === undefined) {
+          if (known !== undefined && cleanAtStart !== null) {
             // The turn started on a clean folder; its snapshot was left until one was needed.
-            if (known !== undefined && cleanAtStart !== null) {
-              yield* checkpointStore
-                .captureHeadCheckpoint({
-                  cwd,
-                  checkpointRef: baselineRef,
-                  head: cleanAtStart,
-                  seenAt: known.seenAt,
-                })
-                .pipe(Effect.ignore);
-            } else if (cleanHead !== null) {
-              // How the turn started is unknown and nothing is uncommitted: nothing to show.
-              return unchanged;
-            }
+            yield* checkpointStore
+              .captureHeadCheckpoint({
+                cwd,
+                checkpointRef: baselineRef,
+                head: cleanAtStart,
+                seenAt: known.seenAt,
+              })
+              .pipe(Effect.ignore);
+          } else if (foundRef === undefined && cleanHead !== null) {
+            // How the turn started is unknown and nothing is uncommitted: nothing to show.
+            return unchanged;
           }
           return { changed: true as const, cleanHead, baselineRef };
         }),
@@ -1346,9 +1370,16 @@ export const layer: Layer.Layer<
                 repositoryStates.delete(scope.id);
                 yield* checkpointStore.deleteCheckpointRefs({
                   cwd: scope.cwd,
-                  checkpointRefs: yield* Effect.forEach(input.ordinals, (ordinalWithinScope) =>
-                    checkpointRefFor({ scopeId: scope.id, ordinalWithinScope }),
-                  ),
+                  checkpointRefs: (yield* Effect.forEach(input.ordinals, (ordinalWithinScope) => {
+                    const key = { scopeId: scope.id, ordinalWithinScope };
+                    return Effect.all([
+                      checkpointRefFor(key),
+                      comparisonBaselineRef({
+                        ...key,
+                        ordinalWithinScope: Math.max(0, ordinalWithinScope - 1),
+                      }),
+                    ]);
+                  })).flat(),
                 });
               }),
             ).pipe(
@@ -1412,9 +1443,20 @@ export const layer: Layer.Layer<
     const deleteStaleRefs: CheckpointServiceV2Shape["deleteStaleRefs"] = (input) =>
       withWorkspaceLock(
         input.scope.cwd,
-        checkpointStore.deleteCheckpointRefs({
-          cwd: input.scope.cwd,
-          checkpointRefs: input.checkpoints.map((checkpoint) => checkpoint.ref),
+        Effect.gen(function* () {
+          const comparisonRefs = yield* Effect.forEach(input.checkpoints, (checkpoint) =>
+            comparisonBaselineRef({
+              scopeId: input.scope.id,
+              ordinalWithinScope: Math.max(0, checkpoint.ordinalWithinScope - 1),
+            }),
+          );
+          return yield* checkpointStore.deleteCheckpointRefs({
+            cwd: input.scope.cwd,
+            checkpointRefs: [
+              ...input.checkpoints.map((checkpoint) => checkpoint.ref),
+              ...comparisonRefs,
+            ],
+          });
         }),
       ).pipe(
         Effect.mapError(

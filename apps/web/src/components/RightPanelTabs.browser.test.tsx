@@ -299,3 +299,50 @@ it("closes the tab even when the pointer moves past the drag threshold", async (
   expect(onMoveSurfaces).not.toHaveBeenCalled();
   expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(DIFF_SURFACE);
 });
+
+it.each([800, 1100, 1440, 1600])(
+  "keeps notifications clear of right panel controls at %s px",
+  async (width) => {
+    await page.viewport(width, 900);
+    const { ToastProvider, toastManager } = await import("./ui/toast");
+    const click = vi.fn();
+    await using screen = await render(
+      <ToastProvider>
+        <div className="flex h-screen justify-end">
+          {panel(DIFF_SURFACE, [DIFF_SURFACE], {
+            open: true,
+            defaultWidth: 390,
+            children: (
+              <button className="absolute top-14 right-10" onClick={click}>
+                Panel action
+              </button>
+            ),
+          })}
+        </div>
+      </ToastProvider>,
+    );
+    const id = toastManager.add({
+      title: "A notification",
+      description: "A notice that stays open.",
+      timeout: 0,
+    });
+    try {
+      const action = screen.getByRole("button", { name: "Panel action" });
+      const toast = page.getByText("A notification", { exact: true });
+      await expect.element(toast).toBeVisible();
+      const bounds = toast.element().closest("[data-position=top-right]")?.getBoundingClientRect();
+      const button = action.element().getBoundingClientRect();
+      expect(bounds).toBeDefined();
+      expect(
+        bounds!.right <= button.left ||
+          bounds!.left >= button.right ||
+          bounds!.bottom <= button.top ||
+          bounds!.top >= button.bottom,
+      ).toBe(true);
+      await action.click();
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      toastManager.close(id);
+    }
+  },
+);

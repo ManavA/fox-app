@@ -11,7 +11,11 @@ type Checkouts = ReadonlyArray<
 >;
 
 /** Finds the threads that work in a checkout of the answer, by the checkout's name. */
-export function useFoxCheckoutThreads(workspace: FoxWorkspace, checkouts: Checkouts) {
+export function useFoxCheckoutThreads(
+  workspace: FoxWorkspace,
+  checkouts: Checkouts,
+  includeCurrent = false,
+) {
   const { environmentId } = workspace.threadRef;
   const projects = useProjects();
   const shells = useQuietThreadShells();
@@ -23,7 +27,7 @@ export function useFoxCheckoutThreads(workspace: FoxWorkspace, checkouts: Checko
   const threads = shells.flatMap((shell) => {
     const folder = shell.worktreePath ?? roots.get(shell.projectId);
     return shell.environmentId !== environmentId ||
-      shell.id === workspace.threadId ||
+      (!includeCurrent && shell.id === workspace.threadId) ||
       shell.archivedAt !== null ||
       sideThreadKindOf(shell) !== null ||
       folder === undefined
@@ -34,6 +38,7 @@ export function useFoxCheckoutThreads(workspace: FoxWorkspace, checkouts: Checko
             title: shell.title,
             folder,
             active: threadRuntimeIsActive(shell.runtime),
+            running: shell.runtime?.status === "running" && shell.runtime.activeRunId !== null,
             settled: shell.settledAt !== null,
             updatedAt: Date.parse(shell.updatedAt),
           },
