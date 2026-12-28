@@ -178,6 +178,10 @@ export interface McpInvocationScope {
   readonly computerControl?: boolean;
   /** The agent's own computer control is loaded in this thread, so Fox's must not act too. */
   readonly ownComputerControl?: boolean | "unknown";
+  /** The calling thread runs with Full access, which terminals need. */
+  readonly fullAccess?: boolean;
+  /** The calling thread is a worker as deep as the settings allow, so it starts none itself. */
+  readonly deepestWorker?: boolean;
   /** The person turned on Super agent mode, and it covers the calling thread. */
   readonly superAgent?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
@@ -250,6 +254,20 @@ export const hiddenWithoutComputerControl = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.computerControl === true);
+};
+
+/** `hiddenFromOutsideClients`, and hidden from a thread that runs below Full access. */
+export const hiddenWithoutFullAccess = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.fullAccess !== false);
+};
+
+/** Agent groups: hidden from a worker that may start no workers of its own. */
+export const hiddenFromDeepestWorkers = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.deepestWorker !== true;
 };
 
 /** `hiddenFromOutsideClients`, and hidden from a thread whose provider cannot hold for background work. */

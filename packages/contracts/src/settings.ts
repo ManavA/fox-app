@@ -86,6 +86,20 @@ import {
   McpServers,
 } from "./agentTools.ts";
 
+/** Workers that may run at one time on one machine, over all swarms. */
+export const DEFAULT_SWARM_WORKERS = 16;
+export const MAX_SWARM_WORKERS = 64;
+/** How many levels of workers a lead may have below it. 1: workers start no workers. */
+export const DEFAULT_SWARM_DEPTH = 2;
+export const MAX_SWARM_DEPTH = 4;
+
+export const SwarmWorkerLimit = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MAX_SWARM_WORKERS }),
+);
+export const SwarmDepthLimit = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MAX_SWARM_DEPTH }),
+);
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -1809,6 +1823,17 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
+  swarmWorkerModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** Swarm workers that may run at one time on this machine. More tasks wait. */
+  swarmWorkerLimit: SwarmWorkerLimit.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_WORKERS)),
+  ),
+  /** Levels of swarm workers below a lead. */
+  swarmDepthLimit: SwarmDepthLimit.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_DEPTH)),
+  ),
   /** zsh, bash and fish terminals report where each command starts and how it ended. New terminals follow a change; open ones keep how they started. */
   terminalCommandMarks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lines each terminal keeps. A terminal takes the value in force when it opens. */
@@ -2597,6 +2622,9 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
+  swarmWorkerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
+  swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),
   terminalHistoryLines: Schema.optionalKey(TerminalHistoryLines),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),

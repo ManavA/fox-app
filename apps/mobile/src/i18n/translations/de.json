@@ -3484,6 +3484,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Versucht, den Browser ", ["count"], "-mal zu verwenden"], "other": ["Versucht, den Browser ", ["count"], "-mal zu verwenden"] }]],
   "92951811e5db9301": ["Fox hat ", ["app"], " gesteuert"],
   "0d07f8f572cf5882": ["Fox hat versucht, ", ["app"], " zu steuern"],
+  "9f6cea15ef5c7348": "Eine Agentengruppe geleitet",
+  "a1be268c1a9c3944": "Leitung einer Agentengruppe versucht",
   "f3c58b9cfd41ef2b": "Terminal verwendet",
   "c2b022114e6f19a0": "Terminal konnte nicht verwendet werden",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Gerätesteuerung ", ["count"], "-mal verwendet"], "other": ["Gerätesteuerung ", ["count"], "-mal verwendet"] }]],

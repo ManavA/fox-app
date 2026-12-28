@@ -284,6 +284,26 @@ export const writesOwnerWork = <P, A, E, R>(
   );
 };
 
+/**
+ * Starts and steers the workers of an agent group. A thread reaches only its own group, which the
+ * handler checks, and its workers get its modes. A client reaches every group, so it needs the
+ * broadest access.
+ */
+export const directsWorkers = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) => {
+  const check = orchestratingCaller.pipe(
+    Effect.tap((caller) => assertNotLinked(caller, "direct this environment's agent groups")),
+    Effect.tap((caller) =>
+      caller.scope.thread === undefined
+        ? assertBroadestAccess(caller, "direct agent groups")
+        : Effect.void,
+    ),
+  );
+  return declare(
+    (params: P) => check.pipe(Effect.flatMap(() => handle(params))),
+    () => check,
+  );
+};
+
 /** Requires handler capability checks, not thread control; linked work is refused the same way. */
 export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare(
@@ -518,6 +538,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
   McpInvocationContext.hiddenWithoutComputerControl,
+  McpInvocationContext.hiddenWithoutFullAccess,
 ]);
 
 /**

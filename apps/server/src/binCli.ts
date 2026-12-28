@@ -37,6 +37,7 @@ import type { speechWorkerCommand } from "./cli/speechWorker.ts";
 import type { sshHelperCommand } from "./cli/sshHelper.ts";
 import type { themeCommand } from "./cli/theme.ts";
 import type { threadCommand } from "./cli/thread.ts";
+import type { swarmCommand } from "./cli/swarm.ts";
 import type { traceCommand } from "./cli/trace.ts";
 import type { triageCommand } from "./cli/triage.ts";
 import type { uninstallCommand } from "./cli/uninstall.ts";
@@ -136,6 +137,7 @@ type LoadedCliSubcommand =
   | typeof feedbackCommand
   | typeof usageCommand
   | typeof workflowCommand
+  | typeof swarmCommand
   | typeof upCommand
   | typeof statusCommand
   | typeof serviceCommand
@@ -251,6 +253,11 @@ function makeSubcommandEntries(
       name: "workflow",
       description: "Start, inspect and steer durable workflow runs on the running server.",
       load: () => import("./cli/workflow.ts").then((m) => m.workflowCommand),
+    },
+    {
+      name: "swarm",
+      description: "Start, follow and stop groups of agents on the running server.",
+      load: () => import("./cli/swarm.ts").then((m) => m.swarmCommand),
     },
     {
       name: "up",

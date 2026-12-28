@@ -511,6 +511,7 @@ import {
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
+  MAX_SWARM_WORKERS,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -611,6 +612,9 @@ import {
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
+import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
+import { Swarm, SwarmListResult, SwarmSendResult, SwarmTask } from "./swarm.ts";
+
 export const WS_METHODS = {
   foxRead: "fox.read",
   foxReady: "fox.ready",
@@ -627,6 +631,10 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
+  swarmSubscribe: "swarm.subscribe",
+  swarmStart: "swarm.start",
+  swarmSend: "swarm.send",
+  swarmStop: "swarm.stop",
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
   foxdbUpdate: "foxdb.update",
@@ -2959,6 +2967,42 @@ const WsOrchestrationV2SubscribeActivityLinesRpc = Rpc.make(
   },
 );
 
+const SwarmRpcError = Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]);
+const SwarmTarget = {
+  swarmId: Schema.optionalKey(TrimmedNonEmptyString),
+  workerId: Schema.optionalKey(TrimmedNonEmptyString),
+};
+const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
+  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  success: SwarmListResult,
+  error: SwarmRpcError,
+  stream: true,
+});
+const WsSwarmStartRpc = Rpc.make(WS_METHODS.swarmStart, {
+  payload: Schema.Struct({
+    leadThreadId: ThreadId,
+    title: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+    tasks: Schema.Array(SwarmTask).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_SWARM_WORKERS),
+    ),
+  }),
+  success: Swarm,
+  error: SwarmRpcError,
+});
+const WsSwarmSendRpc = Rpc.make(WS_METHODS.swarmSend, {
+  payload: Schema.Struct({
+    ...SwarmTarget,
+    message: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  }),
+  success: SwarmSendResult,
+  error: SwarmRpcError,
+});
+const WsSwarmStopRpc = Rpc.make(WS_METHODS.swarmStop, {
+  payload: Schema.Struct(SwarmTarget),
+  success: Swarm,
+  error: SwarmRpcError,
+});
 const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
   {
@@ -3571,5 +3615,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribeActivityLinesRpc,
+  WsSwarmSubscribeRpc,
+  WsSwarmStartRpc,
+  WsSwarmSendRpc,
+  WsSwarmStopRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);
