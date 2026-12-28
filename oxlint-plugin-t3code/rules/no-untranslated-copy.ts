@@ -112,6 +112,7 @@ const PROPER_NOUNS = [
   "T3 Code",
   "Fox",
   "T3 Connect",
+  "Fox Connect",
   "T3 Chat",
   "GitHub",
   "GitLab",

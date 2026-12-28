@@ -75,6 +75,7 @@ interface ChatHeaderProps {
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
   rightPanelOpen: boolean;
+  reservePanelControls?: boolean;
   /** Omitted where the project is a plain label. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -105,6 +106,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadEnvironmentId,
   originThreadId,
   rightPanelOpen,
+  reservePanelControls = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -202,6 +204,7 @@ export const ChatHeader = memo(function ChatHeader({
     };
   }, [
     // Title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- these change the measured text
     activeProjectName,
     activeThreadTitle,
     originTitle,
@@ -259,6 +262,7 @@ export const ChatHeader = memo(function ChatHeader({
     onStartRename: startRename,
     onFind: onFindInThread,
     canShareWithGuest,
+    compact: true,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
   const { openMenu: openOriginMenu } = useThreadActionMenu({
@@ -350,8 +354,8 @@ export const ChatHeader = memo(function ChatHeader({
       data-chat-title-panel-open={rightPanelOpen ? "" : undefined}
       ref={breadcrumbContainerRef}
       className={cn(
-        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        "chat-content-lane @container/chat-header flex items-center gap-2 sm:gap-3",
+        reservePanelControls && (rightPanelOpen ? "pr-10" : "pr-24"),
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -534,7 +538,7 @@ export const ChatHeader = memo(function ChatHeader({
           label={gt`Check & search`}
         >
           <RadarIcon />
-          <span aria-hidden className="@max-lg/chat-header:hidden app-terminal-look:inline">
+          <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
             {gt`Check & search`}
           </span>
         </SharedTooltipTrigger>
@@ -549,3 +553,44 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
+
+export function TerminalChatActions({
+  threadRef,
+  cwd,
+  onFind,
+}: {
+  threadRef: ScopedThreadRef;
+  cwd: string | null;
+  onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
+}) {
+  const gt = useGT();
+  const canShareWithGuest = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
+  const { openMenu } = useThreadActionMenu({
+    threadRef,
+    projectCwd: cwd,
+    canShareWithGuest,
+    compact: true,
+    onFind,
+    omitRename: true,
+  });
+  const label = gt`Chat actions`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <button
+          type="button"
+          aria-label={label}
+          aria-haspopup="menu"
+          className="inline-flex items-center hover:text-foreground"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            openMenu({ x: rect.left, y: rect.bottom }, contextMenuSourceOf(event));
+          }}
+        />
+      }
+    >
+      <span aria-hidden>…</span>
+    </SharedTooltipTrigger>
+  );
+}

@@ -4171,7 +4171,6 @@ function OpenCommandPaletteDialog(props: {
       onValueChange={(nextQuery, { event }) => handleQueryChange(nextQuery, event.target)}
       pendingSelectionRef={remountSelectionRef}
       escapeLabel={isSubmenu ? gt`Back` : undefined}
-      showBackHint={isSubmenu}
       value={query}
     >
       {newProjectPathPreview !== null ? (

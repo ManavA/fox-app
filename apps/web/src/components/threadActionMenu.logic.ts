@@ -11,6 +11,7 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
+  | "more"
   | "find"
   | "popout"
   | "new-thread-on-branch"
@@ -748,4 +749,34 @@ export function buildThreadActionMenuItems(
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+}
+
+export function compactChatTitleMenu(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+  moreLabel: string,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const order: readonly ThreadActionMenuId[] = [
+    "find",
+    "pin",
+    "unpin",
+    "rename",
+    "settle",
+    "unsettle",
+    "copy-thread",
+    "continue-in-terminal",
+    "archive",
+    "delete",
+  ];
+  const primary = order.flatMap((id) => items.filter((item) => item.id === id));
+  if (primary.length === items.length) return primary;
+  const visible = primary.slice(0, 7);
+  const more = items.filter((item) => !visible.includes(item));
+  return [
+    ...visible.map(({ separatorBefore: _separator, ...item }) => item),
+    {
+      id: "more",
+      label: moreLabel,
+      children: more.map(({ separatorBefore: _separator, ...item }) => item),
+    },
+  ];
 }

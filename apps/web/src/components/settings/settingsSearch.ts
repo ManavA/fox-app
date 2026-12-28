@@ -117,7 +117,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
-  "/settings/threads": msg("Threads"),
+  "/settings/threads": msg("Chats"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/computer-control": msg("Computer control"),
@@ -306,13 +306,13 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
     searchTerms: [
       msg("Automatic worktree cleanup"),
-      msg("Delete worktrees with deleted threads"),
+      msg("Delete worktrees with deleted chats"),
       msg("Delete merged worktrees"),
       msg("Delete inactive worktrees"),
       msg("Delete settled worktrees"),
       msg("Delete unchanged worktrees"),
       msg(
-        "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
+        "disk storage automatic delete deleted archived chats old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
     ],
   },
@@ -363,14 +363,14 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Default model"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("new thread project provider reasoning effort")],
+    searchTerms: [msg("new chat project provider reasoning effort")],
   },
   {
     id: "fallback-model",
     title: msg("Fallback model"),
     to: "/settings/threads",
     scope: "environment-defaults",
-    searchTerms: [msg("fallback agent provider out of usage new threads")],
+    searchTerms: [msg("fallback agent provider out of usage new chats")],
     environmentOnly: true,
   },
   {
@@ -379,7 +379,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [
-      msg("new thread default runtime mode supervised approvals auto accept edits full access"),
+      msg("new chat default runtime mode supervised approvals auto accept edits full access"),
     ],
   },
   {
@@ -432,11 +432,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "sidebar-row-layout",
-    title: msg("Sidebar thread rows"),
+    title: msg("Sidebar chat rows"),
     to: "/settings/appearance",
     searchTerms: [
       msg(
-        "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
+        "customize layout sidebar chat row card line branch worktree environment machine project pull request issues terminals agents hide move",
       ),
     ],
   },
@@ -544,7 +544,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "shared-panel-width",
     title: msg("Shared panel width"),
     to: "/settings/appearance",
-    searchTerms: [msg("right side panel diff changes browser resize size every all threads")],
+    searchTerms: [msg("right side panel diff changes browser resize size every all chats")],
   },
   {
     id: "project-grouping",
@@ -584,7 +584,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
-    searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
+    searchTerms: [msg("hide fold running monitoring chats inbox sidebar shelf")],
   },
   {
     id: "agents-by-state",
@@ -594,18 +594,18 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "boring-sidebar",
-    title: msg("Group threads by project"),
+    title: msg("Group chats by project"),
     to: "/settings/labs",
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
     id: "thread-groups",
-    title: msg("Thread groups"),
+    title: msg("Chat groups"),
     to: "/settings/labs",
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "beta group related threads sidebar machines add to group move to group organize by topic projects forks subagents",
+        "beta group related chats sidebar machines add to group move to group organize by topic projects forks subagents",
       ),
     ],
   },
@@ -613,7 +613,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",
-    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
+    searchTerms: [msg("beta chat group tint colour background highlight sidebar")],
   },
   {
     id: "boring-sidebar-multiline",
@@ -631,18 +631,18 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "thread-popout-windows",
-    title: msg("Thread pop-out windows"),
+    title: msg("Chat pop-out windows"),
     to: "/settings/labs",
-    searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
+    searchTerms: [msg("beta popout pop out detach floating standalone chat window")],
     desktopOnly: true,
   },
 
   {
     id: "open-threads-at-last-user-message",
-    title: msg("Open threads at your last message"),
+    title: msg("Open chats at your last message"),
     to: "/settings/chat",
     searchTerms: [
-      msg("Opening threads"),
+      msg("Opening chats"),
       msg("scroll position anchor jump bottom end last message reply start reading"),
     ],
   },
@@ -690,7 +690,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/chat",
     searchTerms: [
       msg(
-        "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
+        "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar chat status order working approval",
       ),
     ],
   },
@@ -903,7 +903,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "auto-settle-inactive-threads",
-    title: msg("Auto-settle inactive threads"),
+    title: msg("Auto-settle inactive chats"),
     to: "/settings/threads",
     searchTerms: [msg("Auto-settle"), msg("sidebar inactivity days no activity automatically")],
     requiresThreadAutoSettlement: true,
@@ -940,14 +940,14 @@ const SETTINGS_SEARCH_ITEMS = [
 
   {
     id: "compact-idle-threads",
-    title: msg("Compact idle threads"),
+    title: msg("Compact idle chats"),
     to: "/settings/providers",
     scope: "environment-defaults",
     searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
   },
   {
     id: "auto-settle-merged-threads",
-    title: msg("Auto-settle merged threads"),
+    title: msg("Auto-settle merged chats"),
     to: "/settings/threads",
     searchTerms: [msg("Auto-settle"), msg("pull request merge closed automatically sidebar")],
     requiresThreadAutoSettlement: true,
@@ -955,7 +955,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "keep-threads-with-pull-requests",
-    title: msg("Keep threads with a PR"),
+    title: msg("Keep chats with a PR"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
     searchTerms: [msg("pull request inactivity auto-settle merge close sidebar")],
@@ -967,7 +967,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Days of inactivity before auto-settle"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
-    searchTerms: [msg("thread timeout activity sidebar")],
+    searchTerms: [msg("chat timeout activity sidebar")],
     requiresThreadAutoSettlement: true,
     scope: "project-defaults",
   },
@@ -997,7 +997,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "host-request-notifications",
-    title: msg("T3 Connect join requests"),
+    title: msg("Fox Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
@@ -1124,7 +1124,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("Subagents and side chats"),
       msg(
-        "subagent side chat linked thread click right panel side panel main view command ctrl middle click",
+        "subagent side chat linked chat click right panel side panel main view command ctrl middle click",
       ),
     ],
   },
@@ -1147,7 +1147,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "continue-threads-after-server-update",
-    title: msg("Continue threads after restarts"),
+    title: msg("Continue chats after restarts"),
     to: "/settings/maintenance",
     scope: "project-defaults",
     searchTerms: [
@@ -1176,7 +1176,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "new-threads",
-    title: msg("New threads"),
+    title: msg("New chats"),
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("default workspace mode draft local worktree")],
@@ -1222,19 +1222,19 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "unpin-confirmation",
     title: msg("Unpin confirmation"),
     to: "/settings/general",
-    searchTerms: [msg("Confirmations"), msg("ask before thread pinned section")],
+    searchTerms: [msg("Confirmations"), msg("ask before chat pinned section")],
   },
   {
     id: "archive-confirmation",
     title: msg("Archive confirmation"),
     to: "/settings/general",
-    searchTerms: [msg("Confirmations"), msg("ask before thread second click inline action")],
+    searchTerms: [msg("Confirmations"), msg("ask before chat second click inline action")],
   },
   {
     id: "delete-confirmation",
     title: msg("Delete confirmation"),
     to: "/settings/general",
-    searchTerms: [msg("Confirmations"), msg("ask before thread chat history")],
+    searchTerms: [msg("Confirmations"), msg("ask before chat chat history")],
   },
   {
     id: "terminal-close-confirmation",
@@ -1310,7 +1310,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
     searchTerms: [
       msg("Text generation"),
-      msg("generated thread titles source control content default provider"),
+      msg("generated chat titles source control content default provider"),
     ],
   },
   {
@@ -1367,10 +1367,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "thread-title-instructions",
-    title: msg("Thread title instructions"),
+    title: msg("Chat title instructions"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("generated thread titles prompt custom style naming rename regenerate")],
+    searchTerms: [msg("generated chat titles prompt custom style naming rename regenerate")],
   },
   {
     id: "app-version",
@@ -1536,7 +1536,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
+        "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url chat titles commit messages",
       ),
     ],
     providerSettingsOnly: true,
@@ -1917,7 +1917,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "t3-connect",
     localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
+    title: msg("Fox Connect"),
     to: "/settings/access",
     targetId: "access-settings",
     searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
@@ -2030,7 +2030,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "archive",
-    title: msg("Archived threads"),
+    title: msg("Archived chats"),
     to: "/settings/archived",
     searchTerms: [msg("restore reopen deleted history projects")],
   },

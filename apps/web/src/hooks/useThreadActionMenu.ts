@@ -26,6 +26,7 @@ import { type M, useMessages, msg } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
+  compactChatTitleMenu,
   canMarkLatestRunUnread,
   canSaveAsSkill,
   isThreadTriageAction,
@@ -87,6 +88,8 @@ export function useThreadActionMenu(input: {
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
+  readonly compact?: boolean;
+  readonly omitRename?: boolean;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
@@ -472,7 +475,11 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const available = input.omitRename
+        ? menu.items.filter(({ id }) => id !== "rename")
+        : menu.items;
+      const items = input.compact ? compactChatTitleMenu(available, m(msg("More"))) : available;
+      const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
       await menu.run(clicked.value);
     })();

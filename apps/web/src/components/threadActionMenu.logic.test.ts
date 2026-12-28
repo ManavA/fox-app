@@ -4,6 +4,7 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 
 import {
   buildSidebarThreadMenuItems,
+  compactChatTitleMenu,
   buildThreadActionMenuItems,
   canSaveAsSkill,
   type ThreadActionMenuState,
@@ -139,4 +140,34 @@ describe("buildSidebarThreadMenuItems", () => {
       "delete",
     ]);
   });
+});
+
+it("keeps the chat title menu to eight entries and preserves all actions", () => {
+  const items = buildThreadActionMenuItems({
+    ...baseState,
+    branch: "main",
+    canFind: true,
+    canContinueInTerminal: true,
+    hasProviderThread: true,
+  });
+  const compact = compactChatTitleMenu(items, "More");
+  expect(compact.map(({ id }) => id)).toEqual([
+    "find",
+    "pin",
+    "rename",
+    "settle",
+    "copy-thread",
+    "continue-in-terminal",
+    "archive",
+    "more",
+  ]);
+  const more = compact.find(({ id }) => id === "more");
+  expect(more?.children?.map(({ id }) => id)).toContain("delete");
+  expect(
+    compact
+      .flatMap((item) =>
+        item.id === "more" ? (item.children?.map(({ id }) => id) ?? []) : [item.id],
+      )
+      .sort(),
+  ).toEqual(items.map(({ id }) => id).sort());
 });

@@ -273,7 +273,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("shared-panel-width")}
-          description={gt`Use one right panel width in every thread. When off, each thread keeps its own width.`}
+          description={gt`Use one right panel width in every chat. When off, each chat keeps its own width.`}
           resetAction={
             settings.sharedPanelWidth !== DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth ? (
               <SettingResetButton
@@ -288,7 +288,7 @@ export function AppearanceSettingsPanel() {
             <Switch
               checked={settings.sharedPanelWidth}
               onCheckedChange={(checked) => updateSettings({ sharedPanelWidth: Boolean(checked) })}
-              aria-label={gt`Use the same right panel width in every thread`}
+              aria-label={gt`Use the same right panel width in every chat`}
             />
           }
         />

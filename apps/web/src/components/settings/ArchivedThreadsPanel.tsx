@@ -49,14 +49,14 @@ const ARCHIVE_ACTIONS = [
     action: "unarchive",
     label: msg("Unarchive"),
     threadLabel: ({ title }: { title: string }) => msg`Unarchive ${{ title }}`,
-    failureTitle: msg("Failed to unarchive thread"),
+    failureTitle: msg("Failed to unarchive chat"),
     Icon: ArchiveX,
   },
   {
     action: "delete",
     label: msg({ context: "verb, deletes a thread" })`Delete`,
     threadLabel: ({ title }: { title: string }) => msg`Delete ${{ title }}`,
-    failureTitle: msg("Failed to delete thread"),
+    failureTitle: msg("Failed to delete chat"),
     Icon: Trash2Icon,
   },
 ] as const;
@@ -327,7 +327,7 @@ export function ArchivedThreadsPanel() {
       if (clicked === "unarchive" || clicked === "delete")
         await handleThreadAction(clicked, thread);
     });
-    reportFailure(result, gt`Archived thread action failed`);
+    reportFailure(result, gt`Archived chat action failed`);
   };
 
   const renderRow = (thread: ArchivedThread) => {
@@ -399,18 +399,18 @@ export function ArchivedThreadsPanel() {
         >
           <PageEmptyState
             icon={<ArchiveIcon />}
-            title={gt`No archived threads`}
-            description={gt`Threads you archive stay here and can be restored at any time.`}
+            title={gt`No archived chats`}
+            description={gt`Chats you archive stay here and can be restored at any time.`}
           >
             <PageEmptyTiles>
               <PageEmptyTile
                 icon={<ArchiveIcon />}
-                title={gt`Archive a thread`}
+                title={gt`Archive a chat`}
                 description={gt`From its menu in the sidebar.`}
               />
               <PageEmptyTile
                 icon={<CheckCheckIcon />}
-                title={gt`Settled threads`}
+                title={gt`Settled chats`}
                 description={gt`Cleared from Settled.`}
               />
             </PageEmptyTiles>
@@ -429,9 +429,7 @@ export function ArchivedThreadsPanel() {
                 ) : (
                   <ArchiveIcon className="size-3.5 text-muted-foreground" />
                 )}
-                {isLoadingArchive
-                  ? gt`Loading archived threads`
-                  : gt`Could not load archived threads`}
+                {isLoadingArchive ? gt`Loading archived chats` : gt`Could not load archived chats`}
               </span>
             }
             description={isLoadingArchive ? gt`Checking connected environments.` : archiveError}
@@ -466,8 +464,8 @@ export function ArchivedThreadsPanel() {
                 enterKeyHint="search"
                 spellCheck={false}
                 autoComplete="off"
-                aria-label={gt`Search archived threads`}
-                placeholder={gt`Search archived threads`}
+                aria-label={gt`Search archived chats`}
+                placeholder={gt`Search archived chats`}
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.currentTarget.value)}
               />
@@ -490,7 +488,7 @@ export function ArchivedThreadsPanel() {
             <div role="status">
               <PageEmptyState
                 icon={<SearchIcon />}
-                title={gt`No matching archived threads`}
+                title={gt`No matching archived chats`}
                 description={gt`Try another title, project, or environment.`}
                 className="py-12"
               />

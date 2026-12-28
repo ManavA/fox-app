@@ -145,7 +145,7 @@ const needsRestart = (before: Routes, after: Routes) =>
 
 const CHOICES = {
   connect: {
-    title: "T3 Connect",
+    title: "Fox Connect",
     description: "Your signed-in devices, from anywhere. Direct on the same network.",
   },
   lan: { title: "Local network", description: "Any device on your LAN or tailnet, with a code." },
@@ -192,7 +192,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
       ? []
       : [
           [
-            "T3 Connect",
+            "Fox Connect",
             setup.connect
               ? "on · your T3 account"
               : setup.connectRevoked
@@ -209,7 +209,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
           : setup.lan
             ? "on · pairing code only"
             : setup.connect
-              ? "T3 Connect devices only"
+              ? "Fox Connect devices only"
               : "off",
     ],
   ];
@@ -230,7 +230,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
 const formatNextSteps = (routes: Routes, serviceInstalled: boolean, hints: Hints) =>
   [
     ...(routes.connect
-      ? ["On your other device, sign in to T3 Connect with the same account."]
+      ? ["On your other device, sign in to Fox Connect with the same account."]
       : []),
     ...(routes.lan ? [`Run \`${hints.pair}\`. Use the code on your other device.`] : []),
     ...(routes.connect || routes.lan
@@ -270,7 +270,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   if (before.connect === null && Option.getOrElse(flags.connect, () => false)) {
     return yield* new CliError.UserError({
       cause: "connect",
-      userMessage: "T3 Connect is unavailable in this build.",
+      userMessage: "Fox Connect is unavailable in this build.",
     });
   }
 
@@ -362,7 +362,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     });
     if (linked === null) return;
     yield* Console.log(
-      `✓ Signed in to T3 Connect${linked.identity ? ` as ${linked.identity}` : ""}`,
+      `✓ Signed in to Fox Connect${linked.identity ? ` as ${linked.identity}` : ""}`,
     );
   }
   // A running server unlinks live; when that fails, only a restart stops its tunnel.
@@ -454,13 +454,13 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         (yield* Prompt.run(
           Prompt.Confirm({
             message:
-              "The running service still has T3 Connect on. Restart it? Running agent turns will stop.",
+              "The running service still has Fox Connect on. Restart it? Running agent turns will stop.",
             initial: true,
           }),
         ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) })));
       if (!confirmed) {
         const { command } = yield* resolveHostCliCommand("service restart", baseDirArgs);
-        yield* Console.log(`Run \`${command}\` to turn T3 Connect off.`);
+        yield* Console.log(`Run \`${command}\` to turn Fox Connect off.`);
       } else {
         if (!interactive && !stopped) {
           yield* Console.log("Restarting Fox. Running agent turns will stop.");
@@ -495,7 +495,7 @@ export const upCommand = Command.make("up", {
   ...projectLocationFlags,
   connect: Flag.Boolean("connect").pipe(
     Flag.withDescription(
-      "Allow access through T3 Connect with your T3 account. Turn off with --no-connect.",
+      "Allow access through Fox Connect with your T3 account. Turn off with --no-connect.",
     ),
     Flag.optional,
   ),
@@ -507,7 +507,7 @@ export const upCommand = Command.make("up", {
   ),
   yes: Flag.Boolean("yes").pipe(
     Flag.withDescription(
-      "Ask nothing. Keep the access settings; a new machine gets T3 Connect. A restart stops running agent turns.",
+      "Ask nothing. Keep the access settings; a new machine gets Fox Connect. A restart stops running agent turns.",
     ),
     Flag.withDefault(false),
   ),
@@ -519,7 +519,7 @@ export const upCommand = Command.make("up", {
   ),
   Command.withExamples([
     { command: "fox-app up", description: "Choose remote access." },
-    { command: "fox-app up --connect", description: "Turn on T3 Connect. Keep other settings." },
+    { command: "fox-app up --connect", description: "Turn on Fox Connect. Keep other settings." },
     { command: "fox-app up --lan", description: "Allow LAN access with pairing codes." },
     { command: "fox-app up --no-lan", description: "Stop LAN access." },
     { command: "fox-app up --yes", description: "Take the defaults with no questions." },
@@ -534,10 +534,10 @@ export const connectCommand = Command.make("connect", {
   ...hostRequestFlags,
 }).pipe(
   Command.withDescription(
-    "Set up T3 Connect for this machine. Same as `fox-app up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+    "Set up Fox Connect for this machine. Same as `fox-app up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
   ),
   Command.withExamples([
-    { command: "fox-app connect", description: "Sign in here and turn on T3 Connect." },
+    { command: "fox-app connect", description: "Sign in here and turn on Fox Connect." },
     {
       command: "fox-app connect --for you@example.com --json",
       description: "Ask to join that account. Approve from a signed-in device, even hours later.",

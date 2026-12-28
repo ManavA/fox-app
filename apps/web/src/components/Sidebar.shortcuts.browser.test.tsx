@@ -295,6 +295,13 @@ it.each(
       const idle = page.getByTestId("sidebar-agents-idle");
       await expect.element(idle).not.toHaveTextContent("Idle");
       expect(root.dataset.appLook).toBe(look);
+      if (look === "terminal") {
+        const trigger = document.querySelector('[data-terminal-topline] [data-sidebar="trigger"]');
+        expect(trigger).not.toBeNull();
+        const chats = page.elementLocator(trigger!);
+        await expect.element(chats).toBeVisible();
+        if (chats.element().getAttribute("aria-expanded") === "false") await chats.click();
+      }
       for (const fontSizeInterface of [16, 20, 24]) {
         root.style.fontSize = `${fontSizeInterface}px`;
         for (const width of [
@@ -312,7 +319,7 @@ it.each(
           await row.hover();
           expect(titleElement.getBoundingClientRect().width, state).toBeCloseTo(titleWidth);
           issues.push(...layoutIssues(row.element()).map((issue) => `${state}/hover: ${issue}`));
-          await page.elementLocator(document.querySelector("[data-chat-header]")!).hover();
+          await page.getByTestId("composer-editor").hover();
         }
       }
     } finally {

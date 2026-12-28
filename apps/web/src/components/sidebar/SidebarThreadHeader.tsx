@@ -25,7 +25,7 @@ export interface SidebarThreadHeaderProps {
   listSwitch: ReactNode;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
-  onNewProject: () => void;
+  onNewProject?: (() => void) | undefined;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
@@ -140,25 +140,27 @@ export function SidebarThreadHeader({
             </kbd>
           ) : null}
         </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          label={gt`Add project`}
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-look-list-action=""
-              className="w-full justify-start pointer-coarse:h-11"
-              onClick={onNewProject}
-            />
-          }
-        >
-          <FolderPlusIcon className="size-4" />
-          <span className="truncate">{gt`Add project`}</span>
-          <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
-            ↵
-          </kbd>
-        </SharedTooltipTrigger>
+        {onNewProject ? (
+          <SharedTooltipTrigger
+            label={gt`Add project`}
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-look-list-action=""
+                className="w-full justify-start pointer-coarse:h-11"
+                onClick={onNewProject}
+              />
+            }
+          >
+            <FolderPlusIcon className="size-4" />
+            <span className="truncate">{gt`Add project`}</span>
+            <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
+              ↵
+            </kbd>
+          </SharedTooltipTrigger>
+        ) : null}
       </div>
     </div>
   );

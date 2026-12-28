@@ -879,12 +879,7 @@ export function WorkGroupToggleTimelineRow({
         {gt`Fold work`}
       </button>
     ) : (
-      <WorkDisclosure
-        expanded={false}
-        agents={undefined}
-        label={row.hasFailure ? gt`Tool call failed` : gt`Work`}
-        onToggle={toggle}
-      />
+      <WorkDisclosure expanded={false} agents={undefined} label={gt`Work`} onToggle={toggle} />
     );
   }
   return (

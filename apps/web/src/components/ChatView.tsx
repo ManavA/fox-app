@@ -431,7 +431,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
-import { ChatHeader } from "./chat/ChatHeader";
+import { ChatHeader, TerminalChatActions } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -4573,7 +4573,7 @@ export default function ChatView(props: ChatViewProps) {
           : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col",
+          "@container/chat flex min-h-0 min-w-0 flex-col",
           isServerThread && threadHasStarted(activeThread) ? "overflow-x-hidden" : "overflow-clip",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
@@ -4600,6 +4600,13 @@ export default function ChatView(props: ChatViewProps) {
             >
               {activeProject === null ? null : contextToolbar()}
               <TerminalWorkingChats threadRef={activeThreadRef} />
+              {isServerThread && activeThreadRef ? (
+                <TerminalChatActions
+                  threadRef={activeThreadRef}
+                  cwd={gitCwd}
+                  onFind={threadFindEnabled ? openThreadFindStable : undefined}
+                />
+              ) : null}
               <TerminalChatsToggle
                 shortcut={shortcutLabelForCommand(keybindings, "sidebar.toggle")}
               />
@@ -4609,15 +4616,15 @@ export default function ChatView(props: ChatViewProps) {
             <header
               data-chat-header
               className={cn(
-                "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+                "chat-composer-lane relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
                 isElectron
                   ? cn(
-                      "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                      "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center",
                       reserveTitleBarControlInset &&
                         !inlineRightPanelOwnsTitleBar &&
                         "wco:pr-(--workspace-native-controls-inset)",
                     )
-                  : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+                  : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center",
                 workspaceTitlebar === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
               )}
             >
@@ -4651,6 +4658,11 @@ export default function ChatView(props: ChatViewProps) {
                 originThreadEnvironmentId={originRef?.environmentId}
                 originThreadId={originRef?.threadId}
                 rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                reservePanelControls={
+                  workspaceTitlebar === null &&
+                  (rightPanelControlsAtRoot ||
+                    (workspacePanel === null && !rightPanelControlsInPanel))
+                }
                 // A pop-out is pinned to its thread, so its project is a label there.
                 {...(poppedOut
                   ? {}

@@ -114,6 +114,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, stubGlobal } from "../../test/render";
@@ -328,7 +329,7 @@ it.each([false, true])(
     }
     const text = working.element().textContent;
     expect(text).toContain("12s");
-    expect(text).toContain("Esc to stop");
+    expect(text).toMatch(/esc to stop/i);
   },
 );
 
@@ -2077,12 +2078,13 @@ it("keeps thread details and archived settings readable and opens Appearance", a
   using _environment = installFakeEnvironment([thread]);
   await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const toggleDetails = page.getByRole("button", {
-    name: "Toggle thread details panel",
+    name: "Chat details",
     exact: true,
   });
   await expect.element(toggleDetails).toBeVisible();
-  if (toggleDetails.element().getAttribute("aria-pressed") !== "true") await toggleDetails.click();
-  const card = () => document.querySelector("[data-thread-details-card]");
+  if (toggleDetails.element().getAttribute("aria-expanded") !== "true") await toggleDetails.click();
+  await expect.element(toggleDetails).toHaveAttribute("aria-expanded", "true");
+  const card = () => document.querySelector("[data-thread-details-panel]");
   await expect.poll(card).not.toBeNull();
   await expect.poll(() => layoutIssues(card()!)).toEqual([]);
 
@@ -2410,6 +2412,7 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   const first = threadWithHistory("workspace-draft-first", 1);
   using _environment = installFakeEnvironment([first], { acceptCommands: true });
   await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  using _locationTracking = { [Symbol.dispose]: startMainAppLocationTracking(app.router) };
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   const firstTab = strip.getByRole("tab", { name: first.title });
   const draft = strip.getByRole("tab", { name: "New chat", exact: true });
@@ -2425,12 +2428,15 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   const editor = page.getByTestId("composer-editor");
   await editor.click();
   await insertText("Keep this draft");
+  await expect.element(editor).toHaveTextContent("Keep this draft");
   await app.router.navigate({ to: "/settings/general" });
   await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expect
     .poll(() => layoutIssues(page.getByRole("dialog", { name: "Settings" }).element()))
     .toEqual([]);
   await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  await expect.poll(() => app.router.state.location.pathname).toBe(emptyDraftPath);
   await expect.element(draft).toHaveAttribute("aria-selected", "true");
   await expect.element(editor).toHaveTextContent("Keep this draft");
 
@@ -2509,13 +2515,23 @@ it.each([1100, 800])(
     await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
     await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
     const changes = page.getByRole("button", { name: "Changes 1", exact: true });
-    const controls = page.getByRole("button", { name: "Toggle thread details panel" });
+    const controls = page.getByRole("button", { name: "Split", exact: true });
     await expect.element(changes).toBeVisible();
     await expect.element(controls).toBeVisible();
     const change = changes.element().getBoundingClientRect();
     const panel = controls.element().getBoundingClientRect();
     expect(change.right).toBeLessThanOrEqual(panel.left);
     expect(Math.abs(change.top + change.height / 2 - panel.top - panel.height / 2)).toBeLessThan(2);
+    const lastTab = page.getByRole("tablist", { name: "Workspace tabs" }).getByRole("tab").last();
+    const newTab = page.getByRole("button", { name: "New tab", exact: true });
+    const tab = lastTab.element().parentElement!.getBoundingClientRect();
+    const plus = newTab.element().getBoundingClientRect();
+    expect(plus.left - tab.right).toBeGreaterThanOrEqual(0);
+    expect(plus.left - tab.right).toBeLessThan(12);
+    expect(plus.top + plus.height / 2, JSON.stringify({ plus, change, tab })).toBeCloseTo(
+      change.top + change.height / 2,
+      0,
+    );
   },
 );
 
@@ -2794,7 +2810,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
-  await page.getByRole("button", { name: /^Detail:/ }).click();
+  await page.getByRole("button", { name: /^Chat detail:/ }).click();
   await page.getByRole("menuitem", { name: /Open in program/ }).click();
   const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
   await expect.element(returnButton).toBeVisible();
@@ -2807,7 +2823,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
 
   await act(async () => updateClientSettings({ look: "terminal" }));
   try {
-    await page.getByRole("button", { name: "Chat actions" }).click();
+    await page.getByRole("button", { name: /^Chat actions/ }).click();
     await page.getByRole("menuitem", { name: /Open in program/ }).click();
     await expect.element(returnButton).toBeVisible();
     await returnButton.click();
@@ -3487,10 +3503,10 @@ it(
       ),
     );
     await expect.element(details()).toHaveAttribute("aria-expanded", "true");
-    await details().click({ button: "right" });
-    await expect.element(page.getByRole("menu")).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await details().click();
+    await expect.element(details()).toHaveAttribute("aria-expanded", "false");
+    await details().click();
+    await expect.element(details()).toHaveAttribute("aria-expanded", "true");
     await expect.element(sheet).toBeVisible();
     await page.viewport(1600, 900);
     await expect.element(chat).toBeVisible();

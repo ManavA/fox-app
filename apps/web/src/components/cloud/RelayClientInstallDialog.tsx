@@ -73,8 +73,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? gt`Fox is preparing this environment for secure access through T3 Connect.`
-              : gt`Fox needs the relay client to make this environment available through T3 Connect.`}
+              ? gt`Fox is preparing this environment for secure access through Fox Connect.`
+              : gt`Fox needs the relay client to make this environment available through Fox Connect.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>

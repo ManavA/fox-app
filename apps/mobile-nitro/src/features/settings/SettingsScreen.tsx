@@ -456,7 +456,7 @@ function settingsSections(input: {
         {
           id: "threads",
           icon: "text.bubble",
-          title: m(msg("Threads")),
+          title: m(msg("Chats")),
           disabled: noServer,
           terms: [
             msg("Auto-settle"),

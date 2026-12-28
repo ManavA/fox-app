@@ -54,7 +54,7 @@ export function LabsSettingsPanel() {
         <ThreadGroupTintRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
-        {/* Clerk is only mounted when this build has T3 Connect. */}
+        {/* Clerk is only mounted when this build has Fox Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -104,12 +104,12 @@ function BoringSidebarRow() {
     <SettingsRow
       {...searchableSetting("boring-sidebar")}
       devicePreference
-      description={gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
+      description={gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.`}
       control={
         <Switch
           checked={settings.boringSidebarEnabled}
           onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
-          aria-label={gt`Group threads by project`}
+          aria-label={gt`Group chats by project`}
         />
       }
     >
@@ -131,7 +131,7 @@ function AgentsByStateRow() {
     <SettingsRow
       {...searchableSetting("agents-by-state")}
       devicePreference
-      description={gt`List threads by what their agent is doing: Needs you, Done, Working, then Idle. Replaces project folders, thread groups and your own order until you turn it off.`}
+      description={gt`List chats by what their agent is doing: Needs you, Done, Working, then Idle. Replaces project folders, chat groups and your own order until you turn it off.`}
       control={
         <Switch
           checked={settings.sidebarAgentsByState}
@@ -153,13 +153,13 @@ function ThreadGroupsRow() {
       serverScoped
       {...searchableSetting("thread-groups")}
       settingKeys={["threadGroupsEnabled"]}
-      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
+      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started chats join automatically. Subagents stay separate.`}
       control={
         <ScopedSwitch
           settingKeys={["threadGroupsEnabled"]}
           checked={settings.threadGroupsEnabled}
           onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
-          aria-label={gt`Thread groups`}
+          aria-label={gt`Chat groups`}
         />
       }
     />
@@ -175,7 +175,7 @@ function ThreadGroupTintRow() {
     <SettingsRow
       {...searchableSetting("thread-group-tint")}
       devicePreference
-      description={gt`Tint a thread group and its threads with the group's icon color.`}
+      description={gt`Tint a chat group and its chats with the group's icon color.`}
       control={
         <Switch
           checked={settings.sidebarThreadGroupTint}
@@ -199,7 +199,7 @@ function BoringSidebarMultilineRow() {
       {...searchableSetting("boring-sidebar-multiline")}
       devicePreference
       className="px-0 py-2 sm:px-0"
-      description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.`}
+      description={gt`Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.`}
       control={
         <Switch
           checked={settings.boringSidebarMultilineRows}
@@ -282,14 +282,14 @@ function ThreadPopoutWindowsRow() {
     <SettingsRow
       {...searchableSetting("thread-popout-windows")}
       devicePreference
-      description={gt`Open a thread in its own window, from its title or right-click menu.`}
+      description={gt`Open a chat in its own window, from its title or right-click menu.`}
       control={
         <Switch
           checked={settings.threadPopoutWindowsEnabled}
           onCheckedChange={(checked) =>
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
-          aria-label={gt`Thread pop-out windows`}
+          aria-label={gt`Chat pop-out windows`}
         />
       }
     />
@@ -307,7 +307,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.`}
+      description={gt`Share a chat with a guest who watches it live in a browser and sends messages you approve. Sign in to Fox Connect to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -341,8 +341,8 @@ function GuestLinksRow() {
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
       description={
         <T>
-          Share a thread with a guest who watches it live in a browser and sends messages you
-          approve. Needs T3 Connect: sign in and link this machine in{" "}
+          Share a chat with a guest who watches it live in a browser and sends messages you approve.
+          Needs Fox Connect: sign in and link this machine in{" "}
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
@@ -485,7 +485,7 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description={gt`On Windows and Linux, prepares a new thread’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.`}
+      description={gt`On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
@@ -519,7 +519,7 @@ function DeleteOldToolCallsRow() {
       serverScoped
       {...searchableSetting("delete-old-tool-calls")}
       settingKeys={["deleteOldToolCalls"]}
-      description={gt`Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.`}
+      description={gt`Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another chat for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.`}
       control={
         <ScopedSwitch
           settingKeys={["deleteOldToolCalls"]}

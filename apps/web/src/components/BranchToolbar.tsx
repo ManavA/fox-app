@@ -36,7 +36,7 @@ import {
 } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../keybindings";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectPinButton } from "./ProjectPinButton";
 import { useProject } from "../state/entities";
@@ -367,7 +367,18 @@ const RunContextSelector = memo(function RunContextSelector({
       : activeWorktreePath && !iconOnly
         ? workspaceLabel
         : runningScriptName;
-  const terminalFolder = workspacePath ?? workspaceLabel;
+  const homeDirectory = useAtomValue(serverEnvironment.configValueAtom(environmentId), (config) =>
+    config?.homeDirectory?.replace(/[\\/]+$/u, ""),
+  );
+  const homeRelativePath =
+    homeDirectory &&
+    workspacePath &&
+    (workspacePath === homeDirectory ||
+      workspacePath.startsWith(`${homeDirectory}/`) ||
+      workspacePath.startsWith(`${homeDirectory}\\`))
+      ? `~${workspacePath.slice(homeDirectory.length)}`
+      : workspacePath;
+  const terminalFolder = homeRelativePath ?? workspaceLabel;
   const triggerContent = terminalLook ? (
     <bdi dir="ltr" className="min-w-0 truncate">
       <MiddleTruncate value={terminalFolder} />
