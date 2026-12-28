@@ -483,3 +483,33 @@ describe("appearance look", () => {
     }
   });
 });
+
+it("keeps legacy choices alongside explicit Fox skill pack choices", () => {
+  const foxSkillsByAgent = {
+    codex: false,
+    claudeAgent: true,
+    dsh: "fox-first",
+    pi: "only-pack",
+    cursor: "both",
+  };
+  expect(decodeServerSettings({}).foxSkillsByAgent).toEqual({});
+  const decoded = decodeServerSettings({ foxSkillsByAgent });
+  expect(decodeServerSettings(encodeServerSettings(decoded)).foxSkillsByAgent).toEqual(
+    foxSkillsByAgent,
+  );
+  expect(decodeClientServerSettingsPatch({ foxSkillsByAgent }).foxSkillsByAgent).toEqual(
+    foxSkillsByAgent,
+  );
+});
+
+it("defaults math rendering on and preserves a saved Off", () => {
+  expect(decodeClientSettings({}).mathRenderingEnabled).toBe(true);
+  const saved = encodeClientSettings(decodeClientSettings({ mathRenderingEnabled: false }));
+  expect(decodeClientSettings(saved).mathRenderingEnabled).toBe(false);
+});
+
+it("drops the retired GitHub star prompt dismissal from saved settings", () => {
+  expect(
+    encodeClientSettings(decodeClientSettings({ githubStarPromptDismissed: true })),
+  ).not.toHaveProperty("githubStarPromptDismissed");
+});

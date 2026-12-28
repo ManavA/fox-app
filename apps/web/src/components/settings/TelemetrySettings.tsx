@@ -41,7 +41,7 @@ function PolicyLink() {
       target="_blank"
       rel="noreferrer noopener"
     >
-      <T>T3 Tools privacy policy</T>
+      <T>Usage data guide</T>
     </a>
   );
 }

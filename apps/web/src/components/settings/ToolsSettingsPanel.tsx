@@ -31,6 +31,7 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import { FoxdbStoreLine, useFoxdbStore } from "../fox/FoxdbInstallation";
 import { McpSessionSignIn } from "../chat/McpSignInAction";
 import { useMcpSignInDialog } from "../chat/McpSignInDialog";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -66,6 +67,7 @@ import {
   isAgentMcpServerInT3,
   MCP_SERVER_GROUP_LABELS,
   mcpFailureKey,
+  mcpFailureRowId,
   mcpFailureSettingPath,
   mcpFailureSource,
   mcpFailuresInScope,
@@ -116,6 +118,7 @@ export function ToolsSettingsPanel() {
 function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const m = useMessages();
+  const foxdb = useFoxdbStore(environmentId);
   const { scope, groups } = useSettingsScope();
   const navigate = useNavigate();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
@@ -194,6 +197,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             return (
               <SettingsRow
                 key={mcpFailureKey(failure)}
+                id={mcpFailureRowId(failure)}
                 title={
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <span className="flex min-w-0 items-center gap-2">
@@ -326,6 +330,11 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onImport={servers.importServer}
         />
       ) : null}
+      {foxdb === null ? null : (
+        <SettingsSection id="foxdb-store" title={gt`FoxDB`}>
+          <FoxdbStoreLine store={foxdb.store} path={foxdb.storePath} />
+        </SettingsSection>
+      )}
       {rememberedApprovals.length > 0 ? (
         <FoldedSettingsSection
           id="remembered-tool-approvals"

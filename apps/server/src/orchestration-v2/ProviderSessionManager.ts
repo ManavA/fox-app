@@ -892,16 +892,21 @@ export const layerWithOptions = (
         const cwd = worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot ?? null;
         return yield* foxAgents.value.forSession({ instanceId, projectId, cwd });
       });
-      const withFox = (tools: McpProviderSessionTools, fox: FoxAgents.FoxForSession | undefined) =>
-        fox?.server === undefined
-          ? tools
-          : agentTools(
-              [...tools.servers, fox.server].toSorted((left, right) =>
+      const withFox = (
+        tools: McpProviderSessionTools,
+        fox: FoxAgents.FoxForSession | undefined,
+      ) => {
+        if (fox?.server === undefined && !fox?.disabledSkills?.length) return tools;
+        return agentTools(
+          fox?.server === undefined
+            ? tools.servers
+            : [...tools.servers, fox.server].toSorted((left, right) =>
                 left.name.localeCompare(right.name),
               ),
-              tools.disabledSkills,
-              tools.disabledAgentMcpServers,
-            );
+          [...new Set([...tools.disabledSkills, ...(fox?.disabledSkills ?? [])])],
+          tools.disabledAgentMcpServers,
+        );
+      };
       const mcpGatewayEnabled =
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
@@ -938,12 +943,18 @@ export const layerWithOptions = (
               fox,
             );
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
-            if (configured.fingerprint === fingerprint) return session;
+            if (
+              configured.fingerprint === fingerprint &&
+              session.foxSkills?.plugin === fox?.skills?.plugin &&
+              session.foxSkillInstruction === fox?.skillInstruction
+            )
+              return session;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const updated = {
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
               foxSkills: fox?.skills,
+              foxSkillInstruction: fox?.skillInstruction,
               savedSkills: fox?.savedSkills,
               foxdb: fox?.server !== undefined,
               ...gatewayHooks(threadId, configured.fingerprint),
@@ -998,6 +1009,7 @@ export const layerWithOptions = (
             const configured = withFox(listed, fox);
             const foxParts = {
               foxSkills: fox?.skills,
+              foxSkillInstruction: fox?.skillInstruction,
               savedSkills: fox?.savedSkills,
               foxdb: fox?.server !== undefined,
             };

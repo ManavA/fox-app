@@ -1,3 +1,10 @@
+import { readNativeTerminalId } from "@t3tools/contracts/terminal";
+import { CircleAlertIcon, SquareTerminalIcon } from "lucide-react";
+import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
+import { useAttentionItem } from "../../state/attention";
+import { attentionReasonLabel } from "../../state/attention.logic";
+import { openAttentionTerminal } from "../../lib/openAttention";
+import { useRouter } from "@tanstack/react-router";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
@@ -17,13 +24,12 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useStore } from "zustand";
 import { workspaceLayoutStore } from "../../workspaceLayoutStore";
-import { useWorkspaceTerminal, WorkspaceTerminalMark } from "../../workspace/WorkspaceTerminalMark";
-import { terminalProgramStatusLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { useWorkspaceTerminal } from "../../workspace/WorkspaceTerminalMark";
 import { useShallow } from "zustand/react/shallow";
 import { terminalContextDisplayLabels } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
+import { useSidebarTerminalsByThreadKey, type SidebarTerminal } from "~/state/terminalSessions";
 import { resolveSidebarRowAccessibility, setFileDragActive } from "../Sidebar.logic";
 import { usePendingKeyOwners } from "../chat/pendingKeys";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -87,7 +93,7 @@ const EMPTY_WANTED_THREAD_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_PROJECTS: ReadonlyArray<EnvironmentProject> = [];
 
 /** Terminal labels for draft threads; an unsent draft stays listed while it has a terminal. */
-export function useDraftTerminalLabels(): ReadonlyMap<string, string> {
+export function useDraftTerminalLabels(): ReadonlyMap<string, SidebarTerminal> {
   const draftRefsKey = useComposerDraftStore((store) => {
     const refs: Array<[EnvironmentId, ThreadId]> = [];
     for (const session of Object.values(store.draftThreadsByThreadKey)) {
@@ -118,21 +124,22 @@ export function useDraftTerminalLabels(): ReadonlyMap<string, string> {
       wantedThreadKeys: threadKeys,
     };
   })();
-  return useTerminalLabelsByThreadKey(environmentIds, wantedThreadKeys);
+  return useSidebarTerminalsByThreadKey(environmentIds, wantedThreadKeys);
 }
 
 export function draftTerminalLabel(
   session: DraftSessionState,
-  terminalLabels: ReadonlyMap<string, string>,
+  terminalLabels: ReadonlyMap<string, SidebarTerminal>,
 ): string | null {
-  return terminalLabels.get(`${session.environmentId}:${session.threadId}`) ?? null;
+  return terminalLabels.get(`${session.environmentId}:${session.threadId}`)?.label ?? null;
 }
 
 const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
   composer: ComposerThreadDraftState | null;
   fallbackLabel: string | null;
-  terminalLabel: string | null;
+  terminalSummary: SidebarTerminal | undefined;
+  projectId: DraftSessionState["projectId"];
   singleProject: boolean;
   thread: { environmentId: EnvironmentId; threadId: ThreadId };
   project: ProjectFaviconProject | null;
@@ -161,7 +168,29 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         .find(({ tabs }) => tabs.some((tab) => tab.draftId === draftId))
         ?.tabs.find((tab) => tab.draftId === draftId)?.terminalTabId,
   );
-  const terminal = useWorkspaceTerminal(props.thread, terminalId, props.isActive);
+  const router = useRouter();
+  const targetTerminalId = terminalId ?? props.terminalSummary?.terminalId;
+  const terminal = useWorkspaceTerminal(props.thread, targetTerminalId, props.isActive);
+  const attention = useAttentionItem(
+    targetTerminalId === undefined ? null : props.thread,
+    targetTerminalId,
+  );
+  const reason =
+    attention === undefined
+      ? null
+      : attentionReasonLabel(attention.reason, attention.name, resolve);
+  const native = targetTerminalId === undefined ? null : readNativeTerminalId(targetTerminalId);
+  const ProgramIcon =
+    native?.agent === "codex"
+      ? OpenAI
+      : native?.agent === "claude"
+        ? ClaudeAI
+        : native?.agent === "antigravity"
+          ? AntigravityIcon
+          : SquareTerminalIcon;
+  const hasDraft = props.composer !== null && composerDraftHasUserContent(props.composer);
+  const secondLine =
+    reason ?? (props.terminalSummary?.stopped ? gt`Stopped` : hasDraft ? gt`Draft` : null);
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
     assistantCitationsToPlainText(
@@ -187,7 +216,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.reviewComments.length;
   const preview =
     terminal?.title ??
-    props.terminalLabel ??
+    props.terminalSummary?.label ??
     (promptPreview.length > 0
       ? promptPreview
       : attachmentCount === 0 && props.fallbackLabel !== null
@@ -199,16 +228,17 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               other: part`${{ count: attachmentCount }} attachments`,
             },
           )}`);
-  const singleLine = terminalId !== undefined || props.terminalLabel !== null;
+  const singleLine = targetTerminalId !== undefined;
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
-    statusLabel: terminal
-      ? ((terminal.status && terminalProgramStatusLabel(terminal.status, resolve)) ?? "")
-      : gt`Unsent draft`,
+    statusLabel: secondLine,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
-  const handleActivate = () => onNavigate(draftId);
+  const handleActivate = () => {
+    if (targetTerminalId === undefined) onNavigate(draftId);
+    else void openAttentionTerminal(router, props.thread, targetTerminalId, props.projectId);
+  };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     // Keys targeting the nested discard button belong to the button:
     // preventDefault here would swallow Space's synthesized click and
@@ -220,7 +250,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
       onContextMenu(draftId, { x: rect.left, y: rect.bottom }, "keyboard");
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onNavigate(draftId);
+      handleActivate();
     }
   };
   const handleContextMenu = (event: ReactMouseEvent) => {
@@ -274,11 +304,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           }
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
-            {terminal ? (
-              <WorkspaceTerminalMark status={terminal.status} />
-            ) : (
+            {reason ? (
+              <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
+            ) : terminal ? (
+              <ProgramIcon aria-hidden className="size-3.5 shrink-0" />
+            ) : hasDraft ? (
               <SquarePenIcon aria-hidden className={draftPenClassName} />
-            )}
+            ) : null}
             {props.project ? (
               <ProjectFavicon
                 project={props.project}
@@ -301,32 +333,44 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
             >
               {singleLine ? preview : props.projectDisplayName}
             </span>
-            <span
-              className={cn(
-                "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",
-                props.jumpLabel && JUMP_HINT_SLOT_CLASS_NAME,
-              )}
-            >
-              <SharedTooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={gt`Discard draft`}
-                    onClick={handleDiscard}
-                    className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
-                  >
-                    <XIcon className="size-3" />
-                  </button>
-                }
-                label={
-                  <>
-                    <T>Discard draft</T>
-                  </>
-                }
-              />
-              {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
-            </span>
+            {hasDraft ? (
+              <span
+                className={cn(
+                  "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",
+                  props.jumpLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                )}
+              >
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Discard draft`}
+                      onClick={handleDiscard}
+                      className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  }
+                  label={
+                    <>
+                      <T>Discard draft</T>
+                    </>
+                  }
+                />
+                {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
+              </span>
+            ) : props.jumpLabel ? (
+              <JumpHintBadge label={props.jumpLabel} />
+            ) : null}
           </div>
+          {secondLine !== null ? (
+            <SharedTooltipTrigger
+              label={secondLine}
+              render={<div className="truncate text-xs text-secondary-label" />}
+            >
+              {secondLine}
+            </SharedTooltipTrigger>
+          ) : null}
           {!singleLine ? (
             <div
               className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
@@ -358,7 +402,7 @@ function listedDraftComposer(draftId: string | null): ComposerThreadDraftState |
 export function useSidebarDrafts(
   scopedProjectKeys: ReadonlySet<string> | null,
   routeDraftId: string | null,
-  terminalLabels: ReadonlyMap<string, string>,
+  terminalLabels: ReadonlyMap<string, SidebarTerminal>,
   excludedEnvironmentIds?: ReadonlySet<string>,
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const [frozenRoute, setFrozenRoute] = useState<{
@@ -411,7 +455,7 @@ export function useSidebarDrafts(
 export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   draftIds: readonly DraftId[];
   routeDraftComposer: ComposerThreadDraftState | null;
-  terminalLabels: ReadonlyMap<string, string>;
+  terminalLabels: ReadonlyMap<string, SidebarTerminal>;
   jumpLabelByDraftId: ReadonlyMap<DraftId, string> | null;
   projectByKey: ReadonlyMap<string, EnvironmentProject>;
   projectIconFallbacksByKey?: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>;
@@ -463,7 +507,10 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             draftId={draftId}
             composer={composer}
             thread={session}
-            terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
+            terminalSummary={props.terminalLabels.get(
+              `${session.environmentId}:${session.threadId}`,
+            )}
+            projectId={session.projectId}
             singleProject={props.projectByKey.size === 1}
             fallbackLabel={pendingOwners.has(draftId) ? gt`API key` : null}
             project={props.projectByKey.get(projectKey) ?? null}

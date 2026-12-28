@@ -9,10 +9,10 @@ This skill checks Spec, Standards and Blast radius. The bug hunt belongs to the 
 
 ## Reviewing a change
 
-1. **Pin the range.** Use the base the user gave, else the merge-base with the default branch, and say so. The change is `git diff --merge-base <base>`, which includes uncommitted work, plus the untracked files (`git ls-files --others --exclude-standard`). List commits with `git log <base>..HEAD --oneline`. Check the base resolves and the change is non-empty.
+1. **Pin the range.** State the base and head. For a PR use its target and head commits, `git diff <base>...<head>` and `git log <base>..<head> --oneline`. Read PR source and standards via `git show <head>:<path>` or `git grep <pattern> <head>`. For local review use the supplied base or default branch merge-base, `git diff --merge-base <base>`, `git ls-files --others --exclude-standard` and `git log <base>..HEAD --oneline`. Check refs resolve and the change is non-empty.
 2. **Gather inputs.**
    - Spec: a path the user gave, issue refs in commits, or a spec/plan under `docs/`; else "no spec".
-   - Standards: every file on disk, ignored or symlinked included, that documents how code should be written (CLAUDE.md, AGENTS.md, REVIEW.md, CONTRIBUTING, CODING_STANDARDS, style guides under `docs/`), plus lint and format config and [axes.md](axes.md).
+   - Standards: CLAUDE.md, AGENTS.md, REVIEW.md, CONTRIBUTING, CODING_STANDARDS, style guides, lint and format config, and [axes.md](axes.md). Include ignored and symlinked standards for local review.
    - Blast radius: callers and consumers of every changed public symbol, config key, schema, flag or format.
    - Tests: the result that already exists for this tree, from `fox ready` or CI. None: say so in the report. Do not repeat a passing run on an unchanged tree.
 3. **Review**, in proportion to the size:
@@ -23,7 +23,7 @@ This skill checks Spec, Standards and Blast radius. The bug hunt belongs to the 
    - **Spec**: missing or partial requirements, scope creep, requirements implemented wrongly, quoting the spec line.
    - **Standards and blast radius**: breaches of documented rules (file and rule), smells as judgement calls, affected callers or docs not updated, tests that skip the public seam or pass without the change.
 
-   Give each agent a fresh context window, both diff commands, the commits and the inputs, never your conclusions. Wait for its report. Findings read `path:line - severity - issue - fix`, with the severities defined in [axes.md](axes.md#severity). For sensitive diffs add [security.md](security.md), [performance.md](performance.md) or [a11y.md](a11y.md).
+   Give each agent a fresh context window, the pinned review commands, the commits and the inputs, never your conclusions. Wait for its report. Findings read `path:line - severity - issue - fix`, with the severities defined in [axes.md](axes.md#severity). For sensitive diffs add [security.md](security.md), [performance.md](performance.md) or [a11y.md](a11y.md).
 
 4. **Report.** Open the cited line of each Critical and Required finding and drop what does not hold. Give `## Spec` and `## Standards and blast radius` separately, then one line with the worst issue in each. Tell the user to run `/code-review` on the same range for bugs.
 

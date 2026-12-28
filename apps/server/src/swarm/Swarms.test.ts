@@ -896,9 +896,11 @@ it.live.each(["Box", "any"] as const)(
           ({ workers }) => workers[0]?.threadId != null && workers[1]?.state === "queued",
         );
         const first = workers[0]!.threadId!;
-        const remoteThread = yield* Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
+        const getRemoteThread = Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
           service.getThreadShell(first),
         ).pipe(Effect.provide(boxRuntime));
+        yield* working(box, first).pipe(Effect.provide(boxRuntime));
+        const remoteThread = yield* getRemoteThread;
         expect(
           workers.map(({ state }) => state),
           JSON.stringify({
@@ -912,7 +914,6 @@ it.live.each(["Box", "any"] as const)(
           }),
         ).toEqual(["working", "queued"]);
         expect(workers[0]?.environmentId).toBe(descriptor.environmentId);
-        yield* working(box, first).pipe(Effect.provide(boxRuntime));
         if (machineChoice === "any") {
           const child = yield* Effect.flatMap(swarms, (service) =>
             service.start(scopeOf(first), {
@@ -929,7 +930,8 @@ it.live.each(["Box", "any"] as const)(
           runtimeMode: "approval-required",
           providerInstanceId: codex.instanceId,
         });
-        const worktree = remoteThread!.worktreePath!;
+        const worktree = remoteThread?.worktreePath;
+        if (worktree == null) throw new Error("The paired worker did not get a worktree.");
         const leadBase = yield* git.resolveCommit({ cwd: machine.cwd, revision: "HEAD" });
         expect(yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" })).toEqual(leadBase);
         expect(yield* fs.exists(path.join(worktree, "draft.txt"))).toBe(false);
@@ -1670,7 +1672,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       yield* client[WS_METHODS.swarmStop]({ swarmId: started.group });
       yield* eventually(groupOf(lead), ({ counts }) => counts.stopped === 2);
       const listed = yield* callTool(personScope("full-access"), { action: "list" });
-      expect(listed.swarms[0].counts.stopped).toBe(2);
+      expect(listed.swarms).toMatchObject([{ swarmId: started.group, counts: { stopped: 2 } }]);
     }).pipe(Effect.scoped),
   ),
 );

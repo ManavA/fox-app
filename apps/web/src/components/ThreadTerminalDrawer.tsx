@@ -1,3 +1,7 @@
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { seeFocusedTerminalFailure, useAttentionItem } from "../state/attention";
+import { attentionReasonLabel } from "../state/attention.logic";
+import { CircleAlertIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useWorkspaceRightPanel } from "./chat/ChatRightPanelContext";
 import { readableTerminalPalette, themeRgbToHexColor } from "@t3tools/shared/themeColors";
@@ -564,6 +568,8 @@ export function TerminalViewport(props: TerminalViewportProps) {
   return <TerminalSessionViewport key={sessionKey} {...props} />;
 }
 
+const loadCommandSyntax = () => import("@t3tools/client-runtime/work-log/command-syntax");
+
 function TerminalSessionViewport({
   advancedTypography,
   threadRef,
@@ -745,38 +751,36 @@ function TerminalSessionViewport({
         terminal.setInputHighlighter(null);
         return;
       }
-      void import("@t3tools/client-runtime/work-log/command-syntax").then(
-        ({ commandSyntaxRanges, commandSyntaxChecks }) => {
-          if (request !== inputHighlightRequest.current) return;
-          terminal.setInputHighlighter((text, missingPrograms) => {
-            const checks = commandSyntaxChecks(
-              text,
-              missingPrograms === undefined ? {} : { missingPrograms },
-              "shellscript",
-            );
-            const quote = checks.find(({ kind }) => kind === "quote");
-            const ranges = commandSyntaxRanges(text, undefined, "shellscript");
-            return ranges.map(({ start, end, role }) => ({
-              start,
-              end,
-              color: parseTerminalColor(
-                checks.some(
-                  (check) =>
-                    check.kind === "missingProgram" && check.start < end && start < check.end,
-                )
-                  ? palette.removed
-                  : palette[role],
-                { r: 145, g: 145, b: 145 },
-              ),
-              ...(quote &&
-                start <= quote.start &&
-                quote.start < end && {
-                  underline: parseTerminalColor(palette.comment, { r: 145, g: 145, b: 145 }),
-                }),
-            }));
-          });
-        },
-      );
+      void loadCommandSyntax().then(({ commandSyntaxRanges, commandSyntaxChecks }) => {
+        if (request !== inputHighlightRequest.current) return;
+        terminal.setInputHighlighter((text, missingPrograms) => {
+          const checks = commandSyntaxChecks(
+            text,
+            missingPrograms === undefined ? {} : { missingPrograms },
+            "shellscript",
+          );
+          const quote = checks.find(({ kind }) => kind === "quote");
+          const ranges = commandSyntaxRanges(text, undefined, "shellscript");
+          return ranges.map(({ start, end, role }) => ({
+            start,
+            end,
+            color: parseTerminalColor(
+              checks.some(
+                (check) =>
+                  check.kind === "missingProgram" && check.start < end && start < check.end,
+              )
+                ? palette.removed
+                : palette[role],
+              { r: 145, g: 145, b: 145 },
+            ),
+            ...(quote &&
+              start <= quote.start &&
+              quote.start < end && {
+                underline: parseTerminalColor(palette.comment, { r: 145, g: 145, b: 145 }),
+              }),
+          }));
+        });
+      });
       return () => {
         if (request !== inputHighlightRequest.current) return;
         inputHighlightRequest.current++;
@@ -1636,7 +1640,10 @@ function TerminalSessionViewport({
         jumpToCommand: (direction) => terminalRef.current?.jumpToCommand(direction) ?? false,
       },
     });
+    const seen = () => seeFocusedTerminalFailure(threadRef, terminalId);
+    mount.addEventListener("focusin", seen);
     return () => {
+      mount.removeEventListener("focusin", seen);
       unregister();
       containerRef.current = null;
     };
@@ -2060,6 +2067,7 @@ function TerminalSidebarGroup({
                     }
                   }}
                 >
+                  <TerminalAttentionMark threadRef={threadRef} terminalId={terminalId} />
                   <span className="min-w-0 flex-1 truncate">{terminalLabel}</span>
                   {program?.state === "working" && program.progress !== null ? (
                     <span aria-hidden className="text-3xs text-muted-foreground tabular-nums">
@@ -2073,6 +2081,25 @@ function TerminalSidebarGroup({
         })}
       </div>
     </div>
+  );
+}
+
+function TerminalAttentionMark({
+  threadRef,
+  terminalId,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly terminalId: string;
+}) {
+  const item = useAttentionItem(threadRef, terminalId);
+  const m = useMessages();
+  if (!item) return null;
+  const label = attentionReasonLabel(item.reason, item.name, m);
+  return (
+    <SharedTooltipTrigger label={label} render={<span />}>
+      <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
+      <span className="sr-only">{label}</span>
+    </SharedTooltipTrigger>
   );
 }
 

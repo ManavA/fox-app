@@ -36,21 +36,13 @@ export const TIER_LABELS = {
 };
 
 export const TIER_DESCRIPTIONS = {
-  off: msg(
-    "Sends no usage data, error reports or diagnostics. The other levels send data to T3 Tools, the makers of T3 Code.",
-  ),
-  minimal: msg(
-    "Sends basic usage data, such as the providers and models you use, to T3 Tools, the makers of T3 Code.",
-  ),
-  full: msg(
-    "Also sends error reports, performance data and custom model names to T3 Tools, the makers of T3 Code.",
-  ),
+  off: msg("Sends no usage data, error reports or diagnostics."),
+  minimal: msg("Sends basic usage data to the configured collector."),
+  full: msg("Also sends error reports, performance data and custom model names."),
 } satisfies Record<TelemetryTier, string>;
 
 /** Shown before telemetry is turned off. */
-export const OFF_CONFIRMATION = msg(
-  "Telemetry tells T3 Tools, the makers of T3 Code, how many people use the app and which providers and models they use.",
-);
+export const OFF_CONFIRMATION = msg("Fox will stop sending usage data from this device.");
 
 /** A telemetry choice and when the user made it. A default nobody chose has no time. */
 export interface TelemetryChoice {

@@ -47,8 +47,8 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { FOX_RELEASES_PUBLISHED } from "@t3tools/shared/foxReleases";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { FOX_RELEASES_PAGE_URL, FOX_RELEASES_PUBLISHED } from "@t3tools/shared/foxReleases";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
@@ -318,9 +318,7 @@ function AboutVersionSection() {
         <Button
           size="xs"
           variant="link"
-          onClick={() =>
-            void ensureLocalApi().shell.openExternal(desktopDownloadPage(updateState.channel))
-          }
+          onClick={() => void ensureLocalApi().shell.openExternal(FOX_RELEASES_PAGE_URL)}
         >
           <T>Open downloads</T>
         </Button>
@@ -2630,11 +2628,9 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
   off: msg("Agents send no feedback to the T3 team."),
   "on-request": msg(
-    "When you ask, agents show you a short report about T3 Code and send it to the T3 team if you approve.",
+    "When you ask, agents show you a short report about Fox and send it to the configured collector if you approve.",
   ),
-  auto: msg(
-    "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed.",
-  ),
+  auto: msg("Agents also report Fox problems they hit, such as a tool that failed."),
 };
 
 function AgentFeedbackRow() {
@@ -2909,8 +2905,8 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`The policy of T3 Tools, the makers of T3 Code. Fox sends them usage data only if you turn it on.`
-              : gt`The policy of T3 Tools, the makers of T3 Code. ${{ telemetryOff }}`
+              ? gt`Fox has no built-in usage data collector.`
+              : telemetryOff
           }
           control={
             <Button
@@ -2918,7 +2914,7 @@ export function AboutSettingsPanel() {
               size="sm"
               variant="outline"
             >
-              <T>View policy</T>
+              <T>View guide</T>
             </Button>
           }
         />

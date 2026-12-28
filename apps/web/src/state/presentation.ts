@@ -7,7 +7,7 @@ import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
 } from "@t3tools/client-runtime/state/presentation";
-import { createMcpFailuresAtom } from "@t3tools/client-runtime/tools-settings";
+import { createMcpFailuresAtom, mcpFailureNotice } from "@t3tools/client-runtime/tools-settings";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HostPressure } from "@t3tools/contracts/resourceTelemetry";
 import type { ServerConfig } from "@t3tools/contracts/server";
@@ -44,7 +44,9 @@ export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom({
   providersByEnvironmentAtom: providersByEnvironmentIgnoringCheckedAtAtom,
 });
 
-export const hasMcpFailuresAtom = Atom.make((get) => get(mcpFailuresByEnvironmentAtom).length > 0);
+export const mcpFailureNoticeAtom = Atom.make((get) =>
+  mcpFailureNotice(get(mcpFailuresByEnvironmentAtom)),
+);
 
 // Host telemetry replaces the config on every sample. Only pressure widgets read the samples.
 export const environmentHostPressureAtom = Atom.make((get) => {

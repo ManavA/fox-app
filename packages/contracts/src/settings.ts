@@ -676,8 +676,6 @@ const ClientSettingsFields = Schema.Struct({
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  // Mirrors ServerSettings.githubStarPromptDismissed; synced directly rather than via UnifiedSettings.
-  githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   labsWarningAccepted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sharedPanelWidth: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 
@@ -801,7 +799,7 @@ const ClientSettingsFields = Schema.Struct({
   broadcastMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
-  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** This device's telemetry choice. Unreadable values decode as `off`, never as the default. */
   telemetryTier: SavedTelemetryTier,
   /** When the user made the choice, so a newer choice on a host is not lowered by an older one. */
@@ -1689,6 +1687,10 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 
 export const AtUsageLimit = Schema.Literals(["ask", "continue", "wait"]);
 
+export const FoxSkillOrder = Schema.Literals(["fox-first", "only-pack", "both"]);
+export type FoxSkillOrder = typeof FoxSkillOrder.Type;
+const FoxSkillChoice = Schema.Union([Schema.Boolean, FoxSkillOrder]);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1797,7 +1799,6 @@ export const ServerSettings = Schema.Struct({
   /** Enabling the Device panel must not grant providers device control. */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceHosts: SshDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   easDeviceHosts: EasDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   simlockDeviceHosts: SimlockDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1814,7 +1815,7 @@ export const ServerSettings = Schema.Struct({
   /** Fox skills for every agent. The key dates from when only Claude had them. */
   claudeFoxDevEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** A person's own choice for one agent, for example Fox skills beside another skill pack. */
-  foxSkillsByAgent: Schema.Record(ProviderInstanceId, Schema.Boolean).pipe(
+  foxSkillsByAgent: Schema.Record(ProviderInstanceId, FoxSkillChoice).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2635,7 +2636,6 @@ export const ServerSettingsPatch = Schema.Struct({
   ownComputerControl: Schema.optionalKey(Schema.Array(ProviderDriverKind)),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
-  githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
   easDeviceHosts: Schema.optionalKey(EasDeviceHostConfigs),
   simlockDeviceHosts: Schema.optionalKey(SimlockDeviceHostConfigs),
@@ -2645,7 +2645,7 @@ export const ServerSettingsPatch = Schema.Struct({
   foxdbForAgents: Schema.optionalKey(Schema.Boolean),
   nativeTerminalFoxTools: Schema.optionalKey(Schema.Boolean),
   claudeFoxDevEnabled: Schema.optionalKey(Schema.Boolean),
-  foxSkillsByAgent: Schema.optionalKey(Schema.Record(ProviderInstanceId, Schema.Boolean)),
+  foxSkillsByAgent: Schema.optionalKey(Schema.Record(ProviderInstanceId, FoxSkillChoice)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),

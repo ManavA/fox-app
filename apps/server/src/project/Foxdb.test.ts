@@ -87,6 +87,7 @@ it.layer(
       expect(yield* foxdb.status).toEqual({
         fox: true,
         foxd: true,
+        storePath: "/home/fox/.foxdb",
         version: { state: "ok", path: "/usr/bin/fox", version: "0.4.0" },
       });
       yield* foxdb.indexProject(projectId);

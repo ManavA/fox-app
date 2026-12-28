@@ -12,7 +12,7 @@ import { CommandPalette } from "./CommandPalette";
 import { toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { sourceControlEnvironment } from "../state/sourceControl";
@@ -61,10 +61,50 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   scopes.waitForProject.mockReset().mockResolvedValue(undefined);
 };
 
+const paletteEnvironments = () => [
+  {
+    environmentId: "local",
+    label: "Local",
+    connection: { phase: "connected" },
+    entry: { target: { _tag: "PrimaryConnectionTarget" } },
+    serverConfig: {
+      environment: { platform: { os: "linux" }, capabilities: { projectCloneTracking: true } },
+      settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/workspace/" },
+      newProjectsRoot: "/workspace/",
+      providers: [],
+    },
+  },
+  ...(scopes.hasRemote
+    ? [
+        {
+          environmentId: "remote",
+          label: "Build machine",
+          connection: { phase: "connected" },
+          entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
+          serverConfig: {
+            environment: { platform: { os: "linux" }, capabilities: {} },
+            settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/remote/" },
+            providers: scopes.remoteProviders,
+          },
+        },
+      ]
+    : []),
+];
+
 vi.mock("@effect/atom-react", async (original) => ({
   ...(await original<typeof import("@effect/atom-react")>()),
-  useAtomValue: (atom: unknown) =>
-    atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
+  useAtomValue: (atom: unknown, select?: (value: unknown) => unknown) => {
+    if (atom === environmentServerConfigsAtom) {
+      const configs = new Map(
+        paletteEnvironments().map(({ environmentId, serverConfig }) => [
+          environmentId,
+          serverConfig,
+        ]),
+      );
+      return select ? select(configs) : configs;
+    }
+    return atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [];
+  },
 }));
 vi.mock("./ProjectFavicon", async (original) => ({
   ...(await original<typeof import("./ProjectFavicon")>()),
@@ -119,35 +159,7 @@ vi.mock("../state/use-atom-query-runner", () => ({
 vi.mock("../state/environments", async (original) => ({
   ...(await original<typeof import("../state/environments")>()),
   useEnvironments: () => ({
-    environments: [
-      {
-        environmentId: "local",
-        label: "Local",
-        connection: { phase: "connected" },
-        entry: { target: { _tag: "PrimaryConnectionTarget" } },
-        serverConfig: {
-          environment: { platform: { os: "linux" }, capabilities: { projectCloneTracking: true } },
-          settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/workspace/" },
-          newProjectsRoot: "/workspace/",
-          providers: [],
-        },
-      },
-      ...(scopes.hasRemote
-        ? [
-            {
-              environmentId: "remote",
-              label: "Build machine",
-              connection: { phase: "connected" },
-              entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
-              serverConfig: {
-                environment: { platform: { os: "linux" }, capabilities: {} },
-                settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/remote/" },
-                providers: scopes.remoteProviders,
-              },
-            },
-          ]
-        : []),
-    ],
+    environments: paletteEnvironments(),
   }),
   usePrimaryEnvironmentId: () => "local",
   useEnvironmentProviders: () =>

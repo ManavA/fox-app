@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
-const FoxReference = Schema.String.check(Schema.isPattern(/^h:[0-9a-f]+$/));
+const FoxReference = Schema.String.check(Schema.isPattern(/^[gh]:[0-9a-f]+$/));
 // A leading dash would read as a flag, and a bare c: or s: handle can name another project's code.
 const FoxTarget = Schema.String.check(
   Schema.isMaxLength(512),
@@ -329,5 +329,6 @@ export const FoxAgent = Schema.Struct({
   /** `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out. */
   skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported", "external"]),
   skillPack: Schema.optionalKey(Schema.String),
+  skillOrder: Schema.optionalKey(Schema.Literals(["fox-first", "only-pack", "both"])),
 });
 export type FoxAgent = typeof FoxAgent.Type;

@@ -2076,7 +2076,6 @@ export type FoxdbVersion = typeof FoxdbVersion.Type;
 export const FoxdbSelection = Schema.Struct({
   /** `none`: the bundled copy could not be set up. */
   source: Schema.Literals(["bundled", "installed", "none"]),
-  /** `separate`: the bundled copy would change the shared store, which an older foxdb still uses. */
   store: Schema.Literals(["shared", "separate"]),
   version: Schema.NullOr(Schema.String),
   /** Version of the older installed foxdb that the bundled copy can replace. */
@@ -2129,6 +2128,7 @@ const WsFoxdbStatusRpc = Rpc.make(WS_METHODS.foxdbStatus, {
   success: Schema.Struct({
     fox: Schema.Boolean,
     foxd: Schema.Boolean,
+    storePath: Schema.optionalKey(Schema.String),
     version: Schema.optionalKey(FoxdbVersion),
     /** Absent on a server without a bundled foxdb. */
     selection: Schema.optionalKey(FoxdbSelection),

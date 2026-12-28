@@ -103,6 +103,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   const control: {
     failCommand: string | undefined;
     interruptCommand?: string;
+    stagedAppVersion?: string;
     stateAfterStop?: string;
     /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
     linger: string | undefined;
@@ -227,7 +228,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ? JSON.stringify(
                     runServicePreflight({
                       version:
-                        /versions[\\/]([^\\/.][^\\/]*)[\\/]/.exec(input.command)?.[1] ?? "1.2.3",
+                        /versions[\\/]([^\\/.][^\\/]*)[\\/]/.exec(input.command)?.[1] ??
+                        control.stagedAppVersion ??
+                        "1.2.3",
                       databasePath: input.args[2]!,
                       launcherProtocol: Number(input.args[4]),
                     }),
@@ -380,9 +383,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect("installs the desktop app's own copy while Fox has no releases", () =>
+  it.effect("installs the desktop app's own copy without a standalone server release", () =>
     Effect.gen(function* () {
-      const { makeService, commands, fs, baseDir, home } = yield* makeHarness("darwin");
+      const { makeService, commands, fs, baseDir, home, control } = yield* makeHarness("darwin");
       const path = yield* Path.Path;
       const appDir = path.join(home, "Fox.app");
       yield* fs.makeDirectory(path.join(appDir, "Contents", "MacOS"), { recursive: true });
@@ -391,16 +394,18 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         path.join(appDir, "Contents", "Info.plist"),
         "<plist><dict><key>CFBundleIdentifier</key><string>com.example.other-build</string></dict></plist>",
       );
-      const makeAppService = (build: string) =>
-        makeService(undefined, "1.2.3", undefined, false, undefined, false, false, {
+      const makeAppService = (build: string, version = "0.1.18") =>
+        makeService(undefined, version, undefined, false, undefined, false, false, {
           appDir,
           executable: "Contents/MacOS/Fox",
           entry: "Contents/Resources/app.asar/apps/server/dist/bin.mjs",
           build,
         });
 
-      const install = (build: string) =>
-        makeAppService(build).pipe(Effect.flatMap((service) => service.install()));
+      const install = (build: string, version = "0.1.18") => {
+        control.stagedAppVersion = version;
+        return makeAppService(build, version).pipe(Effect.flatMap((service) => service.install()));
+      };
       const plan = yield* install("build-1");
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
         "<key>AssociatedBundleIdentifiers</key>\n  <string>com.example.other-build</string>",
@@ -413,7 +418,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         installedUnit.replace("com.example.other-build", "com.example.old-build"),
       );
       expect((yield* appService.status).current).toBe(false);
-      const versionDir = path.join(baseDir, "runtime", "versions", "1.2.3");
+      const versionDir = path.join(baseDir, "runtime", "versions", "0.1.18");
       const copied = path.join(versionDir, "app", "Contents", "MacOS", "Fox");
       expect(yield* fs.readFileString(copied)).toBe("one");
       expect(commands.some((command) => command.startsWith("launchctl bootstrap "))).toBe(true);
@@ -424,7 +429,23 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.readFileString(copied)).toBe("one");
       yield* install("build-2");
       expect(yield* fs.readFileString(copied)).toBe("two");
-      expect(yield* fs.readDirectory(path.dirname(versionDir))).toEqual(["1.2.3"]);
+      expect([...(yield* fs.readDirectory(path.dirname(versionDir)))].sort()).toEqual([
+        "0.1.18",
+        "1.2.3",
+      ]);
+
+      yield* install("beta-build", "2.0.0-beta.1");
+      const betaService = yield* makeAppService("beta-build", "2.0.0-beta.1");
+      expect((yield* betaService.status).current).toBe(true);
+      const betaCopy = path.join(
+        path.dirname(versionDir),
+        "2.0.0-beta.1",
+        "app",
+        "Contents",
+        "MacOS",
+        "Fox",
+      );
+      expect(yield* fs.readFileString(betaCopy)).toBe("two");
     }),
   );
 

@@ -1,3 +1,4 @@
+import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ImportedHistoryEntry } from "../orchestration-v2/importedHistory.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as NodeOS from "node:os";
@@ -235,6 +236,7 @@ const TranscriptRecord = Schema.Struct({
   customTitle: Schema.optional(Schema.String),
   isSidechain: Schema.optional(Schema.Boolean),
   isMeta: Schema.optional(Schema.Boolean),
+  permissionMode: Schema.optional(Schema.Unknown),
   isCompactSummary: Schema.optional(Schema.Boolean),
   message: Schema.optional(TranscriptMessage),
   attachment: Schema.optional(
@@ -255,6 +257,8 @@ const TranscriptRecord = Schema.Struct({
       model: Schema.optional(Schema.String),
       cwd: Schema.optional(Schema.String),
       history_base: Schema.optional(Schema.Unknown),
+      approval_policy: Schema.optional(Schema.Unknown),
+      sandbox_policy: Schema.optional(Schema.Unknown),
       name: Schema.optional(Schema.String),
       call_id: Schema.optional(Schema.String),
       success: Schema.optional(Schema.Boolean),
@@ -438,18 +442,31 @@ export type RecordedHistoryEntry = ImportedHistoryEntry & {
   readonly replacesExec?: RecordedExecCall;
 };
 
+interface NativeHistoryInput {
+  readonly source: string;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly sessionId: string;
+  readonly cwd: string;
+  readonly since: number;
+  readonly includeExecReplacements?: boolean;
+}
+
+export interface RecordedNativeSession {
+  readonly entries: ReadonlyArray<RecordedHistoryEntry>;
+  readonly runtimeMode?: RuntimeMode;
+  readonly title?: string;
+}
+
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
-    readonly readNativeHistory: (input: {
-      readonly source: string;
-      readonly providerInstanceId: ProviderInstanceId;
-      readonly sessionId: string;
-      readonly cwd: string;
-      readonly since: number;
-      readonly includeExecReplacements?: boolean;
-    }) => Effect.Effect<ReadonlyArray<RecordedHistoryEntry> | null, AgentSessionScanError>;
+    readonly readNativeSession: (
+      input: NativeHistoryInput,
+    ) => Effect.Effect<RecordedNativeSession | null, AgentSessionScanError>;
+    readonly readNativeHistory: (
+      input: NativeHistoryInput,
+    ) => Effect.Effect<ReadonlyArray<RecordedHistoryEntry> | null, AgentSessionScanError>;
     /** Counts only sessions of the period, and reads past the limits of `scan`. */
     readonly scanPeriod: (
       period: AgentSessionPeriod,
@@ -612,9 +629,26 @@ function foldClaudeFields(fields: ClaudeFields, record: DecodedTranscriptRecord)
   };
 }
 
-// Codex records setup context, attached image tags (or the error for an image it
-// could not read) and the outcome of `/review` as user text ahead of the real
-// request. Skip these leading blocks when deriving a title; imported messages keep them.
+const CODEX_CONTEXT_PREAMBLE =
+  /^(?:[ \t]*#? ?AGENTS\.md instructions\b[^\n]*\r?\n\s*<INSTRUCTIONS>[\s\S]*?<\/INSTRUCTIONS>(?:[ \t]*\r?\n|$)|\s*<(environment_context|user_instructions|recommended_plugins|in-app-browser-context|external_codex_apps_open_page)(?:\s[^>]*)?>[\s\S]*?<\/\1>(?:[ \t]*\r?\n|$))+/;
+
+function codexUserText(text: string): string {
+  const preamble = CODEX_CONTEXT_PREAMBLE.exec(text);
+  return preamble === null ? text : text.slice(preamble[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+}
+
+function codexUserContent(content: Parameters<typeof extractText>[0]): string {
+  if (!Array.isArray(content)) return codexUserText(extractText(content));
+  return codexUserText(
+    content
+      .filter(isTextContentBlock)
+      .map((block) => codexUserText(trimBlankLines(block.text ?? "")))
+      .filter((text) => text.length > 0)
+      .join("\n"),
+  );
+}
+
+// Titles also omit image placeholders and prompt headings that can be part of the request.
 const CODEX_TITLE_PREAMBLE =
   /^(?:\s*(?:<(recommended_plugins|environment_context|user_instructions|INSTRUCTIONS|in-app-browser-context|external_codex_apps_open_page|image|user_action)(?:\s[^>]*)?>[\s\S]*?<\/\1>|# AGENTS\.md instructions\b[^\n]*|## My request for Codex:|Codex could not read the local image at `[^`\n]*`:[^\n]*))+/;
 
@@ -689,15 +723,14 @@ function claudeCommand(text: string): { readonly text: string; readonly titleTex
   return { text: args.length === 0 ? name : `${name} ${args}`, titleText: args };
 }
 
-// Claude Desktop injects this reminder into sessions without a chosen folder.
-const CLAUDE_DESKTOP_SCRATCH_REMINDER =
-  /^<system-reminder>\s*The user started this session without choosing a project folder, so your working directory is a scratch workspace the app created for it:[\s\S]*?<\/system-reminder>(?:\r?\n)?/;
+const CLAUDE_CONTEXT_PREAMBLE =
+  /^(?:(?:<system-reminder>[ \t]*\r?\n[\s\S]*?<\/system-reminder>|<ide_opened_file>The user opened[\s\S]*?<\/ide_opened_file>|<ide_selection>The user selected[\s\S]*?<\/ide_selection>|<project id="chan_[^"\s]+" type="project">(?:[\s\S]*?<\/project>|$))(?:[ \t]*\r?\n|$))+/;
 
 /** What a Claude user turn shows the user typed, and the part of it that may name the thread. */
 function claudeUserText(text: string): { readonly text: string; readonly titleText: string } {
-  const reminder = CLAUDE_DESKTOP_SCRATCH_REMINDER.exec(text);
-  if (reminder !== null) {
-    const request = text.slice(reminder[0].length);
+  const context = CLAUDE_CONTEXT_PREAMBLE.exec(text);
+  if (context !== null) {
+    const request = text.slice(context[0].length);
     return { text: request, titleText: request };
   }
   const outputEnd = claudeUiOutputEnd(text);
@@ -712,12 +745,10 @@ function claudeUserText(text: string): { readonly text: string; readonly titleTe
   }
   const shellInput = /^<bash-input>([\s\S]*)<\/bash-input>$/.exec(text)?.[1];
   if (shellInput !== undefined) return { text: `!${shellInput}`, titleText: "" };
-  return (
-    claudeCommand(text) ?? {
-      text,
-      titleText: text.slice(outputEnd || leadingBlocksEnd(text, CLAUDE_COMMAND_BLOCK)),
-    }
-  );
+  const command = claudeCommand(text);
+  if (command !== null) return command;
+  const request = text.slice(outputEnd || leadingBlocksEnd(text, CLAUDE_COMMAND_BLOCK));
+  return { text: request, titleText: request };
 }
 
 // Claude Code saves a prompt the user sent during a turn as a queued command, not a user turn.
@@ -737,6 +768,12 @@ function claudeVisibleText(record: DecodedTranscriptRecord) {
   return claudeRole(record) === "user" ? claudeUserText(text) : { text, titleText: text };
 }
 
+export function nativeImportedUserText(source: string, text: string): string {
+  if (source === "codex") return codexUserText(text);
+  if (source === "claudeAgent") return claudeUserText(text).text;
+  return text;
+}
+
 /** Saved titles can be the raw markup of a user turn, such as the command that opened the session. */
 function claudeTitle(title: string | undefined): string | undefined {
   const trimmed = title?.trim();
@@ -747,13 +784,6 @@ function claudeTitle(title: string | undefined): string | undefined {
 // Agent-started sessions wrap the prompt in a `<wake reason=… current-time=…>`
 // envelope; title them after the prompt inside it.
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
-
-// Claude records injected reminders, IDE context (the open file or selection)
-// and Claude Desktop project context as user text ahead of the real request.
-// Skip these leading blocks when deriving a title; imported messages keep them,
-// since a user can quote a reminder too.
-const CLAUDE_TITLE_PREAMBLE =
-  /^(?:\s*(?:<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>|<project id="chan_[^"\s]+" type="project">(?:[\s\S]*?<\/project>|$)))+/;
 
 // Pi stores `/skill:name request` as the skill file in a `<skill>` block, then the request.
 // Same pattern as Pi's own parseSkillBlock.
@@ -791,7 +821,7 @@ function deriveTitle(source: AgentSessionSource, text: string): string | undefin
     source === "codex"
       ? text.replace(CODEX_TITLE_PREAMBLE, "")
       : source === "claudeAgent"
-        ? text.replace(CLAUDE_TITLE_PREAMBLE, "")
+        ? text
         : piRequestText(text)
   ).replace(WAKE_ENVELOPE, "$1");
   const line = request.trim().split("\n", 1)[0] ?? "";
@@ -926,7 +956,7 @@ function parseAgentSessionRecords(
         record.payload.role === "user"
       ) {
         const turnId = codexTurnId(record.payload.internal_chat_message_metadata_passthrough);
-        const text = extractText(record.payload.content);
+        const text = codexUserContent(record.payload.content);
         if (turnId !== null && text.length > 0) {
           responseUsersInTurn.push({ index: recordIndex, turnId, text: text.trim() });
         }
@@ -1050,7 +1080,10 @@ function parseAgentSessionRecords(
       continue;
     }
 
-    const extractedText = extractText(record.payload.content);
+    const extractedText =
+      record.payload.role === "user"
+        ? codexUserContent(record.payload.content)
+        : extractText(record.payload.content);
     if (extractedText.length === 0) continue;
     if (record.payload.role === "user" && canonicalCodexResponseUserIndices.has(recordIndex)) {
       continue;
@@ -1446,6 +1479,48 @@ function nativeTranscriptActivity(
     }
   }
   return activity;
+}
+
+const codexSandboxPolicy = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.String }));
+
+function recordedRuntimeMode(
+  source: AgentSessionSource,
+  records: ReadonlyArray<DecodedTranscriptRecord>,
+): RuntimeMode | undefined {
+  let ceiling: RuntimeMode | undefined;
+  for (const record of records) {
+    let mode: RuntimeMode;
+    if (source === "codex" && record.type === "turn_context") {
+      const sandbox = Option.getOrUndefined(codexSandboxPolicy(record.payload?.sandbox_policy));
+      mode =
+        sandbox?.type === "danger-full-access" && record.payload?.approval_policy === "never"
+          ? "full-access"
+          : "approval-required";
+    } else if (
+      source === "claudeAgent" &&
+      record.type === "user" &&
+      !isHiddenClaudeRecord(record)
+    ) {
+      switch (record.permissionMode) {
+        case "bypassPermissions":
+          mode = "full-access";
+          break;
+        case "acceptEdits":
+          mode = "auto-accept-edits";
+          break;
+        case "auto":
+          mode = "auto";
+          break;
+        default:
+          mode = "approval-required";
+      }
+    } else {
+      continue;
+    }
+    if (ceiling === undefined || isRuntimeModeAbove(ceiling, mode)) ceiling = mode;
+    if (ceiling === "approval-required") break;
+  }
+  return ceiling;
 }
 
 function shouldRetainDecodedRecord(
@@ -3491,7 +3566,9 @@ export const make = Effect.gen(function* () {
           return Option.some<AgentSessionRecentThread>({
             _tag: "Importable",
             thread:
-              savedTitle === undefined ? parsedThread : { ...parsedThread, title: savedTitle },
+              savedTitle === undefined || codexUserText(savedTitle).trim().length === 0
+                ? parsedThread
+                : { ...parsedThread, title: codexUserText(savedTitle) },
             source,
             worktree,
           });
@@ -3508,8 +3585,8 @@ export const make = Effect.gen(function* () {
     options,
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, options));
 
-  const readNativeHistory: AgentSessionScanner["Service"]["readNativeHistory"] = Effect.fn(
-    "AgentSessionScanner.readNativeHistory",
+  const readNativeSession: AgentSessionScanner["Service"]["readNativeSession"] = Effect.fn(
+    "AgentSessionScanner.readNativeSession",
   )(function* (input) {
     const source = input.source;
     if (source !== "codex" && source !== "claudeAgent" && source !== "pi") return null;
@@ -3571,20 +3648,31 @@ export const make = Effect.gen(function* () {
         history === null || history === "empty"
           ? []
           : history.messages.filter(({ createdAt }) => Date.parse(createdAt) >= input.since);
-      return [...messages, ...nativeTranscriptActivity(snapshot.records, input.since)]
+      const entries = [...messages, ...nativeTranscriptActivity(snapshot.records, input.since)]
         .sort((a, b) => (a.sourceIndex ?? 0) - (b.sourceIndex ?? 0))
         .map(({ sourceIndex: _index, ...entry }): RecordedHistoryEntry => {
           if (!("replacesExec" in entry) || input.includeExecReplacements) return entry;
           const { replacesExec: _call, ...historyEntry } = entry;
           return historyEntry;
         });
+      const runtimeMode = recordedRuntimeMode(source, snapshot.records);
+      return {
+        entries,
+        ...(runtimeMode === undefined ? {} : { runtimeMode }),
+        ...(history === null || history === "empty" ? {} : { title: history.title }),
+      };
     }
     return null;
   });
+  const readNativeHistory = Effect.fn("AgentSessionScanner.readNativeHistory")(
+    (input: NativeHistoryInput) =>
+      Effect.map(readNativeSession(input), (session) => session?.entries ?? null),
+  );
   return AgentSessionScanner.of({
     scan: scanWithin(),
     scanPeriod,
     recentThreads,
+    readNativeSession,
     readNativeHistory,
   });
 });

@@ -31,6 +31,7 @@ enabled = true
       foxdbDisabled: true,
       foxDev: true,
       foxDevDisabled: false,
+      skillPacks: [],
     });
     yield* fs.writeFileString(
       path.join(homeDirectory, "personal.config.toml"),
@@ -43,6 +44,7 @@ enabled = true
       foxdbDisabled: false,
       foxDev: true,
       foxDevDisabled: false,
+      skillPacks: [],
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

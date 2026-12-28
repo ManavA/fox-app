@@ -1,3 +1,8 @@
+import { SHOW_ATTENTION_LIST } from "./attentionListNavigation";
+import { AttentionListRow } from "./AttentionList";
+import { attentionItemsAtom } from "../../state/attention";
+import { openAttentionItem } from "../../lib/openAttention";
+import { useRouter } from "@tanstack/react-router";
 import { AwayThreads } from "../proof/AwayThreads";
 import { useTrackFoxActivity } from "../proof/foxActivity";
 import { useAtomValue } from "@effect/atom-react";
@@ -37,77 +42,84 @@ interface PanelWindow {
   readonly since: number;
 }
 
+function registerPanelWindow(setPanel: (panel: PanelWindow | null) => void) {
+  let child: Window | null = null;
+  let opening = false;
+  let stopped = false;
+  let lastLook = Number.NEGATIVE_INFINITY;
+
+  const close = () => {
+    const current = child;
+    child = null;
+    current?.close();
+    setPanel(null);
+  };
+  const show = async (toggle: boolean) => {
+    if (child && !child.closed) {
+      if (toggle && child.document.hasFocus()) close();
+      else await window.desktopBridge?.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+      return;
+    }
+    const desktop = window.desktopBridge;
+    if (!desktop || opening) return;
+    opening = true;
+    try {
+      await desktop.allowThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+      if (stopped) return;
+      const next = window.open("about:blank", ATTENTION_PANEL_WINDOW_NAME, "popup");
+      if (next === null) return;
+      child = next;
+      const { stylesLoaded, stopMirroringStyles } = dressDrawnWindow(
+        next,
+        ATTENTION_PANEL_WINDOW_NAME,
+      );
+      next.addEventListener(
+        "pagehide",
+        () => {
+          stopMirroringStyles();
+          if (child === next) {
+            child = null;
+            setPanel(null);
+          }
+        },
+        { once: true },
+      );
+      await stylesLoaded;
+      if (next.closed || child !== next) return;
+      setPanel({
+        window: next,
+        root: createPopoutContainer(next.document),
+        popups: createPopoutContainer(next.document),
+        since: lastLook,
+      });
+      lastLook = Date.now();
+      await desktop.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+    } finally {
+      opening = false;
+    }
+  };
+  const stopToggle = registerMenuAction(ATTENTION_PANEL_MENU_ACTION, () => {
+    void show(true).catch(close);
+  });
+  const openList = () => {
+    void show(false).catch(close);
+  };
+  window.addEventListener(SHOW_ATTENTION_LIST, openList);
+  const stopClose = registerMenuAction(ATTENTION_PANEL_CLOSE_ACTION, close);
+  return () => {
+    stopped = true;
+    window.removeEventListener(SHOW_ATTENTION_LIST, openList);
+    stopToggle();
+    stopClose();
+    child?.close();
+  };
+}
+
 export function AttentionPanelHost() {
   const [panel, setPanel] = useState<PanelWindow | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds native tray and shortcut events to their child window
-  useEffect(() => {
-    let child: Window | null = null;
-    let opening = false;
-    let stopped = false;
-    let lastLook = Number.NEGATIVE_INFINITY;
-
-    const close = () => {
-      const current = child;
-      child = null;
-      current?.close();
-      setPanel(null);
-    };
-    const toggle = async () => {
-      if (child && !child.closed) {
-        if (child.document.hasFocus()) close();
-        else await window.desktopBridge?.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-        return;
-      }
-      const desktop = window.desktopBridge;
-      if (!desktop || opening) return;
-      opening = true;
-      try {
-        await desktop.allowThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-        if (stopped) return;
-        const next = window.open("about:blank", ATTENTION_PANEL_WINDOW_NAME, "popup");
-        if (next === null) return;
-        child = next;
-        const { stylesLoaded, stopMirroringStyles } = dressDrawnWindow(
-          next,
-          ATTENTION_PANEL_WINDOW_NAME,
-        );
-        next.addEventListener(
-          "pagehide",
-          () => {
-            stopMirroringStyles();
-            if (child === next) {
-              child = null;
-              setPanel(null);
-            }
-          },
-          { once: true },
-        );
-        await stylesLoaded;
-        if (next.closed || child !== next) return;
-        setPanel({
-          window: next,
-          root: createPopoutContainer(next.document),
-          popups: createPopoutContainer(next.document),
-          since: lastLook,
-        });
-        lastLook = Date.now();
-        await desktop.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-      } finally {
-        opening = false;
-      }
-    };
-    const stopToggle = registerMenuAction(ATTENTION_PANEL_MENU_ACTION, () => {
-      void toggle().catch(close);
-    });
-    const stopClose = registerMenuAction(ATTENTION_PANEL_CLOSE_ACTION, close);
-    return () => {
-      stopped = true;
-      stopToggle();
-      stopClose();
-      child?.close();
-    };
-  }, []);
+  useEffect(() => registerPanelWindow(setPanel), []);
 
   if (panel === null) return null;
   return createPortal(
@@ -128,29 +140,42 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
+  const items = useAtomValue(attentionItemsAtom);
+  const chats = new Map(
+    items.flatMap((item) => (item.kind === "chat" ? [[item.key, item] as const] : [])),
+  );
+  const terminals = items.filter((item) => item.kind === "terminal");
   const threads = useVisibleThreadShells();
   const delegated = useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const [selection, select] = useState<string | null>(null);
   const [now] = useState(() => new Date().toISOString());
   const rows = placeAgentList({
-    entries: threads
-      .filter(
-        (thread) =>
-          thread.archivedAt === null &&
-          !isShownUnderParent(
-            scopeThreadRef(thread.environmentId, thread.id),
-            thread.lineage,
-            delegated,
-          ),
-      )
-      .map((thread) => agentEntry(thread, localVisits, now))
-      .filter(
-        ({ state, since: changed, item }) =>
-          state !== "idle" &&
-          (state !== "done" || changed > since) &&
-          (state !== "needs-you" || !item.lineage.sideChat || item.runtime?.status === "failed"),
-      ),
+    entries: [
+      ...[...chats.values()].map(({ thread }) => ({
+        ...agentEntry(thread, localVisits, now),
+        state: "needs-you" as const,
+      })),
+      ...threads
+        .filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            !isShownUnderParent(
+              scopeThreadRef(thread.environmentId, thread.id),
+              thread.lineage,
+              delegated,
+            ),
+        )
+        .map((thread) => agentEntry(thread, localVisits, now))
+        .filter(
+          ({ state, since: changed, key }) =>
+            state !== "idle" &&
+            (state !== "done" || changed > since) &&
+            !chats.has(key) &&
+            state !== "needs-you",
+        ),
+    ],
     previous: [],
     hold: false,
     openKey: null,
@@ -190,7 +215,7 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
         </Button>
       </header>
       <AwayThreads onOpen={open} />
-      {selected === undefined ? (
+      {selected === undefined && items.length === 0 ? (
         <p className="p-3 text-sm text-muted-foreground">
           <T>No agent updates</T>
         </p>
@@ -212,23 +237,59 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
           >
             {sections.map((state) => {
               const group = rows.filter((row) => row.state === state);
-              if (group.length === 0) return null;
+              if (group.length === 0 && (state !== "needs-you" || terminals.length === 0))
+                return null;
               return (
                 <section key={state} aria-label={labels[state]}>
                   <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
                     {labels[state]}
                   </h2>
+                  {state === "needs-you"
+                    ? terminals.map((item) => (
+                        <AttentionListRow
+                          key={item.key}
+                          item={item}
+                          onOpen={() => {
+                            void openAttentionItem(router, item);
+                            close();
+                          }}
+                        />
+                      ))
+                    : null}
                   {group.map(({ key, item, since: started }) => {
                     const ref = scopeThreadRef(item.environmentId, item.id);
+                    const attention = state === "needs-you" ? chats.get(key) : undefined;
+                    if (attention !== undefined)
+                      return (
+                        <div key={key}>
+                          <AttentionListRow
+                            item={attention}
+                            selected={selected?.key === key}
+                            onFocus={() => select(key)}
+                            onOpen={() => {
+                              void openAttentionItem(router, attention);
+                              close();
+                            }}
+                            buttonRef={key === rows[0]?.key ? focusFirst : undefined}
+                          />
+                          <span
+                            className="block truncate px-2 pb-1 text-xs text-muted-foreground"
+                            dir="auto"
+                          >
+                            {describeAgentRow(item, m)}{" "}
+                            {item.source?.pendingRuntimeRequest?.commandDirectory}
+                          </span>
+                        </div>
+                      );
                     return (
                       <button
                         key={key}
                         type="button"
-                        aria-current={selected.key === key ? "true" : undefined}
+                        aria-current={selected?.key === key ? "true" : undefined}
                         className="block w-full rounded px-2 py-1 text-start text-sm hover:bg-muted aria-current:bg-muted"
                         onFocus={() => select(key)}
                         onClick={() => open(ref)}
-                        tabIndex={selected.key === key ? 0 : -1}
+                        tabIndex={selected?.key === key ? 0 : -1}
                         ref={key === rows[0]?.key ? focusFirst : undefined}
                       >
                         <span className="block truncate" dir="auto">
@@ -237,19 +298,6 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
                         {state === "working" ? (
                           <WorkingLine threadRef={ref} since={started} />
                         ) : null}
-                        {state === "needs-you" ? (
-                          <span
-                            className="block whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground"
-                            dir="auto"
-                          >
-                            {describeAgentRow(item, m)}
-                            {item.source?.pendingRuntimeRequest?.commandDirectory ? (
-                              <small className="block truncate font-mono text-xs" dir="auto">
-                                {item.source.pendingRuntimeRequest.commandDirectory}
-                              </small>
-                            ) : null}
-                          </span>
-                        ) : null}
                       </button>
                     );
                   })}
@@ -257,15 +305,21 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
               );
             })}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <AgentPeekConversation
-              key={selected.key}
-              threadRef={scopeThreadRef(selected.item.environmentId, selected.item.id)}
-              onReviewApproval={() =>
-                open(scopeThreadRef(selected.item.environmentId, selected.item.id))
-              }
-            />
-          </div>
+          {selected ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <AgentPeekConversation
+                key={selected.key}
+                threadRef={scopeThreadRef(selected.item.environmentId, selected.item.id)}
+                onReviewApproval={() => {
+                  const item = chats.get(selected.key);
+                  if (item) {
+                    void openAttentionItem(router, item);
+                    close();
+                  }
+                }}
+              />
+            </div>
+          ) : null}
         </>
       )}
     </div>

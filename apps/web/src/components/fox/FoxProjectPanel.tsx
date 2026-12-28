@@ -16,7 +16,7 @@ import {
 } from "../ui/dialog";
 import { FoxMemoryView, type FoxMemoryPlace } from "./FoxMemoryView";
 
-const referencePattern = /^(memory|board)\/(h:[0-9a-f]+)$/;
+const referencePattern = /^(memory|board)\/([gh]:[0-9a-f]+)$/;
 
 export function FoxProjectPanel({
   project,

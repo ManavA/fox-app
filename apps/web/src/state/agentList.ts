@@ -1,3 +1,4 @@
+import { attentionItemsAtom } from "./attention";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -126,6 +127,22 @@ export function agentEntry(
   };
 }
 
+const attentionThreadKeysAtom = Atom.make(
+  (get) => new Set(get(attentionItemsAtom).map(({ ref }) => scopedThreadKey(ref))),
+);
+
+function placeAttention(
+  row: AgentListEntry<EnvironmentThreadShell>,
+  attention: ReadonlySet<string>,
+): AgentListEntry<EnvironmentThreadShell> {
+  const state = attention.has(row.key)
+    ? "needs-you"
+    : row.state === "needs-you"
+      ? "idle"
+      : row.state;
+  return row.state === state ? row : { ...row, state };
+}
+
 export interface AgentSection {
   readonly state: AgentListState;
   readonly count: number;
@@ -172,17 +189,21 @@ export function useAgentSections(input: {
     DEFAULT_COLLAPSED,
     CollapsedStates,
   );
+  const attention = useAtomValue(attentionThreadKeysAtom);
   const [showAllIdle, setShowAllIdle] = useState(false);
   const [previous, setPrevious] = useState(NO_PLACEMENT);
   const placed = placeAgentList({
     entries: input.enabled
       ? input.threads.map((thread) =>
-          agentEntry(
-            thread,
-            localVisits,
-            input.now,
-            terminalPrograms.get(keyOf(thread)),
-            input.raceStatuses.get(keyOf(thread)),
+          placeAttention(
+            agentEntry(
+              thread,
+              localVisits,
+              input.now,
+              terminalPrograms.get(keyOf(thread)),
+              input.raceStatuses.get(keyOf(thread)),
+            ),
+            attention,
           ),
         )
       : [],
@@ -256,6 +277,15 @@ export function useAgentSections(input: {
   });
 }
 
+async function duringMenu<T>(show: () => Promise<T>, beginMenu: () => () => void): Promise<T> {
+  const endMenu = beginMenu();
+  try {
+    return await show();
+  } finally {
+    endMenu();
+  }
+}
+
 export function useListHold() {
   const [pointerInside, setPointerInside] = useState(false);
   const [recentPress, setRecentPress] = useState(false);
@@ -275,14 +305,7 @@ export function useListHold() {
   return {
     beginMenu,
     held: pointerInside || recentPress || menus > 0,
-    async duringMenu<T>(show: () => Promise<T>): Promise<T> {
-      const endMenu = beginMenu();
-      try {
-        return await show();
-      } finally {
-        endMenu();
-      }
-    },
+    duringMenu: <T>(show: () => Promise<T>) => duringMenu(show, beginMenu),
     handlers: {
       onPointerEnter: (event: ReactPointerEvent) => {
         if (event.pointerType === "mouse") setPointerInside(true);
@@ -325,15 +348,19 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
     workingShelfEnabled: false,
     raceStatus: (key) => raceStatuses.get(key),
   });
+  const attention = appAtomRegistry.get(attentionThreadKeysAtom);
   const place = (threads: readonly EnvironmentThreadShell[]) =>
     placeAgentList({
       entries: threads.map((thread) =>
-        agentEntry(
-          thread,
-          localVisits,
-          now,
-          readBlockedTerminal(thread),
-          raceStatuses.get(keyOf(thread)),
+        placeAttention(
+          agentEntry(
+            thread,
+            localVisits,
+            now,
+            readBlockedTerminal(thread),
+            raceStatuses.get(keyOf(thread)),
+          ),
+          attention,
         ),
       ),
       previous: NO_PLACEMENT,

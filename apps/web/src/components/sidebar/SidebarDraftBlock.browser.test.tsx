@@ -1,3 +1,4 @@
+import type { SidebarTerminal } from "../../state/terminalSessions";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Profiler, type DragEvent as ReactDragEvent } from "react";
@@ -9,11 +10,11 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock, useSidebarDrafts } from "./SidebarDraftBlock";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 
-const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
+const NO_TERMINAL_LABELS: ReadonlyMap<string, SidebarTerminal> = new Map();
 
 function DraftBlock(props: {
   routeDraftId?: string | null;
-  terminalLabels?: ReadonlyMap<string, string>;
+  terminalLabels?: ReadonlyMap<string, SidebarTerminal>;
   projectDisplayNameByKey?: ReadonlyMap<string, string>;
   onFileDropDraft?: (draftId: DraftId, files: File[]) => void;
 }) {
@@ -66,7 +67,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     initial.setProjectDraftThreadId(projectRef, draftId, { threadId });
     initial.setPrompt(draftId, "First draft preview");
   });
-  await expect.element(row).toHaveAccessibleName("First draft preview, Unsent draft");
+  await expect.element(row).toHaveAccessibleName("First draft preview, Draft");
 
   const rendersBeforeOtherComposer = onRender.mock.calls.length;
   await act(() =>
@@ -74,7 +75,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   );
   expect(onRender).toHaveBeenCalledTimes(rendersBeforeOtherComposer);
   await act(() => initial.setPrompt(draftId, "Updated draft preview"));
-  await expect.element(row).toHaveAccessibleName("Updated draft preview, Unsent draft");
+  await expect.element(row).toHaveAccessibleName("Updated draft preview, Draft");
 
   const quote = "Cache the parsed config per worktree.";
   const citation = formatAssistantCitationForComposer({
@@ -89,7 +90,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     suffix: "",
   });
   await act(() => initial.setPrompt(draftId, `${citation}Why per worktree?`));
-  await expect.element(row).toHaveAccessibleName(`${quote} Why per worktree?, Unsent draft`);
+  await expect.element(row).toHaveAccessibleName(`${quote} Why per worktree?, Draft`);
 
   await act(() => initial.markDraftThreadPromoting(draftId));
   await expect.element(row).not.toBeInTheDocument();
@@ -100,7 +101,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     initial.setProjectDraftThreadId(projectRef, nextDraftId, { threadId: ThreadId.make("next") });
     initial.setPrompt(nextDraftId, "Next draft preview");
   });
-  await expect.element(row).toHaveAccessibleName("Next draft preview, Unsent draft");
+  await expect.element(row).toHaveAccessibleName("Next draft preview, Draft");
   await act(() => initial.clearDraftThread(nextDraftId));
   await expect.element(row).not.toBeInTheDocument();
 });
@@ -164,12 +165,12 @@ it("does not re-render while typing in the open draft", async () => {
     </Profiler>,
   );
   const row = screen.getByTestId("sidebar-draft-row");
-  await expect.element(row).toHaveAccessibleName("Frozen preview, Unsent draft");
+  await expect.element(row).toHaveAccessibleName("Frozen preview, Draft");
 
   const rendersBeforeTyping = onRender.mock.calls.length;
   await act(() => initial.setPrompt(draftId, "Frozen preview, now edited"));
   expect(onRender).toHaveBeenCalledTimes(rendersBeforeTyping);
-  await expect.element(row).toHaveAccessibleName("Frozen preview, Unsent draft");
+  await expect.element(row).toHaveAccessibleName("Frozen preview, Draft");
 });
 
 it("claims file drags so the sidebar folder drop zone leaves them alone", async () => {
@@ -218,4 +219,42 @@ it("claims file drags so the sidebar folder drop zone leaves them alone", async 
   expect(onFileDropDraft).toHaveBeenCalledWith(draftId, [
     expect.objectContaining({ name: "shot.png" }),
   ]);
+});
+
+it("shows a resumable program as stopped and drops its empty row when it cannot resume", async () => {
+  const initial = useComposerDraftStore.getState();
+  using _store = {
+    [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+  };
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  const environmentId = EnvironmentId.make("terminal-draft-environment");
+  const project = scopeProjectRef(environmentId, ProjectId.make("terminal-draft-project"));
+  const threadId = ThreadId.make("terminal-draft-thread");
+  initial.setProjectDraftThreadId(project, DraftId.make("terminal-draft"), { threadId });
+  const terminalLabels = new Map([
+    [
+      `${environmentId}:${threadId}`,
+      {
+        terminalId: "native-codex-00000000-0000-4000-8000-000000000001",
+        label: "Codex",
+        stopped: true,
+      },
+    ],
+  ]);
+  const view = (terminals: ReadonlyMap<string, SidebarTerminal>) => (
+    <ul>
+      <DraftBlock terminalLabels={terminals} />
+    </ul>
+  );
+  await using screen = await render(view(terminalLabels));
+  const row = screen.getByTestId("sidebar-draft-row");
+  await expect.element(row).toHaveAccessibleName("Codex, Stopped");
+  await expect.element(screen.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Draft", { exact: true })).not.toBeInTheDocument();
+  await screen.rerender(view(new Map()));
+  await expect.element(row).not.toBeInTheDocument();
 });

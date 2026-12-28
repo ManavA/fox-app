@@ -197,7 +197,16 @@ function singleCheckKind(line: string): CheckKind | null {
     if (action === "clippy" || action === "vet") return "lint";
     return action === "build" ? "build" : null;
   }
-  if (program === "node" && action === "--test") return "tests";
+  if (program === "node") {
+    const options = [action, next, ...args];
+    return options.some(
+      (arg, index) =>
+        arg === "--test" &&
+        options.slice(0, index).every((option) => option !== "--" && option?.startsWith("-")),
+    )
+      ? "tests"
+      : null;
+  }
   if (!/^(npm|pnpm|yarn|bun|vp|vpr|make|just)$/.test(program)) return null;
   if (
     program === "make" &&
@@ -220,21 +229,49 @@ function singleCheckKind(line: string): CheckKind | null {
   return /^check(?::|$)/.test(task) ? "checks" : null;
 }
 
-export function commandRunsInsideCheckout(command: string, cwd: string, checkout: string): boolean {
-  const inside = (path: string) =>
-    !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(path) &&
-    isSameOrInsideProjectPath(checkout, resolveWorkspaceFilePath(path, cwd));
-  if (!isAbsolutePath(cwd) || !inside(cwd)) return false;
-  const line = commandLine(command);
-  if (leadingCd.test(line) || /[$~]/.test(line)) return false;
+/** Node prints the same test, pass, and fail counters in the TAP and spec reporters. */
+export function nodeTestSummary(
+  command: string,
+  output?: string,
+): "passed" | "failed" | "empty" | null {
+  if (output === undefined) return null;
+  const parts = andCommands(commandLine(command).replace(leadingCd, ""));
+  if (parts?.length !== 1) return null;
+  const invocation = checkInvocation(parts[0]!);
+  const program = invocation.split(/\s+/, 1)[0];
+  if (program !== "node" && program !== "npm") return null;
+  let result: "passed" | "empty" | null = null;
+  const reports = output.matchAll(
+    /^(?:#|ℹ) tests (\d+)\r?\n(?:[^\n]*\n)*?^(?:#|ℹ) pass (\d+)\r?\n^(?:#|ℹ) fail (\d+)[ \t]*\r?$/gm,
+  );
+  for (const [, tests, pass, fail] of reports) {
+    if (Number(fail) > 0) return "failed";
+    if (Number(tests) > 0 && Number(pass) > 0) result = "passed";
+    else result ??= "empty";
+  }
+  return result;
+}
 
-  const parts = andCommands(line);
+export function commandRunsInsideCheckout(command: string, cwd: string, checkout: string): boolean {
+  const inside = (path: string, directory: string) =>
+    !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(path) &&
+    isSameOrInsideProjectPath(checkout, resolveWorkspaceFilePath(path, directory));
+  if (!isAbsolutePath(cwd) || !inside(cwd, cwd)) return false;
+  const line = commandLine(command);
+  if (/[$~]/.test(line)) return false;
+
+  const cd = leadingCd.exec(line)?.[1];
+  const directory = cd === undefined ? cwd : resolveWorkspaceFilePath(withoutQuotes(cd), cwd);
+  if (cd !== undefined && !inside(withoutQuotes(cd), cwd)) return false;
+  const parts = andCommands(line.replace(leadingCd, ""));
   if (parts === null) return false;
   // The executable may be installed outside the checkout. Paths after it select inputs.
   const args = parts.flatMap((part) => part.match(shellArguments)?.slice(1) ?? []);
   return args.every((arg) => {
     const value = arg.replace(/["']/g, "").replace(/^[^=]*=/, "");
     const path = value.replace(/^-[PCcp](?=\.\.$|\.{1,2}[/\\]|[/\\]|[a-zA-Z]:)/, "");
-    return (!path.includes("/") && !path.includes("\\") && path !== "..") || inside(path);
+    return (
+      (!path.includes("/") && !path.includes("\\") && path !== "..") || inside(path, directory)
+    );
   });
 }

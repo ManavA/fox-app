@@ -342,6 +342,52 @@ const awaitGateReader = (gatePath: string) =>
   );
 
 it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
+  it.effect.each([
+    { first: "danger-full-access", last: "danger-full-access", mode: "full-access" },
+    { first: "workspace-write", last: "danger-full-access", mode: "approval-required" },
+    { first: "danger-full-access", last: "workspace-write", mode: "approval-required" },
+  ])("reads Codex access from a recorded session ($first to $last)", ({ first, last, mode }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const codexHomePath = yield* makeTempDir("codex-access-");
+      const cwd = yield* makeTempDir("native-workspace-");
+      const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+      const timestamp = "2026-03-17T19:12:20.000Z";
+      yield* writeTranscript({
+        filePath: path.join(
+          codexHomePath,
+          "sessions",
+          "2026",
+          "03",
+          "17",
+          `rollout-2026-03-17T19-12-20-${sessionId}.jsonl`,
+        ),
+        contents: [
+          { type: "session_meta", payload: { id: sessionId, cwd } },
+          ...[first, last].map((type) => ({
+            type: "turn_context",
+            payload: { cwd, approval_policy: "never", sandbox_policy: { type } },
+          })),
+          { type: "event_msg", payload: { type: "user_message", message: "Run the tests." } },
+        ]
+          .map((record) => JSON.stringify({ ...record, timestamp }))
+          .join("\n"),
+        mtimeMs: Date.parse(timestamp),
+      });
+      const session = yield* Effect.gen(function* () {
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+        return yield* scanner.readNativeSession({
+          source: "codex",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          sessionId,
+          cwd,
+          since: Number.NEGATIVE_INFINITY,
+        });
+      }).pipe(Effect.provide(layerScannerTest({ claudeHomePath: codexHomePath, codexHomePath })));
+      expect(session).toMatchObject({ runtimeMode: mode, entries: [{ text: "Run the tests." }] });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect.each(["codex", "claudeAgent"] as const)(
     "reads only new %s native messages and tools",
     (source) =>
@@ -2726,10 +2772,7 @@ describe("parseAgentSessionTranscript", () => {
     expect(thread).toMatchObject({
       title: "Review the fixture.",
       messages: [
-        { role: "user", text: tag },
-        { role: "user", text: context },
-        { role: "user", text: reminder },
-        { role: "user", text: prompt },
+        { role: "user", text: "Review the fixture." },
         { role: "assistant", text: "Fixture answer" },
       ],
     });
@@ -2762,6 +2805,7 @@ describe("parseAgentSessionTranscript", () => {
       lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
     });
     expect(thread?.title).toBe("Rename the fixture constant.");
+    expect(thread?.messages[0]?.text).toBe("Rename the fixture constant.");
   });
 
   it("uses the request as the Pi import title after expanded files or skills", () => {
@@ -2938,6 +2982,37 @@ describe("parseAgentSessionTranscript", () => {
       { role: "user", text: "Also fix the lint errors" },
       { role: "assistant", text: "Tests pass and lint is fixed" },
     ]);
+  });
+
+  it("omits Codex startup context in standalone and multipart user items", () => {
+    const heading = "# AGENTS.md instructions";
+    const instructions = "<INSTRUCTIONS>Project setup</INSTRUCTIONS>";
+    const environment = "<environment_context><cwd>/workspace</cwd></environment_context>";
+    const request = "Explain AGENTS.md instructions and the environment_context tag.";
+    const user = (...parts: string[]) =>
+      encodeTranscriptRecord({
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "user",
+          content: parts.map((text) => ({ type: "input_text", text })),
+        },
+      });
+
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({ type: "session_meta", payload: { id: "fixture" } }),
+        user(`${heading}\n${instructions}`, environment),
+        user(heading, instructions, environment, request),
+      ].join("\n"),
+      source: "codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      fallbackSessionId: "fixture",
+      lastActiveAtMs: Date.parse("2026-08-25T08:00:00.000Z"),
+    });
+
+    expect(thread?.title).toBe(request);
+    expect(thread?.messages.map(({ text }) => text)).toEqual([request]);
   });
 
   it("titles a Codex session started with a ! shell command after the request", () => {

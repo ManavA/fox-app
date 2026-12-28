@@ -124,6 +124,7 @@ export interface McpProviderSessionConfig {
   readonly tools?: McpProviderSessionTools;
   /** Set when this session gets Fox skills. Agents without plugins take the plain-named copy. */
   readonly foxSkills?: FoxSkillFolders | undefined;
+  readonly foxSkillInstruction?: string | undefined;
   readonly savedSkills?: ReadonlyArray<SavedSkillFolder> | undefined;
   /** True when Fox itself added its `foxdb` server to `tools`. */
   readonly foxdb?: boolean | undefined;

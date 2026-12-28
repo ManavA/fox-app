@@ -104,7 +104,13 @@ export function McpSignInCard({
             </p>
           ) : null}
         </div>
-        <Button type="button" size="xs" className="shrink-0" onClick={() => void begin()}>
+        <Button
+          type="button"
+          size="xs"
+          data-mcp-sign-in
+          className="shrink-0"
+          onClick={() => void begin()}
+        >
           <T>Sign in</T>
         </Button>
       </div>

@@ -1,12 +1,15 @@
-import { nativeTerminalsNeedingAttention } from "@t3tools/client-runtime/state/terminal";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { environmentProjects } from "../../state/projects";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells } from "../../state/threads";
+import { attentionReasonLabel, terminalAttention } from "../../state/attention.logic";
+import { seeTerminalFailure, terminalAttentionKey } from "../../state/attention";
+import { useUiStateStore } from "../../uiStateStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { openAttentionTerminal } from "../../lib/openAttention";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  resolveTerminalSessionLabel,
-  terminalProgramStatusLabel,
-} from "@t3tools/shared/terminalLabelsCopy";
+import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -17,20 +20,11 @@ import { getMessages, msg, type M } from "gt-react";
 import { SquareTerminalIcon } from "lucide-react";
 
 import { getClientSettings } from "../../hooks/useSettings";
-import { focusTerminal, isTerminalOnScreen } from "../../lib/terminalFocus";
-import {
-  QUICK_TERMINAL_THREAD_ID,
-  quickTerminalProjectId,
-  showQuickTerminal,
-} from "../../quickTerminalStore";
-import { useRightPanelStore, selectThreadRightPanelState } from "../../rightPanelStore";
+import { isTerminalOnScreen } from "../../lib/terminalFocus";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
-import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { playNotificationSound } from "../../threadNotifications";
-import { revealThreadPopout } from "../../threadPopoutStore";
-import { hasWorkspacePanel } from "../../workspaceLayoutStore";
 import { toastManager } from "../ui/toast";
 import { closingTerminalIds } from "./closingTerminals";
 import {
@@ -43,13 +37,6 @@ const readableEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.connectedEnvironmentIdsAtom).filter((id) =>
     sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthTerminalReadScope),
   ),
-);
-
-export const nativeTerminalAttentionCountAtom = Atom.make((get) =>
-  get(readableEnvironmentIdsAtom).reduce((count, environmentId) => {
-    const result = get(terminalEnvironment.metadata({ environmentId, input: null }));
-    return count + nativeTerminalsNeedingAttention(AsyncResult.getOrElse(result, () => []));
-  }, 0),
 );
 
 type AlertTone = "success" | "error" | "warning" | "info";
@@ -65,7 +52,9 @@ function describeAlert(
     const isFailed = exitCode !== null && exitCode !== 0;
     return {
       tone: isFailed ? "error" : "success",
-      title: isFailed ? m(msg("Command failed")) : m(msg("Command finished")),
+      title: isFailed
+        ? attentionReasonLabel("failed", label, m)
+        : m(msg`${{ name: label }} finished`),
       body: `${text ?? label} · ${formatDuration(durationMs)}`,
     };
   }
@@ -76,18 +65,7 @@ function describeAlert(
     case "blocked":
       return {
         tone: "warning",
-        title: m(
-          msg`${{ terminal: label }}: ${{
-            status: terminalProgramStatusLabel(
-              {
-                state: "blocked",
-                kind: alert.terminal.programStatus?.kind ?? null,
-                progress: null,
-              },
-              m,
-            ),
-          }}`,
-        ),
+        title: attentionReasonLabel(alert.terminal.programStatus?.kind ?? "question", label, m),
         body,
       };
     case "done":
@@ -97,7 +75,7 @@ function describeAlert(
     case "message":
       return { tone: "info", title: m(msg`Message from ${{ terminal: label }}`), body };
     case "bell":
-      return { tone: "info", title: m(msg("Terminal bell")), body };
+      return { tone: "info", title: m(msg`Bell from ${{ terminal: label }}`), body };
   }
 }
 
@@ -117,52 +95,55 @@ export function startTerminalNotifications(
     const { terminal } = alert;
     const { terminalId } = terminal;
     const threadRef = { environmentId, threadId: ThreadId.make(terminal.threadId) };
-    if (closingTerminalIds(threadRef).includes(terminalId)) return;
-    if (isTerminalOnScreen(threadRef, terminalId)) return;
+    const key = threadKey(threadRef);
+    if (
+      closingTerminalIds(threadRef).includes(terminalId) ||
+      useUiStateStore.getState().sidebarExcludedEnvironmentIds.includes(environmentId) ||
+      registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)
+    )
+      return;
+    const shell = registry.get(environmentShell.stateValueAtom(environmentId));
+    const thread = Option.getOrUndefined(shell.snapshot)?.threads.find(
+      ({ id }) => id === threadRef.threadId,
+    );
+    if (thread?.archivedAt) return;
+    const drafts = useComposerDraftStore.getState();
+    const draftId = drafts.getDraftIdByRef(threadRef);
+    const projectId =
+      thread?.projectId ??
+      (draftId === null ? undefined : drafts.getDraftSession(draftId)?.projectId);
+    const project = registry
+      .get(environmentProjects.projectsAtom)
+      .find((entry) => entry.environmentId === environmentId && entry.id === projectId);
+    if (project?.archivedAt) return;
+    const attention = terminalAttention(terminal, 0);
+    const markSeen = () => {
+      if (attention?.reason === "failed")
+        seeTerminalFailure(terminalAttentionKey(threadRef, terminalId), attention.failedAt);
+    };
+    if (isTerminalOnScreen(threadRef, terminalId)) {
+      markSeen();
+      return;
+    }
     const m = await getMessages();
     const settings = getClientSettings();
-    const { tone, title, body } = describeAlert(alert, m);
+    const { tone, title, body: details } = describeAlert(alert, m);
+    const body = [project?.title, details].filter(Boolean).join(" · ");
     const preference =
       tone === "success" ? "doneAlert" : tone === "error" ? "failedAlert" : "needsYouAlert";
     const mode = settings[preference];
-    if (mode === "off" || isTerminalOnScreen(threadRef, terminalId)) return;
+    if (isTerminalOnScreen(threadRef, terminalId)) {
+      markSeen();
+      return;
+    }
+    if (mode === "off") return;
     if (mode === "sound") {
       const sound = tone === "success" ? "completion" : tone === "error" ? "failed" : "input";
       void playNotificationSound(sound, () => getClientSettings()[preference] === "sound");
     }
     const open = async () => {
-      if (threadRef.threadId === QUICK_TERMINAL_THREAD_ID) {
-        await showQuickTerminal(scopeProjectRef(environmentId, quickTerminalProjectId(terminalId)));
-        return;
-      }
-      if (!revealThreadPopout(threadRef)) {
-        const drafts = useComposerDraftStore.getState();
-        const draftId = drafts.getDraftIdByRef(threadRef);
-        const draft = draftId === null ? null : drafts.getDraftSession(draftId);
-        if (draftId !== null && draft && draft.promotedTo == null) {
-          await router.navigate({ to: "/draft/$draftId", params: { draftId } });
-        } else {
-          await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
-        }
-      }
-      const panel = selectThreadRightPanelState(
-        useRightPanelStore.getState().byThreadKey,
-        threadRef,
-      ).surfaces.find(
-        (surface) => surface.kind === "terminal" && surface.terminalIds.includes(terminalId),
-      );
-      const panels = useRightPanelStore.getState();
-      if (panel) {
-        panels.activateTerminal(threadRef, panel.id, terminalId);
-        if (hasWorkspacePanel(threadRef)) panels.activateSurface(threadRef, panel.id);
-      } else if (hasWorkspacePanel(threadRef)) {
-        panels.openTerminal(threadRef, terminalId);
-      } else {
-        useTerminalUiStateStore
-          .getState()
-          .ensureTerminal(threadRef, terminalId, { open: true, active: true });
-      }
-      focusTerminal(threadRef, terminalId);
+      await openAttentionTerminal(router, threadRef, terminalId, projectId);
+      markSeen();
     };
     if (document.visibilityState === "visible" && document.hasFocus()) {
       if (!settings.inAppNotificationsEnabled) return;
@@ -193,10 +174,6 @@ export function startTerminalNotifications(
       });
       notification.addEventListener("click", () => {
         notification.close();
-        if (threadRef.threadId !== QUICK_TERMINAL_THREAD_ID) {
-          window.focus();
-          void window.desktopBridge?.revealWindow().catch(() => undefined);
-        }
         void open();
       });
     } catch {

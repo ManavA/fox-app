@@ -1,0 +1,171 @@
+import json
+import os
+import plistlib
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+VERSION = "2.0.0-beta.1"
+MAIN = "apps/desktop/dist-electron/main.cjs"
+RENDERER = "apps/server/dist/client"
+write_asar = runpy.run_path(str(HERE / "check-permissions.test.py"))["write_asar"]
+
+
+class ReleaseCheckTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.scripts = self.root / "scripts"
+        dest = self.scripts / "fox-mac"
+        dest.mkdir(parents=True)
+        shutil.copy(HERE.parent / "fox-release-check.sh", self.scripts)
+        for name in ("release-check.py", "check-permissions.py", "entitlements.plist"):
+            shutil.copy(HERE / name, dest)
+        for package in ("apps/server", "apps/web", "apps/desktop", "packages/contracts"):
+            folder = self.root / package
+            folder.mkdir(parents=True)
+            (folder / "package.json").write_text(json.dumps({"version": VERSION}))
+        (self.root / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
+        self.picture = self.root / "docs/images/fox.webp"
+        self.picture.parent.mkdir(parents=True)
+        self.picture.write_bytes(b"image")
+        (self.root / "README.md").write_text("![Fox chat](./docs/images/fox.webp)\n")
+        self.app = self.root / "Fox.app"
+        self.resources = self.app / "Contents/Resources"
+        self.info = self.app / "Contents/Info.plist"
+        self.info.parent.mkdir(parents=True)
+        self.info.write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": "2.0.0",
+            "CFBundleVersion": "2.0.0",
+            "FoxReleaseVersion": VERSION,
+            "NSScreenCaptureUsageDescription": "Fox captures windows.",
+            "NSMicrophoneUsageDescription": "Fox records audio.",
+        }))
+        executable = self.info.parent / "MacOS/Fox"
+        executable.parent.mkdir()
+        executable.write_bytes(bytes.fromhex("cffaedfe0c000001"))
+        for name in (
+            "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
+            "foxdb/LICENSE", "foxdb/fox", "foxdb/foxd", "foxdb/skill/SKILL.md",
+        ):
+            file = self.resources / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("Bundled resource.\n")
+            file.chmod(0o755)
+        helper = self.resources / "computer-control/t3-computer-control"
+        helper.parent.mkdir()
+        helper.write_bytes(b"draggingSession:endedAtPoint:operation:\0notNow")
+        helper.chmod(0o755)
+        self.write_app()
+
+    def write_app(self, *, version=VERSION, web_version=VERSION, offer=True):
+        write_asar(self.resources / "app.asar", {
+            "package.json": json.dumps({"version": version}).encode(),
+            MAIN: b"--permission-card permission-card-open notNow",
+            f"{RENDERER}/index.html": (
+                f'<meta name="fox-version" content="{web_version}">'
+                '<script src="/assets/main.js"></script>'
+            ).encode(),
+            f"{RENDERER}/assets/main.js": (
+                b"data-mac-permission-offer" if offer else b""
+            ) + version.encode(),
+        })
+
+    def check(self, error=None):
+        result = subprocess.run(
+            ["bash", str(self.scripts / "fox-release-check.sh"), "--app", str(self.app)],
+            env={**os.environ, "FOX_BUILD_USER": "fixture_builder"},
+            capture_output=True, text=True,
+        )
+        if error is None:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+
+    def test_accepts_release(self):
+        self.check()
+
+    def test_rejects_manifest_version(self):
+        (self.root / "apps/web/package.json").write_text('{"version":"0.1.18"}')
+        self.check("apps/web/package.json")
+
+    def test_rejects_packaged_version(self):
+        self.write_app(version="0.1.18")
+        self.check("app.asar/package.json")
+
+    def test_rejects_mismatched_web_build(self):
+        self.write_app(web_version="0.1.18")
+        self.check("packaged web version")
+
+    def test_rejects_missing_picture(self):
+        self.picture.unlink()
+        self.check("docs/images/fox.webp")
+
+    def test_rejects_missing_permission_offer(self):
+        self.write_app(offer=False)
+        self.check("permission startup offer")
+
+    def test_rejects_missing_notice(self):
+        (self.resources / "NOTICE").unlink()
+        self.check("Contents/Resources/NOTICE")
+
+    def test_rejects_missing_foxdb_executable(self):
+        (self.resources / "foxdb/foxd").unlink()
+        self.check("missing executable Contents/Resources/foxdb/foxd")
+
+    def test_rejects_non_arm64_app(self):
+        executable = self.info.parent / "MacOS/Fox"
+        executable.write_bytes(bytes.fromhex("cffaedfe07000001"))
+        self.check("Apple silicon")
+
+    def test_rejects_unverified_disk_image(self):
+        dmg = self.root / "Fox.dmg"
+        dmg.touch()
+        result = subprocess.run(
+            ["bash", str(self.scripts / "fox-release-check.sh"), "--app", str(self.app), "--dmg", str(dmg)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("either --app or --dmg", result.stderr)
+
+    def test_reports_each_failed_mac_signature_check(self):
+        tools = self.root / "tools"
+        tools.mkdir()
+        for command, body in {
+            "uname": "echo Darwin",
+            "codesign": '[ "$FOX_FAIL_CHECK" != codesign ]',
+            "spctl": '[ "$FOX_FAIL_CHECK" != spctl ]',
+            "xcrun": '[ "$FOX_FAIL_CHECK" != stapler ]',
+        }.items():
+            file = tools / command
+            file.write_text("#!/bin/sh\n" + body + "\n")
+            file.chmod(0o755)
+        dmg = self.root / "Fox.dmg"
+        dmg.touch()
+        for check in ("codesign", "spctl", "stapler"):
+            with self.subTest(check=check):
+                result = subprocess.run(
+                    ["bash", str(self.scripts / "fox-release-check.sh"), "--dmg", str(dmg)],
+                    env={**os.environ, "FOX_FAIL_CHECK": check, "PATH": str(tools) + os.pathsep + os.environ["PATH"]},
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"DMG failed {check}", result.stderr)
+
+    def test_rejects_build_path(self):
+        (self.resources / "foxdb/fox").write_bytes(f"panic at {Path.home()}/checkout/src/main.rs\0".encode())
+        self.check("foxdb/fox")
+
+    def test_rejects_build_user(self):
+        (self.resources / "foxdb/foxd").write_bytes(b"compiled by fixture_builder\0")
+        self.check("foxdb/foxd")
+
+
+if __name__ == "__main__":
+    unittest.main()

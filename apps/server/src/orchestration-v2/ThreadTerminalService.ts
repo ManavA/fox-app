@@ -1,6 +1,10 @@
 import { AgentSessionScanner } from "../project/AgentSessionScanner.ts";
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
-import { importedMessageEvents } from "./importedHistory.ts";
+import {
+  importedMessageEvents,
+  importedUserHistoryFilter,
+  repairImportedUserMessages,
+} from "./importedHistory.ts";
 import { EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -103,10 +107,12 @@ const make = Effect.gen(function* () {
           .pipe(Effect.timeout("8 seconds"));
         if (history === null) return yield* Effect.fail("Native history is unavailable");
 
-        const { thread, runs, checkpointScopes } = yield* orchestrator.getThreadRecords(threadId, [
-          "runs",
-          "checkpointScopes",
-        ]);
+        const records = yield* orchestrator.getThreadRecords(
+          threadId,
+          ["runs", "checkpointScopes", "messages", "turnItems"],
+          importedUserHistoryFilter,
+        );
+        const { thread, runs, checkpointScopes } = records;
         const checkpointScope = checkpointScopes.findLast(
           (candidate) => candidate.kind === "root_run" && candidate.cwd === record.cwd,
         );
@@ -125,14 +131,17 @@ const make = Effect.gen(function* () {
             );
         }
         yield* eventSink.write({
-          events: history.flatMap((message, index) =>
-            importedMessageEvents({
-              prefix: `native-return:${record.import_id}`,
-              threadId,
-              index,
-              message,
-            }),
-          ),
+          events: [
+            ...repairImportedUserMessages(record.source, records),
+            ...history.flatMap((message, index) =>
+              importedMessageEvents({
+                prefix: `native-return:${record.import_id}`,
+                threadId,
+                index,
+                message,
+              }),
+            ),
+          ],
           // The event write and removal of the retry record share a transaction.
           onlyIf: sql`
           DELETE FROM thread_terminal_returns WHERE import_id = ${record.import_id} RETURNING 1

@@ -1208,6 +1208,7 @@ export const DesktopApprovalNotification = Schema.Struct({
   id: Schema.String.check(Schema.isMaxLength(256)),
   title: Schema.String,
   body: DesktopApprovalCommand,
+  project: Schema.optionalKey(Schema.String),
   directory: DesktopApprovalDirectory,
   approveLabel: Schema.String,
   denyLabel: Schema.String,

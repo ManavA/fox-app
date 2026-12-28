@@ -113,9 +113,29 @@ function retryDelayMs(failures: number, random: number): number {
   return Math.round(ceiling / 2 + (ceiling / 2) * random);
 }
 
+function telemetryCollector(raw: string): string {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.replace(/\.$/, "");
+    if (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.search === "" &&
+      url.hash === "" &&
+      host !== "t3.codes" &&
+      !host.endsWith(".t3.codes")
+    ) {
+      return raw.trim().replace(/\/+$/, "");
+    }
+  } catch {
+    // An absent or invalid collector keeps telemetry off.
+  }
+  return "";
+}
+
 const TelemetryEnvConfig = Config.all({
   ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
+    Config.withDefault(""),
+    Config.map(telemetryCollector),
   ),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
@@ -235,6 +255,14 @@ export const make = Effect.gen(function* () {
   });
   const resolveStatus = (configuredTier: TelemetryTier | undefined): ServerTelemetryStatus => {
     const status = resolveTelemetryStatus({ env: hostEnvironment, configuredTier, deniedByPolicy });
+    if (telemetryConfig.ingestHost === "" && status.lockedBy !== "managed_policy") {
+      return {
+        ...status,
+        effectiveTier: "off",
+        lockedBy: "environment",
+        lockDetail: "No telemetry collector configured",
+      };
+    }
     // A cached PATH does not establish consent from the current login shell.
     return hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1" &&
       status.effectiveTier !== "off"

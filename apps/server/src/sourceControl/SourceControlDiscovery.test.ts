@@ -1,6 +1,7 @@
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { type VcsError, VcsProcessSpawnError } from "@t3tools/contracts/vcs";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -137,5 +138,6 @@ it.effect("reports every hosting integration in registry order with its sign-in"
   }).pipe(
     Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery))),
     Effect.provideService(SpawnExecutableResolution, onPath),
+    Effect.provideService(HostProcess.Platform, "freebsd"),
   ),
 );

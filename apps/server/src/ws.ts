@@ -4940,7 +4940,7 @@ const layerWsRpc = (
           [WS_METHODS.foxdbStatus]: () =>
             foxdbInstall === undefined
               ? foxdb.status
-              : Effect.zipWith(foxdb.status, foxdbInstall.current, (status, selection) => ({
+              : Effect.zipWith(foxdbInstall.current, foxdb.status, (selection, status) => ({
                   ...status,
                   selection,
                 })),

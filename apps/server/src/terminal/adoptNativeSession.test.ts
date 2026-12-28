@@ -21,7 +21,7 @@ const input = {
   terminalId: "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
 };
 
-function fixture(selection?: ModelSelection, failFirst = true) {
+function fixture(selection?: ModelSelection, failFirst = true, fullAccess = false) {
   let owner: ThreadId | null = null;
   let reads = 0;
   let retired = false;
@@ -76,6 +76,8 @@ function fixture(selection?: ModelSelection, failFirst = true) {
       markHttpListening: Effect.void,
     }),
     Effect.provideService(AgentSessionImporter.NativeHistoryImporter, {
+      readRecordedSession: () =>
+        Effect.succeed(fullAccess ? { entries: [], runtimeMode: "full-access" } : null),
       importNativeHistory: () =>
         Effect.suspend(() =>
           ++reads === 1 && failFirst
@@ -107,5 +109,14 @@ it.effect("adopts the model and effort used in the terminal", () =>
     const adopt = yield* h.adopt;
     assert.deepEqual(yield* adopt(input), { threadId });
     assert.deepEqual(h.launched()?.modelSelection, selection);
+  }),
+);
+
+it.effect.each([true, false])("adopts a native launch with full access %s", (fullAccess) =>
+  Effect.gen(function* () {
+    const h = fixture(undefined, false, fullAccess);
+    const adopt = yield* h.adopt;
+    yield* adopt(input);
+    assert.equal(h.launched()?.runtimeMode, fullAccess ? "full-access" : "approval-required");
   }),
 );

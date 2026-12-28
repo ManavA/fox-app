@@ -7,6 +7,7 @@ import { render } from "../../test/render";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import {
   EMPTY_WORKSPACE_LAYOUT,
+  moveWorkspaceTab,
   openWorkspaceTab,
   openWorkspaceTerminalTab,
   type WorkspaceTab,
@@ -99,6 +100,42 @@ it("closes the tab reached by keyboard without using its close button", async ()
   expect(onSelect).toHaveBeenCalledWith(tabs[1]);
   await userEvent.keyboard("{Delete}");
   expect(onClose).toHaveBeenCalledWith(tabs[1]);
+});
+
+it("moves a tab with the mouse and marks no idle tab", async () => {
+  await page.viewport(1280, 720);
+  function Tabs() {
+    const [layout, setLayout] = useState(() =>
+      ["one", "two", "three"].reduce(
+        (current, id) =>
+          openWorkspaceTab(current, project, { environmentId, threadId: ThreadId.make(id) }),
+        EMPTY_WORKSPACE_LAYOUT,
+      ),
+    );
+    const shown = layout.spaces[0]!.tabs;
+    return (
+      <WorkspaceTabs
+        workspaceId="drag"
+        tabs={shown}
+        active={shown[0]!.id}
+        canReopen={false}
+        onSelect={() => {}}
+        onClose={() => {}}
+        onReopen={() => {}}
+        onMove={(tab, by) => setLayout((current) => moveWorkspaceTab(current, project, tab.id, by))}
+      />
+    );
+  }
+  await using screen = await render(<Tabs />);
+  const order = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id);
+  const [first, second, third] = order();
+  const tab = (id: string | undefined) => document.getElementById(id!)!;
+  expect(tab(first).querySelector("svg")).toBeNull();
+  await userEvent.dragAndDrop(screen.getByRole("tab").first(), screen.getByRole("tab").last(), {
+    steps: 8,
+  });
+  await expect.poll(order).toEqual([second, third, first]);
+  await expect.element(screen.getByRole("tablist")).toBeVisible();
 });
 
 it("shows the native harness name before it reports a title or state", async () => {

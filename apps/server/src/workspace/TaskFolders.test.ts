@@ -135,6 +135,8 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
       state.workspaceRoot = shop;
       state.trackedFolders = tracked(api, web, unpicked, unborn, path.join(shop, "notes"));
 
+      const apiBaseCommit = yield* run(api, "rev-parse", "HEAD");
+      const webBaseCommit = yield* run(web, "rev-parse", "HEAD");
       const { taskFolder, branch } = yield* create("feature", [
         { path: api },
         { path: web },
@@ -157,8 +159,14 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
               repositoryPath: api,
               worktreePath: path.join(root, "services", "api"),
               name: "api",
+              baseCommit: apiBaseCommit,
             },
-            { repositoryPath: web, worktreePath: path.join(root, "web"), name: "web" },
+            {
+              repositoryPath: web,
+              worktreePath: path.join(root, "web"),
+              name: "web",
+              baseCommit: webBaseCommit,
+            },
           ],
         },
       );

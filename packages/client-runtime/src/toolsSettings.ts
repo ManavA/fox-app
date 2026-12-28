@@ -85,15 +85,25 @@ export interface McpServerFailure extends McpStartupFailure {
 }
 
 /** What the environment's enabled agents couldn't start, without the servers turned off since. */
-function mcpServerFailures(
+export function mcpServerFailures(
   settings: ServerSettings,
-  providers: ReadonlyArray<ServerProvider>,
+  providers: ReadonlyArray<
+    Pick<ServerProvider, "enabled" | "instanceId" | "displayName" | "driver" | "mcpStartupFailures">
+  >,
 ): ReadonlyArray<McpServerFailure> {
   return providers.flatMap((provider) =>
     !provider.enabled
       ? []
       : (provider.mcpStartupFailures ?? [])
-          .filter(({ name }) => !isAgentMcpServerOff(settings, name))
+          .filter(({ name, definedBy, projectId }) => {
+            if (definedBy === "agent") return !isAgentMcpServerOff(settings, name);
+            const project =
+              projectId === null
+                ? undefined
+                : settings.projectSettingsOverrides[projectId]?.mcpServers;
+            const override = project && Object.hasOwn(project, name) ? project[name] : undefined;
+            return (override?.enabled ?? configOf(settings.mcpServers, name)?.enabled) !== false;
+          })
           .map((failure) => ({
             ...failure,
             instanceId: provider.instanceId,
@@ -129,6 +139,20 @@ export function createMcpFailuresAtom(input: {
   }).pipe(Atom.withLabel("environment-mcp-failures"));
 }
 
+/** Sign-in prompts stay in Tools. The Settings badge counts startup errors. */
+export function mcpFailureNotice(environments: ReadonlyArray<EnvironmentMcpFailures>) {
+  let count = 0;
+  let first: { environmentId: EnvironmentId; failure: McpServerFailure } | undefined;
+  for (const { environmentId, failures } of environments) {
+    for (const failure of failures) {
+      if (failure.signIn) continue;
+      first ??= { environmentId, failure };
+      count++;
+    }
+  }
+  return { count, first };
+}
+
 /**
  * One environment's failures. With projects selected, only theirs and those of servers every
  * project gets.
@@ -147,6 +171,9 @@ export function mcpFailuresInScope(
 
 export const mcpFailureKey = ({ instanceId, name, definedBy, projectId }: McpServerFailure) =>
   JSON.stringify([instanceId, name, definedBy, projectId]);
+
+export const mcpFailureRowId = (failure: McpServerFailure) =>
+  `mcp-failure-${encodeURIComponent(mcpFailureKey(failure)).replaceAll("%", ":")}`;
 
 /** Where Remove takes a server from: an agent's own config stays, so there it's turned off. */
 export type McpServerSource =

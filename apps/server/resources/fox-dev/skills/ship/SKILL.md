@@ -5,20 +5,20 @@ description: Finishes a branch or release. Use for commits, PRs, merges and rele
 
 # Ship
 
-Take a finished branch to merged, PR'd or parked, with nothing broken on the way. The built-in `/ship` is a different command: it commits everything and pushes without this gate.
+The built-in `/ship` commits everything and pushes without this gate.
 
 ## 1. Evidence gate
 
-1. **Get the verdict** from [verify](../verify/SKILL.md): `fox ready`, or its steps without fox-db 0.4.0. Do not repeat a passing run on an unchanged tree; a commit does not change the tree. `blocked` stops shipping. For `unproven`, name what is missing and let the user decide.
-2. **Check the project's gates** from CLAUDE.md, AGENTS.md, CONTRIBUTING or CI config, and the commands the acceptance criteria name. Leave to CI what CI runs. Run the rest once, one heavy command at a time. For a local merge or a release, CI has not seen the work yet: run its test, lint and type gates once first, or name what did not run and let the user decide.
-3. **Scan the diff** (`git diff <base>...HEAD` plus pending changes) for deleted or skipped tests, loosened assertions, new lint or type suppressions, stubs standing in for behaviour, and swallowed errors. Justify each or remove it. Report each by `path:line`, not by quoting the line; for a removed line, give the base path and line, marked `(removed)`: a suppressed or TODO line often holds a secret-like value, and the report lands in logs and PR bodies.
+1. Get the [verify](../verify/SKILL.md) verdict. Reuse passes on the same tree. Stop if blocked. If unproven, show the gap and let the user decide.
+2. Check repo instructions, CI and acceptance criteria. Run each gate once, one heavy command at a time, leaving CI gates to CI. Before a local merge or release without CI evidence, run its test, lint and type gates or let the user decide after seeing what is missing.
+3. Scan `git diff <base>...HEAD` and pending changes for lost or skipped tests, weaker assertions, new lint or type suppressions, stubs and swallowed errors. Justify or remove each. Cite `path:line` without content. Use base locations marked `(removed)` for deletions.
 
 If a gate fails, report it and stop before committing or shipping.
 
 ## 2. Commits
 
-- Check the branch, the base (ask if unclear) and whether you are in a linked worktree; `git status` shows only the intended change.
-- Commit by path (`git add -- <paths>`, then `git commit -m <message> -- <paths>`), so nothing else already staged goes in. If a file is partly staged or a merge is in progress, check `git diff --cached` and commit the index instead.
+- Check branch, base (ask if unclear), worktree and status. Review staged and unstaged diffs for intended paths. If a path is partly staged, stop until the index and worktree agree on the contents the user wants.
+- Use `git --literal-pathspecs add -- <paths>` then `git --literal-pathspecs commit --only -m <message> -- <paths>`. During a merge, commit the index only after verifying every staged change belongs to the merge. Stop if any change is unrelated or unclear.
 - Each commit is one logical change that builds on its own; messages say why. Project commit rules (no attribution lines, sign-off, formats) override defaults.
 
 ## 3. Offer the choice
@@ -31,7 +31,7 @@ Discarding work needs the user to confirm by name.
 
 ### Remove a worktree
 
-`git worktree remove` deletes ignored files such as `.env` without a warning. List everything that was never committed first: `git status --porcelain --ignored`. Build output and installed dependencies can go. For anything else, leave the worktree in place, show the list and ask: commit, move, delete or keep. No answer means keep. Never clear the list yourself (`rm`, `git clean`, `git stash`, `git restore`, `--force`).
+From its root, run `sh <ship skill directory>/worktree-files.sh` ([script](worktree-files.sh)). Save long inventories to a temporary file and inspect paths only. If it fails, contents are opaque, or files are private or unknown, keep the tree, show the paths and ask whether to commit, move, delete or keep them. A folder or suffix alone proves nothing. Confirm any remaining files are reproducible output or dependencies and recheck with no writer active before removal. Never clear the list with `rm`, `git clean`, `git stash`, `git restore` or `--force`.
 
 ## 4. PR body
 

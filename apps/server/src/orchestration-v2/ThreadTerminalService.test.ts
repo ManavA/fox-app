@@ -100,6 +100,8 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
             runs: scenario.noRuns
               ? []
               : [{ status: scenario.runStatus ?? "completed", ordinal: 1 }],
+            messages: [],
+            turnItems: [],
             checkpointScopes: [{ kind: "root_run", cwd: "/workspace" }],
             runtimeRequests: [],
             providerThreads: [

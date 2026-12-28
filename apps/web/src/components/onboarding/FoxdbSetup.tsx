@@ -118,7 +118,7 @@ export function FoxdbSetup({
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
           <T>
-            FoxDB indexes your code, so agents find it faster and the Fox tab shows what a change
+            FoxDB indexes your code, so agents find it faster and Check & search shows what a change
             breaks.
           </T>{" "}
           {tooOld
@@ -138,8 +138,8 @@ export function FoxdbSetup({
       <FoxdbUpdateNotice environmentId={environmentId} />
       <p className="text-sm text-muted-foreground">
         <T>
-          FoxDB indexes your code, so agents find it faster and the Fox tab shows what a change
-          breaks. Open a project folder to index it now, or do it later in the Fox tab.
+          FoxDB indexes your code, so agents find it faster and Check & search shows what a change
+          breaks. Open a project folder to index it now, or do it later in Check & search.
         </T>
       </p>
       <div className="flex flex-wrap items-center gap-2">

@@ -37,10 +37,9 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
   return {
     name: NPM_LAUNCHER_PACKAGE_NAME,
     version,
-    description:
-      "T3 Code CLI. Downloads the self-contained executable for this platform from the GitHub Release.",
+    description: "Fox CLI. Downloads the executable for this platform from Fox Releases.",
     license: serverPackageJson.license,
-    repository: serverPackageJson.repository,
+    repository: { ...serverPackageJson.repository, url: "https://github.com/ManavA/fox-app" },
     bin: { t3: "./bin/t3.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },

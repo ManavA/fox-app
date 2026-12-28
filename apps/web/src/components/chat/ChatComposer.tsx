@@ -2872,7 +2872,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             composerAttachInputRef.current?.click();
             break;
           case "attach-folder":
-            void pickComposerFolderStable();
+            void pickComposerFolder();
             break;
           case "race":
             setRacePickerOpen(true);
@@ -4252,7 +4252,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
-  const pickComposerFolder = async () => {
+  async function pickComposerFolder() {
     const target = resolveFolderTarget();
     if (!pickFolder || target === "remote") return;
     const draftKey = attachmentTargetKeyRef.current;
@@ -4264,7 +4264,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     if (path === null) return;
     addFolderPaths([{ name: path, path }], target, draftKey);
-  };
+  }
   const pickComposerFolderStable = useStableCallback(pickComposerFolder);
 
   const offerToStorePastedSecret = (

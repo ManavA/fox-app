@@ -1,3 +1,5 @@
+import { useAttentionItem } from "../../state/attention";
+import { attentionReasonLabel } from "../../state/attention.logic";
 import { CollisionRows } from "../fox/CollisionRows";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
 import { agentWorkingSince } from "../../state/agentList";
@@ -1087,6 +1089,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const attention = useAttentionItem(threadRef);
+  const attentionLabel =
+    attention === undefined
+      ? null
+      : attentionReasonLabel(attention.reason, attention.name, messages);
+  const attentionMark =
+    attentionLabel === null ? null : (
+      <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+    );
+  const attentionLine =
+    attentionLabel === null ? null : (
+      <span className="block truncate text-xs text-secondary-label" dir="auto">
+        {attentionLabel}
+      </span>
+    );
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -1214,23 +1231,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const detailsTooltip = (
-    <SidebarThreadTooltip
-      thread={checkoutThread}
-      project={props.project}
-      projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={props.projectDisplayName}
-      environmentLabel={props.environmentLabel}
-      environmentMachine={props.environmentMachine}
-      providerEntry={providerEntry}
-      providerEntryByInstanceId={props.providerEntryByInstanceId}
-      showInstanceBadge={showInstanceBadge}
-      modelInstanceId={modelInstanceId}
-      modelLabel={modelLabel}
-      branchMismatch={branchMismatch}
-      terminalStatus={terminalStatus}
-      terminalProcessCount={terminalProcessCount}
-      hasTerminalProgram={terminalProgram !== null}
-    />
+    <>
+      {attentionLabel === null ? null : <div className="text-xs">{attentionLabel}</div>}
+      <SidebarThreadTooltip
+        thread={checkoutThread}
+        project={props.project}
+        projectIconFallbacks={projectIconFallbacks}
+        projectDisplayName={props.projectDisplayName}
+        environmentLabel={props.environmentLabel}
+        environmentMachine={props.environmentMachine}
+        providerEntry={providerEntry}
+        providerEntryByInstanceId={props.providerEntryByInstanceId}
+        showInstanceBadge={showInstanceBadge}
+        modelInstanceId={modelInstanceId}
+        modelLabel={modelLabel}
+        branchMismatch={branchMismatch}
+        terminalStatus={terminalStatus}
+        terminalProcessCount={terminalProcessCount}
+        hasTerminalProgram={terminalProgram !== null}
+      />
+    </>
   );
 
   const threadPrefetch = useThreadIntentPrefetch(threadRef);
@@ -1447,7 +1467,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? (terminalLook ? gt`Idle` : null)),
+    statusLabel:
+      attentionLabel ??
+      (pendingSync ? gt`Pending` : (topStatus?.label ?? (terminalLook ? gt`Idle` : null))),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -2055,7 +2077,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
-                multiline
+                multiline || attentionLabel !== null
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
@@ -2072,8 +2094,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {terminalStatusMark}
+          <div
+            className={
+              multiline || attentionLabel !== null
+                ? "flex h-6 min-w-0 items-center gap-2.5"
+                : "contents"
+            }
+          >
+            {attentionMark ?? terminalStatusMark}
 
             {terminalLook || inFolder || !shows("projectIcon") ? null : (
               <span
@@ -2094,7 +2122,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
-            {agent && !terminalLook && topStatus ? (
+            {agent && !terminalLook && topStatus && attentionLabel === null ? (
               <span className={cn("inline-flex shrink-0", topStatus.className)}>
                 <TopStatusIcon icon={topStatus.icon} />
               </span>
@@ -2290,6 +2318,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
+          {attentionLine}
           {multiline && !agent ? metaLine : null}
         </ThreadHoverCardTrigger>
         {props.preview || thread.worktreePath === null ? null : (
@@ -2344,7 +2373,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
+            titleGrows || attentionLabel !== null
+              ? "min-h-(--sidebar-card-height)"
+              : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
@@ -2476,9 +2507,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
+              {attentionMark}
               {titleLineItems}
             </div>
           )}
+          {attentionLine}
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>

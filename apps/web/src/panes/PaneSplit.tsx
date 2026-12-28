@@ -32,7 +32,7 @@ const rectStyle = ({ x, y, width, height }: PaneRect) => ({
 
 export function PaneSplit({
   layout,
-  displayRoot = layout.root,
+  displayRoot: providedDisplayRoot,
   active,
   overlay,
   renderPane,
@@ -62,6 +62,7 @@ export function PaneSplit({
     update();
     return observeResize(node, update);
   });
+  const displayRoot = providedDisplayRoot ?? layout.root;
   const display = layoutPanes(displayRoot);
   const dragging =
     resize &&

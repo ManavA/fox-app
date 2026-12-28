@@ -1,11 +1,11 @@
 # Appearance and themes
 
-Customize T3 Code's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
+Customize Fox's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
 
 ## Switch themes and appearance
 
 - On **web and desktop**, open **Settings → Appearance** to choose a theme and light, dark, or system mode. Basic is the default and follows the system appearance on a new installation. Your saved theme choice carries over.
-- Browse **Fox**, **T3 Code**, **Classics**, **Vivid**, **Terminal**, and **Accessible**, or use **Search themes**. Choose **Both**, **Light**, or **Dark** before selecting a theme. Under **Your themes**, you can also select the light or dark preview on a card.
+- Browse **Fox**, **Fox**, **Classics**, **Vivid**, **Terminal**, and **Accessible**, or use **Search themes**. Choose **Both**, **Light**, or **Dark** before selecting a theme. Under **Your themes**, you can also select the light or dark preview on a card.
 - In the built-in picker and the command palette, hover over a theme or highlight it with the arrow keys to preview it. Press **Escape** to restore your chosen theme. Click or press **Enter** to keep the previewed theme.
   - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Windows/Linux), or **Change theme** in the command palette.
   - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Windows/Linux), or **Change appearance** in the command palette.
@@ -46,7 +46,7 @@ Sidebars, the right panel, and the terminal drawer open immediately by default. 
 
 ## Custom themes
 
-On web and desktop, choose **Create theme** in **Settings → Appearance** to edit a palette, import a T3 Code or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors.
+On web and desktop, choose **Create theme** in **Settings → Appearance** to edit a palette, import a Fox or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors.
 
 ### Use your Ghostty or iTerm2 look
 
@@ -70,7 +70,7 @@ Open **Custom CSS** in the theme editor for styling beyond palette colors. Custo
 
 ### Ask an agent
 
-An agent running on the same machine as the server in **Full access** mode can restyle T3 Code for you (for example, "give T3 Code a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange thread rows in the sidebar and the mobile thread list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Thread rows**) win.
+An agent running on the same machine as the server in **Full access** mode can restyle Fox for you (for example, "give Fox a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange thread rows in the sidebar and the mobile thread list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Thread rows**) win.
 
 ## Environment themes
 
@@ -90,7 +90,7 @@ fox-app theme show            # List the default and all published themes
 
 Save an exported theme JSON into `~/.fox/userdata/themes/` on the server (or `themes/` under your custom state directory). The filename sets the theme ID (e.g. `nightfall.json` → `fox-app theme set nightfall`). Avoid reserved IDs (`system`, `light`, `dark`, or built-in theme IDs).
 
-You can also use a minimal palette format—T3 Code generates the remaining tokens:
+You can also use a minimal palette format—Fox generates the remaining tokens:
 
 ```json
 {

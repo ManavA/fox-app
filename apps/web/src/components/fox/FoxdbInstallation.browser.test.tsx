@@ -1,7 +1,12 @@
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { FoxdbInstallText, FoxdbMissingFolder, FoxdbUpdateCard } from "./FoxdbInstallation";
+import {
+  FoxdbInstallText,
+  FoxdbMissingFolder,
+  FoxdbStoreLine,
+  FoxdbUpdateCard,
+} from "./FoxdbInstallation";
 
 it("says that the store is separate and updates the older foxdb with one button", async () => {
   await using screen = await render(
@@ -80,4 +85,13 @@ it("offers the fox command for a terminal only where it is asked to", async () =
   await expect.element(screen.getByText(/needs no install/)).toBeVisible();
   await screen.getByRole("button", { name: "Install the fox command" }).click();
   await expect.element(screen.getByText(/^Installed\./)).toBeVisible();
+});
+
+it.each([
+  ["separate", "Fox keeps its own memory"],
+  ["shared", "Shared with the FoxDB on this computer"],
+] as const)("names the %s store and shows its path", async (store, message) => {
+  await using screen = await render(<FoxdbStoreLine store={store} path="/data/memory" />);
+  await screen.getByText(message).hover();
+  await expect.element(screen.getByText("/data/memory")).toBeVisible();
 });

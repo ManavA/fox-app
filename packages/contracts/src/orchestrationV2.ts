@@ -2728,6 +2728,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("imported-message.removed"),
+    payload: Schema.Struct({ messageId: MessageId, turnItemId: TurnItemId }),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("turn-item.updated"),
     payload: OrchestrationV2TurnItem,
   }),
@@ -3621,6 +3626,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("message.updated"),
     payload: OrchestrationV2ConversationMessageJson,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("imported-message.removed"),
+    payload: Schema.Struct({ messageId: MessageId, turnItemId: TurnItemId }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

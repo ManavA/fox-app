@@ -22,10 +22,11 @@ export const layerFoxWorkspace = (
   run: ProcessRunner.ProcessRunner["Service"]["run"],
   resolveExecutable: typeof SpawnExecutableResolution.Service = (name) =>
     name === "fox" ? "/usr/bin/fox" : undefined,
+  environment: NodeJS.ProcessEnv = { FOXDB_HOME: workspaceRoot },
 ) => {
   const host = Layer.mergeAll(
     Layer.succeed(SpawnExecutableResolution, resolveExecutable),
-    Layer.succeed(HostProcess.Environment, { FOXDB_HOME: workspaceRoot }),
+    Layer.succeed(HostProcess.Environment, environment),
   );
   return FoxWorkspace.layer.pipe(
     Layer.provide(

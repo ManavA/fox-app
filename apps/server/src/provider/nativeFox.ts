@@ -18,7 +18,7 @@ import { readCodexFoxConfiguration } from "./codexFoxConfiguration.ts";
 import { resolveClaudeHomePath } from "./Drivers/ClaudeHome.ts";
 import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
 import { readFoxConfigurationFile } from "./foxConfigurationFile.ts";
-import { inspectSkillFolders } from "./skillPacks.ts";
+import { inspectSkillFolders, pluginSkillPacks, type SkillPack } from "./skillPacks.ts";
 
 const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
@@ -28,12 +28,13 @@ export interface NativeFox {
   readonly foxdbDisabled: boolean;
   readonly foxDev: boolean;
   readonly foxDevDisabled: boolean;
-  readonly skillPack: string | undefined;
+  readonly skillPacks: ReadonlyArray<SkillPack>;
 }
 
 interface NativeFoxInput {
   readonly instance: ProviderInstanceConfig | undefined;
   readonly cwd: string | null;
+  readonly environment?: NodeJS.ProcessEnv;
   readonly agentServers: ReadonlyArray<AgentMcpServer>;
 }
 
@@ -64,7 +65,7 @@ export const readClaudeNativeFox = Effect.fn("readClaudeNativeFox")(function* (
   const settings = yield* decodeClaudeSettings(input.instance?.config ?? {});
   const env = yield* mergeProviderInstanceEnvironment(
     input.instance?.environment,
-    yield* HostProcess.Environment,
+    input.environment ?? (yield* HostProcess.Environment),
   );
   const configDir =
     settings.homePath.trim() || env.CLAUDE_CONFIG_DIR?.trim()
@@ -85,7 +86,7 @@ export const readCodexNativeFox = Effect.fn("readCodexNativeFox")(function* (
   const settings = yield* decodeCodexSettings(input.instance?.config ?? {});
   const env = yield* mergeProviderInstanceEnvironment(
     input.instance?.environment,
-    yield* HostProcess.Environment,
+    input.environment ?? (yield* HostProcess.Environment),
   );
   const { sharedHomePath } = yield* resolveCodexHomeLayout(
     !settings.homePath && env.CODEX_HOME?.trim()
@@ -108,7 +109,7 @@ export const readCodexNativeFox = Effect.fn("readCodexNativeFox")(function* (
   return {
     ...native,
     foxDev: native.foxDev || skills.foxDev,
-    skillPack: native.skillPack ?? skills.skillPack,
+    skillPacks: [...native.skillPacks, ...skills.skillPacks],
   };
 });
 
@@ -124,7 +125,7 @@ const readDshNativeFox = Effect.fn("readDshNativeFox")(function* (input: NativeF
   const path = yield* Path.Path;
   const env = yield* mergeProviderInstanceEnvironment(
     input.instance?.environment,
-    yield* HostProcess.Environment,
+    input.environment ?? (yield* HostProcess.Environment),
   );
   const home = env.DSH_HOME?.trim() || path.join(yield* HostProcess.HomeDirectory, ".dsh");
   const patches = yield* Effect.forEach(["", "profiles/acp"], (folder) =>
@@ -154,7 +155,7 @@ const readOpenCodeNativeFox = Effect.fn("readOpenCodeNativeFox")(function* (inpu
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* mergeProviderInstanceEnvironment(
     input.instance?.environment,
-    yield* HostProcess.Environment,
+    input.environment ?? (yield* HostProcess.Environment),
   );
   const config = path.join(env.XDG_CONFIG_HOME?.trim() || path.join(home, ".config"), "opencode");
   const folders = [config, ...(input.cwd === null ? [] : [input.cwd])];
@@ -191,11 +192,12 @@ const readOpenCodeNativeFox = Effect.fn("readOpenCodeNativeFox")(function* (inpu
     foxdbDisabled: false,
     foxDevDisabled: false,
     foxDev: skills.foxDev,
-    skillPack:
-      skills.skillPack ??
-      (plugins.some((name) => typeof name === "string" && name.includes("superpowers"))
-        ? "superpowers"
-        : undefined),
+    skillPacks: [
+      ...skills.skillPacks,
+      ...pluginSkillPacks(
+        plugins.flatMap((plugin) => (typeof plugin === "string" ? [plugin] : [])),
+      ),
+    ],
   };
 });
 
@@ -265,6 +267,6 @@ export const readNativeFox = Effect.fn("readNativeFox")(function* (
     foxdbDisabled: native.foxdbDisabled,
     foxDev: listed.foxDev || native.foxDev,
     foxDevDisabled: native.foxDevDisabled,
-    skillPack: native.skillPack ?? listed.skillPack,
+    skillPacks: [...native.skillPacks, ...listed.skillPacks],
   };
 });

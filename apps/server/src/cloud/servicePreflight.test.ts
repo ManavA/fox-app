@@ -58,6 +58,25 @@ it.each([3, SERVICE_LAUNCHER_PROTOCOL])(
   },
 );
 
+it.each([3, SERVICE_LAUNCHER_PROTOCOL])(
+  "accepts Fox 2 beta for a 0.1.18 background service speaking protocol %i",
+  (launcherProtocol) => {
+    expect(
+      runServicePreflight({
+        databasePath: "/missing/statev2.sqlite",
+        launcherProtocol,
+        version: "2.0.0-beta.1",
+        trial: {
+          launcherVersion: "0.1.18",
+          runningLauncherVersion: "0.1.18",
+          cacheBytes: 0,
+          updateCommand: "fox-app update --yes",
+        },
+      }),
+    ).toEqual({ status: "ready", version: "2.0.0-beta.1", launcherProtocol });
+  },
+);
+
 const GiB = 1024 ** 3;
 const noMemory = { cacheBytes: 0, updateCommand: "fox-app update --yes" };
 const timedOut = {

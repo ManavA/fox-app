@@ -1409,7 +1409,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "privacy-policy",
-    title: msg("Privacy policy"),
+    title: msg("Usage data guide"),
     to: "/settings/about",
     searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
   },

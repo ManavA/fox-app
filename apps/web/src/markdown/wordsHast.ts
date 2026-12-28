@@ -13,6 +13,7 @@ import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
 import type { ReferenceAutolink } from "@t3tools/client-runtime/source-control-clients";
 import { expandGithubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
 import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-request-references";
+import { prepareMarkdownTex } from "@t3tools/shared/markdownMath";
 import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
 import { ascendingRangeLookup, type MarkdownRange } from "@t3tools/shared/markdownRanges";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
@@ -524,14 +525,16 @@ interface MarkdownHtml {
 }
 
 function markdownHtml(markdown: string, options: RenderOptions): MarkdownHtml {
+  const prepared = options.texDelimiters ? prepareMarkdownTex(markdown) : null;
+  const toOffset = utf16Offsets(prepared?.markdown ?? markdown);
   return {
     markdown,
     options,
-    offsetOf: utf16Offsets(markdown),
+    offsetOf: prepared ? (byte) => prepared.toOriginal(toOffset(byte)) : toOffset,
     render: (respell, escapeHtml) =>
       decoder.decode(
         renderToHtml(
-          respell ? respell(markdown) : markdown,
+          respell ? respell(prepared?.markdown ?? markdown) : (prepared?.markdown ?? markdown),
           { ...options, ...(escapeHtml && { escapeHtml }), sourcePositions: true },
           markdown,
         ),
@@ -749,6 +752,7 @@ function sanitizeMath(node: Element): Element | null {
 
 interface StashedMath {
   readonly svg: Element;
+  readonly source: string;
   searchText: string;
 }
 
@@ -1084,7 +1088,11 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
       // Sanitizing drops SVG, so math waits under a placeholder until after it.
       const clean = walk.mathEnabled && child.position ? sanitizeMath(child) : null;
       if (clean) {
-        const entry: StashedMath = { svg: clean, searchText: "" };
+        const entry: StashedMath = {
+          svg: clean,
+          source: walk.source.slice(child.position?.start.offset, child.position?.end.offset),
+          searchText: "",
+        };
         walk.mathEntries.push(entry);
         const key = `${walk.mathKey}-${walk.math.size}`;
         walk.math.set(key, entry);
@@ -1591,7 +1599,7 @@ function normalizeMathSearchText(targets: MathSearchTarget[], walk: Walk): void 
   }
 }
 
-function mathWrapper(svg: Element, searchText?: string): Element {
+function mathWrapper({ svg, source: authored, searchText }: StashedMath): Element {
   const tex = String(svg.properties.ariaLabel ?? "").trim();
   const display = /display:\s*block/.test(String(svg.properties.style ?? ""));
   // Read aloud tints the formula whose words it is saying by this markdown range.
@@ -1611,13 +1619,13 @@ function mathWrapper(svg: Element, searchText?: string): Element {
         ? {
             className: ["chat-markdown-math-display", "block", "px-0.5", ...MATH_SCROLL],
             dataMarkdownMath: "display",
-            dataMarkdownCopy: `\\[\n${tex}\n\\]\n\n`,
+            dataMarkdownCopy: `${authored}\n\n`,
           }
         : {
             // Fallback math fonts can overhang Words' SVG by ~0.2em, especially in headings.
             className: ["inline-block", "align-middle", "px-[0.25em]", ...MATH_SCROLL],
             dataMarkdownMath: "inline",
-            dataMarkdownCopy: `\\(${tex}\\)`,
+            dataMarkdownCopy: authored,
           }),
     },
     children: [svg],
@@ -1631,7 +1639,7 @@ function restoreMath(node: Root | Element, math: Map<string, StashedMath>) {
     if (child.type !== "element") continue;
     const id = child.properties.id;
     const entry = typeof id === "string" ? math.get(id.replace(/^user-content-/, "")) : undefined;
-    if (entry) children[index] = mathWrapper(entry.svg, entry.searchText);
+    if (entry) children[index] = mathWrapper(entry);
     else restoreMath(child, math);
   }
 }
@@ -1832,18 +1840,17 @@ function flattenPreview(tree: Root, preview: NonNullable<MarkdownExtensions["pre
       const svg = node.children[0];
       target.push(
         node.properties.dataMarkdownMath === "display" && svg?.type === "element"
-          ? mathWrapper(
-              {
+          ? mathWrapper({
+              svg: {
                 ...svg,
                 properties: {
                   ...svg.properties,
                   style: "display:inline;vertical-align:middle;overflow:visible",
                 },
               },
-              typeof node.properties.dataThreadFindMath === "string"
-                ? node.properties.dataThreadFindMath
-                : undefined,
-            )
+              source: String(node.properties.dataMarkdownCopy ?? "").slice(0, -2),
+              searchText: String(node.properties.dataThreadFindMath ?? ""),
+            })
           : node,
       );
       return;

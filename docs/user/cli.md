@@ -1,8 +1,8 @@
 # CLI reference (`fox-app`)
 
-The `fox-app` command runs and manages T3 Code servers, background services, remote access, threads, workflows, and diagnostics. Run `fox-app --help` or `fox-app <command> --help` for full flags.
+The `fox-app` command runs and manages Fox servers, background services, remote access, threads, workflows, and diagnostics. Run `fox-app --help` or `fox-app <command> --help` for full flags.
 
-See [Install T3 Code](./install.md#command-line) for installation. The desktop app brings `fox-app` with it. Fox has no published releases yet, so `fox-app update` and `fox-app service install` stop with a message.
+See [Install Fox](./install.md#command-line) for installation. The desktop app brings `fox-app` with it. The Mac beta ships without standalone server archives, so `fox-app update` and `fox-app service install` stop with a message.
 
 ## Running and connecting
 

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
+import { readFoxMemory } from "./foxMemoryStore.ts";
 
 export class FoxRead extends Context.Service<
   FoxRead,
@@ -24,11 +25,35 @@ const boardKinds = new Set([
 ]);
 
 const make = Effect.gen(function* () {
-  const { resolve, inspect, answer } = yield* FoxWorkspace.FoxWorkspace;
+  const workspace = yield* FoxWorkspace.FoxWorkspace;
+  const { resolve, inspect, answer, run } = workspace;
 
   const read = Effect.fn("FoxRead.read")(function* (input: FoxReadInput) {
     const cwd = yield* resolve({ projectId: input.projectId });
-    const { executable } = yield* inspect(cwd);
+    const { executable, root } = yield* inspect(cwd, input.view === "memory");
+    if (input.view === "memory") {
+      const [gitRoot, gitDir, commonDir] = yield* run("git", cwd, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--absolute-git-dir",
+        "--git-common-dir",
+      ]).pipe(
+        Effect.map((output) => (output.code === 0 ? output.stdout.trimEnd().split(/\r?\n/u) : [])),
+        Effect.orElseSucceed(() => []),
+      );
+      return yield* Effect.try({
+        try: () =>
+          readFoxMemory(
+            workspace.memoryStorePath,
+            gitRoot ?? root ?? cwd,
+            input,
+            gitDir,
+            commonDir,
+          ),
+        catch: () => new FoxError({ reason: "failed" }),
+      });
+    }
     const query = input.query?.replaceAll("%", "").trim();
     const page = (cursor: number) =>
       answer(
@@ -58,7 +83,7 @@ const make = Effect.gen(function* () {
       }
       const matching = entries.filter(
         (entry) =>
-          (input.view !== "board" || boardKinds.has(entry.kind)) &&
+          boardKinds.has(entry.kind) &&
           (input.reference === undefined || entry.handle === input.reference),
       );
       if (input.reference !== undefined && matching.length > 0) {

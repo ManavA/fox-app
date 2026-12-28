@@ -1,6 +1,5 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { FoxError } from "@t3tools/contracts/fox";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -63,7 +62,11 @@ export class FoxWorkspace extends Context.Service<
       readonly projectId: ProjectId;
       readonly threadId?: ThreadId | undefined;
     }) => Effect.Effect<string, FoxError>;
-    readonly inspect: (cwd: string) => Effect.Effect<FoxInstallation, FoxError>;
+    readonly memoryStorePath: string;
+    readonly inspect: (
+      cwd: string,
+      allowLegacy?: boolean,
+    ) => Effect.Effect<FoxInstallation, FoxError>;
     /** One fox process that answers JSON, its keys in camelCase. */
     readonly answer: <A>(
       executable: string,
@@ -127,19 +130,17 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const hostEnvironment = yield* HostProcess.Environment;
-  const hostCwd = yield* HostProcess.WorkingDirectory;
-  const home = yield* HostProcess.HomeDirectory;
+  const storeHome = yield* Foxdb.makeStoreHome;
   const findExecutable = yield* Foxdb.makeExecutableFinder;
   const scope = yield* Effect.scope;
   const heavySlot = yield* Semaphore.make(1);
-  const env = {
+  const commandEnv = () => ({
     // A read can start an index run. Claude's own notes stay out of that one too.
     FOXDB_NO_GLOBAL: "1",
-    FOXDB_HOME: path.resolve(hostCwd, hostEnvironment.FOXDB_HOME ?? path.join(home, ".foxdb")),
+    FOXDB_HOME: storeHome(),
     FOXDB_NO_DAEMON: "1",
     FOXDB_SESSION: "",
-  };
+  });
 
   const resolveWorkspace = Effect.fn("FoxWorkspace.resolveWorkspace")(function* (input: {
     readonly projectId: ProjectId;
@@ -170,19 +171,21 @@ const make = Effect.gen(function* () {
   );
 
   const run: FoxWorkspace["Service"]["run"] = (executable, cwd, args) =>
-    runner.run({ command: executable, args, cwd, env, ...light });
+    Effect.suspend(() =>
+      runner.run({ command: executable, args, cwd, env: commandEnv(), ...light }),
+    );
 
   const testDiff: FoxWorkspace["Service"]["testDiff"] = (executable, cwd, base) =>
     runner.run({
       command: executable,
       args: ["tests", "diff", "--run", "--base", base, "--json"],
       cwd,
-      env,
+      env: commandEnv(),
       timeout: "5 minutes",
       maxOutputBytes: 1024 * 1024,
     });
   const inspect: FoxWorkspace["Service"]["inspect"] = Effect.fn("FoxWorkspace.inspect")(
-    function* (cwd) {
+    function* (cwd, allowLegacy) {
       const executable = yield* findExecutable("fox");
       if (executable === undefined) return yield* new FoxError({ reason: "missing" });
       const stdout = (args: ReadonlyArray<string>) =>
@@ -201,7 +204,8 @@ const make = Effect.gen(function* () {
         executable,
         status ? `fox ${status.fox_version}` : yield* stdout(["--version"]),
       );
-      if (version.state === "too-old") return yield* new FoxError({ reason: "too-old" });
+      if (version.state === "too-old" && !allowLegacy)
+        return yield* new FoxError({ reason: "too-old" });
       // Several verbs create a missing store; a view must not.
       if (status?.store.schema === null) return yield* new FoxError({ reason: "unindexed" });
       return { executable, root: status && (status.indexed ? status.root : null) };
@@ -212,7 +216,7 @@ const make = Effect.gen(function* () {
     function* (executable, cwd, args, schema) {
       const { answers, timeout, maxOutputBytes } = COMMANDS[args[0]];
       const output = yield* runner
-        .run({ command: executable, args, cwd, env, timeout, maxOutputBytes })
+        .run({ command: executable, args, cwd, env: commandEnv(), timeout, maxOutputBytes })
         .pipe(
           Effect.tapError((error) => Effect.logWarning(`fox ${args[0]} did not finish`, error)),
           Effect.mapError(
@@ -342,6 +346,9 @@ const make = Effect.gen(function* () {
           );
 
   return FoxWorkspace.of({
+    get memoryStorePath() {
+      return path.join(storeHome(), "fox.db");
+    },
     resolve,
     inspect,
     answer,

@@ -62,6 +62,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
       <PortalContainerContext value={mountPopupsInPanel ? mount : portalContainer}>
         <div className="contents" onFocusCapture={onFocusPane} onPointerDownCapture={onFocusPane}>
           <RightPanelTabs
+            attentionThread={threadRef}
             {...tabs}
             mode="embedded"
             previewSessions={previewState.sessions}
@@ -77,6 +78,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     return (
       <RightPanelTabs
         {...tabs}
+        attentionThread={threadRef}
         mode="inline"
         maximized={maximized}
         inlineSize={inlineSize}
@@ -94,6 +96,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     >
       <RightPanelTabs
         {...tabs}
+        attentionThread={threadRef}
         mode="sheet"
         inlineSize={inlineSize}
         layoutControls={layoutControls}

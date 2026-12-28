@@ -1,93 +1,102 @@
-<p align="center">
-  <img src="./docs/images/fox-logo.png" width="128" height="128" alt="Fox logo: a fox face">
-</p>
+<p align="center"><img src="./docs/images/fox-logo.png" alt="Fox logo" width="128" /></p>
 
-<h1 align="center">Fox</h1>
+# Fox
 
-<p align="center">A desktop and web app for coding agents, with a code graph that shows what a change breaks.</p>
+Fox is a Mac app for coding agents that joins a terminal workspace with a visual one. Codex, Claude Code and other agents work in tabs, split panes and groups. Their charts, notebooks, diagrams, documents and web pages open beside the chat.
 
-![Fox on a Mac: a Claude chat about fox-db on the left, the source file it cites on the right](./docs/images/fox-chat-mac.webp)
+![An interactive chart in a chat, with the notebook that made it beside it](./docs/images/fox-data.webp)
 
-Fox is a desktop and web app for coding agents. It runs agents on your project host and shows, from the FoxDB index and Git, whether their work can land together.
+_Data work: Codex ran a notebook, drew an interactive chart in the chat, and the notebook is open beside it. Theme: Tokyo Night._
 
-- **Fox tab.** Open it from the radar button in the chat header, the panel's launcher or the command palette. It shows what an agent's work needs before it can land. It needs FoxDB 0.4 or later.
-  - **Ready** gives a verdict for the branch: Ready, Blocked or Not proven. It lists callers the change missed, conflicts with work in other checkouts and the thread behind them, the tests that reach the change, and notes that went stale. **Ask the agent** puts the list into the composer for you to send. **Run them** runs only the tests that reach the change, in the thread's terminal. The verdict does not cover reviews or CI.
-  - **Code** finds callers proven by the index, traces the impact of changing a symbol, and shows the commits, sessions and notes behind it. It marks guesses and links to files and lines.
-  - **Memory** shows the project's read-only memory feed and handoff board. Project settings open the same view.
-- **FoxDB in agents.** The desktop app brings FoxDB and gives it to each agent session that can take it, with nothing to install and without changing the agent's own files. A project is indexed in the background the first time you chat in it. An agent that already has FoxDB keeps its own.
-- **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills. If an agent already uses another skill pack, such as superpowers, Fox leaves its own out until you choose.
-- **What each agent gets.** **Settings → Providers → Fox in your agents** has a switch for each and a line per agent with the reason when something is off. See [Fox in your agents](./docs/user/tools.md#fox-in-your-agents).
+## Download
 
-**Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.
+Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 
-## Screenshots
+1. Download `Fox-2.0.0-beta.1-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Apple has notarized it.
+2. Open it, drag Fox to Applications, then open Fox.
+3. Follow the setup. It finds the agents on your Mac and lets you choose a look.
 
-**Ready** checks a change by an agent: missed callers, other work, tests and notes.
+Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
 
-![Fox on a Mac: a Codex chat with its change, and the Ready check beside it](./docs/images/fox-ready-mac.webp)
+## Run a team of agents
 
-The setup guide asks for each Mac permission, one step at a time.
+Ask one agent to lead a group. The workers can be Codex and Claude together, each with its own branch and its own copy of the code. The sidebar shows who works, who needs you and who is done, with one line about what each agent does now.
 
-![Fox on a Mac: the first step of the guide that lets agents control the Mac](./docs/images/fox-setup-mac.webp)
+![A lead agent with Codex and Claude workers, each with its live activity](./docs/images/fox-team.webp)
 
-## Install
+_One request, four workers: Codex writes tests and a command, Claude writes the README and does research. Theme: Fox._
 
-Fox is an early preview. The manually triggered [Fox Linux release workflow](https://github.com/ManavA/fox-app/actions/workflows/fox-release.yml) builds x86-64 AppImage and Debian packages and uploads them as a workflow artifact named `fox-linux-x64`. Download and extract that artifact from a successful run when one is available.
+- 16 workers run at the same time. You can set 1 to 64, and more tasks wait for a free place.
+- Open any worker to read its work, or write to it.
+- Start, message and stop groups from a terminal too, with [`fox-app swarm`](./docs/user/subagents.md#agent-groups).
+- Let agents race on the same task, then keep the best result.
 
-For the AppImage, make it executable and launch it. For the Debian package, install it with APT and launch Fox from your application menu.
+## Work in real terminals
 
-```sh
-chmod +x Fox-*.AppImage
-./Fox-*.AppImage
-```
+Run the real Codex or Claude Code program in a pane, with your shells beside it. A terminal tab holds up to four panes. Fox keeps the layout when you restart it.
 
-```sh
-sudo apt install ./Fox-*.deb
-```
+![The Codex program, a test run and Git in three panes of one tab](./docs/images/fox-panes.webp)
 
-Fox does not update itself yet. To get a newer version, install a newer package the same way.
+_Codex on the left, tests and Git on the right. Theme: Catppuccin._
 
-The desktop app brings [FoxDB](https://github.com/ManavA/fox-db) with it and runs it from inside the app. On a computer without FoxDB, its index and notes are in Fox's own data folder and nothing is written to `~/.foxdb`. To use the `fox` command in your own terminal, choose **Install the fox command** in the FoxDB section of the project settings. Fox updates a copy that it installed and keeps the last two sets of old files in `~/.foxdb/backup`. A FoxDB you installed yourself stays as it is: Fox uses the newer of the two and offers to update an older one. On a server without the desktop app, install FoxDB yourself; the welcome flow shows the command. For threads in a separate Git worktree, run `fox index .` from that worktree on the project host.
+- Commands get colors while you type. A mark shows if each command passed or failed.
+- Tabs and the sidebar show when a program works, needs you or is done.
+- Make one pane full size, then bring the others back. Undo a terminal that you closed by mistake.
+- Agents with full access can use the same terminals: start a server, read its output and wait for a result.
 
-For Codex, choose **Connect with ChatGPT** in **Settings → Providers**. Fox manages the Codex runtime and sign-in for you. To use your own CLI, run `codex login` and choose **Configure manually** in the provider settings. For Claude Code and other providers, see the [provider setup guide](./docs/user/install.md#providers).
+## See the work, not only text
+
+Agents answer with things you can use: interactive charts, Mermaid diagrams, formulas and tables. Notebooks, CSV and Excel files, PDFs, Word and PowerPoint documents, images and web pages open in a side pane.
+
+![A flowchart and a formula in the chat, with a notebook beside them](./docs/images/fox-diagram.webp)
+
+_The same analysis, explained for a new teammate. Theme: Catppuccin._
+
+## Find conflicts before you merge
+
+**Ready** reads the code graph of your project. It lists callers that a change left behind, the tests that reach it, and work in other checkouts that will conflict.
+
+![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
+
+_Ready compares the branch with the workers' branches. It also lists possible conflicts that Git does not report. Theme: Paper._
+
+## What you can do with it
+
+| Work                 | Example                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Data science**     | "Load these CSV files, make a notebook and chart sales by region." Use the chart in the chat, look at the notebook beside it, then ask about the week that looks wrong. |
+| **Web work**         | Keep the site in a preview pane and the server in a terminal. Mark the button that is wrong on a screenshot and send it to the agent.                                   |
+| **A large refactor** | Give each package to a worker on its own branch. Use Ready to find missed callers and conflicts before you merge.                                                       |
+| **A hard bug**       | Let Codex and Claude race on it. Compare the changes and the tests, then keep one.                                                                                      |
+| **Research**         | Send workers to read papers and documentation. Get one table with sources, a diagram and the formulas.                                                                  |
+| **Reports**          | Put a spreadsheet, a PDF and the draft beside the chat, and let the agent check the numbers.                                                                            |
+| **Long jobs**        | Leave a group to work. Fox tells you when an agent needs you or is done.                                                                                                |
+
+## Use your own style
+
+Use Fox as a chat app, or turn the whole window into a terminal with a prompt line, numbered tabs and a status row. Choose how much of the agent's output and thinking you see. Fox has more than 30 color themes, with choices for color-blind people and high contrast.
+
+![A chat in the full terminal look](./docs/images/fox-terminal.webp)
+
+_The full terminal look. Theme: Hacker._
+
+## What else is in Fox
+
+- **Shared memory.** Agents save project notes with [FoxDB](https://github.com/ManavA/fox-db). The next agent can read them, also when it comes from a different company.
+- **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills for planning, tests, debugging and review. If you already use another skill pack, both stay, and you choose which one goes first.
+- **Computer control.** Agents can use Mac apps after you give macOS permission. A card in System Settings shows you what to drag.
+- **Import.** Bring in projects and chats from Codex, Claude Code, ChatGPT and Claude.
+
+## Beta limits
+
+- Updates are manual. This release is only for Apple silicon.
+- Native resume and the return to a Fox chat depend on what the agent program saves.
+- **Super agent mode gives agents every permission that you gave Fox, and they do not ask again.** It is off until you turn it on. Use it only with projects and web pages that you trust.
 
 ## Build from source
 
-Install [Vite+](https://viteplus.dev/guide/) to use the repository's pinned Node and pnpm toolchain. Then clone Fox and install its dependencies.
+Install [Vite+](https://viteplus.dev/guide/), clone this repository, then run `vp i`. Use `vp run dev:desktop` to run Fox or `vp run build:desktop` to build it. See the [development runbook](./docs/operations/00_development.md) and [Mac packaging](./docs/operations/03_release.md#fox-for-mac).
 
-```sh
-git clone https://github.com/ManavA/fox-app.git
-cd fox-app
-vp i
-```
+## License and origin
 
-Run `vp run dev` for the web client and open the pairing URL printed by the dev runner. For Electron development, run `vp run dev:desktop`.
-
-To build the desktop app and server, run `vp run build:desktop`. On Linux, install Rust stable and the [Linux build prerequisites](./docs/operations/00_development.md#linux-appimage-prerequisites), plus `patchelf` as in the release workflow. Build both Linux packages locally with this command.
-
-```sh
-vp run dist:desktop:linux --foxdb-dir <folder> --output-dir release/fox-linux
-```
-
-Every Fox package includes FoxDB. `<folder>` holds `fox` and `foxd` built for the package's platform, and `LICENSE` and `skill/` from the FoxDB source.
-
-For Apple silicon, run `scripts/fox-mac/build.sh` on Linux with ssh access to a Mac that has Xcode. The script needs the Rust target `aarch64-apple-darwin` and `llvm-ar`, and leaves an unsigned `Fox.app` on the Mac. Sign it there in a terminal:
-
-```sh
-./sign.sh Fox.app "<signing identity>"
-```
-
-Without an identity the signature is ad hoc. macOS then forgets Accessibility and Screen Recording permissions at every new build.
-
-The [development runbook](./docs/operations/00_development.md) covers dev servers, state, and checks. The [architecture overview](./docs/internals/01_architecture.md) explains how the app fits together.
-
-## The fox package
-
-| Project                                      | What it provides                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| [fox-db](https://github.com/ManavA/fox-db)   | The code index, callers and impact queries, shared memory, and handoff storage. |
-| [fox-dev](https://github.com/ManavA/fox-dev) | Workflow skills for coding agents. Fox bundles them for the agents it runs.     |
-
-## Attribution and license
-
-Fox is based on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. The upstream code and Fox changes are licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for attribution and [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark policy.
+Fox has the [MIT license](./LICENSE). It started as a fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. and is not an official T3 product. See the [notices](./NOTICE) and the [upstream trademark policy](./TRADEMARK.md).

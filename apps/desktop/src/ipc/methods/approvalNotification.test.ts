@@ -53,12 +53,13 @@ it.effect("accepts an Action Center button after the Windows banner times out", 
         id: "approval",
         title: "Chat",
         body: "pwd",
+        project: "Build tools",
         directory: "/workspace",
         approveLabel: "Approve",
         denyLabel: "Deny",
       },
     );
-    expect((yield* Effect.promise(() => shown)).body).toBe("pwd\n/workspace");
+    expect((yield* Effect.promise(() => shown)).body).toBe("pwd\nBuild tools · /workspace");
     native.notification!.emit("close", { reason: "timedOut" });
     native.notification!.emit("action", { actionIndex: 0 });
     expect(yield* Effect.promise(() => Promise.resolve(result))).toBe("accept");

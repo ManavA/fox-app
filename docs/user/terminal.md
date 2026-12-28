@@ -1,12 +1,12 @@
 # Terminal
 
-T3 Code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
+Fox includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.
 
-Example for Git Bash on Windows (PowerShell, then fully quit and reopen T3 Code):
+Example for Git Bash on Windows (PowerShell, then fully quit and reopen Fox):
 
 ```powershell
 [Environment]::SetEnvironmentVariable('T3CODE_TERMINAL_SHELL', 'C:\Program Files\Git\bin\bash.exe', 'User')
@@ -21,9 +21,9 @@ When a command in a terminal on a Linux host opens a web page, such as `gh auth 
 - **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
 - **Other hosts**, such as a server started with `fox-app` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
 
-Pages that aren't `http` or `https`, such as local files, open in the host's default browser. T3 Code also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
+Pages that aren't `http` or `https`, such as local files, open in the host's default browser. Fox also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
 
-A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches T3 Code, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the T3 Code data folder path has spaces or quotes. There, commands open pages as before.
+A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches Fox, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the Fox data folder path has spaces or quotes. There, commands open pages as before.
 
 ## Scrollback and navigation
 
@@ -54,15 +54,15 @@ On web and desktop, a small bar sits beside each command you ran: short and gree
 - **Copy command output**: copies only what that command printed.
 - **Send command to chat**: adds the command and its output to the composer.
 
-Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and they come back with the scrollback after a reconnect. `/bin/bash` on macOS is too old for them. T3 Code loads a small script when it starts the shell and never edits your shell files. If your shell already sends its own marks (OSC 133), T3 Code uses those.
+Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and they come back with the scrollback after a reconnect. `/bin/bash` on macOS is too old for them. Fox loads a small script when it starts the shell and never edits your shell files. If your shell already sends its own marks (OSC 133), Fox uses those.
 
-When a command that ran for 10 seconds or more ends in a terminal you are not looking at, T3 Code tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
+When a command that ran for 10 seconds or more ends in a terminal you are not looking at, Fox tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
 
 To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
 
 ## Status from programs
 
-A program can tell T3 Code what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
+A program can tell Fox what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
 
 | Color | Meaning                                                       |
 | ----- | ------------------------------------------------------------- |
@@ -73,7 +73,7 @@ A program can tell T3 Code what it is doing. Claude Code and Codex do this by th
 
 Point at the icon in the sidebar to read what the program says, and click it to open that terminal. "Done" and "Failed" go away when you type in the terminal or the program reports something new.
 
-When a program asks for you, finishes, fails, sends a notification or rings the bell in a terminal you are not looking at, T3 Code tells you, with your choices in **Settings → General → Notifications**. A program can raise at most one alert every few seconds.
+When a program asks for you, finishes, fails, sends a notification or rings the bell in a terminal you are not looking at, Fox tells you, with your choices in **Settings → General → Notifications**. A program can raise at most one alert every few seconds.
 
 Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for progress, OSC 9, 99 and 777 for notifications, and the bell. The host's server reads them, so a terminal that no window shows still reports.
 
@@ -85,21 +85,21 @@ On web and desktop, a terminal tab starts with one pane. **Split** opens a secon
 - **Full-size pane on or off** lets the pane you are in fill the tab. The others keep running behind it.
 - When you close a pane, its neighbor takes the space.
 
-A tab holds up to four panes; after that, a split opens a new tab. T3 Code keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
+A tab holds up to four panes; after that, a split opens a new tab. Fox keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
 
 ## Names and folders
 
 A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no tab, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
 
-When you close a terminal, T3 Code offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload T3 Code in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
+When you close a terminal, Fox offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload Fox in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
 
-T3 Code asks before closing only when a program runs in the terminal, or when it cannot tell. To turn the question off, use the terminal close confirmation in **Settings → General**.
+Fox asks before closing only when a program runs in the terminal, or when it cannot tell. To turn the question off, use the terminal close confirmation in **Settings → General**.
 
 A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
 
 ## Paste, drop and the Option key
 
-On web and desktop, T3 Code asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
+On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
 
 In the desktop app, drop files or folders on a terminal to insert their paths, quoted for the shell. This needs a terminal that runs on this computer; in others the drop goes to the chat.
 
@@ -113,12 +113,12 @@ Agents cannot use the terminals of other threads. Threads with less than Full ac
 
 ## Quick terminal
 
-The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.
+The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while Fox runs, and pressing it again hides the terminal.
 
 The terminal opens in the project of the thread you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
 
-Works on macOS, Windows and Linux with X11. Wayland does not let an app place its own windows, so the setting is off there. If you closed the main window, the shortcut opens T3 Code first; press it again for the terminal.
+Works on macOS, Windows and Linux with X11. Wayland does not let an app place its own windows, so the setting is off there. If you closed the main window, the shortcut opens Fox first; press it again for the terminal.
 
 ## fish shell
 
-T3 Code launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` in the environment that launches T3 Code.
+Fox launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` in the environment that launches Fox.

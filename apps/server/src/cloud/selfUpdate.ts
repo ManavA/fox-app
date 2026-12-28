@@ -92,13 +92,14 @@ export class ServerSelfUpdate extends Context.Service<
 export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(function* (input: {
   readonly baseDir: string;
   readonly managed: boolean;
+  readonly currentVersion: string;
   readonly staged?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const executablePath = yield* HostProcess.ExecutablePath;
-  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
+  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, input.currentVersion, platform);
   // The executable path is resolved, so it names the real path of a symlinked T3 home.
   const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));
   if (!input.managed && executablePath !== entryPath && executablePath !== realEntryPath) {
@@ -120,9 +121,10 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
       ];
   const removed = yield* prunePinnedRuntimes({
     baseDir: input.baseDir,
-    keep: input.staged === undefined ? [packageJson.version] : [packageJson.version, input.staged],
+    keep:
+      input.staged === undefined ? [input.currentVersion] : [input.currentVersion, input.staged],
     ...(input.managed && input.staged === undefined
-      ? { preserveUpdateFor: packageJson.version }
+      ? { preserveUpdateFor: input.currentVersion }
       : {}),
     references,
   });
@@ -152,7 +154,9 @@ export function trackSwitchBlockReason(input: {
     : null;
 }
 
-export const make = Effect.fn("cloud.server_self_update.make")(function* () {
+export const make = Effect.fn("cloud.server_self_update.make")(function* (
+  currentVersion = packageJson.version,
+) {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const desktopAppUpdate = yield* DesktopAppUpdate.DesktopAppUpdate;
   const policy = yield* ManagedPolicy.ManagedPolicy;
@@ -171,9 +175,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const installing = yield* Ref.make(false);
   const published = yield* FoxReleasesPublished;
 
-  yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
-    Effect.forkScoped,
-  );
+  yield* pruneRuntimes({
+    baseDir: serverConfig.baseDir,
+    currentVersion,
+    managed: launcher.managed,
+  }).pipe(Effect.forkScoped);
 
   const capability: ServerSelfUpdateCapability | null =
     serverConfig.mode === "desktop" ? "desktop-managed" : launcher.managed ? "boot-service" : null;
@@ -184,7 +190,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
-      serverVersion: packageJson.version,
+      serverVersion: currentVersion,
       targetVersion: input.targetVersion,
       targetDatabaseMigration: input.targetDatabaseMigration,
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
@@ -314,7 +320,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
 
-  const channel = cliReleaseChannelOf(packageJson.version);
+  const channel = cliReleaseChannelOf(currentVersion);
   if (
     published &&
     capability === "boot-service" &&
@@ -335,7 +341,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       if (
         !isExactServiceVersion(targetVersion) ||
         targetVersion === refused ||
-        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
+        compareExactServiceVersions(targetVersion, staged ?? currentVersion) <= 0
       )
         return;
       yield* update({ targetVersion, stageOnly: true }).pipe(
@@ -349,7 +355,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       yield* Effect.logInfo("Server update ready to install.", { targetVersion });
       // A long-running nightly service can see many releases between restarts.
       if (!(yield* Ref.get(installing))) {
-        yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: true, staged });
+        yield* pruneRuntimes({
+          baseDir: serverConfig.baseDir,
+          currentVersion,
+          managed: true,
+          staged,
+        });
       }
     });
     yield* forkParked(

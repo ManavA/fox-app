@@ -117,6 +117,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     <div
       {...workspaceAreaProps("details", 3, label)}
       className={docked ? "min-w-0 border-b px-1" : "chat-content-lane -mt-2"}
+      data-thread-details-card
       data-thread-details-panel={docked ? "docked" : "timeline"}
     >
       <button
