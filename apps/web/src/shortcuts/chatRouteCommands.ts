@@ -34,6 +34,7 @@ import {
   buildSidebarProjectSnapshots,
   resolveSidebarProjectScopeKeys,
 } from "../sidebarProjectGrouping";
+import { readNextAgentNeedingYou } from "../state/agentList";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { readPagePanelRef } from "../state/pagePanel";
@@ -42,7 +43,7 @@ import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
-import { resolveThreadRouteTarget } from "../threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
 
@@ -149,6 +150,20 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
   return registerCommands(
     {
       "chat.newLocal": startNewLocal,
+      "agent.nextNeedsYou": (event) => {
+        claim(event);
+        const next = readNextAgentNeedingYou(readRouteThreadRef());
+        if (next === null) {
+          toastManager.add(
+            stackedThreadToast({ type: "info", title: m(msg("No agent needs you")) }),
+          );
+          return;
+        }
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(next),
+        });
+      },
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
@@ -177,7 +192,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           scopedProjectGroups:
             hasEnvironmentFilter && visibleGroups.length === 1
               ? visibleGroups
-              : settings.boringSidebarEnabled
+              : settings.boringSidebarEnabled && !settings.sidebarAgentsByState
                 ? []
                 : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,

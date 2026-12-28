@@ -587,6 +587,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "agents-by-state",
+    title: msg("Agents by state"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta sidebar needs you waiting approval working idle done list")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Group threads by project"),
     to: "/settings/labs",

@@ -884,7 +884,10 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  // "agent" is a row in a section of agents by state, with the project icon and `agentDetail`.
+  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "agent";
+  /** Agent rows: what the agent wants, on the second line. */
+  agentDetail?: string | null | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1131,13 +1134,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  // An agent row with a second line asks for something, so it never steps back.
+  const shouldRecede =
+    props.agentDetail == null &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1886,14 +1892,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   if (variant !== "card") {
     const outline = variant === "outline";
-    const multiline = variant === "folder-multiline" || outline;
-    const inFolder = variant === "folder" || multiline;
+    const agent = variant === "agent";
+    const agentDetail = agent ? (props.agentDetail ?? null) : null;
+    const multiline = variant === "folder-multiline" || outline || agentDetail !== null;
+    const inFolder = !agent && (variant === "folder" || multiline);
+    const secondLine = agent ? agentDetail : metaLine;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
     const skipOffscreenClassName = cn(
       "[content-visibility:auto]",
-      metaLine !== null && multiline
+      secondLine !== null && multiline
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
@@ -1964,9 +1973,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-testid={
                 outline
                   ? "sidebar-row-outline"
-                  : inFolder
-                    ? "sidebar-row-folder"
-                    : "sidebar-row-slim"
+                  : agent
+                    ? "sidebar-row-agent"
+                    : inFolder
+                      ? "sidebar-row-folder"
+                      : "sidebar-row-slim"
               }
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
@@ -2015,13 +2026,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
                 {titleLineItems}
               </span>
-            ) : multiline ? (
+            ) : multiline && !agent ? (
               titleLineItems
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
-            {multiline || !shows("terminals") ? null : terminalStatusIcon}
-            {multiline || !shows("issues") ? null : issueBadge}
+            {(multiline && !agent) || !shows("terminals") ? null : terminalStatusIcon}
+            {(multiline && !agent) || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2074,7 +2085,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {outline ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (
-                    <span className="text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-xs">
                       <RelativeTimeLabel
                         timestamp={
                           variantAction === "unsettle"
@@ -2082,6 +2093,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             : resolveThreadActivityTimestamp(thread)
                         }
                       />
+                      {/* The section names the state, so an agent row shows its mark alone. */}
+                      {agent && topStatus ? (
+                        <span className={cn("inline-flex", topStatus.className)}>
+                          <TopStatusIcon icon={topStatus.icon} />
+                        </span>
+                      ) : null}
                     </span>
                   )}
                 </span>
@@ -2169,7 +2186,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline ? metaLine : null}
+          {agentDetail !== null ? (
+            <span
+              dir={textDirection(agentDetail)}
+              data-testid="sidebar-agent-detail"
+              className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
+            >
+              {agentDetail}
+            </span>
+          ) : multiline && !agent ? (
+            metaLine
+          ) : null}
         </ThreadHoverCardTrigger>
       </li>
     );
