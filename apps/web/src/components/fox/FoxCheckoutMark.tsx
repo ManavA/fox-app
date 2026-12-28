@@ -65,7 +65,7 @@ export function FoxCheckoutMark({
   ) : (
     <button
       type="button"
-      aria-label={gt`${{ checkout: name }}: open thread ${{ title: thread.title }}`}
+      aria-label={gt`${{ checkout: name }}: open chat ${{ title: thread.title }}`}
       className={cn(
         className,
         "cursor-pointer underline decoration-dotted underline-offset-2 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",

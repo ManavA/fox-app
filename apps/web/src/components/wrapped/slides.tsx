@@ -3414,7 +3414,7 @@ export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
       vp={vp}
       title={
         <T>
-          <span style={{ display: "inline-block" }}>One thread.</span>{" "}
+          <span style={{ display: "inline-block" }}>One chat.</span>{" "}
           <span style={{ display: "inline-block" }}>
             <Key>
               <Var>
@@ -3724,7 +3724,7 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
                 </>
               }
             >
-              <Num>{threads.length}</Num> threads
+              <Num>{threads.length}</Num> chats
             </Plural>
           </T>
         </Label>

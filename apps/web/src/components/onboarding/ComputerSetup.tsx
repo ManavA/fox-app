@@ -457,7 +457,7 @@ function ApproveStep({ status, isDone, actions, onSkip }: StepProps) {
       >
         <p>
           <T>
-            Agents in threads with Full access can then see the screen and use your apps, without
+            Agents in chats with Full access can then see the screen and use your apps, without
             asking for each step. A window with a Stop button stays on the screen meanwhile.
           </T>
         </p>
@@ -869,7 +869,7 @@ function SetupEnd({
       <StepText title={missing.length === 0 ? gt`All set` : gt`Done for now`}>
         <p>
           {canControl
-            ? gt`Agents can use this computer in threads with Full access.`
+            ? gt`Agents can use this computer in chats with Full access.`
             : gt`Agents can use your apps once the steps below are done. You find them again in Settings, Computer control.`}
         </p>
       </StepText>

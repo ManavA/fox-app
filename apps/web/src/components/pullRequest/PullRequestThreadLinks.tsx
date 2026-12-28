@@ -162,11 +162,11 @@ function EnabledPullRequestThreadLinks({
       ? gt`${plural(
           { count: linkedThreads.length },
           {
-            one: part`Linked from ${{ count: linkedThreads.length }} thread`,
-            other: part`Linked from ${{ count: linkedThreads.length }} threads`,
+            one: part`Linked from ${{ count: linkedThreads.length }} chat`,
+            other: part`Linked from ${{ count: linkedThreads.length }} chats`,
           },
         )}`
-      : gt`Linked threads`;
+      : gt`Linked chats`;
   return (
     <>
       {display === "count" && (linkedThreads.length > 0 || relations.error !== null) ? (
@@ -209,10 +209,10 @@ function EnabledPullRequestThreadLinks({
             <PullRequestGlyph.link aria-hidden className="size-3.5" />
           )}
           {linkedHere
-            ? gt`Unlink from this thread`
+            ? gt`Unlink from this chat`
             : currentThreadRef
-              ? gt`Link to this thread`
-              : gt`Link to thread`}
+              ? gt`Link to this chat`
+              : gt`Link to chat`}
         </MenuItem>
       ) : null}
       {display === "picker" ? (
@@ -224,7 +224,7 @@ function EnabledPullRequestThreadLinks({
                 <Select value={term} mr="merge request" cr="change request">
                   pull request
                 </Select>{" "}
-                to a thread
+                to a chat
               </T>
             </DialogTitle>
             <ThreadLinkPicker

@@ -1,4 +1,5 @@
 import { DEFAULT_CODEX_SERVICE_TIER } from "../codexModelOptions.ts";
+import { applyPreferredCodexDefaultModel } from "./codexModelCatalog.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as Function from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -27,7 +28,6 @@ import {
   type CustomModelSetting,
   type ModelCapabilities,
   type ProviderOptionDescriptor,
-  PREFERRED_DEFAULT_CODEX_MODELS,
 } from "@t3tools/contracts/model";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type {
@@ -373,41 +373,6 @@ function parseCodexModelListResponse(
     ...(model.inputModalities?.includes("audio") ? { supportsAudioInput: true } : {}),
     capabilities: mapCodexModelCapabilities(model),
   }));
-}
-
-export function applyPreferredCodexDefaultModel(
-  models: ReadonlyArray<ServerProviderModel>,
-): ReadonlyArray<ServerProviderModel> {
-  const available = models.filter((model) => !model.isCustom);
-  const versionOrder = new Intl.Collator("en", { numeric: true });
-  let preferredSlug: string | undefined;
-  for (const preference of PREFERRED_DEFAULT_CODEX_MODELS) {
-    preferredSlug =
-      typeof preference === "string"
-        ? available.find((model) => codexModelFamily(model.slug) === preference)?.slug
-        : available
-            .filter((model) => preference.test(codexModelFamily(model.slug)))
-            .sort((left, right) =>
-              versionOrder.compare(
-                codexModelFamily(right.slug).slice(0, -4),
-                codexModelFamily(left.slug).slice(0, -4),
-              ),
-            )[0]?.slug;
-    if (preferredSlug) break;
-  }
-  if (!preferredSlug) {
-    return models;
-  }
-  return models.map((model) => {
-    if (model.slug === preferredSlug) {
-      return model.isDefault ? model : { ...model, isDefault: true };
-    }
-    if (!model.isDefault) {
-      return model;
-    }
-    const { isDefault: _isDefault, ...rest } = model;
-    return rest;
-  });
 }
 
 function mapCodexOptionDescriptors(

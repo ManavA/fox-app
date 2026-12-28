@@ -280,23 +280,23 @@ function UpdateEverythingDialogContent({
               ? gt`${plural(
                   { count: running },
                   {
-                    one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
-                    other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
+                    one: part`${{ count: running }} running chat will be interrupted and can resume after the restart.`,
+                    other: part`${{ count: running }} running chats will be interrupted and can resume after the restart.`,
                   },
                 )}`
               : continuing === 0
                 ? gt`${plural(
                     { count: running },
                     {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
+                      one: part`${{ count: running }} running chat will be interrupted.`,
+                      other: part`${{ count: running }} running chats will be interrupted.`,
                     },
                   )}`
                 : `${gt`${plural(
                     { count: running },
                     {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
+                      one: part`${{ count: running }} running chat will be interrupted.`,
+                      other: part`${{ count: running }} running chats will be interrupted.`,
                     },
                   )}`} ${gt`${plural(
                     { count: continuing },

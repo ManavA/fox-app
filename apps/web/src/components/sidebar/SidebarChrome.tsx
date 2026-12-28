@@ -158,7 +158,7 @@ function HistoryNavigationButton({
     if (path === "/workflows") return gt`Workflows`;
     if (path === "/usage") return gt`Usage`;
     if (path === "/linked") return gt`Linked chat`;
-    if (path === "/draft") return gt`New thread`;
+    if (path === "/draft") return gt`New chat`;
     if (path === "/wrapped") return gt`Wrapped`;
     return gt`Project`;
   });

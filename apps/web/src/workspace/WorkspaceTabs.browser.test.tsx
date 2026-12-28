@@ -64,9 +64,9 @@ it.each([
       const control = toggle.getBoundingClientRect();
       expect(firstTab.left).toBeGreaterThanOrEqual(control.right);
       expect(firstTab.left).toBeGreaterThanOrEqual(nativeInset);
-      expect(
-        Math.abs((firstTab.top + firstTab.bottom - control.top - control.bottom) / 2),
-      ).toBeLessThan(2);
+      const sidebarControl = toggle.closest("[data-sidebar-control]")!;
+      const row = sidebarControl.getBoundingClientRect();
+      expect((control.top + control.bottom) / 2).toBeCloseTo((row.top + row.bottom) / 2, 0);
     });
   },
 );

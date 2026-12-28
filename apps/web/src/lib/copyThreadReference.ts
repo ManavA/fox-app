@@ -155,10 +155,10 @@ function threadCopyTarget(
     ...(target.fragment === undefined ? {} : { fragment: target.fragment }),
     clipboardTarget: {
       target: target.clipboardTarget,
-      unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
-      failureMessage: msg("Failed to copy thread to the clipboard."),
+      unavailableMessage: msg("Clipboard API is unavailable while copying chat."),
+      failureMessage: msg("Failed to copy chat to the clipboard."),
     },
-    paletteTitle: resolve(msg("Copy thread")),
+    paletteTitle: resolve(msg("Copy chat")),
     paletteSearchTerms: ["copy", "thread", "thread id", "link", "reference"],
     successTitle: target.successTitle,
     failureTitle: target.failureTitle,
@@ -411,8 +411,8 @@ export async function copyThreadReference(
           }
         : {
             target: target.clipboardTarget,
-            unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
-            failureMessage: msg("Failed to copy thread to the clipboard."),
+            unavailableMessage: msg("Clipboard API is unavailable while copying chat."),
+            failureMessage: msg("Failed to copy chat to the clipboard."),
           },
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );

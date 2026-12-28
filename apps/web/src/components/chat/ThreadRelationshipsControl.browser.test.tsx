@@ -167,7 +167,7 @@ it.each([["merge", "Could not merge back"]])(
       if (action === "merge") {
         await screen.getByRole("button", { name: "Merge back to source conversation" }).click();
       } else {
-        await screen.getByRole("button", { name: "More thread actions" }).click();
+        await screen.getByRole("button", { name: "More chat actions" }).click();
         await page.getByRole("menuitem", { name: "Disconnect agent session" }).click();
       }
     };
@@ -186,9 +186,7 @@ it.each([["merge", "Could not merge back"]])(
       );
     });
     if (action === "disconnect") {
-      await expect
-        .element(screen.getByRole("button", { name: "More thread actions" }))
-        .toBeEnabled();
+      await expect.element(screen.getByRole("button", { name: "More chat actions" })).toBeEnabled();
     }
   },
 );

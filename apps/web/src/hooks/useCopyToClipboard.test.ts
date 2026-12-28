@@ -112,7 +112,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
     ).toMatchObject({
       kind: "thread",
       value: "https://app.t3.codes/threads/env-1/thread-1",
-      paletteTitle: "Copy thread",
+      paletteTitle: "Copy chat",
       successTitle: "Thread copied",
     });
   });

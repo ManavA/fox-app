@@ -184,7 +184,7 @@ export function PullRequestThreadDialog({
                 cr: "change request",
                 other: "pull request",
               },
-            )} thread.`,
+            )} chat.`,
         });
       }
       return;
@@ -263,7 +263,7 @@ export function PullRequestThreadDialog({
                 cr: "change request",
                 other: "pull request",
               },
-            )}, then create the draft thread in the main repo or in a dedicated worktree.`}
+            )}, then create the draft chat in the main repo or in a dedicated worktree.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

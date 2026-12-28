@@ -510,7 +510,7 @@ export function buildLocalDraftThread(
   return presentThreadShell(draftThread.environmentId, {
     id: threadId,
     projectId: draftThread.projectId,
-    title: resolve(msg("New thread")),
+    title: resolve(msg("New chat")),
     providerInstanceId: fallbackModelSelection.instanceId,
     modelSelection: fallbackModelSelection,
     runtimeMode: draftThread.runtimeMode,
@@ -999,7 +999,7 @@ export function getStartedThreadModelChangeBlockReason(
   return {
     title: resolve(msg("Start a new chat to switch providers")),
     description: resolve(
-      msg("This thread does not support switching providers after it has started."),
+      msg("This chat does not support switching providers after it has started."),
     ),
   };
 }
@@ -1033,7 +1033,7 @@ export async function waitForRevertedMessage(
   }, undefined);
   if (witness === undefined) {
     throw new Error(
-      (await getMessages())(msg("The thread has changed. Select a message to rewind again.")),
+      (await getMessages())(msg("The chat has changed. Select a message to rewind again.")),
     );
   }
   return new Promise<ReadonlyArray<string>>((resolve, reject) => {
@@ -1077,7 +1077,7 @@ export async function waitForRevertedMessage(
     };
     unsubscribe = appAtomRegistry.subscribe(threadAtom, inspect);
     timeout = globalThis.setTimeout(() => {
-      finish(translatableError(msg("Timed out waiting for the thread to rewind.")));
+      finish(translatableError(msg("Timed out waiting for the chat to rewind.")));
     }, timeoutMs);
     Promise.resolve()
       .then(revert)
@@ -1441,7 +1441,7 @@ export function makeModelDisabledReason(
       resolve,
     );
     return reason
-      ? resolve(msg`${{ reason: reason.description }} Start a new thread to use this model.`)
+      ? resolve(msg`${{ reason: reason.description }} Start a new chat to use this model.`)
       : null;
   };
 }

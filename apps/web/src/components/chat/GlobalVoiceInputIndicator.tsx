@@ -34,7 +34,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   );
   if (hidden || !session || !target || state.phase === "idle" || presented) return null;
   const recording = state.phase === "recording";
-  const threadLabel = target.label ?? gt`Untitled thread`;
+  const threadLabel = target.label ?? gt`Untitled chat`;
   const status =
     target.attachRecording && state.phase === "transcribing"
       ? gt`Saving…`

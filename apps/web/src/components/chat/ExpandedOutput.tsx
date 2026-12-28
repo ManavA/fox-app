@@ -89,7 +89,7 @@ export function ExpandedOutput({
     <div
       ref={observe}
       data-output-view={view?.kind}
-      className={command === undefined ? undefined : "whitespace-pre"}
+      className="min-w-0 whitespace-pre-wrap wrap-anywhere"
     >
       {text ? (
         <div className="sticky top-0 z-1 flex items-center justify-end gap-2 bg-code font-sans select-none">
@@ -106,9 +106,7 @@ export function ExpandedOutput({
         </div>
       ) : null}
       {raw ? (
-        <div className={command === undefined ? "whitespace-pre-wrap wrap-anywhere" : undefined}>
-          {text}
-        </div>
+        <div>{text}</div>
       ) : !view ? (
         <CommandOutputText text={text} inference={false} />
       ) : view.kind === "sections" ? (

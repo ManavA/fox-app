@@ -136,8 +136,8 @@ export function ThreadLinkPicker({
     matchesElsewhere,
   });
   return (
-    <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt`Choose a thread`}>
-      <CommandInput placeholder={gt`Search threads or projects...`} disabled={pending} />
+    <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt`Choose a chat`}>
+      <CommandInput placeholder={gt`Search chats or projects...`} disabled={pending} />
       <CommandList className="max-h-80 overflow-y-auto">
         {candidates.length === 0 ? (
           <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
@@ -148,17 +148,17 @@ export function ThreadLinkPicker({
             ) : notice === "elsewhere" ? (
               query.trim() === "" ? (
                 <T>
-                  No active threads on <Var>{environmentLabel}</Var>. Threads on other environments
+                  No active chats on <Var>{environmentLabel}</Var>. Chats on other environments
                   can't be linked here.
                 </T>
               ) : (
                 <T>
-                  No matching active threads on <Var>{environmentLabel}</Var>. Threads on other
+                  No matching active chats on <Var>{environmentLabel}</Var>. Chats on other
                   environments can't be linked here.
                 </T>
               )
             ) : (
-              <T>No active threads found.</T>
+              <T>No active chats found.</T>
             )}
           </div>
         ) : (
@@ -176,7 +176,7 @@ export function ThreadLinkPicker({
                   icon={<MessageSquareIcon aria-hidden className="size-4 shrink-0" />}
                   title={
                     <span className="truncate" dir={textDirection(thread.title)}>
-                      {thread.title || gt`Untitled thread`}
+                      {thread.title || gt`Untitled chat`}
                     </span>
                   }
                   description={

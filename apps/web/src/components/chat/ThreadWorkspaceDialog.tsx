@@ -170,7 +170,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
     }
     toastManager.add({
       type: "success",
-      title: gt`Thread workspace updated`,
+      title: gt`Chat workspace updated`,
     });
     close();
   };
@@ -191,13 +191,13 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>
-            {mode === "scratch" ? <T>Continue without project</T> : <T>Move thread to project</T>}
+            {mode === "scratch" ? <T>Continue without project</T> : <T>Move chat to project</T>}
           </DialogTitle>
           <DialogDescription>
             {mode === "scratch" ? (
-              <T>This thread will continue in an empty folder. Its conversation stays here.</T>
+              <T>This chat will continue in an empty folder. Its conversation stays here.</T>
             ) : (
-              <T>The conversation stays with the thread. Files stay in their current folder.</T>
+              <T>The conversation stays with the chat. Files stay in their current folder.</T>
             )}
           </DialogDescription>
           {mode === "project" ? (
@@ -302,7 +302,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
             <T>Cancel</T>
           </Button>
           <Button type="submit" form="thread-workspace-form" disabled={pending || target === null}>
-            {pending ? <T>Saving…</T> : mode === "scratch" ? <T>Continue</T> : <T>Move thread</T>}
+            {pending ? <T>Saving…</T> : mode === "scratch" ? <T>Continue</T> : <T>Move chat</T>}
           </Button>
         </DialogFooter>
       </DialogPopup>

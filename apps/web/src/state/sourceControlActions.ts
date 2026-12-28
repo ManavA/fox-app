@@ -313,7 +313,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
         Cause.fail(
           new EnvironmentAuthorizationError({
             requiredScope: AuthOrchestrationOperateScope,
-            message: m(msg("This connection cannot change threads.")),
+            message: m(msg("This connection cannot change chats.")),
           }),
         ),
       );

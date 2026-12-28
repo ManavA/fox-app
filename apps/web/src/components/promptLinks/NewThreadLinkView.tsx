@@ -151,7 +151,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     }).catch(() => null);
     if (opened === null) {
       openedLinkKeys.delete(locationKey);
-      setState({ status: "failed", message: gt`Fox could not open a new thread.` });
+      setState({ status: "failed", message: gt`Fox could not open a new chat.` });
       return;
     }
     setState({ status: "opened" });
@@ -196,7 +196,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       openedLinkKeys.delete(locationKey);
       setState({
         status: "failed",
-        message: gt`None of your machines can start a thread without a project right now.`,
+        message: gt`None of your machines can start a chat without a project right now.`,
       });
       return;
     }

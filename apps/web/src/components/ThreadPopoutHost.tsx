@@ -196,7 +196,7 @@ export function PoppedOutThreadState({ threadRef }: { readonly threadRef: Scoped
     <Empty className="flex-1">
       <EmptyHeader>
         <EmptyTitle>
-          <T>This thread is in its own window</T>
+          <T>This chat is in its own window</T>
         </EmptyTitle>
       </EmptyHeader>
       <EmptyContent className="flex-row justify-center">

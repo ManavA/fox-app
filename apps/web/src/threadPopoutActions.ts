@@ -12,7 +12,7 @@ export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
-      title: m(msg("Could not open the thread window")),
+      title: m(msg("Could not open the chat window")),
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };

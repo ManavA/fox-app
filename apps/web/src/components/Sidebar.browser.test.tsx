@@ -266,7 +266,7 @@ it("offers a way back when the environment filter hides every thread", async () 
     </SidebarProvider>,
   );
   await expect
-    .element(screen.getByText("No threads in the selected environments"))
+    .element(screen.getByText("No chats in the selected environments"))
     .toBeInTheDocument();
   await screen.getByRole("button", { name: "Show all environments" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
@@ -765,7 +765,7 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));
+    await userEvent.click(row(1).getByRole("button", { name: "Settle chat", exact: true }));
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
@@ -793,10 +793,10 @@ describe("sidebar render isolation", () => {
       </SidebarProvider>,
     );
     using _timers = fakeTimers();
-    const search = screen.getByRole("combobox", { name: "Search threads" });
+    const search = screen.getByRole("combobox", { name: "Search chats" });
     await userEvent.fill(search, "Threa");
     const results = screen
-      .getByRole("listbox", { name: "Thread search results" })
+      .getByRole("listbox", { name: "Chat search results" })
       .getByRole("option");
     await expect.element(results).toHaveLength(6);
     await expect.element(results.nth(0)).toHaveAttribute("aria-selected", "true");
@@ -878,7 +878,7 @@ describe("sidebar settle sweep", () => {
     const rowAt = (index: number) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[index]}"]`)!;
     await expect.element(page.elementLocator(rowAt(3))).toBeInTheDocument();
-    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle thread"]')!;
+    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle chat"]')!;
     const start = button.getBoundingClientRect();
     const outsideX = rowAt(0).getBoundingClientRect().right + 400;
     const pointer = (type: string, x: number, y: number, buttons: number) =>
@@ -1006,7 +1006,7 @@ describe("sidebar settled pagination", () => {
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
       ).length;
     const retryButton = screen.getByRole("button", {
-      name: "Could not load older threads. Retry",
+      name: "Could not load older chats. Retry",
       exact: true,
     });
     const moreButton = screen.getByRole("button", { name: /^Show \d+ more$/ });

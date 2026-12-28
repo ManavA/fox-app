@@ -19,13 +19,13 @@ export function startLegacyThreadMigrationToast(m: MessageResolver): () => void 
         if (toastId !== null) return;
         toastId = toastManager.add({
           type: "loading",
-          title: m(msg("Restoring your threads…")),
+          title: m(msg("Restoring your chats…")),
           description: m(
             msg`${plural(
               { count: migration.totalThreadCount },
               {
-                one: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString(getFormattingLocale()) }} thread from the previous version. You can keep working while this finishes.`,
-                other: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString(getFormattingLocale()) }} threads from the previous version. You can keep working while this finishes.`,
+                one: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString(getFormattingLocale()) }} chat from the previous version. You can keep working while this finishes.`,
+                other: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString(getFormattingLocale()) }} chats from the previous version. You can keep working while this finishes.`,
               },
             )}`,
           ),

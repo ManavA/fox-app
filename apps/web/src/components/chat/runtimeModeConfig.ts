@@ -48,7 +48,7 @@ export const runtimeModeConfig: Record<
 /** What a chat shows instead of its own mode while Super agent mode is on. */
 export const resolveSuperAgentOption = (resolve: MessageResolver) => ({
   label: resolve(msg("Super agent mode")),
-  description: resolve(msg("All permissions for every agent, in all threads.")),
+  description: resolve(msg("All permissions for every agent, in all chats.")),
   icon: ZapIcon,
 });
 
@@ -136,7 +136,7 @@ export function runtimeModeDenial(
     return undefined;
   }
   return resolve(
-    msg`${{ organization: managedPolicy!.organization }} limits threads to ${{ mode: resolve(runtimeModeConfig[ceiling].label) }}.`,
+    msg`${{ organization: managedPolicy!.organization }} limits chats to ${{ mode: resolve(runtimeModeConfig[ceiling].label) }}.`,
   );
 }
 

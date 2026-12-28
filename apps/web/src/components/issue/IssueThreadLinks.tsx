@@ -129,11 +129,11 @@ export function IssueThreadLinks({
       ? gt`${plural(
           { count: linkedThreads.length },
           {
-            one: part`Linked from ${{ count: linkedThreads.length }} thread`,
-            other: part`Linked from ${{ count: linkedThreads.length }} threads`,
+            one: part`Linked from ${{ count: linkedThreads.length }} chat`,
+            other: part`Linked from ${{ count: linkedThreads.length }} chats`,
           },
         )}`
-      : gt`Linked threads`;
+      : gt`Linked chats`;
   // A failed read shows "?" and falls back to searching threads for the issue's link.
   const relationsKnown = (relations.data ?? lastRelations) !== null;
   return (
@@ -168,7 +168,7 @@ export function IssueThreadLinks({
               ref={triggerRef}
               size="icon-xs"
               variant="ghost"
-              aria-label={linkedHere ? gt`Unlink from thread` : gt`Link to thread`}
+              aria-label={linkedHere ? gt`Unlink from chat` : gt`Link to chat`}
               aria-pressed={!threadExists ? undefined : linkedHere}
               disabled={pending}
               onClick={() => {
@@ -179,11 +179,11 @@ export function IssueThreadLinks({
           }
           label={
             linkedHere ? (
-              <T>Unlink from this thread</T>
+              <T>Unlink from this chat</T>
             ) : !threadExists ? (
-              gt`Link to thread`
+              gt`Link to chat`
             ) : (
-              <T>Link to this thread</T>
+              <T>Link to this chat</T>
             )
           }
         >
@@ -198,7 +198,7 @@ export function IssueThreadLinks({
         <Dialog open onOpenChange={setPickerOpen}>
           <DialogPopup className="max-w-md" finalFocus={triggerRef} showCloseButton={false}>
             <DialogTitle className="sr-only">
-              <T>Link issue to a thread</T>
+              <T>Link issue to a chat</T>
             </DialogTitle>
             <ThreadLinkPicker
               environmentId={environmentId}

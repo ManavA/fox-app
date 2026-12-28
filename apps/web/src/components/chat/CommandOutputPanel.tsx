@@ -102,7 +102,7 @@ export function CommandOutputPanel(props: {
         }}
         className={cn(
           "overflow-auto text-muted-foreground",
-          props.resizable === "compact" ? "max-h-16 whitespace-pre" : "max-h-80",
+          props.resizable === "compact" ? "max-h-16" : "max-h-80",
           height !== undefined && "max-h-[60dvh]",
         )}
         style={{ height }}

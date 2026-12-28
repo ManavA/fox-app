@@ -456,7 +456,7 @@ function ThreadMovedRow(props: {
     <TimelineSystemDivider
       icon={MonitorUpIcon}
       // A read-only view has no environment of its own to name as the destination.
-      label={fromLabel !== null && !showDestination ? gt`Thread moved from` : gt`Thread moved`}
+      label={fromLabel !== null && !showDestination ? gt`Chat moved from` : gt`Chat moved`}
       detail={
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
           {fromLabel === null ? gt`from another machine` : endpoint(fromMachine, fromLabel)}
@@ -470,7 +470,7 @@ function ThreadMovedRow(props: {
       }
       {...(from !== null && canOpen
         ? {
-            actionLabel: gt`Open original thread`,
+            actionLabel: gt`Open original chat`,
             onAction: () => props.onOpenThread(from.threadId, from.environmentId),
           }
         : {})}
@@ -653,7 +653,7 @@ export function FoldedMessageHeader(props: {
             dir={labelDirection}
           />
         }
-        label={gt`Open thread ${{ title: props.label }}`}
+        label={gt`Open chat ${{ title: props.label }}`}
       >
         {props.label}
       </SharedTooltipTrigger>

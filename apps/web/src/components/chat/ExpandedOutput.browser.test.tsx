@@ -51,3 +51,15 @@ it("keeps search paths and their matches together and displays HTML literally", 
   expect(screen.container.querySelector("script")).toBeNull();
   expect(document.body.dataset.ran).toBeUndefined();
 });
+
+it("wraps long command output while keeping the original text", async () => {
+  const text = `result   ${"x".repeat(220)}`;
+  await using screen = await render(
+    <div style={{ width: 240 }}>
+      <ExpandedOutput text={text} command="node script.js" running />
+    </div>,
+  );
+  const column = screen.container.firstElementChild!;
+  expect(column.scrollWidth).toBe(column.clientWidth);
+  expect(column.textContent).toContain(text);
+});

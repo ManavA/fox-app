@@ -61,7 +61,7 @@ function RecoveryActions({ runId, waitAt, waiting, choices, onChange, onContinue
     } catch (cause) {
       toastManager.add({
         type: "error",
-        title: m(msg("Could not continue the thread")),
+        title: m(msg("Could not continue the chat")),
         description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
       });
     } finally {

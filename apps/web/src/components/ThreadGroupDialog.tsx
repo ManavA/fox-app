@@ -118,7 +118,7 @@ export function useSetThreadGroups() {
       const other = failed.find((failure) => !failure.conflict);
       toastManager.add({
         type: "error",
-        title: gt`Some threads could not be updated`,
+        title: gt`Some chats could not be updated`,
         description: [conflict?.message, other?.message].filter(Boolean).join(" "),
       });
     }
@@ -279,7 +279,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   };
 
   const title =
-    request.kind === "rename" ? gt`Edit group` : removing ? gt`Ungroup threads` : gt`Add to group`;
+    request.kind === "rename" ? gt`Edit group` : removing ? gt`Ungroup chats` : gt`Add to group`;
   const submit = () => {
     if (busy) return;
     if (removing) return void apply(null);
@@ -314,7 +314,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             </DialogTitle>
             {removing ? (
               <DialogDescription>
-                <T>Threads stay in their current lists.</T>
+                <T>Chats stay in their current lists.</T>
               </DialogDescription>
             ) : request.kind === "rename" ? (
               <DialogDescription>

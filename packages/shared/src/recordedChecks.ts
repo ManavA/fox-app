@@ -7,7 +7,9 @@ export function commandLine(command: string): string {
   return shell?.[2] ?? trimmed;
 }
 
-const leadingCd = /^cd[ \t]+(?:"[^"$`\\\r\n]+"|'[^'\r\n]+'|[^\s;&|$`<>\\]+)[ \t]*&&[ \t]*/;
+const leadingCd = /^cd[ \t]+("[^"$`\\\r\n]+"|'[^'\r\n]+'|[^\s;&|$`<>\\]+)[ \t]*&&[ \t]*/;
+
+const ambiguousPathSegments = /(?:^|[/\\])\.{1,2}(?:[/\\]|$)|[/\\]{2}/u;
 
 const shellSyntax = /[;&|\n`<>]|\$\(/;
 
@@ -25,7 +27,7 @@ function isReadOnlyInvocation(line: string): boolean {
   if (/[$~*?{}]/.test(line)) return false;
   return (
     /^(?:ls|cat|pwd|head|tail|wc|stat)(?:\s|$)/.test(line) ||
-    /^git diff --check$/.test(line) ||
+    /^(?:git diff --check|(?:\S+\/)?fox[ \t]+ready)$/.test(line) ||
     /^git status(?: (?:--short|--porcelain(?:=v[12])?|-[sb]+|--branch))*$/.test(line)
   );
 }
@@ -71,8 +73,34 @@ const checkInvocation = (part: string) =>
 const shellArguments = /(?:[^\s"']|"[^"]*"|'[^']*')+/g;
 const withoutQuotes = (arg: string) => arg.replace(/^(["'])(.*)\1$/, "$2");
 
-export function canChangeCheckout(command: string): boolean {
-  const parts = andCommands(commandLine(command).replace(leadingCd, ""));
+export function canChangeCheckout(command: string, cwd?: string, checkout?: string): boolean {
+  const line = commandLine(command);
+  const cd = leadingCd.exec(line);
+  const invocation = cd ? line.slice(cd[0].length) : line;
+  const parts = andCommands(invocation);
+  if (parts === null) {
+    const redirected =
+      /^([^<>\r\n]+?)\s*((?:(?:[012])?(?:>>|>|<)\s*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s;&|<>$~*?{}"'\\]+)\s*)+)$/u.exec(
+        invocation,
+      );
+    if (redirected) {
+      const bare = redirected[1]!.trim();
+      if (isReadOnlyCommand(bare) || /^(?:echo|printf|:)(?:\s+[^;&|<>$`()\r\n]*)?$/.test(bare)) {
+        const redirects = /(?:[012])?(>>|>|<)\s*("[^"]+"|'[^']+'|[^\s<>]+)/gu;
+        return [...redirected[2]!.matchAll(redirects)].some(([, operator, rawTarget]) => {
+          const target = withoutQuotes(rawTarget!);
+          if (!target || /[$`~*?{}\\]/.test(target)) return true;
+          if (operator === "<" || target === "/dev/null") return false;
+          if (ambiguousPathSegments.test(target) || !checkout) return true;
+          if (isAbsolutePath(target)) return isSameOrInsideProjectPath(checkout, target);
+          const directory = cd?.[1] ? withoutQuotes(cd[1]) : cwd;
+          if (!directory || !isAbsolutePath(directory) || ambiguousPathSegments.test(directory))
+            return true;
+          return isSameOrInsideProjectPath(checkout, resolveWorkspaceFilePath(target, directory));
+        });
+      }
+    }
+  }
   if (parts === null) return true;
   return parts.some((part) => {
     if (isReadOnlyInvocation(part)) return false;
@@ -89,6 +117,29 @@ export function canChangeCheckout(command: string): boolean {
       )
     );
   });
+}
+
+const heredocWrite =
+  /^cat[ \t]+(?:>[ \t]*([\w./-]+)[ \t]+<<[ \t]*|<<[ \t]*)(["']?)(\w+)\2(?:[ \t]+>[ \t]*([\w./-]+))?[ \t]*(?:(&&)[ \t]*(.*))?$/u;
+
+export function recordedHeredocWrite(command: string) {
+  const [header, ...lines] = commandLine(command).split(/\r?\n/u);
+  const match = header === undefined ? null : heredocWrite.exec(header);
+  if (!match) return undefined;
+  const [, firstTarget, , delimiter, lastTarget, and, inlineCheck] = match;
+  const target = firstTarget ?? lastTarget;
+  const end = lines.indexOf(delimiter!);
+  if (!target || end < 0 || (firstTarget && lastTarget)) return undefined;
+  const tail = lines
+    .slice(end + 1)
+    .join("\n")
+    .trim();
+  const check = and ? (tail ? "" : (inlineCheck ?? "")) : tail;
+  return {
+    target,
+    check: recordedCheckKind(check) === null ? undefined : check,
+    guarded: and !== undefined,
+  };
 }
 
 export function recordedCheckBeforeHeredocWrite(command: string): string | undefined {

@@ -391,7 +391,7 @@ export default function SideThreadPane(props: {
             }
             label={
               canAddToChat
-                ? gt`Adds this side chat to the main thread's next message.`
+                ? gt`Adds this side chat to the main chat's next message.`
                 : gt`Available after the first message.`
             }
             side="bottom"
@@ -490,12 +490,12 @@ export default function SideThreadPane(props: {
           {isSideChat ? (
             <T>This side chat was deleted.</T>
           ) : (
-            <T>This thread is no longer available.</T>
+            <T>This chat is no longer available.</T>
           )}
         </p>
       ) : loadFailure !== null && thread === null ? (
         <p className="p-3 text-xs text-muted-foreground">
-          <T>Could not load this thread</T>
+          <T>Could not load this chat</T>
         </p>
       ) : (renderState === "loading" || renderState === "failed") &&
         thread === null ? null : poppedOut ? (

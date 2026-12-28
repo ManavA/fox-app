@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { applyPreferredCodexDefaultModel } from "./codexModelCatalog.ts";
 
 const decodeProviderStatusCache = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ServerProviderSchema),
@@ -79,7 +80,14 @@ export const hydrateCachedProvider = (input: {
   }
 
   const { message: _fallbackMessage, ...fallbackWithoutMessage } = input.fallbackProvider;
-  const models = mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models);
+  const mergedModels = mergeProviderModels(
+    input.fallbackProvider.models,
+    input.cachedProvider.models,
+  );
+  const models =
+    input.fallbackProvider.driver === "codex"
+      ? applyPreferredCodexDefaultModel(mergedModels)
+      : mergedModels;
   const hydratedProvider: ServerProvider = {
     ...fallbackWithoutMessage,
     models: input.fallbackProvider.auth.subscriptionSharing

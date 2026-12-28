@@ -155,7 +155,7 @@ function ThreadLineageRowList(props: {
       <ul
         ref={listRef}
         tabIndex={-1}
-        aria-label={gt`Related threads`}
+        aria-label={gt`Related chats`}
         className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 has-data-workflow-expanded:max-h-[min(28rem,55dvh)]"
       >
         {props.children}
@@ -269,7 +269,7 @@ function relationshipHint(
   }
   return edge.sourceThreadId === currentThreadId
     ? resolve(msg("Open fork in this chat"))
-    : resolve(msg("Open parent thread in this chat"));
+    : resolve(msg("Open parent chat in this chat"));
 }
 
 function relationshipThreadTitle(input: {
@@ -420,7 +420,7 @@ function RemoteSubagentRow(props: {
             title={title}
             hint={
               opener?.mode === "linked"
-                ? gt`Read the thread on ${{ label: remoteChild.label }}`
+                ? gt`Read the chat on ${{ label: remoteChild.label }}`
                 : gt`Open on ${{ label: remoteChild.label }}`
             }
           />
@@ -467,12 +467,12 @@ function DelegatedFromRow(props: {
     // The read can outlast the user's stay on this thread; a late answer must not pull them back.
     if (router.latestLocation !== location) return;
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not open the parent thread` });
+      toastManager.add({ type: "error", title: gt`Could not open the parent chat` });
       return;
     }
     // Deleted and unknown threads are absent from the titles.
     if (result.value[delegatedFrom.threadId] === undefined) {
-      toastManager.add({ type: "info", title: gt`The parent thread was deleted` });
+      toastManager.add({ type: "info", title: gt`The parent chat was deleted` });
       return;
     }
     void navigate({
@@ -1262,7 +1262,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                           size="icon-xs"
                           variant="ghost"
                           part="icon"
-                          aria-label={gt`More thread actions`}
+                          aria-label={gt`More chat actions`}
                           disabled={busyAction !== null}
                         />
                       }

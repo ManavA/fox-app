@@ -361,7 +361,7 @@ function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
     <Empty className="flex-1">
       <EmptyHeader>
         <EmptyTitle>
-          <T>Could not load this thread</T>
+          <T>Could not load this chat</T>
         </EmptyTitle>
         <EmptyDescription>{threadErrorText(error, messages)}</EmptyDescription>
       </EmptyHeader>
@@ -374,10 +374,10 @@ function UnreachableEnvironmentState() {
     <Empty className="flex-1">
       <EmptyHeader>
         <EmptyTitle>
-          <T>Thread unavailable</T>
+          <T>Chat unavailable</T>
         </EmptyTitle>
         <EmptyDescription>
-          <T>This thread is on an environment this app is not connected to.</T>
+          <T>This chat is on an environment this app is not connected to.</T>
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

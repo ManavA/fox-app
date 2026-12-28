@@ -87,7 +87,7 @@ export function SidebarThreadHeader({
               size="icon-micro"
               variant="ghost-muted"
               className="shrink-0"
-              aria-label={gt`Clear thread search`}
+              aria-label={gt`Clear chat search`}
               onClick={() => {
                 onClearSearch();
                 searchInputRef.current?.focus();
@@ -194,7 +194,7 @@ function SidebarSearchInput({
       onFocus={props.onFocus}
       onKeyDown={props.onKeyDown}
       placeholder={gt({ context: "search field placeholder" })`Search`}
-      aria-label={gt`Search threads`}
+      aria-label={gt`Search chats`}
       role="combobox"
       aria-autocomplete="list"
       aria-expanded={resultsVisible}

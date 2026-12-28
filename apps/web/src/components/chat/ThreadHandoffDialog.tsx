@@ -89,7 +89,7 @@ function ThreadHandoffDialog({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Could not move the thread to ${{ machine: chosen.label }}`,
+          title: gt`Could not move the chat to ${{ machine: chosen.label }}`,
           ...(error instanceof Error ? { description: error.message } : {}),
         }),
       );
@@ -110,7 +110,7 @@ function ThreadHandoffDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              The thread moves with its conversation and its code, including commits you have not
+              The chat moves with its conversation and its code, including commits you have not
               pushed and uncommitted changes. This copy becomes read-only.
             </T>
           </DialogDescription>
@@ -192,7 +192,7 @@ function ThreadHandoffDialog({
             {project.clone
               ? gt`Add project and move`
               : chosen === undefined
-                ? gt`Move thread`
+                ? gt`Move chat`
                 : gt`Move to ${{ machine: chosen.label }}`}
           </Button>
         </DialogFooter>

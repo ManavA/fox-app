@@ -101,8 +101,8 @@ export function ConnectedWorkflowThreadPane({
     <p className="p-3 text-xs text-muted-foreground" role="status">
       {family.error ??
         (family.isSuccess && !family.isPending
-          ? gt`This thread is no longer there.`
-          : gt`Loading the thread…`)}
+          ? gt`This chat is no longer there.`
+          : gt`Loading the chat…`)}
     </p>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.

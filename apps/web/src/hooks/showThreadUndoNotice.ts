@@ -40,32 +40,32 @@ const SUMMARY = {
     msg`Settled ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Snoozed: ({ count }: { count: number }) =>
     msg`Snoozed ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Unpinned: ({ count }: { count: number }) =>
     msg`Unpinned ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Archived: ({ count }: { count: number }) =>
     msg`Archived ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Discarded: ({ count }: { count: number }) =>
@@ -83,32 +83,32 @@ const UNDONE = {
     msg`Undid settle of ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Snoozed: ({ count }: { count: number }) =>
     msg`Undid snooze of ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Unpinned: ({ count }: { count: number }) =>
     msg`Undid unpin of ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Archived: ({ count }: { count: number }) =>
     msg`Undid archive of ${plural(
       { count },
       {
-        one: part`${{ count }} thread`,
-        other: part`${{ count }} threads`,
+        one: part`${{ count }} chat`,
+        other: part`${{ count }} chats`,
       },
     )}`,
   Discarded: ({ count }: { count: number }) =>
