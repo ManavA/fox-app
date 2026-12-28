@@ -16,8 +16,21 @@ describe("shell command highlighting", () => {
       ["errors.log", "path"],
       ["rg", "heading"],
       ["-n", "flag"],
+      ["'failure'", "string"],
     ]);
   });
+});
+
+it("colors numbers, variables and quoted arguments by role", () => {
+  const code = "run '$literal' \"$HOME\" 42";
+  expect(
+    commandSyntaxRanges(code).map(({ start, end, role }) => [code.slice(start, end), role]),
+  ).toEqual([
+    ["run", "heading"],
+    ["'$literal'", "string"],
+    ["$HOME", "variable"],
+    ["42", "number"],
+  ]);
 });
 
 it("highlights recognizable jq and sed syntax in mapped shell arguments", () => {

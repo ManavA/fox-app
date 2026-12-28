@@ -2330,6 +2330,17 @@ code {
   color: var(--contrast-muted-foreground);
 }
 
+.chat-markdown.chat-markdown-quiet :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0.5rem 0 0.2rem;
+  font-size: inherit;
+  color: inherit;
+}
+.chat-markdown dt {
+  font-weight: 600;
+}
+.chat-markdown dd {
+  margin-inline-start: 1rem;
+}
 :is(.chat-markdown, .composer-tiptap) ul {
   /* Reset for nested uls under a widened ol. --list-gutter is an inherited
      custom property, so without this a task-list under a multi-digit ordered
@@ -2652,6 +2663,30 @@ code {
   background: transparent !important;
 }
 
+.chat-markdown-shiki[data-line-numbers] code {
+  counter-reset: fence-line;
+}
+.chat-markdown-shiki[data-line-numbers] .line {
+  counter-increment: fence-line;
+  position: relative;
+  display: inline-block;
+  min-height: 1lh;
+  min-width: 100%;
+  padding-inline-start: 3.25ch;
+}
+.chat-markdown-shiki[data-line-numbers] .line::before {
+  content: counter(fence-line);
+  position: absolute;
+  inset-inline-start: 0;
+  width: 2.5ch;
+  color: var(--contrast-muted-foreground);
+  text-align: end;
+  user-select: none;
+}
+.chat-markdown-shiki [data-marked-line] {
+  background: var(--accent);
+  box-shadow: -2px 0 var(--primary);
+}
 /* Plain-text fences override the highlighter's inline foreground colors. */
 :is(.chat-markdown, .composer-tiptap)
   .chat-markdown-codeblock:is(

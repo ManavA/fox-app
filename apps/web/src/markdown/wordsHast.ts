@@ -61,6 +61,7 @@ export interface MarkdownExtensions {
     readonly fallback: string;
     readonly maxLength: number;
     readonly html?: "text";
+    readonly formatting?: boolean;
   };
   /** A change request's body: root-relative media resolve on its host, and references link. */
   readonly changeRequest?: {
@@ -72,6 +73,7 @@ export interface MarkdownExtensions {
   readonly mediaPage?: { readonly provider: string; readonly url: string };
   /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
   readonly githubEmoji?: boolean;
+  readonly definitionLists?: boolean;
   /** Markdown written for GitHub, as forge text or a file: a pair of single `~` strikes through. */
   readonly singleTilde?: boolean;
   /**
@@ -1793,14 +1795,17 @@ const PREVIEW_SEPARATED = new Set([
   "tr",
 ]);
 
+const PREVIEW_INLINE_FORMATTING = new Set(["strong", "em", "code", "del", "kbd"]);
+
 /** remarkThoughtPreview: the message as one line of text, keeping math, cut at `maxLength`. */
 function flattenPreview(tree: Root, preview: NonNullable<MarkdownExtensions["preview"]>): Root {
   const children: ElementContent[] = [];
+  let target = children;
   let remaining = preview.maxLength;
   let fragments: string[] = [];
   const flush = () => {
     if (fragments.length === 0) return;
-    children.push({ type: "text", value: fragments.join("").replace(/\s+/g, " ") });
+    target.push({ type: "text", value: fragments.join("").replace(/\s+/g, " ") });
     fragments = [];
   };
   const take = (value: string) => {
@@ -1825,7 +1830,7 @@ function flattenPreview(tree: Root, preview: NonNullable<MarkdownExtensions["pre
       flush();
       // One line has no room for display math, which a preview shows inline.
       const svg = node.children[0];
-      children.push(
+      target.push(
         node.properties.dataMarkdownMath === "display" && svg?.type === "element"
           ? mathWrapper(
               {
@@ -1852,6 +1857,22 @@ function flattenPreview(tree: Root, preview: NonNullable<MarkdownExtensions["pre
       return;
     }
     if (node.type !== "root" && node.type !== "element") return;
+    if (
+      preview.formatting &&
+      node.type === "element" &&
+      PREVIEW_INLINE_FORMATTING.has(node.tagName)
+    ) {
+      flush();
+      const nested: ElementContent[] = [];
+      const outer = target;
+      target = nested;
+      for (const child of node.children) visit(child);
+      flush();
+      target = outer;
+      if (nested.length)
+        target.push({ type: "element", tagName: node.tagName, properties: {}, children: nested });
+      return;
+    }
     const separates = node.type === "root" || PREVIEW_SEPARATED.has(node.tagName);
     let first = true;
     for (const child of node.children as ElementContent[]) {
@@ -2094,9 +2115,56 @@ function walks(
   });
 }
 
+function agentDefinitionLists(root: Root, source: string) {
+  if (!source.includes("\n:")) return;
+  for (const [index, node] of root.children.entries()) {
+    if (node.type !== "element" || node.tagName !== "p") continue;
+    const content = node.children
+      .map((child) => (child.type === "element" && child.tagName === "br" ? "\n" : textOf(child)))
+      .join("");
+    if (!/^[^\r\n]{1,120}\r?\n{1,2}:[ \t]+[^\r\n]+$/u.test(content)) continue;
+    const term: ElementContent[] = [];
+    const definition: ElementContent[] = [];
+    let inDefinition = false;
+    for (const child of node.children) {
+      if (inDefinition) {
+        definition.push(child);
+        continue;
+      }
+      const previous = term.at(-1);
+      const followsBreak = previous?.type === "element" && previous.tagName === "br";
+      const separator =
+        child.type === "text"
+          ? (/\r?\n:[ \t]+/u.exec(child.value) ??
+            (followsBreak ? /^:[ \t]+/u.exec(child.value) : null))
+          : null;
+      if (separator && child.type === "text") {
+        if (followsBreak) term.pop();
+        if (separator.index > 0)
+          term.push({ type: "text", value: child.value.slice(0, separator.index) });
+        definition.push({
+          type: "text",
+          value: child.value.slice(separator.index + separator[0].length),
+        });
+        inDefinition = true;
+      } else term.push(child);
+    }
+    if (inDefinition && term.length)
+      root.children[index] = {
+        ...node,
+        tagName: "dl",
+        children: [
+          { type: "element", tagName: "dt", properties: {}, children: term },
+          { type: "element", tagName: "dd", properties: {}, children: definition },
+        ],
+      };
+  }
+}
+
 /** Words' hast with the chat's additions, sanitized. Its math waits for `restoreMath`. */
 function chatHast(tree: Root, walk: Walk): Root {
   transform(tree, walk, false, false);
+  if (walk.options.extensions.definitionLists) agentDefinitionLists(tree, walk.source);
   if (walk.mathEntries.length > 0) populateMathSearchText(walk);
   preserveImageSourceMeta(tree as never);
   normalizeLocalFileLinks(tree as never);

@@ -1,3 +1,4 @@
+import { repairAgentMarkdown } from "@t3tools/shared/markdownRepair";
 import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { CollisionRow } from "./CollisionRows";
@@ -1500,6 +1501,7 @@ function useFileLinkCheckpoints(
 
 const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
+  readonly streaming?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
   readonly onCopyThought?: () => void;
@@ -1519,7 +1521,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   const gt = useGT();
   const locale = useFormattingLocale();
   const liveMarkdown = useLiveThreadLinkLabels(
-    props.markdown,
+    repairAgentMarkdown(props.markdown, props.streaming),
     props.environmentId,
     useLinkedEnvironments(
       hasThreadLinks(props.markdown) ? props.environmentId : null,
@@ -2263,6 +2265,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
           <AssistantMarkdownContent
             markdown={shownMarkdown}
+            streaming={message.streaming}
             environmentId={props.environmentId}
             citationSource={{ threadId: props.threadId, messageId: message.id }}
             onCiteAssistantText={props.onCiteAssistantText}

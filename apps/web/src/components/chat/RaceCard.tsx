@@ -1,3 +1,4 @@
+import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
 import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
@@ -76,7 +77,7 @@ export function RaceCard({
       className="overflow-hidden rounded-lg border bg-background text-sm"
     >
       <div className="border-b px-3 py-2 font-medium">
-        <T>Race</T> · {group.title}
+        <T>Race</T> · <AgentInlineMarkdown text={group.title} />
       </div>
       <ul className="divide-y">
         {group.workers.map((worker) => {
@@ -121,7 +122,7 @@ export function RaceCard({
                 }
               >
                 <span className={active ? "max-w-[50%] truncate font-medium" : "font-medium"}>
-                  {worker.title}
+                  <AgentInlineMarkdown text={worker.title} />
                   {worker.effort ? ` · ${worker.effort.label}` : null}
                 </span>
                 <span className="shrink-0 text-muted-foreground">{states[worker.state]}</span>
@@ -156,7 +157,9 @@ export function RaceCard({
                 ) : null}
               </div>
               {!active && detail ? (
-                <p className="truncate text-muted-foreground">{detail}</p>
+                <p className="truncate text-muted-foreground">
+                  <AgentInlineMarkdown text={detail} />
+                </p>
               ) : null}
               {evidence ? (
                 <p className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
@@ -227,7 +230,7 @@ export function RaceCard({
       </ul>
       {error ? (
         <p role="alert" className="border-t px-3 py-2 text-destructive">
-          {error}
+          <AgentInlineMarkdown text={error} />
         </p>
       ) : null}
       {race.canUndo || race.undone ? (

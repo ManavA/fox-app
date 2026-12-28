@@ -91,6 +91,11 @@ function commandRoles(code: string): ReadonlyArray<CommandSyntaxRange> {
       if (argument.type !== "Word") continue;
       const value = argument.value;
       if (!plainWord(argument)) {
+        for (const part of argument.parts ?? []) {
+          for (const item of part.type === "DoubleQuoted" ? part.parts : [part]) {
+            if (item.type === "SimpleExpansion") add("variable", item.pos, item.end);
+          }
+        }
         subcommand = false;
         continue;
       }
@@ -106,6 +111,8 @@ function commandRoles(code: string): ReadonlyArray<CommandSyntaxRange> {
       } else {
         if (subcommand && SUBCOMMAND.test(value)) add("subcommand", argument.pos, argument.end);
         else if (PATH.test(value)) add("path", argument.pos, argument.end);
+        else if (/^["']/u.test(argument.text)) add("string", argument.pos, argument.end);
+        else if (/^[+-]?\d+(?:\.\d+)?$/u.test(value)) add("number", argument.pos, argument.end);
         subcommand = false;
       }
     }

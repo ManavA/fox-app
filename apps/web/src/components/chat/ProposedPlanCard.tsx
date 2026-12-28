@@ -227,6 +227,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
         >
           {showPreview ? (
             <ChatMarkdown
+              agent
               text={collapsedPreview ?? ""}
               cwd={cwd}
               environmentId={environmentId}
@@ -237,6 +238,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
           ) : citationSource ? (
             <AssistantCitationSource {...citationSource}>
               <ChatMarkdown
+                agent
                 text={displayedPlanMarkdown}
                 cwd={cwd}
                 environmentId={environmentId}
@@ -247,6 +249,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             </AssistantCitationSource>
           ) : (
             <ChatMarkdown
+              agent
               text={displayedPlanMarkdown}
               cwd={cwd}
               environmentId={environmentId}

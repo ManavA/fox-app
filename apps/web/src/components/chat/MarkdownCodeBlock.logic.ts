@@ -98,6 +98,19 @@ export function extractPreCodeMeta(node: unknown, text: string): string | undefi
   return restoreWindowsPaths(meta.trim(), text.slice(start, lineEnd === -1 ? undefined : lineEnd));
 }
 
+export function extractMarkedFenceLines(meta: string | undefined): number[] | undefined {
+  const range = /(?:^|\s)\{(\d+(?:-\d+)?(?:,\d+(?:-\d+)?){0,49})\}(?=\s|$)/u.exec(meta ?? "")?.[1];
+  if (!range) return;
+  const marked: number[] = [];
+  for (const interval of range.split(",")) {
+    const [first, last = first] = interval.split("-").map(Number);
+    if (first === undefined || last === undefined || first < 1 || last > 2_000 || last < first)
+      continue;
+    for (let line = first; line <= last; line++) marked.push(line);
+  }
+  return marked;
+}
+
 function lineBreakCount(text: string) {
   const breaks = /\r\n?|\n/g;
   let count = 0;

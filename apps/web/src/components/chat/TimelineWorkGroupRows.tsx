@@ -787,6 +787,7 @@ export function LiveWorkEntryTimelineRow({
                 dir={textDirection(thoughtLine)}
               >
                 <ChatMarkdown
+                  agent
                   inline
                   text={escapeAsterisksOutsideMath(thoughtLine)}
                   cwd={ctx.markdownCwd}
@@ -809,6 +810,7 @@ export function LiveWorkEntryTimelineRow({
               )
             ) : thoughtPreview !== null ? (
               <ChatMarkdown
+                agent
                 inline
                 text={thoughtPreview}
                 cwd={ctx.markdownCwd}

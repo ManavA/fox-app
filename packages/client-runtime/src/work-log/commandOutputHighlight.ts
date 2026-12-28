@@ -21,7 +21,7 @@ const MAX_RANGES = 1_200;
 const MAX_CACHE_ENTRIES = 32;
 const cache = new Map<string, OutputHighlight | null>();
 
-function simpleCommand(command: string): readonly string[] {
+export function simpleCommand(command: string): readonly string[] {
   const parsed = parse(commandDisplayText(command).replaceAll("\r\n", "\n"));
   const statement = parsed.commands[0];
   if (parsed.errors?.length || parsed.commands.length !== 1 || !statement || statement.background)
@@ -36,7 +36,7 @@ function simpleCommand(command: string): readonly string[] {
   ];
 }
 
-function displayedFile(
+export function displayedFile(
   program: string | undefined,
   operands: readonly string[],
 ): string | undefined {

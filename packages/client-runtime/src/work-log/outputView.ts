@@ -1,0 +1,514 @@
+import { commandOutputHighlight, displayedFile, simpleCommand } from "./commandOutputHighlight.ts";
+
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+type LineKind =
+  | "trace"
+  | "tests"
+  | "diff"
+  | "git-log"
+  | "git-status"
+  | "listing"
+  | "tree"
+  | "files"
+  | "search"
+  | "env";
+
+type OutputBlock =
+  | { kind: "plain" | "ansi" | "markdown"; text: string }
+  | { kind: "source" | "yaml" | "toml" | "html" | "xml"; text: string; language: string }
+  | { kind: "json" | "jsonl"; records: JsonValue[] }
+  | { kind: "table"; rows: string[][] }
+  | { kind: LineKind; text: string; lines: OutputLine[] };
+
+export type OutputView =
+  | OutputBlock
+  | { kind: "sections"; sections: { title: string; view: OutputBlock }[] };
+
+export interface OutputLine {
+  text: string;
+  path?: string | undefined;
+  pathLabel?: string | undefined;
+  match?: string | undefined;
+  role?: "heading" | "error" | "success" | "warning" | "info" | undefined;
+  fold?: "library" | "passed";
+}
+
+const MAX_SIZE = 48 * 1024;
+const MAX_LINES = 400;
+const pathPattern = String.raw`(?:[A-Za-z]:[\\/])?(?:\.{1,2}[\\/]|[\\/])?[\w@~+. -]+(?:[\\/][\w@+. -]+|\.[\w-]+)+`;
+const searchPrefix = new RegExp(`^(${pathPattern}:\\d+(?::\\d+)?):`, "u");
+const frameLocation = new RegExp(`(${pathPattern}:\\d+(?::\\d+)?)(?=[)\\s+]|$)`, "u");
+const groupedSearchPath = new RegExp(`^${pathPattern}$`, "u");
+const fileMode =
+  /^([bcdlps-][rwxstST-]{9}[+@.]?)\s+\d+\s+\S+\s+\S+\s+\d+\s+\S+\s+\S+\s+\S+\s+(.+)$/u;
+const libraryFrame =
+  /(?:\bnode:|(?:^|[\\/])(?:node_modules|site-packages|dist-packages|vendor|\.rustup|\.cargo|lib\/python[^/]*)[\\/]|\/usr\/local\/go\/src\/|\bat (?:java|jdk|sun)\.)/u;
+const failure =
+  /(?:^\s*(?:[×✗✕]|FAIL(?:ED|URE)?\b|ERROR\b|not ok\b)|\s(?:FAILED|failed)\s*$|\b[1-9]\d* (?:failures|errors)\b)/u;
+const pass = /(?:^\s*(?:[✓✔]|PASS\b|ok\b|--- PASS:)|(?:\.\.\.|\)) (?:ok|passed)\b)/u;
+const counts =
+  /(?:^\s*(?:Tests?(?: Files| Suites)?\b|Ran \d+ tests?\b|Executed \d+ tests?\b|test result:)|\b\d+ (?:failed|passed|skipped)\b|^FAILED \((?:errors|failures)=)/u;
+const traceHeader =
+  /^(?:Traceback \(most recent call last\):|Exception in thread "|thread '.+?' panicked at |panic: |fatal error: )/u;
+const traceError =
+  /(?:^\s*(?:[\w.]*?(?:Error|Exception)(?:\s|:|$)|Exception in thread |thread '.+?' panicked at |panic: |fatal error: )|: Fatal error:)/u;
+const mainFields = ["type", "role", "text", "name", "status"];
+
+export function orderedJsonEntries(value: { [key: string]: JsonValue }): [string, JsonValue][] {
+  return [
+    ...mainFields
+      .filter((key) => Object.hasOwn(value, key))
+      .map((key): [string, JsonValue] => [key, value[key]!]),
+    ...Object.entries(value).filter(([key]) => !mainFields.includes(key)),
+  ];
+}
+
+function parseJson(text: string): JsonValue | undefined {
+  if (!/^[{[]/u.test(text)) return;
+  try {
+    return JSON.parse(text) as JsonValue;
+  } catch {
+    return;
+  }
+}
+
+function csvRow(line: string): string[] | null {
+  const fields: string[] = [];
+  const field = /(?:"((?:[^"]|"")*)"|([^",]*))(,|$)/uy;
+  let offset = 0;
+  do {
+    field.lastIndex = offset;
+    const match = field.exec(line);
+    if (!match) return null;
+    fields.push(match[1]?.replaceAll('""', '"') ?? match[2] ?? "");
+    offset = field.lastIndex;
+    if (!match[3]) return fields;
+  } while (offset <= line.length && fields.length <= 24);
+  return null;
+}
+
+function tableRows(lines: string[], csv: boolean): string[][] | null {
+  const sqlBorder = (line: string) => /^\+(?:-+\+){2,}$|^[-]+(?:\+[-]+)+$/u.test(line.trim());
+  if (lines.length >= 3 && (sqlBorder(lines[0]!) || sqlBorder(lines[1]!))) {
+    const rows = lines
+      .filter((line) => !sqlBorder(line) && !/^\(\d+ rows?\)$/u.test(line))
+      .map((line) =>
+        line
+          .trim()
+          .replace(/^\||\|$/gu, "")
+          .split("|")
+          .map((cell) => cell.trim()),
+      );
+    const width = rows[0]?.length ?? 0;
+    return width >= 2 && width <= 24 && rows.every((row) => row.length === width) ? rows : null;
+  }
+  if (lines.length < 2 || !lines[0]?.includes(",")) return null;
+  const header = csvRow(lines[0]);
+  if (
+    !header ||
+    header.length < 2 ||
+    (!csv && !header.every((field) => /^[a-z_][\w .-]*$/iu.test(field)))
+  )
+    return null;
+  const rows = lines.slice(1).map(csvRow);
+  if (!rows.every((row): row is string[] => row !== null && row.length === header.length))
+    return null;
+  if (
+    !csv &&
+    !rows.some((row) => row.some((field) => /^-?\d+(?:\.\d+)?$/u.test(field) || /,/u.test(field)))
+  )
+    return null;
+  return [header, ...rows];
+}
+
+type CommandContext = {
+  program: string | undefined;
+  args: readonly string[];
+  filename: string | undefined;
+  command: string;
+};
+
+function lineOutput(
+  kind: LineKind,
+  text: string,
+  lines: string[],
+  context: CommandContext,
+): OutputBlock {
+  const fixed = context.args.findIndex(
+    (arg) => /^-[nHhwo]*F[nHhwo]*$/u.test(arg) || arg === "--fixed-strings",
+  );
+  const [pattern] = context.args.filter((arg) => !arg.startsWith("-"));
+  const candidate =
+    fixed >= 0
+      ? context.args[fixed + 1]
+      : (context.program === "rg" || context.program === "grep") &&
+          context.args
+            .filter((arg) => arg.startsWith("-"))
+            .every((arg) => /^-[nHhwoc]+$/u.test(arg)) &&
+          pattern &&
+          /^[\p{L}\p{N}_ /-]+$/u.test(pattern)
+        ? pattern
+        : undefined;
+  const term =
+    candidate &&
+    !candidate.startsWith("-") &&
+    !context.args.some((arg) => /^-(?:[a-z]*[iv])|^--(?:invert-match|ignore-case)$/iu.test(arg))
+      ? candidate
+      : undefined;
+  let groupPath: string | undefined;
+  const directories: string[] = [];
+  const treeRoot =
+    kind === "tree" && /^[\w.@/~+-]+$/u.test(lines[0] ?? "") && lines[0] !== "."
+      ? lines[0]
+      : undefined;
+  const items = lines.map((line, index): OutputLine => {
+    const row: OutputLine = { text: line };
+    if (kind === "search") {
+      row.path = searchPrefix.exec(line)?.[1];
+      if (!row.path && groupedSearchPath.test(line) && /^\d+:/u.test(lines[index + 1] ?? "")) {
+        row.path = line;
+        groupPath = line;
+      } else if (!row.path && groupPath && /^\d+:/u.test(line)) {
+        row.path = `${groupPath}:${line.split(":", 1)[0]}`;
+      }
+      if (term && row.path) row.match = term;
+    } else if (kind === "trace") {
+      const python = /File "([^"]+)", line (\d+)/u.exec(line);
+      const java = /\(([^()]+\.java):(\d+)\)/u.exec(line);
+      row.path = python
+        ? `${python[1]}:${python[2]}`
+        : java
+          ? `${java[1]}:${java[2]}`
+          : frameLocation.exec(line.trim())?.[1]?.trim();
+      if (traceError.test(line)) row.role = "error";
+      else if (libraryFrame.test(row.path ?? "") || libraryFrame.test(line)) {
+        row.fold = "library";
+        if (/\bnode:/u.test(line)) row.path = undefined;
+      }
+    } else if (kind === "tests") {
+      if (counts.test(line))
+        row.role = failure.test(line) || /\b[1-9]\d* failed\b/u.test(line) ? "error" : "heading";
+      else if (failure.test(line)) row.role = "error";
+      else if (pass.test(line)) {
+        row.fold = "passed";
+        row.role = "success";
+      }
+    } else if (kind === "diff") {
+      row.role = /^(?:diff |index |[-+]{3} )/u.test(line)
+        ? "heading"
+        : line.startsWith("@@")
+          ? "info"
+          : line.startsWith("+")
+            ? "success"
+            : line.startsWith("-")
+              ? "error"
+              : undefined;
+    } else if (kind === "git-log") {
+      if (/^(?:commit |Author:|Date:|[0-9a-f]{7,64} )/u.test(line)) row.role = "heading";
+    } else if (kind === "git-status") {
+      row.path =
+        /^\s+(?:modified:|deleted:|new file:|renamed:)\s+(.+)$/u.exec(line)?.[1] ??
+        /^[ MADRCUT?!]{2} (.+)$/u.exec(line)?.[1];
+      if (row.path?.includes(" -> ")) row.path = row.path.split(" -> ").at(-1);
+      if (!row.path) row.role = "heading";
+    } else if (kind === "listing") {
+      row.path = fileMode.exec(line)?.[2]?.split(" -> ", 1)[0];
+    } else if (kind === "files") {
+      row.path = line || undefined;
+    } else if (kind === "tree") {
+      const branch = /^((?:│ {3}| {4})*)[├└]── (.+)$/u.exec(line);
+      if (branch) {
+        const depth = branch[1]!.length / 4;
+        const name = branch[2]!;
+        directories.splice(depth, directories.length, name);
+        row.path = (treeRoot ? [treeRoot, ...directories] : directories).join("/");
+        row.pathLabel = name;
+      }
+    } else if (kind === "env") {
+      row.role = "info";
+    }
+    return row;
+  });
+  if (kind === "trace" || kind === "tests") {
+    const priority = (line: OutputLine) =>
+      line.fold
+        ? 3
+        : kind === "tests" && counts.test(line.text)
+          ? 1
+          : line.role === "error"
+            ? 0
+            : 2;
+    items.sort((a, b) => priority(a) - priority(b));
+  }
+  return { kind, text, lines: items };
+}
+
+function classify(text: string, lines: string[], context: CommandContext): OutputBlock {
+  const trimmed = text.trim();
+  const nonempty = lines.filter((line) => line.trim());
+  const { program, args, filename, command } = context;
+  const json = parseJson(trimmed);
+  if (json !== undefined) return { kind: "json", records: [json] };
+  if (nonempty.length >= 2 && nonempty.every((line) => line.trimStart().startsWith("{"))) {
+    const records = nonempty.map((line) => parseJson(line.trim()));
+    if (records.every((record) => record !== undefined)) return { kind: "jsonl", records };
+  }
+  const rows = tableRows(nonempty, /\.csv$/iu.test(filename ?? ""));
+  if (rows) return { kind: "table", rows };
+
+  const asLines = (kind: LineKind) => lineOutput(kind, text, lines, context);
+  if (
+    nonempty.some((line) => traceHeader.test(line) || /: Fatal error:/u.test(line)) ||
+    (traceError.test(trimmed.split("\n", 1)[0] ?? "") &&
+      lines.some((line) => /^\s+at /u.test(line)))
+  )
+    return asLines("trace");
+  if (
+    lines.some((line) => /^(?:diff --(?:git|cc|combined) |@@ -\d)/u.test(line)) &&
+    (program === "git" || /^diff --/mu.test(text) || /^--- .+\r?\n\+\+\+ /mu.test(text))
+  )
+    return asLines("diff");
+  if (
+    nonempty.some((line) =>
+      /test session starts|^test result:|^Test Suites:|^Executed \d+ tests?, with|^Ran \d+ tests? in|^=== RUN\s+Test|^\s*Tests\s+\d+ (?:failed|passed)/u.test(
+        line,
+      ),
+    )
+  )
+    return asLines("tests");
+  if (/^commit [0-9a-f]{7,64}\b/mu.test(text) || (program === "git" && args[0] === "log"))
+    return asLines("git-log");
+  if (
+    /^On branch .+/mu.test(text) ||
+    (program === "git" && args.some((argument) => argument === "status"))
+  )
+    return asLines("git-status");
+  if (nonempty.some((line) => fileMode.test(line))) return asLines("listing");
+  if (
+    /[├└]── /u.test(text) &&
+    (program === "tree" || nonempty.filter((line) => /[├└]── /u.test(line)).length >= 2)
+  )
+    return asLines("tree");
+  if (
+    nonempty.some((line) => searchPrefix.test(line)) ||
+    ((program === "rg" || program === "grep") &&
+      nonempty.some(
+        (line, index) => groupedSearchPath.test(line) && /^\d+:/u.test(nonempty[index + 1] ?? ""),
+      ))
+  )
+    return asLines("search");
+  if (
+    nonempty.length > 0 &&
+    (program === "find" || (program === "rg" && args.includes("--files"))) &&
+    nonempty.every((line) => groupedSearchPath.test(line) || /^\.[\\/]/u.test(line))
+  )
+    return asLines("files");
+  if (/^\s*\[[\w.-]+\]\s*$/mu.test(text) && /^\s*[\w.-]+\s*=\s*\S/mu.test(text))
+    return { kind: "toml", text, language: "toml" };
+  if (nonempty.length >= 2 && nonempty.every((line) => /^(?:export )?[A-Za-z_]\w*=/u.test(line)))
+    return asLines("env");
+  if (/^\s*(?:<!doctype html\b|<html[\s>])/iu.test(text))
+    return { kind: "html", text, language: "html" };
+  if (/^\s*<\?xml\s/u.test(text) || /^<([\w.-]+)(?:\s+[^<>]*)?>[\s\S]*<\/\1>$/u.test(trimmed))
+    return { kind: "xml", text, language: "xml" };
+  if (
+    nonempty.length >= 2 &&
+    /^[\w.-]+:\s*$/mu.test(text) &&
+    /^ +(?:[\w.-]+:|[-+]\s+)/mu.test(text)
+  )
+    return { kind: "yaml", text, language: "yaml" };
+  if (
+    /\.m(?:d|arkdown)$/iu.test(filename ?? "") ||
+    /^(?:#{1,6}\s+\S|(?:`{3,}|~{3,})[\w+-]+\s*$|\|.+\|\n\|[ :|-]+\|)/mu.test(text) ||
+    /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)/u.test(text)
+  )
+    return { kind: "markdown", text };
+  const highlight = commandOutputHighlight(text, command);
+  return highlight?.kind === "syntax"
+    ? { kind: "source", text, language: highlight.language }
+    : { kind: "plain", text };
+}
+
+export function outputView(text: string, command = ""): OutputView {
+  if (/[\x1b\u009b]/u.test(text)) return { kind: "ansi", text };
+  if (text.length > MAX_SIZE || command.length > 4096) return { kind: "plain", text };
+  const lines = text.split(/\r?\n/u);
+  if (lines.length > MAX_LINES) return { kind: "plain", text };
+  const [program, ...args] = simpleCommand(command);
+  const context = { program, args, command, filename: displayedFile(program, args) };
+  const headings: { title: string; line: number }[] = [];
+  if (lines[0]?.startsWith("--- ") && !lines[1]?.startsWith("+++ ")) {
+    let fence: string | undefined;
+    for (const [index, line] of lines.entries()) {
+      const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
+      const marker = delimiter?.[1];
+      if (marker) {
+        if (!fence) fence = marker;
+        else if (marker.startsWith(fence) && !delimiter?.[2]?.trim()) fence = undefined;
+      } else if (!fence) {
+        const title = /^--- ([\p{L}\d][^\t]{0,70})$/u.exec(line)?.[1];
+        if (title && !title.startsWith("a/")) headings.push({ title, line: index });
+      }
+    }
+  }
+  if (headings.length > 0 && headings.length <= 12 && headings[0]?.line === 0) {
+    const sections = headings.map((heading, index) => {
+      const content = lines
+        .slice(heading.line + 1, headings[index + 1]?.line)
+        .join("\n")
+        .trimEnd();
+      return {
+        title: heading.title,
+        view: classify(content, content.split(/\r?\n/u), {
+          ...context,
+          command: "",
+          filename: undefined,
+        }),
+      };
+    });
+    if (sections.every((section) => ("text" in section.view ? section.view.text.length > 0 : true)))
+      return { kind: "sections", sections };
+  }
+  return classify(text, lines, context);
+}
+
+export function outputLineLink(line: OutputLine) {
+  if (!line.path) return;
+  const label = line.pathLabel ?? line.path;
+  const index = line.text.indexOf(label);
+  const start = Math.max(index, 0);
+  const end =
+    index >= 0
+      ? start + label.length
+      : /^\d+:/u.test(line.text)
+        ? line.text.indexOf(":")
+        : line.text.length;
+  return {
+    start,
+    end,
+    href: /^(?:[./~]|[A-Za-z]:)/u.test(line.path) ? line.path : `./${line.path}`,
+  };
+}
+
+const plainToken =
+  /https?:\/\/[^\s<>"'()[\]]+|(?:[a-z]:[\\/]|[\\/])?(?:[\w@~.+-]{1,120}[\\/]){1,16}[\w@.+-]{1,120}(?::\d+(?::\d+)?)?|\b[\w-]+\.(?:[cm]?[jt]sx?|rs|py|go|java|swift|md|jsonl?|ya?ml|toml|xml|sql|csv|log)(?::\d+(?::\d+)?)?|#\d+\b|\b\d{4}-\d{2}-\d{2}\b|\b\d+(?:\.\d+)?\s?(?:GiB|MiB|KiB|GB|MB|KB|ms|µs|ns|s|%)\b|\b(?:errors?|failed|fatal|warnings?|passed|success|[a-f0-9]{7,40})\b/giu;
+
+export function outputTextMarks(text: string) {
+  const matches = [];
+  for (const match of text.matchAll(plainToken)) {
+    matches.push(match);
+    if (matches.length === 120) break;
+  }
+  return matches.map((match) => {
+    const token = match[0].replace(/[,.;]+$/u, "");
+    const role = /^https?:\/\//iu.test(token)
+      ? "url"
+      : /[\\/]/u.test(token) || (/\./u.test(token) && !/^\d/u.test(token))
+        ? "path"
+        : /^(?:errors?|failed|fatal)$/iu.test(token)
+          ? "error"
+          : /^warnings?$/iu.test(token)
+            ? "warning"
+            : /^(?:passed|success)$/iu.test(token)
+              ? "success"
+              : "info";
+    return { start: match.index, end: match.index + token.length, role };
+  });
+}
+
+export function jsonRecordPreview(value: JsonValue): string {
+  if (value === null || typeof value !== "object") return String(value);
+  if (Array.isArray(value)) return `[ ${value.length} ]`;
+  return orderedJsonEntries(value)
+    .slice(0, 5)
+    .map(
+      ([key, field]) =>
+        `${key}: ${field !== null && typeof field === "object" ? "…" : String(field).replace(/\s+/gu, " ").slice(0, 90)}`,
+    )
+    .join("  ");
+}
+
+interface OutputTextSection {
+  readonly title?: string;
+  readonly markdown?: string;
+  readonly lines: OutputLine[];
+  readonly folds: { label: string; lines: OutputLine[] }[];
+}
+
+function jsonTextLines(value: JsonValue, record: boolean): OutputLine[] {
+  const lines: OutputLine[] = [];
+  const visit = (field: JsonValue, depth: number, key: string) => {
+    if (lines.length >= MAX_LINES) return;
+    const prefix = "  ".repeat(depth) + key;
+    if (field === null || typeof field !== "object") {
+      lines.push({
+        text:
+          prefix +
+          (record && depth === 0
+            ? String(field)
+            : typeof field === "string"
+              ? `"${field}"`
+              : String(field)),
+      });
+      return;
+    }
+    const array = Array.isArray(field);
+    const entries = array
+      ? field.slice(0, 100).map((child) => ["", child] as const)
+      : orderedJsonEntries(field);
+    if (depth >= 4 || lines.length > MAX_LINES - 4) {
+      lines.push({ text: prefix + jsonRecordPreview(field), role: "info" });
+      return;
+    }
+    const unwrap = record && depth === 0 && !array;
+    if (!unwrap) lines.push({ text: prefix + (array ? "[" : "{"), role: "info" });
+    for (const [name, child] of entries.slice(0, 100))
+      visit(child, unwrap ? depth : depth + 1, name ? `${name}: ` : "");
+    if (!unwrap) lines.push({ text: "  ".repeat(depth) + (array ? "]" : "}"), role: "info" });
+  };
+  visit(value, 0, "");
+  return lines;
+}
+
+export function outputTextSections(view: OutputView): OutputTextSection[] {
+  const asSection = (block: OutputBlock): OutputTextSection => {
+    if (block.kind === "markdown") return { markdown: block.text, lines: [], folds: [] };
+    if (block.kind === "jsonl")
+      return {
+        lines: [],
+        folds: block.records.map((record) => ({
+          label: jsonRecordPreview(record),
+          lines: jsonTextLines(record, true),
+        })),
+      };
+    if (block.kind === "json")
+      return { lines: jsonTextLines(block.records[0] ?? null, false), folds: [] };
+    if (block.kind === "table")
+      return {
+        lines: block.rows.map((row, index) => ({
+          text: row.join("  │  "),
+          ...(index === 0 ? { role: "heading" } : {}),
+        })),
+        folds: [],
+      };
+    if ("lines" in block)
+      return {
+        lines: block.lines.filter((line) => !line.fold),
+        folds: (["passed", "library"] as const).flatMap((label) => {
+          const lines = block.lines.filter((line) => line.fold === label);
+          return lines.length ? [{ label, lines }] : [];
+        }),
+      };
+    return { lines: "text" in block ? [{ text: block.text }] : [], folds: [] };
+  };
+  return view.kind === "sections"
+    ? view.sections.map(({ title, view }) => ({ title, ...asSection(view) }))
+    : [asSection(view)];
+}

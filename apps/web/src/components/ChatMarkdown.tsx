@@ -1,3 +1,4 @@
+import { repairAgentMarkdown } from "@t3tools/shared/markdownRepair";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -268,6 +269,7 @@ import {
   guessFenceLanguage,
   extractFenceLanguage,
   extractFenceTitle,
+  extractMarkedFenceLines,
   extractPreCodeMeta,
   isClosedCodeFence,
   nodeToPlainText,
@@ -277,6 +279,7 @@ import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
+  agent?: boolean;
   renderInsights?: boolean;
   speechOffsets?: boolean;
   previewMarkdownFences?: boolean;
@@ -1764,7 +1767,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           resolveMarkdownFileLinkMeta(normalizedHref, cwd, imageBaseDir ?? cwd, homeDirectory))
         : null;
     if (!fileLinkMeta) {
-      const faviconHost = resolveExternalWebLinkHost(href);
+      const faviconHost =
+        node?.properties.dataOutputLink === undefined ? resolveExternalWebLinkHost(href) : null;
       const hasText = hastHasText(node);
       const pullRequestAutolink = String(
         (props as Record<string, unknown>)["data-pull-request-autolink"] ?? "",
@@ -2067,7 +2071,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
         : // Drive paths keep backslash escapes literally, so character references stand in.
           `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(normalizedHref)})`;
     // Path, blank, and image-only labels render as a chip; any other label is the link itself.
-    const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
+    const labelledWithFile =
+      node?.properties.dataOutputLink === undefined &&
+      isMarkdownFileLinkLabel(label, normalizedHref);
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     return fileLinkChip(
       fileLinkMeta,
@@ -2322,7 +2328,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
         ? guessFenceLanguage(codeBlock.code)
         : null;
     const language = guessedLanguage ?? extractFenceLanguage(codeBlock.className);
-    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node, text));
+    const meta = extractPreCodeMeta(node, text);
+    const fenceTitle = extractFenceTitle(meta);
+    const markedLines = extractMarkedFenceLines(meta);
     const withinBudget = codeBlock.code.length <= 100_000 && !/^[^\n]{2001}/mu.test(codeBlock.code);
     const diffLines =
       withinBudget && closed && language === "diff" ? diffFenceLines(codeBlock.code) : null;
@@ -2337,6 +2345,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             code={codeBlock.code}
             themeName={diffThemeName}
             isStreaming={isStreaming}
+            markedLines={markedLines}
           />
         </Suspense>
       </RenderErrorBoundary>
@@ -2693,8 +2702,14 @@ function getFinishedMarkdownElements(
   return elements;
 }
 
+const AGENT_MARKDOWN_EXTENSIONS: MarkdownExtensions = {
+  githubEmoji: true,
+  definitionLists: true,
+};
+
 function ChatMarkdown({
-  text,
+  text: sourceText,
+  agent = false,
   tree,
   className,
   inline = false,
@@ -2706,6 +2721,10 @@ function ChatMarkdown({
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
+  const text =
+    tree || speechOffsets || props.onTaskListChange || (!agent && !isStreaming)
+      ? sourceText
+      : repairAgentMarkdown(sourceText, isStreaming);
   // Merging the blocks at completion would clear the reader's selection and reset code wrapping.
   const [streamedId, setStreamedId] = useState(isStreaming ? streamingId : undefined);
   const keepBlocks = isStreaming || (streamingId !== undefined && streamedId === streamingId);
@@ -2734,21 +2753,24 @@ function ChatMarkdown({
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
   };
-  const markdown = parseOptions(extensions, {
-    math: componentState.mathEnabled,
-    mathSearch: searching && componentState.mathEnabled && /[$\\]/.test(text),
-    localFileLinks: !componentState.sourceControlContent,
-    breaks: lineBreaks,
-    escapeHtml: !parseRawHtml,
-    speechOffsets,
-    questions: renderInsights,
-    insights:
-      renderInsights &&
-      (streamingBlocks !== null
-        ? getPrefixTextFlags(streamingBlocks.finished).hasInsight ||
-          streamingBlocks.tail.includes("★ Insight")
-        : text.includes("★ Insight")),
-  });
+  const markdown = parseOptions(
+    agent && extensions === NO_EXTENSIONS ? AGENT_MARKDOWN_EXTENSIONS : extensions,
+    {
+      math: componentState.mathEnabled,
+      mathSearch: searching && componentState.mathEnabled && /[$\\]/.test(text),
+      localFileLinks: !componentState.sourceControlContent && !extensions.preview?.formatting,
+      breaks: lineBreaks,
+      escapeHtml: !parseRawHtml,
+      speechOffsets,
+      questions: renderInsights,
+      insights:
+        renderInsights &&
+        (streamingBlocks !== null
+          ? getPrefixTextFlags(streamingBlocks.finished).hasInsight ||
+            streamingBlocks.tail.includes("★ Insight")
+          : text.includes("★ Insight")),
+    },
+  );
   const sources = tree ? (
     <ChatMarkdownTextContext value={text}>
       {renderHastWithIslands(tree, markdownIslandOptions(componentState))}

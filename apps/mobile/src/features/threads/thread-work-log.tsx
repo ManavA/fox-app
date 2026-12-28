@@ -1,3 +1,4 @@
+import { ExpandedOutput } from "./ExpandedOutput";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -1415,13 +1416,17 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       : null;
   const outputImages = expanded && fetchedItem ? turnItemOutputImages(fetchedItem) : [];
   const viewedImagePath = workEntryViewedImagePath(row.workEntry);
+  const actualOutput =
+    expanded && !streamsOutput && !reasoning && fetchedItem
+      ? turnItemOutputText(fetchedItem)
+      : null;
   const fetchedOutput =
     !expanded || streamsOutput || reasoning !== null
       ? null
       : shownItem.type === "file_search" || shownItem.type === "web_search"
         ? turnItemOutputText(shownItem)
         : fetchedItem
-          ? (turnItemOutputText(fetchedItem) ??
+          ? (actualOutput ??
             (fetchedItem.type === "notification"
               ? fetchedItem.summary
               : fullDetail || outputImages.length > 0 || viewedImagePath
@@ -1812,7 +1817,15 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 )}
               </Text>
             ) : null}
-            {fetchedOutput ? (
+            {actualOutput &&
+            (shownItem.type === "command_execution" || shownItem.type === "dynamic_tool") ? (
+              <ExpandedOutput
+                text={actualOutput}
+                command={shownItem.type === "command_execution" ? shownItem.input : undefined}
+                appearance={props.themeAppearance}
+                renderMarkdown={props.renderReasoning}
+              />
+            ) : fetchedOutput ? (
               <Text
                 selectable
                 className={cn(
@@ -1845,6 +1858,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 threadId={row.projectedItem.sourceThreadId}
                 itemId={row.projectedItem.sourceItemId}
                 themeAppearance={props.themeAppearance}
+                command={shownItem.type === "command_execution" ? shownItem.input : undefined}
+                renderMarkdown={props.renderReasoning}
               />
               {exitLine}
             </>

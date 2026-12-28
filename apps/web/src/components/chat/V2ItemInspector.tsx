@@ -50,7 +50,7 @@ import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { ShellCommandBlock } from "./ShellCommandBlock";
-import { CommandOutputText } from "./CommandOutputText";
+import { ExpandedOutput } from "./ExpandedOutput";
 import type { TurnItemSource } from "./timelineRowContext";
 import {
   fileChangeInspectorPaths,
@@ -182,6 +182,8 @@ function useFetchedTurnItem(
 
 interface ToolOutputState {
   readonly output: string | null;
+  readonly cwd?: string | undefined;
+  readonly threadRef?: ScopedThreadRef | undefined;
   readonly images: ReturnType<typeof turnItemOutputImages>;
   readonly environmentId: EnvironmentId;
   readonly pending: boolean;
@@ -240,7 +242,14 @@ export function TurnItemDetailStatus(props: {
 function ToolOutput(props: ToolOutputState) {
   const gt = useGT();
   return props.output ? (
-    <StructuredValue value={props.output} highlightJson />
+    <div
+      className={cn(
+        "max-h-80 overflow-auto whitespace-pre-wrap text-muted-foreground",
+        monoClassName,
+      )}
+    >
+      <ExpandedOutput text={props.output} cwd={props.cwd} threadRef={props.threadRef} />
+    </div>
   ) : props.pending ? (
     <div className="text-muted-foreground italic">
       <T>Loading output…</T>
@@ -295,6 +304,11 @@ export function FetchedToolOutput(props: {
         <ToolOutputImages {...output} onImageExpand={props.onImageExpand} />
         <ToolOutput
           {...output}
+          cwd={props.cwd}
+          threadRef={{
+            environmentId: props.environmentId,
+            threadId: props.projectedItem.sourceThreadId,
+          }}
           empty={output.empty && !props.showsViewedImage}
           onImageExpand={props.onImageExpand}
         />
@@ -409,12 +423,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     filePaths?.filePath != null && labelNamesFile(props.rowLabel ?? "", filePaths.filePath);
   const command =
     item.type === "command_execution" && item.input ? commandDisplayText(item.input) : undefined;
-  const rowShowsCommand =
-    props.rowShowsStepDetails &&
-    command &&
-    command.length < 60 &&
-    !command.includes("\n") &&
-    props.rowLabel?.endsWith(command);
+  const rowShowsCommand = command && props.rowLabel?.endsWith(command);
   const fileSearchFailure = item.type === "file_search" ? fileSearchFailureText(item) : null;
   const outputState = fetched.output;
   const showsOutputStatus =
@@ -429,6 +438,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           {item.text ? (
             <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
               <ChatMarkdown
+                agent
                 text={item.text}
                 cwd={props.cwd}
                 threadRef={{
@@ -464,12 +474,21 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               source={props.source?.commandOutput}
               resizable="full"
               command={item.input}
+              cwd={item.cwd ?? props.cwd}
             />
           ) : (
             <>
               {outputState.output ? (
                 <div className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere">
-                  <CommandOutputText text={outputState.output} command={item.input} />
+                  <ExpandedOutput
+                    text={outputState.output}
+                    command={item.input}
+                    cwd={item.cwd ?? props.cwd}
+                    threadRef={{
+                      environmentId: props.environmentId,
+                      threadId: props.projectedItem.sourceThreadId,
+                    }}
+                  />
                 </div>
               ) : (
                 <ToolOutput {...outputState} />
@@ -596,13 +615,26 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ) : null}
 
       {item.type === "dynamic_tool" ? (
-        <ToolCallBody tool={item} {...outputState} onImageExpand={props.onImageExpand} />
+        <ToolCallBody
+          tool={item}
+          {...outputState}
+          cwd={props.cwd}
+          threadRef={{
+            environmentId: props.environmentId,
+            threadId: props.projectedItem.sourceThreadId,
+          }}
+          onImageExpand={props.onImageExpand}
+        />
       ) : null}
 
-      {item.type === "approval_request" ? <StructuredValue value={item.prompt} /> : null}
+      {item.type === "approval_request" && item.prompt ? (
+        <ChatMarkdown agent cwd={props.cwd} text={item.prompt} lineBreaks />
+      ) : null}
       {item.type === "user_input_request" ? (
-        <StructuredValue
-          value={item.questions
+        <ChatMarkdown
+          agent
+          cwd={props.cwd}
+          text={item.questions
             .map((question) =>
               [question.question, ...question.options.map((option) => `• ${option.label}`)].join(
                 "\n",
@@ -614,12 +646,24 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "notification" ? (
         <ToolOutput
           {...outputState}
+          cwd={props.cwd}
+          threadRef={{
+            environmentId: props.environmentId,
+            threadId: props.projectedItem.sourceThreadId,
+          }}
           output={outputState.output ?? (outputState.empty ? item.summary : null)}
         />
       ) : null}
-      {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
+      {item.type === "system_notice" ? (
+        <ChatMarkdown agent cwd={props.cwd} text={item.message} lineBreaks />
+      ) : null}
       {item.type === "error" ? (
-        <StructuredValue value={providerErrorPresentation(item, m, locale).detail} />
+        <ChatMarkdown
+          agent
+          cwd={props.cwd}
+          text={providerErrorPresentation(item, m, locale).detail}
+          lineBreaks
+        />
       ) : null}
       {item.type === "todo_list" ? (
         <StructuredValue

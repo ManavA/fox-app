@@ -239,7 +239,7 @@ export function useCodePalette(appearance: Appearance) {
     flag: colors.attribute,
     path: colors.type,
     subcommand: colors.keyword,
-    redirect: colors.builtin,
+    redirect: colors.operator,
   };
 }
 
