@@ -3344,13 +3344,13 @@ code {
 }
 
 @container chat (min-width: 640px) {
-  :root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+  :root:not([data-chat-width="comfortable"], [data-chat-width="full"], [data-app-look="terminal"])
     [data-chat-canvas]
     :is([data-timeline-answer], [data-timeline-answer-text]) {
     padding-inline: 0;
   }
 
-  :root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+  :root:not([data-chat-width="comfortable"], [data-chat-width="full"], [data-app-look="terminal"])
     [data-chat-canvas]
     [data-timeline-answer-icon] {
     display: none;
