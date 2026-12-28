@@ -27,16 +27,20 @@ A `BROWSER` you set is kept, even an empty one. You can set it in your shell pro
 
 ## Scrollback and navigation
 
-Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the server.
+Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the server. For up to 50,000 lines, use **Settings → Threads → Terminal history**. A terminal takes the value in force when it opens, and more lines use more memory. The mobile apps load the latest 512 KiB.
 
 | Action                     | macOS                              | Windows / Linux                              |
 | -------------------------- | ---------------------------------- | -------------------------------------------- |
 | Scroll page up/down        | `Shift+PageUp` / `Shift+PageDown`  | `Shift+PageUp` / `Shift+PageDown`            |
 | Jump to start / latest     | `Cmd+Shift+Home` / `Cmd+Shift+End` | `Ctrl+Shift+Home` / `Ctrl+Shift+End`         |
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
+| Find                       | `Cmd+F`                            | `Ctrl+F` on Windows, `Ctrl+Shift+F` on Linux |
+| Clear screen and history   | `Cmd+K`                            | Right-click → **Clear screen and history**   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
 | Previous / next command    | `Cmd+Up` / `Cmd+Down`              | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`          |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
+
+Find marks every match and counts them; Enter and Shift+Enter step through them. In a full-screen program such as an editor, `Cmd+K` only makes the program draw its screen again. `Ctrl+L` clears the screen and keeps the history.
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
 

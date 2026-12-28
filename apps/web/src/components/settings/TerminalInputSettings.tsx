@@ -1,12 +1,16 @@
 import { DEFAULT_UNIFIED_SETTINGS, TerminalOptionAsAlt } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
-import { type Msg, msg, useGT, useMessages } from "gt-react";
+import { type Msg, msg, useGT, useLocale, useMessages } from "gt-react";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 export function TerminalPasteRow() {
   const gt = useGT();
@@ -82,6 +86,57 @@ export function TerminalOptionAsAltRow() {
             {TerminalOptionAsAlt.literals.map((option) => (
               <SelectItem key={option} value={option}>
                 {m(OPTION_AS_ALT_NAMES[option])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
+const HISTORY_LINE_CHOICES = [5_000, 10_000, 25_000, 50_000];
+
+export function TerminalHistoryRow() {
+  const gt = useGT();
+  const locale = useLocale();
+  const setting = useSearchableSetting();
+  const mixed = useScopedSettingsMixed(["terminalHistoryLines"]);
+  const lines = useScopedSettings().terminalHistoryLines;
+  const updateSettings = useUpdateScopedSettings();
+  const label = (count: number) => gt`${{ count: count.toLocaleString(locale) }} lines`;
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("terminal-history")}
+      settingKeys={["terminalHistoryLines"]}
+      description={gt`How far back you can scroll. More lines use more memory in each terminal. New terminals follow a change.`}
+      resetAction={
+        mixed || lines !== DEFAULT_UNIFIED_SETTINGS.terminalHistoryLines ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset terminal history to default`}
+            onClick={() =>
+              updateSettings({
+                terminalHistoryLines: DEFAULT_UNIFIED_SETTINGS.terminalHistoryLines,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={mixed ? null : lines}
+          onValueChange={(value) => {
+            if (value !== null) updateSettings({ terminalHistoryLines: value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-36" aria-label={gt`Terminal history`}>
+            <SelectValue>{mixed ? gt`Mixed` : label(lines)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {HISTORY_LINE_CHOICES.map((count) => (
+              <SelectItem key={count} value={count}>
+                {label(count)}
               </SelectItem>
             ))}
           </SelectPopup>

@@ -28,6 +28,8 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
+  DEFAULT_TERMINAL_HISTORY_LINES,
+  terminalBufferBytes,
   TerminalProcessChangedError,
   type TerminalProgramStatus,
   type TerminalWriteInput,
@@ -67,6 +69,7 @@ import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
 import {
   isDiffToggleShortcut,
+  isTerminalClearHistoryShortcut,
   isTerminalClearShortcut,
   isTerminalFindShortcut,
   isTerminalNewShortcut,
@@ -451,6 +454,7 @@ export type TerminalContextMenuAction =
   | "send-command-to-chat"
   | "paste"
   | "select-all"
+  | "clear"
   | "scroll-to-bottom";
 
 function terminalSelectionMenuItems(
@@ -508,6 +512,11 @@ function terminalContextMenuItems(
     },
     { id: "select-all", label: m(msg({ context: "select all terminal text" })`Select all`) },
     { id: "scroll-to-bottom", label: m(msg("Jump to latest")) },
+    {
+      id: "clear",
+      label: m(msg("Clear screen and history")),
+      ...(options.readOnly ? { disabled: true } : {}),
+    },
   ];
 }
 
@@ -689,6 +698,10 @@ function TerminalSessionViewport({
   });
   // Recovery keeps the original registry-bound command after this viewport unmounts.
   const retainedTerminalWrite = useRef(runTerminalWrite);
+  const runTerminalClear = useAtomCommand(terminalEnvironment.clear, "terminal clear");
+  const clearServerHistory = useEffectEvent(() =>
+    runTerminalClear({ environmentId, input: { threadId, terminalId } }),
+  );
   const runTerminalResize = useAtomCommand(terminalEnvironment.resize, {
     reportFailure: false,
   });
@@ -727,6 +740,13 @@ function TerminalSessionViewport({
     configAtom,
     (config) => config?.settings.terminalCommandMarks ?? true,
   );
+  // Fixed for this surface: another size would attach it again.
+  const [historyLines] = useState(
+    () =>
+      appAtomRegistry.get(configAtom)?.settings.terminalHistoryLines ??
+      DEFAULT_TERMINAL_HISTORY_LINES,
+  );
+  const readHistoryLines = useEffectEvent(() => historyLines);
   const readShowsCommandMarks = useEffectEvent(() => showsCommandMarks);
   const terminalFontRef = useRef({ family: terminalFontFamily, size: terminalFontSize });
   // Keyed by the launch (see TerminalViewport), so the atom is fixed for this surface.
@@ -737,6 +757,9 @@ function TerminalSessionViewport({
     ...(worktreePath !== undefined ? { worktreePath } : {}),
     ...(runtimeEnv ? { env: runtimeEnv } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(historyLines > DEFAULT_TERMINAL_HISTORY_LINES
+      ? { maxHistoryBytes: terminalBufferBytes(historyLines) }
+      : {}),
   });
   // Attaching starts with the viewport, while the WASM surface is still loading;
   // the surface reads the session itself, so output chunks never re-render here.
@@ -861,6 +884,7 @@ function TerminalSessionViewport({
       const terminalOptions = withLiveVisibility(visibleRef, {
         host: webGhosttyHost,
         theme: terminalThemeFromApp(mount),
+        historyLines: readHistoryLines(),
         font: terminalFontOptions(setupFont.family, setupFont.size),
         onData: (data) => handleData(data),
         onBinary: (data) =>
@@ -1113,6 +1137,10 @@ function TerminalSessionViewport({
           case "paste":
             await pasteFromClipboard(requestId);
             return;
+          case "clear":
+            await clearTerminal();
+            focusIfCurrent(requestId);
+            return;
           case "select-all":
             terminalRef.current?.selectAll();
             focusIfCurrent(requestId);
@@ -1322,12 +1350,26 @@ function TerminalSessionViewport({
           return false;
         }
 
-        if (!isTerminalClearShortcut(event)) return true;
+        const clearsHistory = isTerminalClearHistoryShortcut(event);
+        if (!clearsHistory && !isTerminalClearShortcut(event)) return true;
         event.preventDefault();
         event.stopPropagation();
-        void sendTerminalInput("\u000c", readMessages()(msg("Failed to clear terminal")));
+        void (clearsHistory ? clearTerminal() : redrawScreen());
         return false;
       }
+
+      const redrawScreen = () =>
+        sendTerminalInput("\u000c", readMessages()(msg("Failed to clear terminal")));
+
+      const clearTerminal = async () => {
+        if (!hasTerminalWriteAccess()) return;
+        // A full-screen program owns its screen, and the history under it is not in view.
+        if (!terminalRef.current?.isAlternateScreen()) {
+          await clearServerHistory();
+        }
+        // The shell or program draws its prompt again.
+        void redrawScreen();
+      };
 
       function handleLinkActivate(text: string, event: MouseEvent): void {
         if (
@@ -1496,6 +1538,7 @@ function TerminalSessionViewport({
   const changeFindQuery = (query: string) => {
     const terminal = terminalRef.current;
     const matches = terminal?.findMatches(query) ?? [];
+    terminal?.highlightMatches(query);
     // The newest match first, nearest the prompt.
     const active = matches.length - 1;
     if (active >= 0) terminal?.revealMatch(matches[active]!, query);
@@ -1529,6 +1572,7 @@ function TerminalSessionViewport({
   const closeFind = () => {
     const terminal = terminalRef.current;
     terminal?.clearFindCache();
+    terminal?.highlightMatches("");
     // A selected match would turn the next Ctrl+C into a copy.
     if (find.active >= 0) terminal?.clearSelection();
     setFind((current) => ({ ...current, open: false, query: "", matches: [], active: -1 }));

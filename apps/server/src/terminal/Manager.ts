@@ -12,6 +12,8 @@ import {
   AGENT_TERMINAL_ID,
   DEFAULT_TERMINAL_ID,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  DEFAULT_TERMINAL_HISTORY_LINES,
+  terminalBufferBytes,
   retainTerminalSnapshotHistory,
   TERMINAL_SEQUENCE_GROUND,
   TERMINAL_BRACKETED_PASTE_END,
@@ -133,7 +135,6 @@ export {
   TerminalWriteError,
 };
 
-const DEFAULT_HISTORY_LINE_LIMIT = 5_000;
 const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
 // eCryptfs permits 143-byte names.
 const MAX_HISTORY_FILENAME_BYTES = 143;
@@ -2204,7 +2205,8 @@ function normalizedRuntimeEnv(
 
 interface TerminalManagerOptions {
   logsDir: string;
-  historyLineLimit?: number;
+  /** Read as each terminal opens. */
+  historyLineLimit?: Effect.Effect<number>;
   historyByteLimit?: number;
   ptyAdapter: PtyAdapter.PtyAdapter["Service"];
   shellResolver?: () => string;
@@ -2382,6 +2384,10 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     managedBinaryCacheDir: providerStatusCacheDir,
     managedBinaryToolsDir: path.join(baseDir, "tools"),
     ...(browserCommand === undefined ? {} : { browserCommand }),
+    historyLineLimit: serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.terminalHistoryLines),
+      Effect.orElseSucceed(() => DEFAULT_TERMINAL_HISTORY_LINES),
+    ),
     shellIntegration: {
       directory: path.join(config.stateDir, "shell-integration"),
       enabled: serverSettings.getSettings.pipe(
@@ -2404,7 +2410,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const runFork = Effect.runForkWith(context);
 
   const logsDir = options.logsDir;
-  const historyLineLimit = options.historyLineLimit ?? DEFAULT_HISTORY_LINE_LIMIT;
+  const readHistoryLineLimit =
+    options.historyLineLimit ?? Effect.succeed(DEFAULT_TERMINAL_HISTORY_LINES);
   const historyByteLimit = options.historyByteLimit ?? DEFAULT_HISTORY_BYTE_LIMIT;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
@@ -3236,6 +3243,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
+    const historyLineLimit = yield* readHistoryLineLimit;
     const nextPath = historyPath(threadId, terminalId);
     for (const sourcePath of historyPaths(threadId, terminalId)) {
       const migrating = sourcePath !== nextPath;
@@ -4294,13 +4302,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
+      const historyLineLimit = yield* readHistoryLineLimit;
       const inherited = yield* readHistory(input.threadId, terminalId);
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
           inherited.value(),
           historyLineLimit,
-          Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES),
+          Math.min(historyByteLimit, terminalBufferBytes(historyLineLimit)),
         ),
         historyByteLimit,
       );

@@ -3,6 +3,7 @@ import {
   ghosttyColorsEqual,
   type GhosttyCell,
   type GhosttyColor,
+  type GhosttyRow,
   type GhosttySnapshot,
 } from "./core";
 import type { TerminalCommandMark, TerminalCommandStatus } from "./commands";
@@ -385,6 +386,13 @@ function drawCommandMark(
   context.restore();
 }
 
+const FIND_HIGHLIGHT = "rgb(234 179 8 / 45%)";
+
+export interface GhosttyColumnRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export function renderGhosttySnapshot(options: {
   readonly context: CanvasRenderingContext2D;
   readonly snapshot: GhosttySnapshot;
@@ -398,6 +406,8 @@ export function renderGhosttySnapshot(options: {
   readonly focused?: boolean;
   readonly selectionBackground?: string;
   readonly hoveredLinkRange?: GhosttyCellRange | null;
+  /** The columns to mark in a row, both ends included. The selection paints over them. */
+  readonly highlights?: (row: GhosttyRow) => readonly GhosttyColumnRange[];
   readonly originY?: number;
   readonly commandMarks?: readonly TerminalCommandMark[];
   readonly palette?: readonly GhosttyColor[] | undefined;
@@ -468,6 +478,7 @@ export function renderGhosttySnapshot(options: {
     const mark = options.commandMarks?.find((candidate) => candidate.row === rowIndex);
     if (mark) drawCommandMark(context, mark.status, markColor(mark.status), top, height);
 
+    const highlights = options.highlights?.(row) ?? [];
     let backgroundStart = 0;
     while (backgroundStart < row.cells.length) {
       const first = row.cells[backgroundStart];
@@ -497,6 +508,16 @@ export function renderGhosttySnapshot(options: {
         }
       }
       backgroundStart = backgroundEnd;
+    }
+    context.fillStyle = FIND_HIGHLIGHT;
+    for (const { start, end } of highlights) {
+      if (row.cells[start]?.selected) continue;
+      context.fillRect(
+        padding + start * metrics.width,
+        top,
+        (end - start + 1) * metrics.width,
+        height,
+      );
     }
 
     let runStart = 0;

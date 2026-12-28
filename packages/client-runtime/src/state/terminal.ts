@@ -168,6 +168,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
     >,
     options?: {
       readonly attachSignature?: string;
+      readonly maxHistoryBytes?: number | undefined;
       readonly onReply?: () => void;
     },
   ) => {
@@ -184,7 +185,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
       Stream.filterMap(([attempt, event]) => {
         if (attempt !== activeAttempt) return Result.failVoid;
         options?.onReply?.();
-        const next = applyTerminalAttachStreamEvent(latest, event);
+        const next = applyTerminalAttachStreamEvent(latest, event, options?.maxHistoryBytes);
         latest = next;
         writeCachedBuffer(cacheKey, next, options?.attachSignature);
         return Result.succeed(next);
@@ -274,7 +275,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
             ...input,
             ...(replied ? { resume: true } : {}),
             ...incrementalCursor(latest),
-            maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+            maxHistoryBytes: input.maxHistoryBytes ?? DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
             supportsSnapshotSequenceState: true,
           }),
           (makeInput) =>
@@ -283,6 +284,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
             ),
           {
             attachSignature: launchSignature,
+            maxHistoryBytes: input.maxHistoryBytes,
             onReply: () => {
               replied = true;
             },

@@ -632,23 +632,27 @@ export function isRichTextFormattingShortcut(event: ShortcutEventLike): boolean 
   return keys.has("b") || keys.has("i") || keys.has("e");
 }
 
-export function isTerminalClearShortcut(
+/** Ctrl+L: the shell or program clears its screen and keeps the history. */
+export function isTerminalClearShortcut(event: ShortcutEventLike): boolean {
+  if (event.type !== undefined && event.type !== "keydown") return false;
+  return (
+    event.key.toLowerCase() === "l" &&
+    event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey
+  );
+}
+
+/** Cmd+K on macOS: the screen and its history go away. */
+export function isTerminalClearHistoryShortcut(
   event: ShortcutEventLike,
   platform = navigator.platform,
 ): boolean {
-  if (event.type !== undefined && event.type !== "keydown") {
-    return false;
-  }
-
-  const key = event.key.toLowerCase();
-
-  if (key === "l" && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    return true;
-  }
-
+  if (event.type !== undefined && event.type !== "keydown") return false;
   return (
     isMacPlatform(platform) &&
-    key === "k" &&
+    event.key.toLowerCase() === "k" &&
     event.metaKey &&
     !event.ctrlKey &&
     !event.altKey &&

@@ -6,6 +6,14 @@ export const DEFAULT_TERMINAL_ID = "term-1";
 /** The terminal that continues a thread's own agent session. Only the server starts it. */
 export const AGENT_TERMINAL_ID = "agent-session";
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
+export const DEFAULT_TERMINAL_HISTORY_LINES = 5_000;
+
+/** The history a client asks for and keeps, grown with the lines the server keeps. */
+export function terminalBufferBytes(historyLines: number): number {
+  return Math.round(
+    DEFAULT_MAX_TERMINAL_BUFFER_BYTES * Math.max(1, historyLines / DEFAULT_TERMINAL_HISTORY_LINES),
+  );
+}
 
 const historyEncoder = new TextEncoder();
 // A BOM at a retained chunk boundary is terminal data, not an encoding marker.

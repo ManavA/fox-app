@@ -1239,6 +1239,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
   },
   {
+    id: "terminal-history",
+    title: msg("Terminal history"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("scrollback lines limit buffer output")],
+  },
+  {
     id: "terminal-paste-confirmation",
     title: msg("Paste confirmation"),
     to: "/settings/threads",

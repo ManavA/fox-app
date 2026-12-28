@@ -139,7 +139,11 @@ import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/loc
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { QuickTerminalRow } from "./QuickTerminalRow";
-import { TerminalOptionAsAltRow, TerminalPasteRow } from "./TerminalInputSettings";
+import {
+  TerminalHistoryRow,
+  TerminalOptionAsAltRow,
+  TerminalPasteRow,
+} from "./TerminalInputSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -2677,6 +2681,7 @@ export function ThreadsSettingsPanel() {
 
       <SettingsSection id="terminal" title={gt`Terminal`}>
         <TerminalCommandMarksRow />
+        <TerminalHistoryRow />
         <TerminalPasteRow />
         {isMacPlatform(navigator.platform) ? <TerminalOptionAsAltRow /> : null}
         {isElectron ? <QuickTerminalRow /> : null}

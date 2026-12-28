@@ -12,7 +12,9 @@ const GHOSTTY_SUCCESS = 0;
 const GHOSTTY_OUT_OF_SPACE = -3;
 const GHOSTTY_NO_VALUE = -4;
 // Match Ghostty's default scrollback-limit.
-const MAX_SCROLLBACK_BYTES = 10_000_000;
+const MIN_SCROLLBACK_BYTES = 10_000_000;
+// A cell takes 8 bytes, so this holds a row of some 240 columns.
+const SCROLLBACK_BYTES_PER_LINE = 2_000;
 const PALETTE_BYTES = 256 * 3;
 // wasm32 size_t.
 const USIZE_BYTES = 4;
@@ -416,10 +418,11 @@ export class GhosttyTerminalCore {
     cellHeight: number,
     theme: GhosttyTheme,
     onPtyData: (data: string) => void,
+    historyLines = 0,
   ): Promise<GhosttyTerminalCore> {
     const core = new GhosttyTerminalCore(await GhosttyRuntime.load());
     try {
-      core.initialize(cols, rows, cellWidth, cellHeight, theme, onPtyData);
+      core.initialize(cols, rows, cellWidth, cellHeight, theme, onPtyData, historyLines);
       return core;
     } catch (error) {
       core.dispose();
@@ -434,6 +437,7 @@ export class GhosttyTerminalCore {
     cellHeight: number,
     theme: GhosttyTheme,
     onPtyData: (data: string) => void,
+    historyLines: number,
   ): void {
     this.scratch = this.runtime.alloc(SCRATCH_BYTES);
     this.terminalSlot = this.runtime.allocOpaque();
@@ -449,7 +453,9 @@ export class GhosttyTerminalCore {
     );
     this.terminal = this.runtime.readPointer(this.terminalSlot);
     const scrollback = this.runtime.alloc(USIZE_BYTES);
-    this.runtime.view(scrollback, USIZE_BYTES).setUint32(0, MAX_SCROLLBACK_BYTES, true);
+    this.runtime
+      .view(scrollback, USIZE_BYTES)
+      .setUint32(0, Math.max(MIN_SCROLLBACK_BYTES, historyLines * SCROLLBACK_BYTES_PER_LINE), true);
     const scrollbackResult = this.runtime.call(
       "ghostty_terminal_set",
       this.terminal,

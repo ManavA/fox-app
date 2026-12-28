@@ -17,6 +17,7 @@ import {
   type GhosttyCell,
   type GhosttyCursor,
   type GhosttyScrollbar,
+  type GhosttyRow,
   type GhosttySnapshot,
   type GhosttyTheme,
 } from "./core";
@@ -26,6 +27,7 @@ import {
   renderGhosttySnapshot,
   terminalGridSize,
   type GhosttyCellRange,
+  type GhosttyColumnRange,
   type GhosttyCellMetrics,
 } from "./renderer";
 import symbolsFontUrl from "./fonts/SymbolsNerdFontMono-Regular.woff2?url";
@@ -316,6 +318,19 @@ function terminalColumnAtOffset(row: GhosttySnapshot["rowData"][number], offset:
     if (offset < nextOffset) return column;
   }
   return Math.max(0, row.cells.length - 1);
+}
+
+function findColumnsInRow(row: GhosttyRow, query: string): GhosttyColumnRange[] {
+  const lengths: number[] = [];
+  const offsets = findThreadSearchOccurrences(terminalRowText(row, false), query, lengths);
+  return offsets.map((offset, index) => {
+    const lastColumn = terminalColumnAtOffset(row, offset + lengths[index]! - 1);
+    const isWide = row.cells[lastColumn + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail;
+    return {
+      start: terminalColumnAtOffset(row, offset),
+      end: isWide ? lastColumn + 1 : lastColumn,
+    };
+  });
 }
 
 type TerminalLinkExtractor = (line: string) => readonly TerminalLinkMatch[];
@@ -639,6 +654,8 @@ function isRiskyPaste(text: string): boolean {
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
   readonly font?: GhosttyTerminalFont;
+  /** Lines to keep. Ghostty's own default size when absent or lower. */
+  readonly historyLines?: number;
   /** Read after font and WASM loading. */
   readonly visible?: boolean;
   readonly onData: (data: string) => void;
@@ -705,6 +722,7 @@ export class GhosttyTerminalSurface {
     matches: readonly TerminalFindMatch[];
     source: { text: string; start: { x: number; y: number } } | null;
   } | null = null;
+  private highlightedQuery = "";
   private frame = 0;
   private synchronizedRenderTimer: number | null = null;
   private cursorTimer: number | null = null;
@@ -948,6 +966,7 @@ export class GhosttyTerminalSurface {
         metrics.height,
         options.theme,
         options.onReply,
+        options.historyLines,
       );
       const surface = new GhosttyTerminalSurface(
         mount,
@@ -1343,6 +1362,14 @@ export class GhosttyTerminalSurface {
     this.findCache = null;
   }
 
+  /** Marks every match on screen until the query is empty. */
+  highlightMatches(query: string): void {
+    if (this.disposed || this.highlightedQuery === query) return;
+    this.highlightedQuery = query;
+    this.forceFullRender = true;
+    this.requestRender();
+  }
+
   /** Matches in the scrollback and screen, top to bottom. A match does not span a soft wrap. */
   findMatches(query: string): readonly TerminalFindMatch[] {
     if (this.findCache?.query === query) return this.findCache.matches;
@@ -1392,16 +1419,10 @@ export class GhosttyTerminalSurface {
     this.snapshot = this.core.snapshot();
     const row = this.snapshot.rowData[point.y];
     if (!row) return;
-    const lengths: number[] = [];
-    const offsets = findThreadSearchOccurrences(terminalRowText(row, false), query, lengths);
-    const index = Math.min(match.index, offsets.length - 1);
-    if (index < 0) return;
-    const start = terminalColumnAtOffset(row, offsets[index]!);
-    const lastColumn = terminalColumnAtOffset(row, offsets[index]! + lengths[index]! - 1);
-    const end =
-      row.cells[lastColumn + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail
-        ? lastColumn + 1
-        : lastColumn;
+    const ranges = findColumnsInRow(row, query);
+    const range = ranges[Math.min(match.index, ranges.length - 1)];
+    if (!range) return;
+    const { start, end } = range;
     this.linkActivationRequestId += 1;
     this.clearPrimedCopy();
     this.core.setSelection({ x: start, y: point.y }, { x: end, y: point.y });
@@ -2724,6 +2745,9 @@ export class GhosttyTerminalSurface {
       previousCursorY: this.renderedCursorY,
       focused: this.focused,
       hoveredLinkRange: this.hoveredLink?.range ?? null,
+      ...(this.highlightedQuery
+        ? { highlights: (row: GhosttyRow) => findColumnsInRow(row, this.highlightedQuery) }
+        : {}),
       ...(this.theme.selectionBackground !== undefined
         ? { selectionBackground: this.theme.selectionBackground }
         : {}),

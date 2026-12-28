@@ -284,7 +284,7 @@ const createManager = (
 
       const manager = yield* TerminalManager.makeWithOptions({
         logsDir,
-        historyLineLimit,
+        historyLineLimit: Effect.succeed(historyLineLimit),
         ptyAdapter,
         ...(options.historyByteLimit !== undefined
           ? { historyByteLimit: options.historyByteLimit }

@@ -70,6 +70,8 @@ const fixture = vi.hoisted(() => ({
   surfaceMounts: [] as HTMLElement[],
   reportedSize: null as { cols: number; rows: number } | null,
   resizeCommand: {},
+  clearCommand: {},
+  alternateScreen: false,
   localApi: null as {
     contextMenu: { show: (items: readonly { id: string }[]) => Promise<string | null> };
   } | null,
@@ -103,6 +105,7 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
+      isAlternateScreen: () => fixture.alternateScreen,
       paste: (text: string) => fixture.pastes.push(text),
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
@@ -273,6 +276,7 @@ vi.mock("../state/use-atom-command", () => ({
       };
     }) => {
       if (command === fixture.resizeCommand) return fixture.runResize(args);
+      if (command === fixture.clearCommand) fixture.writes.push({ ...args.input, data: "CLEAR" });
       if (args.input.data !== undefined) {
         const { threadId, data, expectedPid, plainWrite, bracketedPaste } = args.input;
         fixture.writes.push({
@@ -305,6 +309,7 @@ vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
     write: {},
     resize: fixture.resizeCommand,
+    clear: fixture.clearCommand,
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
       fixture.terminalMetadata(environmentId),
   },
@@ -1033,4 +1038,26 @@ it("types the quoted path of a dropped file, and leaves the drop to the chat wit
   await act(async () => drop());
   await vi.waitFor(() => expect(fixture.pastes).toEqual(["'/tmp/my notes.txt' "]));
   expect(onParentDrop).toHaveBeenCalledTimes(1);
+});
+
+it("clears the history on Cmd+K, and only redraws a full-screen program", async () => {
+  const { other: threadRef } = setup("running");
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const pressClear = () =>
+    act(async () => {
+      fixture.pressKey!(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+    });
+  const sent = () => fixture.writes.splice(0).map(({ data }) => data);
+
+  sent();
+  await pressClear();
+  expect(sent()).toEqual(["CLEAR", "\f"]);
+  fixture.alternateScreen = true;
+  await pressClear();
+  fixture.alternateScreen = false;
+  expect(sent()).toEqual(["\f"]);
 });
