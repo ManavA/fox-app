@@ -1194,6 +1194,21 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopApprovalNotification = Schema.Struct({
+  id: Schema.String.check(Schema.isMaxLength(256)),
+  title: Schema.String,
+  body: Schema.String.check(Schema.isMaxLength(40)),
+  approveLabel: Schema.String,
+  denyLabel: Schema.String,
+});
+export const DesktopApprovalNotificationResult = Schema.Literals([
+  "accept",
+  "decline",
+  "open",
+  "closed",
+  "unavailable",
+]);
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1213,6 +1228,10 @@ export interface DesktopBridge {
   getAttentionShortcutState?: () => Promise<DesktopQuickTerminalState>;
   setAttentionShortcut?: (shortcut: SnapShotKeyChord | null) => Promise<DesktopQuickTerminalState>;
   setAttentionCount?: (count: number) => Promise<void>;
+  showApprovalNotification?: (
+    notification: typeof DesktopApprovalNotification.Type,
+  ) => Promise<typeof DesktopApprovalNotificationResult.Type>;
+  closeApprovalNotification?: (id: string) => Promise<void>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;

@@ -1,3 +1,4 @@
+import { installApprovalNotification } from "./methods/approvalNotification.ts";
 import {
   allowComputerControl,
   openMacPermissions,
@@ -128,6 +129,7 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
+  yield* installApprovalNotification();
   yield* ipc.handle(setAttentionCount);
   yield* ipc.handle(getAttentionShortcut);
   yield* ipc.handle(setAttentionShortcut);

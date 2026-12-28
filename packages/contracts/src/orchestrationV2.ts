@@ -2389,6 +2389,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       requestId: RuntimeRequestId,
       requestKind: ProviderRequestKind,
       prompt: Schema.optional(Schema.String),
+      /** The prompt contains the actual command and its execution context. */
+      completeCommand: Schema.optionalKey(Schema.Literal(true)),
       reason: Schema.optional(Schema.String),
       fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
       appName: Schema.optional(Schema.String),

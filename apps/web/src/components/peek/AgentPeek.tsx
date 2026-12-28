@@ -1,10 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { approvalTextParts } from "@t3tools/client-runtime/state/thread-requests";
+import { childThreadApprovalsAtom, environmentThreadDetails } from "../../state/threads";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
 import { agentWorkingSince } from "../../state/agentList";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "~/textDirection";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useRef } from "react";
 
 import { useAgentPeekStore } from "../../agentPeekStore";
@@ -111,7 +114,13 @@ function PeekedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   );
 }
 
-export function AgentPeekConversation({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function AgentPeekConversation({
+  threadRef,
+  onReviewApproval,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onReviewApproval?: () => void;
+}) {
   return (
     <Suspense
       fallback={
@@ -120,7 +129,36 @@ export function AgentPeekConversation({ threadRef }: { readonly threadRef: Scope
         </p>
       }
     >
-      <ThreadPane threadRef={threadRef} />
+      {onReviewApproval ? (
+        <PanelConversation threadRef={threadRef} openThread={onReviewApproval} />
+      ) : (
+        <ThreadPane threadRef={threadRef} />
+      )}
     </Suspense>
+  );
+}
+
+function PanelConversation({
+  threadRef,
+  openThread,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly openThread: () => void;
+}) {
+  const m = useMessages();
+  const pending = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
+  const children = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const needsReview = [
+    ...(pending?.approvals ?? []),
+    ...children.map(({ approval }) => approval),
+  ].some(({ detail }) => detail && approvalTextParts(detail).hiddenLength > 0);
+  return needsReview ? (
+    <div className="p-3">
+      <Button size="sm" variant="outline" onClick={openThread}>
+        {m(msg("Open thread"))}
+      </Button>
+    </div>
+  ) : (
+    <ThreadPane threadRef={threadRef} />
   );
 }

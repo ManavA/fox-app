@@ -1,3 +1,6 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { readEnvironmentScope } from "../state/session";
 import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -33,7 +36,11 @@ import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "../state/threads";
 import {
   playNotificationSound,
   setNotificationBadge,
@@ -76,6 +83,7 @@ const alertMode = (settings: ClientSettings, kind: AttentionAlertKind) =>
       ? settings.failedAlert
       : settings.doneAlert;
 
+type AlertNotification = Pick<Notification, "close">;
 type ToastId = ReturnType<typeof toastManager.add>;
 interface AlertDelivery {
   readonly environmentId: EnvironmentId;
@@ -117,13 +125,18 @@ export function startThreadNotifications(
     {
       environmentId: EnvironmentId;
       threadId: ThreadId;
-      notification: Notification;
+      notification: AlertNotification;
       visitedAtMs: number;
     }
   >();
   const badged = new Set<string>();
+  const approvalLoads = new Map<string, () => void>();
+  const releaseApproval = (key: string) => {
+    approvalLoads.get(key)?.();
+    approvalLoads.delete(key);
+  };
   const refreshRemaining = new WeakMap<
-    Notification,
+    AlertNotification,
     (withdraw: (key: string) => boolean) => void
   >();
   const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin";
@@ -157,7 +170,7 @@ export function startThreadNotifications(
   };
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-  const forgetNotification = (notification: Notification) => {
+  const forgetNotification = (notification: AlertNotification) => {
     const count = badged.size;
     for (const [tag, entry] of pending) {
       if (entry.notification !== notification) continue;
@@ -166,14 +179,14 @@ export function startThreadNotifications(
     }
     if (count !== badged.size && !macDesktop) setNotificationBadge(badged.size);
   };
-  const closeNotification = (notification: Notification) => {
+  const closeNotification = (notification: AlertNotification) => {
     forgetNotification(notification);
     notification.close();
   };
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
-    notification: Notification,
+    notification: AlertNotification,
   ) => {
     const tag = threadNotificationTag(environmentId, thread.id);
     const previous = pending.get(tag);
@@ -208,22 +221,26 @@ export function startThreadNotifications(
     if (remaining.length === 0) openToasts.delete(key);
     else openToasts.set(key, remaining);
   };
-  const closeToasts = (shouldClose: (key: string) => boolean) => {
+  const refreshToast = new Map<ToastId, (withdraw: (key: string) => boolean) => void>();
+  const closeToasts = (shouldClose: (key: string) => boolean, keepRemaining = false) => {
     const matching = new Set<ToastId>();
     for (const [key, toastIds] of openToasts) {
       if (shouldClose(key)) for (const toastId of toastIds) matching.add(toastId);
     }
     for (const toastId of matching) {
       for (const key of openToasts.keys()) forgetToast(key, toastId);
+      const refresh = refreshToast.get(toastId);
+      refreshToast.delete(toastId);
       toastManager.close(toastId);
+      if (keepRemaining) refresh?.(shouldClose);
     }
   };
   const closeMatchingNotifications = (
     shouldClose: (key: string) => boolean,
     keepRemaining = false,
   ) => {
-    closeToasts(shouldClose);
-    const matching = new Set<Notification>();
+    closeToasts(shouldClose, keepRemaining);
+    const matching = new Set<AlertNotification>();
     for (const entry of pending.values()) {
       if (shouldClose(threadKey(entry))) matching.add(entry.notification);
     }
@@ -234,7 +251,7 @@ export function startThreadNotifications(
   };
   const closeThreadNotifications = (environmentId: EnvironmentId, threadId: ThreadId) => {
     const opened = threadKey({ environmentId, threadId });
-    closeToasts((key) => key === opened);
+    closeToasts((key) => key === opened, true);
     if (macDesktop) {
       const tag = threadNotificationTag(environmentId, threadId);
       const entry = pending.get(tag);
@@ -324,6 +341,27 @@ export function startThreadNotifications(
         to: "/$environmentId/$threadId",
         params: resolveThreadOpenRoute(threadRef, thread, false),
       });
+    const refresh = (withdraw: (key: string) => boolean) => {
+      const remaining = group.filter(({ environmentId, thread, state, kind }) => {
+        const current = watched.get(environmentId)?.previous.get(thread.id);
+        return (
+          !withdraw(threadKey({ environmentId, threadId: thread.id })) &&
+          current !== undefined &&
+          current.attention === state.attention &&
+          current.completedAt === state.completedAt &&
+          isEligible(environmentId, current, kind)
+        );
+      });
+      const first = remaining[0];
+      if (first)
+        present(
+          first.environmentId,
+          first.state,
+          first.kind === "done" ? "completion" : "input",
+          m,
+          remaining,
+        );
+    };
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
@@ -333,6 +371,7 @@ export function startThreadNotifications(
     ) {
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => {
+          refreshToast.delete(toastId);
           for (const member of group)
             forgetToast(
               threadKey({ environmentId: member.environmentId, threadId: member.thread.id }),
@@ -366,6 +405,7 @@ export function startThreadNotifications(
           },
         },
       });
+      if (group.length > 1) refreshToast.set(toastId, refresh);
       for (const member of group) {
         const key = threadKey({ environmentId: member.environmentId, threadId: member.thread.id });
         openToasts.set(key, [...(openToasts.get(key) ?? []), toastId]);
@@ -373,52 +413,137 @@ export function startThreadNotifications(
       return;
     }
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-    const windows = isWindowsPlatform(navigator.platform);
-    const tag = threadNotificationTag(environmentId, thread.id);
-    try {
-      const notification = new Notification(title, {
-        body: description,
-        // Closing the previous banner must not withdraw its replacement with the same native ID.
-        tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
-      });
-      for (const member of group) {
-        trackNotification(member.environmentId, member.thread, notification);
-      }
-      refreshRemaining.set(notification, (withdraw) => {
-        const remaining = group.filter(({ environmentId, thread, state, kind }) => {
-          const current = watched.get(environmentId)?.previous.get(thread.id);
-          return (
-            !withdraw(threadKey({ environmentId, threadId: thread.id })) &&
-            current !== undefined &&
-            current.attention === state.attention &&
-            current.completedAt === state.completedAt &&
-            isEligible(environmentId, current, kind)
-          );
+    const desktop = window.desktopBridge;
+    const revealThread = () => {
+      if (revealThreadPopout(threadRef)) return;
+      window.focus();
+      void desktop?.revealWindow?.().catch(() => undefined);
+      openThread();
+    };
+    const showStandard = () => {
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      const windows = isWindowsPlatform(navigator.platform);
+      const tag = threadNotificationTag(environmentId, thread.id);
+      try {
+        const notification = new Notification(title, {
+          body: description,
+          // Closing the previous banner must not withdraw its replacement with the same native ID.
+          tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
+          silent: true,
+          // Windows drops clicks after a toast moves into Notification Center.
+          requireInteraction: kind === "completion" && windows,
         });
-        const first = remaining[0];
-        if (first)
-          present(
-            first.environmentId,
-            first.state,
-            first.kind === "done" ? "completion" : "input",
-            m,
-            remaining,
-          );
-      });
-      notification.addEventListener("close", () => forgetNotification(notification));
-      notification.addEventListener("click", () => {
-        closeNotification(notification);
-        if (revealThreadPopout(threadRef)) return;
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        openThread();
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
+        for (const member of group) {
+          trackNotification(member.environmentId, member.thread, notification);
+        }
+        refreshRemaining.set(notification, refresh);
+        notification.addEventListener("close", () => forgetNotification(notification));
+        notification.addEventListener("click", () => {
+          closeNotification(notification);
+          revealThread();
+        });
+      } catch {
+        // Some browsers expose Notification but reject desktop presentation.
+      }
+    };
+    const requestId = state.raw.pendingRuntimeRequest?.id;
+    if (
+      !desktop?.showApprovalNotification ||
+      group.length !== 1 ||
+      status !== "approval" ||
+      requestId === undefined ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      showStandard();
+      return;
     }
+    const requests = environmentThreadDetails.pendingRequestsAtom(threadRef);
+    const currentApproval = () =>
+      registry.get(requests)?.approvals.find((item) => item.requestId === requestId);
+    const approval = currentApproval();
+    const body = approval?.detail;
+    if (
+      !approval ||
+      approval.requestKind !== "command" ||
+      !approval.completeCommand ||
+      approval.responseCapability !== "live" ||
+      approval.reason ||
+      approval.fullAccessOverride ||
+      approval.appName ||
+      approval.pushHooks ||
+      !body ||
+      body.length > 40 ||
+      body !== body.trim() ||
+      !/^[a-zA-Z0-9_./:@+-]+(?: [a-zA-Z0-9_./:@+-]+)*(?:\ncwd [a-zA-Z0-9_./:@+-]+)?$/.test(body) ||
+      (approval.options &&
+        !["accept", "decline"].every((decision) =>
+          approval.options?.some(
+            (option) => option.decision === decision && !option.warning && !option.scope,
+          ),
+        ))
+    ) {
+      showStandard();
+      return;
+    }
+
+    const id = `${threadNotificationTag(environmentId, thread.id)}-${(notificationSequence += 1)}`;
+    const shown = JSON.stringify(approval);
+    let closed = false;
+    const stopWatching = registry.subscribe(requests, () => {
+      if (JSON.stringify(currentApproval()) !== shown) closeNotification(notification);
+    });
+    const notification: AlertNotification = {
+      close: () => {
+        if (closed) return;
+        closed = true;
+        stopWatching();
+        void desktop.closeApprovalNotification?.(id).catch(() => undefined);
+      },
+    };
+    trackNotification(environmentId, thread, notification);
+    const unavailable = () => {
+      if (closed) return;
+      closeNotification(notification);
+      const current = watched.get(environmentId)?.previous.get(thread.id);
+      if (
+        current &&
+        current.attention === state.attention &&
+        isEligible(environmentId, current, alertKind)
+      ) {
+        showStandard();
+      }
+    };
+    void desktop
+      .showApprovalNotification({
+        id,
+        title,
+        body,
+        approveLabel: m(msg({ context: "verb, response to an approval request" })`Approve`),
+        denyLabel: m(msg("Deny")),
+      })
+      .then((result) => {
+        if (closed) return;
+        if (result === "unavailable") {
+          unavailable();
+          return;
+        }
+        const entry = watched.get(environmentId);
+        const valid =
+          !entry?.reconnecting &&
+          entry?.previous.get(thread.id)?.attention === state.attention &&
+          JSON.stringify(currentApproval()) === shown &&
+          readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+        closeNotification(notification);
+        if (result === "open") revealThread();
+        if ((result === "accept" || result === "decline") && valid) {
+          void runAtomCommand(registry, threadEnvironment.respondToApproval, {
+            environmentId,
+            input: { threadId: thread.id, requestId, decision: result },
+          }).then((response) => {
+            if (response._tag === "Failure") revealThread();
+          });
+        }
+      }, unavailable);
   };
 
   const isWatched = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
@@ -434,31 +559,40 @@ export function startThreadNotifications(
   };
 
   const alerts = createAttentionAlerts((batch) => {
-    void getMessages().then((m) => {
-      const visible = batch.flatMap(({ key, kind }) => {
-        const { environmentId, threadId } = parseThreadKey(key);
-        const state = watched.get(environmentId)?.previous.get(threadId);
-        if (!state || !isEligible(environmentId, state, kind)) return [];
-        return [{ environmentId, state, thread: state.thread, kind }];
-      });
-      const first = visible[0];
-      if (!first) return;
-      const sound = visible.find(({ kind }) => alertMode(getClientSettings(), kind) === "sound");
-      if (sound) {
-        const tone =
-          sound.kind === "done" ? "completion" : sound.kind === "failed" ? "failed" : "input";
-        void playNotificationSound(tone, () =>
-          isEligible(sound.environmentId, sound.state, sound.kind),
-        );
-      }
-      present(
-        first.environmentId,
-        first.state,
-        first.kind === "done" ? "completion" : "input",
-        m,
-        visible,
-      );
+    const release = batch.flatMap(({ key }) => {
+      const stop = approvalLoads.get(key);
+      approvalLoads.delete(key);
+      return stop ? [stop] : [];
     });
+    void getMessages()
+      .then((m) => {
+        const visible = batch.flatMap(({ key, kind }) => {
+          const { environmentId, threadId } = parseThreadKey(key);
+          const state = watched.get(environmentId)?.previous.get(threadId);
+          if (!state || !isEligible(environmentId, state, kind)) return [];
+          return [{ environmentId, state, thread: state.thread, kind }];
+        });
+        const first = visible[0];
+        if (!first) return;
+        const sound = visible.find(({ kind }) => alertMode(getClientSettings(), kind) === "sound");
+        if (sound) {
+          const tone =
+            sound.kind === "done" ? "completion" : sound.kind === "failed" ? "failed" : "input";
+          void playNotificationSound(tone, () =>
+            isEligible(sound.environmentId, sound.state, sound.kind),
+          );
+        }
+        present(
+          first.environmentId,
+          first.state,
+          first.kind === "done" ? "completion" : "input",
+          m,
+          visible,
+        );
+      })
+      .finally(() => {
+        for (const stop of release) stop();
+      });
   });
 
   const isEligible = (
@@ -568,6 +702,7 @@ export function startThreadNotifications(
       if (prior?.attention != null && prior.attention !== attention) {
         const key = threadKey({ environmentId, threadId: thread.id });
         alerts.remove(key);
+        releaseApproval(key);
         withdrawn.add(key);
       }
       closeVisitedPending(environmentId, thread);
@@ -579,6 +714,7 @@ export function startThreadNotifications(
       if (next.has(threadId)) continue;
       const key = threadKey({ environmentId, threadId });
       alerts.remove(key);
+      releaseApproval(key);
       withdrawn.add(key);
     }
     if (withdrawn.size > 0) closeMatchingNotifications((key) => withdrawn.has(key), true);
@@ -608,15 +744,32 @@ export function startThreadNotifications(
           kind === "completion" ? "done" : state.status === "failed" ? "failed" : "needs-you";
         if (!isEligible(environmentId, state, alertKind)) return;
         const key = threadKey({ environmentId, threadId });
+        if (
+          window.desktopBridge?.showApprovalNotification &&
+          state.status === "approval" &&
+          state.raw.pendingRuntimeRequest?.kind === "command" &&
+          !approvalLoads.has(key)
+        ) {
+          approvalLoads.set(
+            key,
+            registry.mount(
+              environmentThreadDetails.pendingRequestsAtom({
+                environmentId,
+                threadId,
+              }),
+            ),
+          );
+        }
         alerts.add(key, alertKind, () => {
           const current = entry.previous.get(threadId);
-          return (
+          const eligible =
             watched.get(environmentId) === entry &&
             current !== undefined &&
             current.attention === state.attention &&
             (alertKind !== "done" || current.completedAt === state.completedAt) &&
-            isEligible(environmentId, current, alertKind)
-          );
+            isEligible(environmentId, current, alertKind);
+          if (!eligible) releaseApproval(key);
+          return eligible;
         });
       }),
     };
@@ -786,6 +939,7 @@ export function startThreadNotifications(
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     alerts.clear();
+    for (const key of approvalLoads.keys()) releaseApproval(key);
     syncAttentionCount();
     stopModeListeners();
     closeToasts(() => true);

@@ -1337,44 +1337,63 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
   );
 
   it.effect.each([
-    { name: "dangerous command", networkApprovalContext: undefined, asks: false },
+    {
+      name: "dangerous command",
+      runtimeMode: "full-access",
+      networkApprovalContext: undefined,
+      asks: false,
+    },
+    {
+      name: "supervised command",
+      runtimeMode: "auto-accept-edits",
+      networkApprovalContext: undefined,
+      asks: true,
+    },
     {
       name: "managed-network command",
+      runtimeMode: "full-access",
       networkApprovalContext: { host: "example.com", protocol: "https" },
       asks: true,
     },
-  ] as const)("full access asks about a $name: $asks", ({ networkApprovalContext, asks }) =>
-    Effect.gen(function* () {
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: `full-access-command-${asks}`,
-        client: {
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
-                threadId,
-                turnId,
-                itemId: "exec-rm",
-                command: "/bin/bash -lc 'rm -rf ./node_modules'",
-                startedAtMs: 0,
-                ...(networkApprovalContext === undefined ? {} : { networkApprovalContext }),
-              });
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-            }),
-        },
-      });
-      const turn = yield* thread.startTurn("Clean node_modules.", {
-        runtimePolicy: { runtimeMode: "full-access" },
-      });
-      if (!asks) {
+  ] as const)(
+    "$runtimeMode asks about a $name: $asks",
+    ({ networkApprovalContext, asks, runtimeMode }) =>
+      Effect.gen(function* () {
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: `command-approval-${runtimeMode}-${asks}`,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                  threadId,
+                  turnId,
+                  itemId: "exec-rm",
+                  command: "/bin/bash -lc 'rm -rf ./node_modules'",
+                  startedAtMs: 0,
+                  ...(networkApprovalContext === undefined ? {} : { networkApprovalContext }),
+                });
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        const turn = yield* thread.startTurn("Clean node_modules.", {
+          runtimePolicy: { runtimeMode },
+        });
+        if (!asks) {
+          assert.equal((yield* turn.awaitTerminal()).status, "completed");
+          assert.isEmpty(harness.requests());
+          return;
+        }
+        const request = yield* turn.awaitRequest();
+        assert.equal(request.kind, "command");
+        const approval = harness.turnItems().findLast((item) => item.type === "approval_request");
+        assert.equal(
+          approval?.type === "approval_request" ? approval.completeCommand : undefined,
+          networkApprovalContext === undefined ? true : undefined,
+        );
+        yield* turn.respond({ requestId: request.id, decision: "accept" });
         assert.equal((yield* turn.awaitTerminal()).status, "completed");
-        assert.isEmpty(harness.requests());
-        return;
-      }
-      const request = yield* turn.awaitRequest();
-      assert.equal(request.kind, "command");
-      yield* turn.respond({ requestId: request.id, decision: "accept" });
-      assert.equal((yield* turn.awaitTerminal()).status, "completed");
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each([

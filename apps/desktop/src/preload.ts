@@ -129,6 +129,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
+  showApprovalNotification: (notification) =>
+    ipcRenderer.invoke(IpcChannels.SHOW_APPROVAL_NOTIFICATION_CHANNEL, notification),
+  closeApprovalNotification: (id) =>
+    ipcRenderer.invoke(IpcChannels.CLOSE_APPROVAL_NOTIFICATION_CHANNEL, id),
   getAttentionShortcutState: () => ipcRenderer.invoke(IpcChannels.GET_ATTENTION_SHORTCUT_CHANNEL),
   setAttentionShortcut: (shortcut) =>
     ipcRenderer.invoke(IpcChannels.SET_ATTENTION_SHORTCUT_CHANNEL, shortcut),

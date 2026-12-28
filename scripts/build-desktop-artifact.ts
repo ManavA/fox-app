@@ -3110,6 +3110,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       extendInfo: {
         // From macOS 26 an icon that is not in Assets.car gets a light plate behind it.
         CFBundleIconName: "AppIcon",
+        NSUserNotificationAlertStyle: "alert",
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:

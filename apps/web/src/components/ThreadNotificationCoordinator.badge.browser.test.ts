@@ -1,5 +1,7 @@
+import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -17,6 +19,8 @@ const state = vi.hoisted(() => ({
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
   navigate: vi.fn(),
+  respond: vi.fn(),
+  approval: null as ThreadPendingApproval | null,
   sound: vi.fn(),
   unlock: vi.fn(),
   badge: vi.fn(),
@@ -60,6 +64,20 @@ vi.mock(import("../state/threads"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    threadEnvironment: {
+      ...actual.threadEnvironment,
+      respondToApproval: {
+        ...actual.threadEnvironment.respondToApproval,
+        run: (_, request) => {
+          state.respond(request);
+          return Effect.succeed({ sequence: 1 });
+        },
+      },
+    },
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      pendingRequestsAtom: () => approvalAtom,
+    },
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
@@ -69,6 +87,10 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: () => true,
+}));
 vi.mock(import("../state/projects"), async (original) => {
   const actual = await original();
   return {
@@ -111,6 +133,11 @@ import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
+const approvalAtom = Atom.make(() => ({
+  approvals: state.approval ? [state.approval] : [],
+  userInputs: [],
+}));
+
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
@@ -237,6 +264,7 @@ function setup() {
   stack.defer(() => testRegistry.dispose());
   stack.use(fakeTimers());
   state.mode = "notifications";
+  state.approval = null;
   state.inApp = false;
   state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
@@ -545,6 +573,92 @@ it("withdraws an answered request and keeps the rest of a grouped alert visible"
   const remaining = TestNotification.sent[1]!;
   expect(remaining.options.silent).toBe(true);
   remaining.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenLastCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: "two", threadId: "thread" },
+  });
+});
+
+it.each([
+  { detail: "git status", complete: true, actionable: true, changed: false },
+  { detail: "git status", complete: true, actionable: true, changed: true },
+  { detail: "echo " + "a".repeat(100_001), complete: true, actionable: false, changed: false },
+  { detail: "Run command", complete: false, actionable: false, changed: false },
+])(
+  "offers native approval only when the whole command fits",
+  async ({ detail, complete, actionable, changed }) => {
+    await using app = setup();
+    let respond: (value: "accept") => void = () => {};
+    const showApprovalNotification = vi.fn(
+      () =>
+        new Promise<"accept">((resolve) => {
+          respond = resolve;
+        }),
+    );
+    const closeApprovalNotification = vi.fn(async () => {});
+    using _bridge = stubGlobal("desktopBridge", {
+      getClientPlatform: () => "linux",
+      showApprovalNotification,
+      closeApprovalNotification,
+      setAttentionCount: vi.fn(async () => {}),
+    });
+    const id = RuntimeRequestId.make("request-1");
+    state.approval = {
+      requestId: id,
+      requestKind: "command",
+      createdAt: "2026-09-13T07:00:00.000Z",
+      detail,
+      ...(complete ? { completeCommand: true } : {}),
+      responseCapability: "live",
+    };
+    app.start();
+    state.shells.set("one", shell({ hasPendingApprovals: true }));
+    await flushAlerts();
+    if (actionable) {
+      expect(showApprovalNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: "git status",
+          approveLabel: "Approve",
+          denyLabel: "Deny",
+        }),
+      );
+      if (changed) {
+        state.approval = { ...state.approval, detail: "pwd" };
+        registry.refresh(approvalAtom);
+        expect(closeApprovalNotification).toHaveBeenCalledOnce();
+        respond("accept");
+        await Promise.resolve();
+        expect(state.respond).not.toHaveBeenCalled();
+        return;
+      }
+      respond("accept");
+      await vi.waitFor(() =>
+        expect(state.respond).toHaveBeenCalledWith({
+          environmentId: "one",
+          input: { threadId: "thread", requestId: id, decision: "accept" },
+        }),
+      );
+    } else {
+      expect(showApprovalNotification).not.toHaveBeenCalled();
+      expect(TestNotification.sent).toHaveLength(1);
+    }
+  },
+);
+
+it("keeps the remaining in-app alert after another group member is answered", async () => {
+  await using app = setup();
+  state.inApp = true;
+  focused = true;
+  state.toast.mockReturnValueOnce("group").mockReturnValueOnce("remaining");
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await flushAlerts();
+  expect(state.toast).toHaveBeenCalledTimes(1);
+  state.shells.set("one", shell());
+  expect(state.closeToast).toHaveBeenCalledWith("group");
+  expect(state.toast).toHaveBeenCalledTimes(2);
+  state.toast.mock.lastCall?.[0].actionProps.onClick();
   expect(state.navigate).toHaveBeenLastCalledWith({
     to: "/$environmentId/$threadId",
     params: { environmentId: "two", threadId: "thread" },

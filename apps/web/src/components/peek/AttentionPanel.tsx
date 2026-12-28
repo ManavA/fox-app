@@ -252,6 +252,9 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
             <AgentPeekConversation
               key={selected.key}
               threadRef={scopeThreadRef(selected.item.environmentId, selected.item.id)}
+              onReviewApproval={() =>
+                open(scopeThreadRef(selected.item.environmentId, selected.item.id))
+              }
             />
           </div>
         </>
