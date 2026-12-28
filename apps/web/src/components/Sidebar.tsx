@@ -293,6 +293,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { SidebarAttention } from "./peek/AttentionList";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -4018,6 +4019,7 @@ export default function Sidebar({
               if (showRecentSearches) clearSearchHighlight();
             }}
           >
+            <SidebarAttention />
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               listSwitch={

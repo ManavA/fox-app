@@ -25,7 +25,7 @@ export const installApprovalNotification = Effect.fn("desktop.ipc.installApprova
         channel: SHOW_APPROVAL_NOTIFICATION_CHANNEL,
         payload: DesktopApprovalNotification,
         result: DesktopApprovalNotificationResult,
-        handler: ({ id, title, body, directory, approveLabel, denyLabel }, event) =>
+        handler: ({ id, title, body, project, directory, approveLabel, denyLabel }, event) =>
           Effect.callback<typeof DesktopApprovalNotificationResult.Type>((resume) => {
             const sender = event && Electron.webContents.fromId(event.sender.id);
             if (!sender || !Electron.Notification.isSupported()) {
@@ -37,7 +37,7 @@ export const installApprovalNotification = Effect.fn("desktop.ipc.installApprova
             try {
               const notification = new Electron.Notification({
                 title,
-                body: `${body}\n${directory}`,
+                body: `${body}\n${project ? `${project} · ` : ""}${directory}`,
                 silent: true,
                 actions: [
                   { type: "button", text: approveLabel },

@@ -1,4 +1,7 @@
-import { nativeTerminalAttentionCountAtom } from "./terminal/terminalNotifications";
+import { attentionItemsAtom } from "../state/attention";
+import { attentionReasonLabel, chatAttentionReason } from "../state/attention.logic";
+import { openAttentionChat } from "../lib/openAttention";
+import { showAttentionList } from "./peek/attentionListNavigation";
 import { DesktopApprovalCommand, DesktopApprovalDirectory } from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -36,7 +39,6 @@ import {
 
 import { threadIsFocusedInPeek } from "../agentPeekStore";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
-import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
@@ -63,7 +65,7 @@ import {
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
-import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
+import { isThreadPoppedOut, isThreadPopoutFocused } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -147,7 +149,8 @@ export function startThreadNotifications(
   let notificationSequence = 0;
   let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
-    scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
+    !useUiStateStore.getState().sidebarExcludedEnvironmentIds.includes(environmentId) &&
+    (scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`));
 
   const activeThread = () =>
     (router.state.matches.at(-1)?.params ?? {}) as {
@@ -325,27 +328,44 @@ export function startThreadNotifications(
       kind === "completion" ? "done" : status === "failed" && !clash ? "failed" : "needs-you";
     const mode = alertMode(getClientSettings(), alertKind);
     if (mode === "off") return;
-    const title = clash
-      ? m(msg("Code clash"))
-      : kind === "completion"
-        ? m(msg("Chat completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Chat failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+    const grouped = group.length > 1;
+    const reason = chatAttentionReason(status);
+    const projects = registry.get(environmentProjects.projectsAtom);
+    const projectFor = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
+      projects.find((project) => project.environmentId === id && project.id === chat.projectId);
+    const project = projectFor(environmentId, thread);
+    const context = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
+      [
+        projectFor(id, chat)?.title,
+        chat.source?.pendingRuntimeRequest?.summary,
+        chat.source?.pendingRuntimeRequest == null ? chat.runtime?.lastError : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    const title = grouped
+      ? m(msg`${{ count: group.length }} chats have updates`)
+      : clash
+        ? m(msg`${{ name: thread.title }}: Code clash`)
+        : kind === "completion"
+          ? m(msg`${{ name: thread.title }} completed`)
+          : reason !== null
+            ? attentionReasonLabel(reason, thread.title, m)
+            : m(msg`${{ name: thread.title }} needs input`);
     const threadRef = { environmentId, threadId: thread.id };
-    const description =
-      group.length > 1 ? m(msg`${{ count: group.length }} chats have updates`) : thread.title;
-    const openThread = () =>
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: resolveThreadOpenRoute(threadRef, thread, false),
-      });
+    const description = grouped
+      ? group
+          .map(({ environmentId: id, thread: chat }) =>
+            [chat.title, context(id, chat)].filter(Boolean).join(" · "),
+          )
+          .join("\n")
+      : context(environmentId, thread);
+    const openThread = () => {
+      if (grouped) {
+        window.focus();
+        void window.desktopBridge?.revealWindow?.().catch(() => undefined);
+        showAttentionList();
+      } else void openAttentionChat(router, threadRef, thread);
+    };
     const refresh = (withdraw: (key: string) => boolean) => {
       const remaining = group.filter(({ environmentId, thread, state, kind }) => {
         const current = watched.get(environmentId)?.previous.get(thread.id);
@@ -403,10 +423,9 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: m(msg("Open chat")),
+          children: grouped ? m(msg("Open alerts")) : m(msg("Open chat")),
           onClick: () => {
             toastManager.close(toastId);
-            if (revealThreadPopout(threadRef)) return;
             openThread();
           },
         },
@@ -420,12 +439,6 @@ export function startThreadNotifications(
     }
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const desktop = window.desktopBridge;
-    const revealThread = () => {
-      if (revealThreadPopout(threadRef)) return;
-      window.focus();
-      void desktop?.revealWindow?.().catch(() => undefined);
-      openThread();
-    };
     const showStandard = () => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       const windows = isWindowsPlatform(navigator.platform);
@@ -446,7 +459,7 @@ export function startThreadNotifications(
         notification.addEventListener("close", () => forgetNotification(notification));
         notification.addEventListener("click", () => {
           closeNotification(notification);
-          revealThread();
+          openThread();
         });
       } catch {
         // Some browsers expose Notification but reject desktop presentation.
@@ -526,8 +539,9 @@ export function startThreadNotifications(
     void desktop
       .showApprovalNotification({
         id,
-        title: computer ? `${thread.title} · ${computer}` : thread.title,
+        title: computer ? `${title} · ${computer}` : title,
         body: command.text,
+        ...(project ? { project: project.title } : {}),
         directory: command.cwd,
         approveLabel: m(msg({ context: "verb, response to an approval request" })`Approve`),
         denyLabel: m(msg("Deny")),
@@ -545,13 +559,13 @@ export function startThreadNotifications(
           JSON.stringify(currentApproval()) === shown &&
           readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
         closeNotification(notification);
-        if (result === "open") revealThread();
+        if (result === "open") openThread();
         if ((result === "accept" || result === "decline") && valid) {
           void runAtomCommand(registry, threadEnvironment.respondToApproval, {
             environmentId,
             input: { threadId: thread.id, requestId, decision: result },
           }).then((response) => {
-            if (response._tag === "Failure") revealThread();
+            if (response._tag === "Failure") openThread();
           });
         }
       }, unavailable);
@@ -592,21 +606,27 @@ export function startThreadNotifications(
             isEligible(sound.environmentId, sound.state, sound.kind),
           );
         }
+        const needsYou = new Set(
+          registry
+            .get(attentionItemsAtom)
+            .filter((item) => item.kind === "chat")
+            .map(({ ref }) => threadKey(ref)),
+        );
+        const group: AlertDelivery[] = [];
         for (const delivery of visible) {
-          if (!delivery.state.child) continue;
-          present(delivery.environmentId, delivery.state, "input", m, [delivery]);
+          const { environmentId, state, thread, kind } = delivery;
+          if (
+            !state.child &&
+            kind !== "done" &&
+            needsYou.has(threadKey({ environmentId, threadId: thread.id }))
+          ) {
+            group.push(delivery);
+          } else {
+            present(environmentId, state, kind === "done" ? "completion" : "input", m, [delivery]);
+          }
         }
-        const other = visible.filter(({ state }) => !state.child);
-        const lead = other[0];
-        if (lead) {
-          present(
-            lead.environmentId,
-            lead.state,
-            lead.kind === "done" ? "completion" : "input",
-            m,
-            other,
-          );
-        }
+        const lead = group[0];
+        if (lead) present(lead.environmentId, lead.state, "input", m, group);
       })
       .finally(() => {
         for (const stop of release) stop();
@@ -629,25 +649,6 @@ export function startThreadNotifications(
       .get(environmentThreadShells.hiddenThreadKeysAtom)
       .has(threadKey({ environmentId, threadId: state.thread.id })) &&
     !isWatched(environmentId, state.thread);
-
-  const syncAttentionCount = () => {
-    if (!macDesktop && !window.desktopBridge) return;
-    const hidden = registry.get(environmentThreadShells.hiddenThreadKeysAtom);
-    let count = registry.get(nativeTerminalAttentionCountAtom);
-    for (const [environmentId, { previous }] of watched) {
-      for (const { thread, attention } of previous.values()) {
-        if (
-          thread.archivedAt === null &&
-          attention !== null &&
-          !hidden.has(threadKey({ environmentId, threadId: thread.id }))
-        )
-          count++;
-      }
-    }
-    if (count === attentionCount) return;
-    attentionCount = count;
-    void window.desktopBridge?.setAttentionCount?.(count).catch(() => undefined);
-  };
 
   const observeThreads = (
     environmentId: EnvironmentId,
@@ -742,7 +743,6 @@ export function startThreadNotifications(
       withdrawn.add(key);
     }
     if (withdrawn.size > 0) closeMatchingNotifications((key) => withdrawn.has(key), true);
-    syncAttentionCount();
     const now = Date.now();
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
@@ -887,7 +887,6 @@ export function startThreadNotifications(
     for (const environmentId of environmentIds) {
       if (!watched.has(environmentId)) watched.set(environmentId, watchEnvironment(environmentId));
     }
-    syncAttentionCount();
   };
 
   const pruneRemovedEnvironments = () => {
@@ -952,7 +951,11 @@ export function startThreadNotifications(
     closeHiddenPending();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
-    if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
+    if (
+      state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys ||
+      state.sidebarExcludedEnvironmentIds !== previous.sidebarExcludedEnvironmentIds
+    )
+      syncProjectScope();
   });
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),
@@ -974,13 +977,21 @@ export function startThreadNotifications(
   const unsubscribeHidden = [
     registry.subscribe(environmentThreadShells.hiddenThreadKeysAtom, () => {
       closeHiddenPending();
-      syncAttentionCount();
     }),
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
-  const unsubscribeTerminalAttention = window.desktopBridge
-    ? registry.subscribe(nativeTerminalAttentionCountAtom, syncAttentionCount)
+  const unsubscribeAttention = window.desktopBridge
+    ? registry.subscribe(
+        attentionItemsAtom,
+        (items) => {
+          const count = items.length;
+          if (count === attentionCount) return;
+          attentionCount = count;
+          void window.desktopBridge?.setAttentionCount?.(count).catch(() => undefined);
+        },
+        { immediate: true },
+      )
     : () => {};
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadNotifications);
   const unsubscribePanel = useRightPanelStore.subscribe((state, previous) => {
@@ -998,13 +1009,12 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
-    unsubscribeTerminalAttention();
+    unsubscribeAttention();
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     alerts.clear();
     for (const key of approvalLoads.keys()) releaseApproval(key);
-    syncAttentionCount();
     stopModeListeners();
     closeToasts(() => true);
   };

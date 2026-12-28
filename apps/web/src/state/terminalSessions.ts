@@ -344,49 +344,68 @@ export function useThreadRunningTerminalIds(input: {
     : (JSON.parse(encoded) as ReadonlyArray<string>);
 }
 
-// A string so status updates that keep every label notify no one.
+export interface SidebarTerminal {
+  readonly terminalId: string;
+  readonly label: string;
+  readonly stopped: boolean;
+}
+
 const terminalLabelsFamily = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
     const metadata = get(terminalEnvironment.metadata({ environmentId, input: null }));
     if (metadata._tag !== "Success") return "[]";
     return JSON.stringify(
-      Array.from(terminalMetadataIndex(metadata.value).byThreadId, ([threadId, summaries]) => [
-        threadId,
-        summaries[0]!.label,
-      ]),
+      Array.from(terminalMetadataIndex(metadata.value).byThreadId).flatMap(
+        ([threadId, summaries]) => {
+          const terminal = summaries.find(
+            (entry) =>
+              entry.nativeSessionAvailable === true ||
+              (entry.status === "running" &&
+                (entry.hasRunningSubprocess || entry.programStatus?.state === "blocked")),
+          );
+          return terminal === undefined
+            ? []
+            : [
+                [
+                  threadId,
+                  {
+                    terminalId: terminal.terminalId,
+                    label: terminal.label,
+                    stopped: terminal.status !== "running" && terminal.status !== "starting",
+                  } satisfies SidebarTerminal,
+                ],
+              ];
+        },
+      ),
     );
   }).pipe(Atom.withLabel(`web-terminal-labels:${environmentId}`)),
 );
 const terminalLabelsListAtom = environmentAtomList("web-terminal-labels", terminalLabelsFamily);
-const EMPTY_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
+const EMPTY_TERMINALS: ReadonlyMap<string, SidebarTerminal> = new Map();
 
-/** First terminal label of each thread that has one, keyed `${environmentId}:${threadId}`. */
-export function useTerminalLabelsByThreadKey(
+export function useSidebarTerminalsByThreadKey(
   environmentIds: ReadonlyArray<EnvironmentId>,
-  wantedThreadKeys?: ReadonlySet<string>,
-): ReadonlyMap<string, string> {
+  wantedThreadKeys: ReadonlySet<string>,
+): ReadonlyMap<string, SidebarTerminal> {
   const readable = useEnvironmentsWithScope(
     environmentIds.map((environmentId) => ({ environmentId })),
     AuthTerminalReadScope,
   );
   const readableIds = environmentIds.filter((environmentId) => readable.has(environmentId));
-  const encoded = useAtomValue(
-    terminalLabelsListAtom(environmentIdsKey(readableIds)),
-    (results) => {
-      const entries: Array<[string, string]> = [];
-      results.forEach((raw, index) => {
+  const encoded = useAtomValue(terminalLabelsListAtom(environmentIdsKey(readableIds)), (results) =>
+    JSON.stringify(
+      results.flatMap((raw, index) => {
         const environmentId = readableIds[index];
-        for (const [threadId, label] of JSON.parse(raw) as Array<[string, string]>) {
-          const key = `${environmentId}:${threadId}`;
-          if (wantedThreadKeys === undefined || wantedThreadKeys.has(key)) {
-            entries.push([key, label]);
-          }
-        }
-      });
-      return entries.length === 0 ? "" : JSON.stringify(entries);
-    },
+        return (JSON.parse(raw) as Array<[string, SidebarTerminal]>).flatMap(
+          ([threadId, terminal]) => {
+            const key = `${environmentId}:${threadId}`;
+            return wantedThreadKeys.has(key) ? [[key, terminal]] : [];
+          },
+        );
+      }),
+    ),
   );
-  return encoded === ""
-    ? EMPTY_TERMINAL_LABELS
-    : new Map(JSON.parse(encoded) as Array<[string, string]>);
+  return encoded === "[]"
+    ? EMPTY_TERMINALS
+    : new Map(JSON.parse(encoded) as Array<[string, SidebarTerminal]>);
 }

@@ -57,6 +57,9 @@ vi.mock(import("../state/presentation"), async (original) => {
         return identitiesAtom as never;
       },
       // Read lazily: the factory runs before this module's own bindings exist.
+      get connectedEnvironmentIdsAtom() {
+        return environmentIdsAtom as never;
+      },
       get environmentIdsAtom() {
         return environmentIdsAtom as never;
       },
@@ -133,6 +136,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 }));
 
 import { useRightPanelStore } from "../rightPanelStore";
+import { useThreadPopoutStore, type ThreadPopout } from "../threadPopoutStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
@@ -335,7 +339,7 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
   registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  expect(TestNotification.sent[0]?.title).toBe("Test thread asks for permission");
 });
 
 it.each(["hasPendingApprovals"] as const)(
@@ -375,7 +379,10 @@ it.each(["hasPendingApprovals"] as const)(
     state.shells.set("one", waiting("turn-2", "request-1"));
     await flushAlerts();
     state.shells.set("one", waiting("turn-2", "request-2"));
-    const title = flag === "hasPendingApprovals" ? "Approval needed" : "Input needed";
+    const title =
+      flag === "hasPendingApprovals"
+        ? "Test thread asks for permission"
+        : "Test thread has a question";
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(2);
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([title, title]);
@@ -417,25 +424,25 @@ it.each([false])(
     );
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(1);
-    expect(titles()).toEqual(["Chat completed"]);
+    expect(titles()).toEqual(["Test thread completed"]);
 
     state.shells.set("one", watching("wake", "running", null, true, monitor));
     state.shells.set(
       "one",
       watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, monitor),
     );
-    expect(titles()).toEqual(["Chat completed"]);
+    expect(titles()).toEqual(["Test thread completed"]);
 
     // The adapter drains the roster before the final wake starts.
     state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []));
-    expect(titles()).toEqual(["Chat completed"]);
+    expect(titles()).toEqual(["Test thread completed"]);
     if (disconnect) {
       state.shells.set("one", {
         ...watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []),
         status: "cached",
       });
       vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-      expect(titles()).toEqual(["Chat completed"]);
+      expect(titles()).toEqual(["Test thread completed"]);
     }
 
     state.shells.set("one", watching("final", "running", null, false, []));
@@ -443,7 +450,7 @@ it.each([false])(
     state.shells.set("one", watching("final", "completed", "2026-09-13T07:00:11.000Z", false, []));
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(2);
-    expect(titles()).toEqual(["Chat completed", "Chat completed"]);
+    expect(titles()).toEqual(["Test thread completed", "Test thread completed"]);
     expect(state.sound).toHaveBeenCalledTimes(2);
   },
 );
@@ -481,12 +488,14 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     state.shells.set("one", shell(completed, asking, offline, done));
 
     await flushAlerts();
-    expect(TestNotification.sent).toHaveLength(1);
-    expect(TestNotification.sent[0]?.options.body).toBe("3 chats have updates");
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual([
+      "Test thread completed",
+      "2 chats have updates",
+    ]);
     state.shells.set("one", { ...shell(completed, asking, offline, done), status: "cached" });
     state.shells.set("one", shell(completed, asking, offline, done));
     await flushAlerts();
-    expect(TestNotification.sent).toHaveLength(1);
+    expect(TestNotification.sent).toHaveLength(2);
   },
 );
 
@@ -512,7 +521,7 @@ it("closes a completion notification once the thread is read on another client",
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
   const notification = TestNotification.sent[0]!;
-  expect(notification.title).toBe("Chat completed");
+  expect(notification.title).toBe("Test thread completed");
   expect(state.badge).toHaveBeenLastCalledWith(1);
 
   state.shells.set("one", completed("2026-09-13T07:06:00.000Z"));
@@ -534,7 +543,7 @@ it("stays quiet for finished turns but still alerts approvals when only notifyin
   state.shells.set("two", shell({ hasPendingApprovals: true }));
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  expect(TestNotification.sent[0]?.title).toBe("Test thread asks for permission");
   expect(state.sound).toHaveBeenCalledTimes(1);
   expect(state.sound).toHaveBeenCalledWith("input", expect.any(Function));
 });
@@ -566,6 +575,71 @@ it("counts unanswered requests on macOS when focused and withdraws resolved aler
   state.shells.set("one", shell());
   expect(notification.close).toHaveBeenCalledOnce();
   expect(setAttentionCount).toHaveBeenLastCalledWith(0);
+});
+
+it("counts existing questions after startup and removes a disconnected environment", async () => {
+  await using app = setup();
+  const setAttentionCount = vi.fn(async (_count: number) => {});
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    setAttentionCount,
+  });
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  app.start();
+  expect(setAttentionCount).toHaveBeenLastCalledWith(2);
+  app.setEnvironmentIds(["one"]);
+  expect(setAttentionCount).toHaveBeenLastCalledWith(1);
+  state.shells.set("one", shell());
+  expect(setAttentionCount).toHaveBeenLastCalledWith(0);
+});
+
+it("opens the main window from a notification or raises the window already showing its chat", async () => {
+  await using app = setup();
+  const revealWindow = vi.fn(async () => {});
+  const revealThreadPopout = vi.fn(async () => {});
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    revealWindow,
+    revealThreadPopout,
+  });
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const child = frame.contentDocument!;
+  const chat = child.createElement("div");
+  chat.dataset.chatThreadKey = "one:thread";
+  const prompt = child.createElement("button");
+  prompt.dataset.pendingUserInputToggle = "expanded";
+  prompt.textContent = "Question";
+  chat.append(prompt);
+  child.body.append(chat);
+  const popout = {
+    key: "one:thread",
+    name: "notification-test-window",
+    window: frame.contentWindow!,
+  } as ThreadPopout;
+  using _popout = {
+    [Symbol.dispose]: () => {
+      useThreadPopoutStore.setState({ popouts: [] });
+      frame.remove();
+    },
+  };
+
+  app.start();
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  await flushAlerts();
+  TestNotification.sent.at(-1)!.dispatchEvent(new Event("click"));
+  expect(revealWindow).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
+
+  state.shells.set("one", shell());
+  state.shells.set("one", shell({ hasPendingUserInput: true, pendingRequestId: "request-2" }));
+  await flushAlerts();
+  useThreadPopoutStore.setState({ popouts: [popout] });
+  TestNotification.sent.at(-1)!.dispatchEvent(new Event("click"));
+  expect(revealThreadPopout).toHaveBeenCalledWith(popout.name);
+  expect(state.navigate).toHaveBeenCalledOnce();
+  expect(child.activeElement).toBe(prompt);
 });
 
 it("withdraws an answered request and keeps the rest of a grouped alert visible", async () => {
@@ -655,8 +729,11 @@ it.each([
     if (actionable) {
       expect(showApprovalNotification).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: singleComputer ? "Release chat" : "Release chat · Work computer",
+          title: singleComputer
+            ? "Release chat asks for permission"
+            : "Release chat asks for permission · Work computer",
           body: "git status",
+          project: "project",
           directory: "/repo",
           approveLabel: "Approve",
           denyLabel: "Deny",
@@ -761,7 +838,7 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
   state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(titles()).toEqual(["Chat completed"]);
+  expect(titles()).toEqual(["Test thread completed"]);
 
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
   expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
@@ -780,7 +857,7 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Chat completed"]);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Test thread completed"]);
 });
 
 const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals = false) => ({
@@ -819,8 +896,7 @@ it("notifies when a side chat finishes", async () => {
   );
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent[0]?.title).toBe("Chat completed");
-  expect(TestNotification.sent[0]?.options.body).toBe("Side question");
+  expect(TestNotification.sent[0]?.title).toBe("Side question completed");
   TestNotification.sent[0]!.dispatchEvent(new Event("click"));
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/$environmentId/$threadId",
@@ -894,11 +970,13 @@ it("keeps a nested side chat approval and its worker's own input distinct", asyn
   state.shells.set("one", shell({}, worker));
   registry.set(noRequestsAtom, new Map([["worker", "approval"]]));
   await flushAlerts();
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Approval needed"]);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual([
+    "Test thread asks for permission",
+  ]);
   state.shells.set("one", shell({}, { ...worker, hasPendingUserInput: true }));
   await flushAlerts();
   expect(TestNotification.sent.map(({ title }) => title)).toEqual([
-    "Approval needed",
-    "Input needed",
+    "Test thread asks for permission",
+    "Test thread has a question",
   ]);
 });
