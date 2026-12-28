@@ -31,11 +31,12 @@ import { useCommandOutputStreaming } from "./CommandOutputPanel";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
 import { StepDiff } from "./DiffFence";
 import { stepDiffLines } from "./diffFence";
-import { outputExcerpt } from "./TimelineStepRow.logic";
-import { TimelineRowCtx, type TimelineWorkEntry } from "./timelineRowContext";
+import { outputExcerpt, outputTail } from "./TimelineStepRow.logic";
+import { TerminalLookContext, TimelineRowCtx, type TimelineWorkEntry } from "./timelineRowContext";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
 const OUTPUT_LINES = { head: 2, tail: 3 };
+const LIVE_OUTPUT_LINES = 10;
 const DIFF_LINES = { normal: 14, everything: 400 };
 const stepBodyClassName = "ms-7.5 mb-1 min-w-0";
 const outputClassName =
@@ -79,12 +80,17 @@ function TerminalText({ text }: { text: string }) {
 
 function CommandStepOutput({
   entry,
+  latest,
+  detail,
   onExpand,
 }: {
   entry: TimelineWorkEntry;
+  latest: boolean;
+  detail: OpenChatDetail;
   onExpand: () => void;
 }) {
   const ctx = use(TimelineRowCtx);
+  const terminalLook = use(TerminalLookContext);
   const projected = entry.projectedItem;
   const running = entry.toolLifecycleStatus === "inProgress";
   const streams = useCommandOutputStreaming(ctx.activeThreadEnvironmentId);
@@ -111,7 +117,22 @@ function CommandStepOutput({
     : settled
       ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text
       : "";
-  if (!text.trim()) return null;
+  const folds =
+    terminalLook &&
+    detail === "normal" &&
+    !running &&
+    !latest &&
+    entry.toolLifecycleStatus === "completed";
+  if (folds || !text.trim()) return null;
+  if (terminalLook && running) {
+    const { hidden, tail } = outputTail(text, LIVE_OUTPUT_LINES);
+    return (
+      <div className={cn(stepBodyClassName, outputClassName)} data-live-output="">
+        {hidden > 0 ? <ShowMoreLines count={hidden} earlier onShow={onExpand} /> : null}
+        <TerminalText text={tail} />
+      </div>
+    );
+  }
   const { head, hidden, tail } = outputExcerpt(text, OUTPUT_LINES);
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
@@ -138,7 +159,7 @@ function MoreButton({
 }) {
   const Icon = expanded ? ChevronUpIcon : ChevronDownIcon;
   return (
-    <div className="py-0.5 font-sans text-xs">
+    <div className="py-0.5 font-sans text-xs terminal-look:font-mono">
       <InlineButton aria-expanded={expanded} onClick={onToggle}>
         <Icon className="size-3.5 shrink-0" />
         {children}
@@ -147,17 +168,33 @@ function MoreButton({
   );
 }
 
-function ShowMoreLines({ count, onShow }: { count: number; onShow: () => void }) {
+function ShowMoreLines({
+  count,
+  earlier = false,
+  onShow,
+}: {
+  count: number;
+  earlier?: boolean;
+  onShow: () => void;
+}) {
   const gt = useGT();
   return (
     <MoreButton expanded={false} onToggle={onShow}>
-      {gt`${plural(
-        { count },
-        {
-          one: part`Show ${{ count }} more line`,
-          other: part`Show ${{ count }} more lines`,
-        },
-      )}`}
+      {earlier
+        ? gt`${plural(
+            { count },
+            {
+              one: part`${{ count }} earlier line`,
+              other: part`${{ count }} earlier lines`,
+            },
+          )}`
+        : gt`${plural(
+            { count },
+            {
+              one: part`Show ${{ count }} more line`,
+              other: part`Show ${{ count }} more lines`,
+            },
+          )}`}
     </MoreButton>
   );
 }
@@ -201,15 +238,19 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
 export function StepPreview({
   entry,
   detail,
+  latest,
   onExpand,
 }: {
   entry: TimelineWorkEntry;
   detail: OpenChatDetail;
+  latest: boolean;
   onExpand: () => void;
 }) {
   switch (entry.projectedItem?.item.type) {
     case "command_execution":
-      return <CommandStepOutput entry={entry} onExpand={onExpand} />;
+      return (
+        <CommandStepOutput entry={entry} latest={latest} detail={detail} onExpand={onExpand} />
+      );
     case "file_change":
       return <FileStepDiff entry={entry} detail={detail} />;
     default:
@@ -243,7 +284,7 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
       : null;
   const changes = item.type === "file_change" ? item : null;
   return (
-    <span className="flex shrink-0 items-baseline gap-2 text-xs text-muted-foreground tabular-nums">
+    <span className="flex shrink-0 items-baseline gap-2 text-xs text-muted-foreground tabular-nums terminal-look:font-mono">
       {toolGroupAction(entry) === "read" ? <ReadLineCount entry={entry} /> : null}
       {results !== null
         ? gt`${plural({ count: results }, { one: part`${{ count: results }} result`, other: part`${{ count: results }} results` })}`
@@ -332,12 +373,17 @@ export function StepLabel({
   label,
   target,
   input,
+  command,
 }: {
   label: string;
+  command: boolean;
   target: string | null;
   input: string | null;
 }) {
+  const terminalLook = use(TerminalLookContext);
   const at = target ? label.indexOf(target) : -1;
+  // The prompt mark beside a command already says that it ran.
+  if (command && terminalLook && target) return <span className="text-foreground">{target}</span>;
   if (!target || at === -1) {
     return input === null ? (
       label

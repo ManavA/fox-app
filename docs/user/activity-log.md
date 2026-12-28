@@ -6,13 +6,23 @@ The activity log shows what an agent is doing during a turn—shell commands, fi
 
 Pick a level from the menu beside the thread title, in **Settings → Chat → Chat detail**, or with **Change chat detail** in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. The choice applies to every chat on this device or browser.
 
-| Level                | What a chat shows                                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Brief**            | Folds steps into short summaries, and a finished turn into one line.                                                                                                    |
-| **Normal** (default) | Shows thinking as it arrives and each step on its own line, with its result and time. Edits show their changes; commands show the first and last lines of their output. |
-| **Everything**       | Opens every step, with full thinking, tool inputs and output.                                                                                                           |
+| Level                | What a chat shows                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Brief**            | Folds steps into short summaries, and a finished turn into one line.                                                                                       |
+| **Normal** (default) | Shows thinking as it arrives and each step on its own line, with its result and time. Edits show their changes; a running command shows its newest output. |
+| **Everything**       | Opens every step, with full thinking, tool inputs and output.                                                                                              |
 
 Select **Worked for…** above a turn to fold or open that turn alone. Some agents send no thinking text for some models; Fox then shows only their steps.
+
+## Terminal look
+
+On web and desktop, steps look like the agent's own terminal: a `$` before each command, code type and tight rows. A running command shows its newest lines as they arrive. Select **earlier lines** to open all of its recent output. When the next step starts, a command that worked folds into one line; select it to open it again. A command that failed keeps its output in view.
+
+Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and Pi send output while a command runs. Some other agents send it only in larger parts or at the end. Fox then shows the command and its time. Claude Code on Windows sends output only at the end.
+
+To go back to the plain look, turn off **Settings → Appearance → Terminal look**. **Monospace messages**, beside it, sets messages and thinking in the code font too.
+
+To see one thread as a full terminal transcript, choose **Terminal view** in the menu beside the thread title. It opens every step and lasts until you turn it off or reload Fox.
 
 ## Inspect tool calls
 

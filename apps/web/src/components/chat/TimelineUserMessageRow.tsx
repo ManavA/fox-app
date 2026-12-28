@@ -1146,7 +1146,7 @@ function UserTimelineRow({
     ) : null;
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
+      className="group @container flex flex-col items-end gap-1 terminal-view:items-start"
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
@@ -1186,7 +1186,7 @@ function UserTimelineRow({
       ) : null}
       <div
         className={cn(
-          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
+          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground terminal-view:max-w-full terminal-view:rounded-none terminal-view:border-s-2 terminal-view:border-primary terminal-view:bg-transparent terminal-view:py-0 terminal-view:text-foreground",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,

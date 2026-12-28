@@ -1,5 +1,6 @@
 import { ChatDetail } from "@t3tools/contracts/settings";
-import { msg, useGT, useMessages } from "gt-react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
 
 import {
@@ -7,13 +8,16 @@ import {
   persistClientSettingsPatch,
   useClientSettings,
 } from "../../hooks/useSettings";
+import { toggleTerminalView, useTerminalView } from "../../terminalViewStore";
 import { Button } from "../ui/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
+  MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
 
@@ -36,10 +40,11 @@ export function cycleChatDetail(): void {
 }
 
 /** Chooses how much of the agent's work every chat shows. */
-export function ChatDetailMenu() {
+export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
   const detail = useClientSettings((settings) => settings.chatDetail);
+  const terminalView = useTerminalView(threadRef);
   return (
     <Menu>
       <MenuTrigger
@@ -77,6 +82,21 @@ export function ChatDetailMenu() {
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuCheckboxItem
+          checked={terminalView}
+          onCheckedChange={() => toggleTerminalView(threadRef)}
+          closeOnClick
+        >
+          <span className="flex min-w-0 flex-col">
+            <span>
+              <T>Terminal view</T>
+            </span>
+            <span className="text-muted-foreground text-xs">
+              <T>This thread as a full terminal transcript</T>
+            </span>
+          </span>
+        </MenuCheckboxItem>
       </MenuPopup>
     </Menu>
   );

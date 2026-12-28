@@ -508,7 +508,7 @@ export const ChatHeader = memo(function ChatHeader({
           <span aria-hidden>{APP_BASE_NAME}</span>
         </SharedTooltipTrigger>
       ) : null}
-      {isServerThread ? <ChatDetailMenu /> : null}
+      {isServerThread ? <ChatDetailMenu threadRef={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

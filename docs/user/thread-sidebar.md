@@ -80,7 +80,7 @@ Enable **Settings → Labs → Agents by state** on web or desktop (per device) 
 
 - **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
 - **Done**: finished, and you have not looked yet. The open thread stays here until you leave it.
-- **Working**: running now. Its active subagents are listed under it.
+- **Working**: running now. Open one to list its active subagents under it.
 - **Idle**: everything else. This section starts folded.
 
 Pinned threads stay on top, and **Snoozed** and **Settled** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.

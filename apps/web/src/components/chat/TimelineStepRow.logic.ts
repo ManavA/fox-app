@@ -35,6 +35,13 @@ export function outputExcerpt(
   };
 }
 
+/** The newest lines of a running step's output, as its own terminal would show them. */
+export function outputTail(text: string, keep: number) {
+  const lines = text.replace(BLANK_EDGES, "").split("\n");
+  const start = Math.max(0, lines.length - keep);
+  return { hidden: start, tail: lines.slice(start).join("\n") };
+}
+
 function shownCommand(entry: TimelineWorkEntry): string | null {
   const command = entry.command?.trim();
   if (entry.itemType !== "command_execution" || !command) return null;

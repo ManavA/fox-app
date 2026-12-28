@@ -1,5 +1,6 @@
 import { openImport } from "../importDialogStore";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { toggleTerminalView } from "../terminalViewStore";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -92,6 +93,7 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  SquareTerminalIcon,
   ListTreeIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -1779,6 +1781,18 @@ function OpenCommandPaletteDialog(props: {
       icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.cycleDetail",
       run: async () => cycleChatDetail(),
+    });
+  }
+
+  if (activeThread) {
+    actionItems.push({
+      kind: "action",
+      value: "toggle-terminal-view",
+      title: gt`Toggle terminal view of this thread`,
+      searchTerms: ["terminal", "transcript", "monospace", "raw", "output"],
+      icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+      run: async () =>
+        toggleTerminalView(scopeThreadRef(activeThread.environmentId, activeThread.id)),
     });
   }
 

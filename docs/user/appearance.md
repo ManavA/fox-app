@@ -18,6 +18,10 @@ On web and desktop, **Settings → Appearance → Code colors** sets the colors 
 
 If text looks thin on a Mac, turn off **Settings → Appearance → Font smoothing** and compare.
 
+## Terminal look
+
+**Settings → Appearance → Terminal look** (on by default, web and desktop) draws the agent's steps in chats [like its own terminal](./activity-log.md#terminal-look). **Monospace messages** (off by default) sets messages and thinking in the code font too.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

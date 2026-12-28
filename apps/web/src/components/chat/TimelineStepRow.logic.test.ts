@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { TimelineWorkEntry } from "./timelineRowContext";
-import { outputExcerpt, stepInput, stepLabel, stepTarget } from "./TimelineStepRow.logic";
+import {
+  outputExcerpt,
+  outputTail,
+  stepInput,
+  stepLabel,
+  stepTarget,
+} from "./TimelineStepRow.logic";
 
 const command = (fields: Partial<TimelineWorkEntry>) =>
   ({
@@ -12,6 +18,14 @@ const command = (fields: Partial<TimelineWorkEntry>) =>
     toolLifecycleStatus: "completed",
     ...fields,
   }) as TimelineWorkEntry;
+
+describe("outputTail", () => {
+  it("follows the newest lines and counts the ones above them", () => {
+    const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
+    expect(outputTail(`${text}\n`, 3)).toEqual({ hidden: 17, tail: "line 18\nline 19\nline 20" });
+    expect(outputTail("one\ntwo\n", 3)).toEqual({ hidden: 0, tail: "one\ntwo" });
+  });
+});
 
 describe("outputExcerpt", () => {
   it.each([

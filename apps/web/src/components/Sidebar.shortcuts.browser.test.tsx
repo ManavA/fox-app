@@ -139,9 +139,8 @@ it("lists agents by state, says what each one asks, and goes through them with o
 
   await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
   await expect.element(page.getByText("Asks: Keep the coupon field?")).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Write failing test, Working" }))
-    .toBeVisible();
+  const subagent = page.getByRole("button", { name: "Write failing test, Working" });
+  await expect.element(subagent).not.toBeInTheDocument();
   const row = "sidebar-row-agent";
   // Idle is folded, but the open thread stays listed in it.
   expect(rowsOf()).toBe(
@@ -156,10 +155,11 @@ it("lists agents by state, says what each one asks, and goes through them with o
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect.poll(path).toBe(`/${ENVIRONMENT_ID}/Move sessions`);
 
+  // Only the open agent lists its subagents.
+  await page.getByTestId(row).filter({ hasText: "Fix retry backoff" }).click();
+  await expect.element(subagent).toBeVisible();
   await page.getByRole("button", { name: /^Working/ }).click();
-  await expect
-    .element(page.getByRole("button", { name: "Write failing test, Working" }))
-    .not.toBeInTheDocument();
+  await expect.element(subagent).not.toBeInTheDocument();
 });
 
 it("answers an approval from a peek and stays on the page", async () => {

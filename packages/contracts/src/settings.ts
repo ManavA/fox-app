@@ -645,6 +645,10 @@ export const ClientSettingsSchema = Schema.Struct({
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
+  /** Draws the agent's activity in chats like a terminal: code type, tight rows, prompt marks. */
+  terminalLook: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Sets messages and thinking in the code font too. */
+  monospaceChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),

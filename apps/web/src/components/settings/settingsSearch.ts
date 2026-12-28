@@ -513,6 +513,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography advanced prompt code terminal font family size individually")],
   },
   {
+    id: "terminal-look",
+    title: msg("Terminal look"),
+    to: "/settings/appearance",
+    searchTerms: [msg("monospace console activity live output tool steps")],
+  },
+  {
+    id: "monospace-chat",
+    title: msg("Monospace messages"),
+    to: "/settings/appearance",
+    searchTerms: [msg("code font chat prose terminal")],
+  },
+  {
     id: "code-theme",
     title: msg("Code colors"),
     to: "/settings/appearance",

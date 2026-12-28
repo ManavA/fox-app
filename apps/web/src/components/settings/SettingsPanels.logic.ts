@@ -87,6 +87,8 @@ type TypographySettings = Pick<
   | "terminalCursorStyle"
   | "terminalCursorBlink"
   | "codeTheme"
+  | "terminalLook"
+  | "monospaceChat"
   | "fontSmoothing"
 >;
 
@@ -114,6 +116,12 @@ export function getChangedTypographySettingLabels(
     ...(settings.terminalCursorStyle !== DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle ||
     settings.terminalCursorBlink !== DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink
       ? [resolve(msg("Terminal cursor"))]
+      : []),
+    ...(settings.terminalLook !== DEFAULT_UNIFIED_SETTINGS.terminalLook
+      ? [resolve(msg("Terminal look"))]
+      : []),
+    ...(settings.monospaceChat !== DEFAULT_UNIFIED_SETTINGS.monospaceChat
+      ? [resolve(msg("Monospace messages"))]
       : []),
     ...(settings.codeTheme !== DEFAULT_UNIFIED_SETTINGS.codeTheme
       ? [resolve(msg("Code colors"))]

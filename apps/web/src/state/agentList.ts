@@ -54,7 +54,7 @@ export interface AgentSection {
   readonly expanded: boolean;
   readonly toggle: () => void;
   readonly threads: readonly EnvironmentThreadShell[];
-  /** Subagents at work, by the key of the thread they work for. */
+  /** The open agent's subagents at work, by the key of the thread they work for. */
   readonly subagents: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
 }
 
@@ -92,9 +92,18 @@ export function useAgentSections(input: {
     );
   if (moved) setPrevious(placed.map(({ key, state }) => ({ key, state })));
   if (!input.enabled) return null;
-  const subagents = activeSubagentsByParent(
-    input.allThreads,
-    (environmentId, threadId) => `${environmentId}:${threadId}`,
+  // Only the open agent, or the parent of the open subagent, lists its subagents.
+  const subagents = new Map(
+    [
+      ...activeSubagentsByParent(
+        input.allThreads,
+        (environmentId, threadId) => `${environmentId}:${threadId}`,
+      ),
+    ].filter(
+      ([parentKey, children]) =>
+        parentKey === input.openThreadKey ||
+        children.some((child) => keyOf(child) === input.openThreadKey),
+    ),
   );
   return AGENT_LIST_STATES.flatMap((state) => {
     const rows = placed.filter((row) => row.state === state);
