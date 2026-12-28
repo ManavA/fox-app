@@ -6,7 +6,7 @@ import { FoxAgentLines } from "./FoxAgents";
 
 const id = ProviderInstanceId.make;
 
-it("says what each agent gets and why not", async () => {
+it("shows what each agent gets", async () => {
   await using screen = await render(
     <FoxAgentLines
       canChange
@@ -21,18 +21,12 @@ it("says what each agent gets and why not", async () => {
     />,
   );
   const line = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
-  await expect.element(line("dsh").getByText("Fox skills: on", { exact: true })).toBeVisible();
-  await expect.element(line("Codex").getByText(/because it does not answer/)).toBeVisible();
-  await expect.element(line("Cursor").getByText(/Fox cannot give this agent skills/)).toBeVisible();
-  await expect
-    .element(
-      line("OpenCode")
-        .getByText(/on your own OpenCode server/)
-        .nth(1),
-    )
-    .toBeVisible();
-  await expect.element(line("Grok").getByText(/because its folder is missing/)).toBeVisible();
-  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+  await expect.element(line("dsh").getByText("Fox skills on", { exact: true })).toBeVisible();
+  await expect.element(line("Codex").getByText(/FoxDB unavailable/)).toBeVisible();
+  await expect.element(line("Cursor").getByText(/Fox skills unavailable/)).toBeVisible();
+  await expect.element(line("OpenCode").getByText(/Own OpenCode server/)).toBeVisible();
+  await expect.element(line("Grok").getByText(/FoxDB folder missing/)).toBeVisible();
+  await expect.element(screen.getByRole("combobox")).not.toBeInTheDocument();
 });
 
 it("lets the person choose between Fox skills and another pack", async () => {
@@ -44,16 +38,27 @@ it("lets the person choose between Fox skills and another pack", async () => {
       canChange
       onChooseSkills={choose}
       agents={[
-        { ...claude, ...pack, skills: "other-pack" },
-        { ...claude, ...pack, instanceId: id("codex"), name: "Codex", skills: "fox" },
+        { ...claude, ...pack, skills: "other-pack", skillOrder: "only-pack" },
+        {
+          ...claude,
+          ...pack,
+          instanceId: id("codex"),
+          name: "Codex",
+          skills: "fox",
+          skillOrder: "fox-first",
+        },
       ]}
     />,
   );
-  await expect.element(screen.getByText(/this agent uses superpowers/)).toBeVisible();
-  await screen.getByRole("button", { name: "Use Fox skills too" }).click();
-  await screen.getByRole("button", { name: "Use only superpowers" }).click();
+  const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
+  await expect.element(row("Claude").getByRole("combobox")).toHaveTextContent("Only superpowers");
+  await expect.element(row("Codex").getByRole("combobox")).toHaveTextContent("Fox first");
+  await row("Claude").getByRole("combobox").click();
+  await screen.getByRole("option", { name: "Both, no order" }).click();
+  await row("Codex").getByRole("combobox").click();
+  await screen.getByRole("option", { name: "Only superpowers" }).click();
   expect(choose.mock.calls.map(([agent, use]) => [agent.name, use])).toEqual([
-    ["Claude", true],
-    ["Codex", false],
+    ["Claude", "both"],
+    ["Codex", "only-pack"],
   ]);
 });

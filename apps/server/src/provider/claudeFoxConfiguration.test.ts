@@ -27,6 +27,7 @@ it.effect("distinguishes native Claude Fox registrations from plugin opt-outs", 
       foxdbDisabled: true,
       foxDev: true,
       foxDevDisabled: true,
+      skillPacks: [],
     });
     expect(
       (yield* readClaudeFoxConfiguration({ configDir, cwd, listed: true })).foxdbDisabled,

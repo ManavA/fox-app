@@ -895,6 +895,10 @@ export const layer: Layer.Layer<
       );
       return [
         ...(skills === undefined ? [] : [{ key: "fox_skills", text: skills }]),
+        ...(session.foxSkillInstruction !== undefined &&
+        (FoxNotes.adapterTakesNotes(input.session.driver) || input.providerTurnOrdinal === 1)
+          ? [{ key: "fox_skill_order", text: session.foxSkillInstruction }]
+          : []),
         ...(found === undefined ? [] : [{ key: "fox_db", text: found }]),
       ];
     });

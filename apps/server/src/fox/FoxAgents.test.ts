@@ -16,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { folderSkillPacks } from "../provider/skillPacks.ts";
 import * as FoxdbInstall from "../project/FoxdbInstall.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { writeSavedSkill } from "../savedSkills/savedSkillFiles.ts";
@@ -106,6 +107,46 @@ esac
   };
 });
 
+it("matches installed skill folder names and keeps unrelated skills", () => {
+  // Superpowers 7.0.2 and the loose Matt Pocock skill folder names.
+  const names = new Set([
+    "brainstorming",
+    "dispatching-parallel-agents",
+    "executing-plans",
+    "finishing-a-development-branch",
+    "receiving-code-review",
+    "requesting-code-review",
+    "subagent-driven-development",
+    "systematic-debugging",
+    "test-driven-development",
+    "using-git-worktrees",
+    "using-superpowers",
+    "verification-before-completion",
+    "writing-plans",
+    "writing-skills",
+    "mp-code-review",
+    "mp-codebase-design",
+    "mp-diagnosing-bugs",
+    "mp-handoff",
+    "mp-implement",
+    "mp-implement-spec",
+    "mp-pr",
+    "mp-prototype",
+    "mp-research",
+    "mp-tdd",
+    "mp-to-spec",
+    "mp-to-tickets",
+    "mp-writing-for-agents",
+    "sp-brainstorming",
+    "sp-writing-plans",
+  ]);
+  const packs = folderSkillPacks(names);
+  expect(packs.map(({ name }) => name)).toEqual(["superpowers", "mattpocock-skills"]);
+  expect(packs[0]?.skills).toContain("sp-writing-plans");
+  expect(packs[1]?.skills).toContain("mp-to-spec");
+  expect(packs.flatMap(({ skills }) => skills)).not.toContain("writing-skills");
+});
+
 const run = <A, E>(
   effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | import("effect/Scope").Scope>,
 ) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -137,7 +178,19 @@ it.live("gives every agent fox-db and Fox skills", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const fox = yield* setup();
-      for (const instance of ["claudeAgent", "codex", "opencode", "dsh", "cursor", "antigravity"]) {
+      for (const instance of [
+        "claudeAgent",
+        "codex",
+        "opencode",
+        "dsh",
+        "cursor",
+        "antigravity",
+        "githubCopilot",
+        "kiro",
+        "pi",
+        "muse",
+        "fx",
+      ]) {
         const { server, skills } = yield* fox.session(instance);
         expect(server).toMatchObject({
           name: "foxdb",
@@ -199,7 +252,7 @@ it.live("leaves an agent's own fox-dev and skill pack alone, also in Antigravity
       const pack = yield* setup({
         files: { ".cursor/skills/using-superpowers/SKILL.md": "" },
       });
-      expect(listed(yield* pack.agents.list, "cursor")).toMatchObject({ skills: "other-pack" });
+      expect(listed(yield* pack.agents.list, "cursor")).toMatchObject({ skills: "fox" });
     }),
   ),
 );
@@ -280,29 +333,78 @@ it.live("never adds a second fox-db or a second fox-dev", () =>
   ),
 );
 
-it.live("keeps Fox skills out beside another pack until the person chooses them", () =>
+it.live("adds Fox skills beside other packs by default and preserves explicit choices", () =>
   run(
     Effect.gen(function* () {
       const files = {
         ".claude/settings.json": '{"enabledPlugins":{"superpowers@official":true}}',
         ".dsh/skills/using-superpowers/SKILL.md": "",
+        ".dsh/skills/mp-to-spec/SKILL.md": "",
+        ".dsh/skills/mp-review/SKILL.md": "",
+        ".dsh/skills/ask-matt/SKILL.md": "",
+        ".codex/skills/using-agent-skills/SKILL.md": "",
+        ".codex/skills/planning-and-task-breakdown/SKILL.md": "",
+        ".codex/skills/accessibility-engineering/SKILL.md": "",
+        ".config/opencode/opencode.json": '{"plugin":["file:///example/superpowers.js"]}',
+        ".config/opencode/skills/superpowers/brainstorming/SKILL.md": "",
+        ".config/opencode/skills/superpowers/writing-skills/SKILL.md": "",
       };
       const fox = yield* setup({ files });
       const rows = yield* fox.agents.list;
       for (const instance of ["claudeAgent", "dsh"]) {
-        expect((yield* fox.session(instance)).skills).toBeUndefined();
-        expect(listed(rows, instance)).toMatchObject({
-          skills: "other-pack",
-          skillPack: "superpowers",
-        });
+        const session = yield* fox.session(instance);
+        expect(session.skills).toBeDefined();
+        expect(session.skillInstruction).toContain("Fox skills");
+        expect(listed(rows, instance)).toMatchObject({ skills: "fox", skillOrder: "fox-first" });
       }
-      expect(listed(rows, "codex")).toMatchObject({ skills: "fox" });
+      const claudeTab = yield* fox.agents.forNativeSession("claude", fox.project, {});
+      expect(claudeTab.skillInstruction).toBe((yield* fox.session("claudeAgent")).skillInstruction);
+      expect(claudeTab.skills).toBeDefined();
+      expect(listed(rows, "codex")).toMatchObject({ skills: "fox", skillPack: "agent-skills" });
+      expect(listed(rows, "dsh")).toMatchObject({ skillPack: "superpowers, mattpocock-skills" });
+      expect(yield* fox.session("dsh")).toMatchObject({
+        skillInstruction: expect.stringContaining("Fox skills"),
+      });
+      expect((yield* fox.session("codex")).disabledSkills).toEqual([
+        "planning-and-task-breakdown",
+        "using-agent-skills",
+      ]);
+      const openCode = yield* fox.session("opencode");
+      expect(openCode.disabledSkills).toContain("brainstorming");
+      expect(openCode.disabledSkills).not.toContain("writing-skills");
+      expect(openCode.skillInstruction).toBeUndefined();
+      const native = yield* fox.agents.forNativeSession("codex", fox.project, {});
+      expect(native.disabledSkills).toEqual(["planning-and-task-breakdown", "using-agent-skills"]);
+      expect(native.skills).toBeDefined();
 
       const chosen = yield* setup({
         files,
-        settings: { foxSkillsByAgent: { [id("dsh")]: true, [id("codex")]: false } },
+        settings: {
+          foxSkillsByAgent: {
+            [id("dsh")]: true,
+            [id("codex")]: false,
+            [id("other-codex")]: "both",
+          },
+        },
       });
       expect((yield* chosen.session("dsh")).skills).toBeDefined();
+      expect((yield* chosen.session("dsh")).skillInstruction).toBeUndefined();
+      expect(
+        (yield* chosen.agents.forNativeSession("codex", chosen.project, {})).skills,
+      ).toBeUndefined();
+      const alternate = yield* chosen.agents.forNativeSession(
+        "codex",
+        chosen.project,
+        {},
+        id("other-codex"),
+      );
+      expect(alternate.skills).toBeDefined();
+      expect(alternate.disabledSkills).toBeUndefined();
+      const only = yield* setup({
+        files,
+        settings: { foxSkillsByAgent: { [id("dsh")]: "only-pack" } },
+      });
+      expect((yield* only.session("dsh")).skills).toBeUndefined();
       expect((yield* chosen.session("codex")).skills).toBeUndefined();
 
       const off = yield* setup({ settings: { claudeFoxDevEnabled: false, foxdbForAgents: false } });

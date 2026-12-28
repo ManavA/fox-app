@@ -15,7 +15,7 @@ Fox is a desktop and web app for coding agents. It runs agents on your project h
   - **Code** finds callers proven by the index, traces the impact of changing a symbol, and shows the commits, sessions and notes behind it. It marks guesses and links to files and lines.
   - **Memory** shows the project's read-only memory feed and handoff board. Project settings open the same view.
 - **FoxDB in agents.** The desktop app brings FoxDB and gives it to each agent session that can take it, with nothing to install and without changing the agent's own files. A project is indexed in the background the first time you chat in it. An agent that already has FoxDB keeps its own.
-- **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills. If an agent already uses another skill pack, such as superpowers, Fox leaves its own out until you choose.
+- **Fox skills.** Agents get the bundled [Fox skills](apps/server/resources/fox-dev) by default. When another supported pack is installed, Fox skills take the overlapping steps.
 - **What each agent gets.** **Settings → Providers → Fox in your agents** has a switch for each and a line per agent with the reason when something is off. See [Fox in your agents](./docs/user/tools.md#fox-in-your-agents).
 
 **Fox is an unofficial fork of T3 Code.** T3 Tools, Inc. has no affiliation with Fox and does not endorse or maintain it.

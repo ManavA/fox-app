@@ -2,18 +2,17 @@
 // read, and it wins: nobody gets either of them twice.
 import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { NativeTerminalAgent } from "@t3tools/contracts/terminal";
 import type { FoxAgent } from "@t3tools/contracts/fox";
-import type {
-  ProviderInstanceConfig,
-  ProviderInstanceId,
-} from "@t3tools/contracts/providerInstance";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import {
   resolveProviderInstanceEnabled,
   type ServerSettings,
   type ServerSettingsError,
 } from "@t3tools/contracts/settings";
 import type { FoxSkillFolders } from "@t3tools/provider-core/server/mcpSession";
-import { isDshConfig } from "@t3tools/shared/dsh";
+import { dshInstanceConfig, isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { findDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as Clock from "effect/Clock";
@@ -57,14 +56,23 @@ export interface FoxForSession {
   readonly skills: FoxSkillFolders | undefined;
   /** Skills the person saved, which no switch for Fox's own skills turns off. */
   readonly savedSkills: ReadonlyArray<string>;
+  readonly disabledSkills?: ReadonlyArray<string> | undefined;
+  readonly skillInstruction?: string | undefined;
 }
 
 export class FoxAgents extends Context.Service<
   FoxAgents,
   {
-    readonly forNativeSession: Effect.Effect<{
+    readonly forNativeSession: (
+      agent: NativeTerminalAgent,
+      cwd: string,
+      environment: NodeJS.ProcessEnv,
+      selectedInstanceId?: ProviderInstanceId,
+    ) => Effect.Effect<{
       readonly command?: string;
       readonly skills?: FoxSkillFolders;
+      readonly disabledSkills?: ReadonlyArray<string>;
+      readonly skillInstruction?: string;
     }>;
     /** What Fox adds to a session. Never fails: without an answer from fox-db, it is left out. */
     readonly forSession: (input: FoxAgentSession) => Effect.Effect<FoxForSession>;
@@ -90,6 +98,8 @@ export class FoxAgents extends Context.Service<
   }
 >()("t3/fox/FoxAgents") {}
 
+const FOX_FIRST_INSTRUCTION =
+  "Use Fox skills for specs, plans, builds, tests, debugging, design, research, reviews, verification, commits, pull requests, handoffs, retrospectives, and delegation. Use other packs for the rest. AGENTS.md, CLAUDE.md, and explicit requests take precedence.";
 const NOTHING: FoxForSession = { server: undefined, skills: undefined, savedSkills: [] };
 const RETRY_AFTER_MS = 60_000;
 const ASK_AGAIN_AFTER_MS = 5 * 60_000;
@@ -229,6 +239,7 @@ const make = Effect.gen(function* () {
     { instanceId, projectId, cwd }: FoxAgentSession,
     instance: ProviderInstanceConfig,
     again: boolean,
+    environment?: NodeJS.ProcessEnv,
   ) {
     if (usesOwnServer(instance)) {
       return {
@@ -237,7 +248,14 @@ const make = Effect.gen(function* () {
       };
     }
     const native: NativeFox = yield* agentServers.list.pipe(
-      Effect.flatMap(({ servers }) => readNativeFox({ instance, cwd, agentServers: servers })),
+      Effect.flatMap(({ servers }) =>
+        readNativeFox({
+          instance,
+          cwd,
+          agentServers: servers,
+          ...(environment === undefined ? {} : { environment }),
+        }),
+      ),
       Effect.provide(files),
       Effect.provide(hostLayer),
     );
@@ -246,31 +264,63 @@ const make = Effect.gen(function* () {
     const found =
       native.foxdb && !switchedOff
         ? { command: undefined, state: "own" as const }
-        : configured === "settings"
-          ? { command: undefined, state: configured }
-          : configured === "off" || switchedOff
-            ? { command: undefined, state: "off" as const }
+        : configured === "off" || switchedOff
+          ? { command: undefined, state: "off" as const }
+          : configured === "settings"
+            ? { command: undefined, state: configured }
             : yield* check(again);
 
     const choice = settings.foxSkillsByAgent[instanceId];
-    const skills = native.foxDev
-      ? "own"
-      : !settings.claudeFoxDevEnabled || choice === false
-        ? "off"
-        : choice === true
-          ? "fox"
-          : native.foxDevDisabled
-            ? "off"
-            : native.skillPack !== undefined
-              ? "other-pack"
-              : "fox";
+    const skillOrder = choice === true ? "both" : choice || "fox-first";
+    const skills =
+      native.foxDev && !native.foxDevDisabled
+        ? "own"
+        : !settings.claudeFoxDevEnabled || choice === false || native.foxDevDisabled
+          ? "off"
+          : skillOrder === "only-pack" && native.skillPacks.length > 0
+            ? "other-pack"
+            : "fox";
+    const foxFirst = skills === "fox" && skillOrder === "fox-first";
+    const supportsSkillRules = ["claudeAgent", "codex", "opencode"].includes(instance.driver);
+    // Claude's skillOverrides applies to loose skills. Plugin skills ignore it.
+    const canHide = (pack: NativeFox["skillPacks"][number]) =>
+      supportsSkillRules && !(instance.driver === "claudeAgent" && pack.plugin);
+    const packs = [...new Set(native.skillPacks.map(({ name }) => name))];
+    const disabledSkills = foxFirst
+      ? [
+          ...new Set(
+            native.skillPacks
+              .filter(canHide)
+              .flatMap(({ skills, plugin, name }) =>
+                instance.driver === "opencode" && plugin
+                  ? skills.map((skill) => skill.slice(name.length + 1))
+                  : skills,
+              ),
+          ),
+        ].toSorted()
+      : [];
+    const skillInstruction =
+      foxFirst && native.skillPacks.some((pack) => !canHide(pack))
+        ? FOX_FIRST_INSTRUCTION
+        : undefined;
     return {
       command: found.command,
+      disabledSkills,
+      skillInstruction,
       agent: {
         instanceId,
         foxdb: found.state,
         skills,
-        ...(native.skillPack === undefined ? {} : { skillPack: native.skillPack }),
+        ...(packs.length === 0
+          ? {}
+          : {
+              skillPack: packs.join(", "),
+              ...(skills === "fox" || skills === "other-pack"
+                ? { skillOrder }
+                : choice === false && settings.claudeFoxDevEnabled
+                  ? { skillOrder: "only-pack" as const }
+                  : {}),
+            }),
       } satisfies FoxAgent,
     };
   });
@@ -334,11 +384,23 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings;
       const instance = instanceOf(settings, input.instanceId);
       if (instance === undefined) return NOTHING;
-      const { command, agent } = yield* decide(settings, input, instance, false);
+      const decision = yield* decide(settings, input, instance, false);
+      const { command, agent } = decision;
       if (agent.foxdb === "fox" && command !== undefined && input.cwd !== null) {
         yield* indexInBackground(command, input.cwd).pipe(Effect.forkIn(scope));
       }
+      const skills = agent.skills === "fox" ? yield* skillFolders : undefined;
       return {
+        ...(skills === undefined
+          ? {}
+          : {
+              ...(decision.disabledSkills?.length
+                ? { disabledSkills: decision.disabledSkills }
+                : {}),
+              ...(decision.skillInstruction === undefined
+                ? {}
+                : { skillInstruction: decision.skillInstruction }),
+            }),
         server:
           agent.foxdb === "fox" && command !== undefined
             ? {
@@ -352,7 +414,7 @@ const make = Effect.gen(function* () {
                 },
               }
             : undefined,
-        skills: agent.skills === "fox" ? yield* skillFolders : undefined,
+        skills,
         savedSkills: yield* savedSkillFolders(stateDir, input.projectId).pipe(
           Effect.provide(files),
         ),
@@ -455,16 +517,49 @@ const make = Effect.gen(function* () {
     return agents.flat();
   });
 
-  const forNativeSession = Effect.gen(function* () {
-    const settings = yield* serverSettings.getSettings;
-    if (!settings.nativeTerminalFoxTools) return {};
-    const { command, state } = yield* check(false);
-    const skills = yield* skillFolders;
-    return {
-      ...(command && state === "fox" ? { command } : {}),
-      ...(skills === undefined ? {} : { skills }),
-    };
-  }).pipe(Effect.orElseSucceed(() => ({})));
+  const forNativeSession: FoxAgents["Service"]["forNativeSession"] = Effect.fn(
+    "FoxAgents.forNativeSession",
+  )(
+    function* (nativeAgent, cwd, environment, selectedInstanceId) {
+      const settings = yield* serverSettings.getSettings;
+      if (!settings.nativeTerminalFoxTools || nativeAgent === "antigravity") return {};
+      const driver =
+        nativeAgent === "claude"
+          ? "claudeAgent"
+          : nativeAgent === "deepseek"
+            ? "acpRegistry"
+            : nativeAgent;
+      const instanceId =
+        selectedInstanceId ?? ProviderInstanceId.make(nativeAgent === "deepseek" ? "dsh" : driver);
+      const selected =
+        selectedInstanceId === undefined ? undefined : instanceOf(settings, selectedInstanceId);
+      const { command, agent, disabledSkills, skillInstruction } = yield* decide(
+        settings,
+        { instanceId, projectId: null, cwd },
+        {
+          driver: ProviderDriverKind.make(driver),
+          config: selected?.config ?? (nativeAgent === "deepseek" ? dshInstanceConfig() : {}),
+        },
+        false,
+        environment,
+      );
+      const skills = agent.skills === "fox" ? yield* skillFolders : undefined;
+      const bundled = agent.foxdb === "settings" ? yield* check(false) : undefined;
+      const nativeCommand =
+        agent.foxdb === "fox" ? command : bundled?.state === "fox" ? bundled.command : undefined;
+      return {
+        ...(nativeCommand === undefined ? {} : { command: nativeCommand }),
+        ...(skills === undefined
+          ? {}
+          : {
+              skills,
+              ...(disabledSkills?.length ? { disabledSkills } : {}),
+              ...(skillInstruction === undefined ? {} : { skillInstruction }),
+            }),
+      };
+    },
+    Effect.orElseSucceed(() => ({})),
+  );
 
   return FoxAgents.of({ forSession, forNativeSession, context, skillList, list });
 });

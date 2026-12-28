@@ -7,7 +7,7 @@ import { claudeLocalSettingsDirectory } from "./Drivers/ClaudeHome.ts";
 import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
 
 import { readFoxConfigurationFile } from "./foxConfigurationFile.ts";
-import { skillPackName } from "./skillPacks.ts";
+import { inspectSkillFolders, pluginSkillPacks } from "./skillPacks.ts";
 
 const decodeConfig = Schema.decodeUnknownEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
@@ -72,23 +72,32 @@ export const readClaudeFoxConfiguration = Effect.fn("readClaudeFoxConfiguration"
           : [],
       ),
     );
-    const skillPack = [...plugins]
-      .filter((name) => pluginSetting(name) !== false)
-      .map(skillPackName)
-      .find((name) => name !== undefined);
+    const folders = yield* inspectSkillFolders([
+      path.join(configDir, "skills"),
+      ...(input.cwd === null ? [] : [path.join(input.cwd, ".claude", "skills")]),
+      ...(checkout === null ? [] : [path.join(checkout, ".claude", "skills")]),
+    ]);
+    const skillPacks = [
+      ...pluginSkillPacks([...plugins].filter((name) => pluginSetting(name) !== false)),
+      ...folders.skillPacks,
+    ];
     const foxdbPlugin = pluginSetting("foxdb@foxdb");
     const foxDevPlugin = pluginSetting("fox-dev@fox-dev");
     // The agent server list leaves out .mcp.json.
-    const directFoxdb = input.listed || hasEntry(projectMcp?.mcpServers, "foxdb");
+    const directFoxdb =
+      input.listed ||
+      hasEntry(account.mcpServers, "foxdb") ||
+      hasEntry(entryAt(localAccount, "mcpServers"), "foxdb") ||
+      hasEntry(projectMcp?.mcpServers, "foxdb");
     const projectFoxdbDisabled =
       includesName(entryAt(localAccount, "disabledMcpjsonServers"), "foxdb") ||
       settingsLayers.some((layer) => includesName(layer?.disabledMcpjsonServers, "foxdb"));
     return {
       foxdb: directFoxdb || projectFoxdbDisabled || foxdbPlugin !== undefined,
       foxdbDisabled: projectFoxdbDisabled || (!directFoxdb && foxdbPlugin === false),
-      foxDev: foxDevPlugin !== undefined,
+      foxDev: foxDevPlugin !== undefined || folders.foxDev,
       foxDevDisabled: foxDevPlugin === false,
-      skillPack,
+      skillPacks,
     };
   },
 );

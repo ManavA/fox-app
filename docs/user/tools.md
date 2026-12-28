@@ -135,8 +135,11 @@ project can ask for that file too.
 
 - **Your own setup wins.** If an agent's configuration, or an MCP server you added in Fox, already runs
   FoxDB, Fox adds none. The same goes for an agent with its own fox-dev.
-- **Other skill packs.** With superpowers, mattpocock-skills or agent-skills in an agent, Fox leaves
-  its skills out there. **Use Fox skills too** adds them anyway.
+- **Other skill packs.** With superpowers, mattpocock-skills or agent-skills, **Fox first** uses Fox
+  skills for overlapping steps and keeps the other pack for the rest. Choose **Only** the other pack
+  or **Both, no order** in **Settings → Providers → Fox in your agents**. Your saved choices carry
+  forward, including Off. On agents without session skill filters, Fox adds a short instruction
+  that defers to your project instructions and explicit requests.
 - **When FoxDB does not answer,** agents start without it. The agent's line says so, and Fox tries
   again a minute later. **Check** asks at once. The line also says when the drive with FoxDB's folder is
   away.

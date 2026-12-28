@@ -483,3 +483,21 @@ describe("appearance look", () => {
     }
   });
 });
+
+it("keeps legacy choices alongside explicit Fox skill pack choices", () => {
+  const foxSkillsByAgent = {
+    codex: false,
+    claudeAgent: true,
+    dsh: "fox-first",
+    pi: "only-pack",
+    cursor: "both",
+  };
+  expect(decodeServerSettings({}).foxSkillsByAgent).toEqual({});
+  const decoded = decodeServerSettings({ foxSkillsByAgent });
+  expect(decodeServerSettings(encodeServerSettings(decoded)).foxSkillsByAgent).toEqual(
+    foxSkillsByAgent,
+  );
+  expect(decodeClientServerSettingsPatch({ foxSkillsByAgent }).foxSkillsByAgent).toEqual(
+    foxSkillsByAgent,
+  );
+});

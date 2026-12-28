@@ -329,5 +329,6 @@ export const FoxAgent = Schema.Struct({
   /** `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out. */
   skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported", "external"]),
   skillPack: Schema.optionalKey(Schema.String),
+  skillOrder: Schema.optionalKey(Schema.Literals(["fox-first", "only-pack", "both"])),
 });
 export type FoxAgent = typeof FoxAgent.Type;

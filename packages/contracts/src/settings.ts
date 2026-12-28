@@ -1689,6 +1689,10 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 
 export const AtUsageLimit = Schema.Literals(["ask", "continue", "wait"]);
 
+export const FoxSkillOrder = Schema.Literals(["fox-first", "only-pack", "both"]);
+export type FoxSkillOrder = typeof FoxSkillOrder.Type;
+const FoxSkillChoice = Schema.Union([Schema.Boolean, FoxSkillOrder]);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1814,7 +1818,7 @@ export const ServerSettings = Schema.Struct({
   /** Fox skills for every agent. The key dates from when only Claude had them. */
   claudeFoxDevEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** A person's own choice for one agent, for example Fox skills beside another skill pack. */
-  foxSkillsByAgent: Schema.Record(ProviderInstanceId, Schema.Boolean).pipe(
+  foxSkillsByAgent: Schema.Record(ProviderInstanceId, FoxSkillChoice).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2645,7 +2649,7 @@ export const ServerSettingsPatch = Schema.Struct({
   foxdbForAgents: Schema.optionalKey(Schema.Boolean),
   nativeTerminalFoxTools: Schema.optionalKey(Schema.Boolean),
   claudeFoxDevEnabled: Schema.optionalKey(Schema.Boolean),
-  foxSkillsByAgent: Schema.optionalKey(Schema.Record(ProviderInstanceId, Schema.Boolean)),
+  foxSkillsByAgent: Schema.optionalKey(Schema.Record(ProviderInstanceId, FoxSkillChoice)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),

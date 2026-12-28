@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { FoxAgent } from "@t3tools/contracts/fox";
+import type { FoxSkillOrder } from "@t3tools/contracts/settings";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
@@ -16,6 +17,7 @@ import {
   useMissingFoxdbFolder,
 } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -32,36 +34,27 @@ export function FoxAgentLines({
 }: {
   readonly agents: ReadonlyArray<FoxAgentLine>;
   readonly canChange: boolean;
-  readonly onChooseSkills: (agent: FoxAgentLine, use: boolean) => void;
+  readonly onChooseSkills: (agent: FoxAgentLine, use: boolean | FoxSkillOrder) => void;
 }) {
   const gt = useGT();
   const foxdb = {
-    fox: gt`fox-db: on`,
-    hints: gt`fox-db: adds matching code to your messages. Fox cannot give this agent the tools.`,
-    settings: gt`fox-db: on, from your MCP servers in Fox`,
-    own: gt`fox-db: on, from the agent's own settings`,
-    off: gt`fox-db: off, because it is turned off in Settings`,
-    missing: gt`fox-db: off, because this computer has no fox-db`,
-    broken: gt`fox-db: off, because it does not answer. Restart Fox, then check again.`,
-    away: gt`fox-db: off, because its folder is missing, for example on a drive that is not connected`,
-    external: gt`fox-db: off, because this agent runs on your own OpenCode server`,
+    fox: gt`FoxDB on`,
+    hints: gt`FoxDB context only`,
+    settings: gt`FoxDB from Fox settings`,
+    own: gt`Own FoxDB`,
+    off: gt`FoxDB off`,
+    missing: gt`FoxDB missing`,
+    broken: gt`FoxDB unavailable`,
+    away: gt`FoxDB folder missing`,
+    external: gt`Own OpenCode server`,
   };
-  const skillText = ({ skills, skillPack = "" }: FoxAgentLine) => {
-    switch (skills) {
-      // Only an older Fox on another computer still says this.
-      case "unsupported":
-        return gt`Fox skills: off, because Fox cannot give this agent skills`;
-      case "fox":
-        return gt`Fox skills: on`;
-      case "external":
-        return gt`Fox skills: off, because this agent runs on your own OpenCode server`;
-      case "own":
-        return gt`Fox skills: on, from the agent's own settings`;
-      case "off":
-        return gt`Fox skills: off, because they are turned off in Settings`;
-      case "other-pack":
-        return gt`Fox skills: off, because this agent uses ${{ pack: skillPack }}. Two skill packs give it two sets of rules.`;
-    }
+  const skills = {
+    fox: gt`Fox skills on`,
+    own: gt`Own Fox skills`,
+    off: gt`Fox skills off`,
+    "other-pack": gt`Fox skills off`,
+    unsupported: gt`Fox skills unavailable`,
+    external: gt`Own OpenCode server`,
   };
   return (
     <ul className="divide-y">
@@ -73,16 +66,39 @@ export function FoxAgentLines({
           <div className="min-w-0 space-y-0.5">
             <p className="font-medium">{agent.name}</p>
             <p className="text-muted-foreground">{foxdb[agent.foxdb]}</p>
-            <p className="text-muted-foreground">{skillText(agent)}</p>
+            {agent.skills === "external" || (agent.skillPack && agent.skills !== "own") ? null : (
+              <p className="text-muted-foreground">{skills[agent.skills]}</p>
+            )}
           </div>
-          {!canChange ? null : agent.skills === "other-pack" ? (
-            <Button size="sm" variant="outline" onClick={() => onChooseSkills(agent, true)}>
-              {gt`Use Fox skills too`}
-            </Button>
-          ) : agent.skills === "fox" && agent.skillPack !== undefined ? (
-            <Button size="sm" variant="outline" onClick={() => onChooseSkills(agent, false)}>
-              {gt`Use only ${{ pack: agent.skillPack }}`}
-            </Button>
+          {agent.skillPack && ["fox", "off", "other-pack"].includes(agent.skills) ? (
+            <Select<FoxSkillOrder>
+              value={agent.skillOrder ?? (agent.skills === "other-pack" ? "only-pack" : null)}
+              disabled={!canChange}
+              onValueChange={(value) => {
+                if (value !== null) onChooseSkills(agent, value);
+              }}
+              items={[
+                { value: "fox-first", label: gt`Fox first` },
+                { value: "only-pack", label: gt`Only ${{ pack: agent.skillPack }}` },
+                { value: "both", label: gt`Both, no order` },
+              ]}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Fox skills for ${{ agent: agent.name }}`}>
+                <SelectValue placeholder={skills.off} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fox-first">{gt`Fox first`}</SelectItem>
+                <SelectItem value="only-pack">{gt`Only ${{ pack: agent.skillPack }}`}</SelectItem>
+                <SelectItem value="both">{gt`Both, no order`}</SelectItem>
+              </SelectContent>
+            </Select>
+          ) : agent.skills === "fox" || agent.skills === "off" ? (
+            <Switch
+              checked={agent.skills === "fox"}
+              disabled={!canChange}
+              onCheckedChange={(checked) => onChooseSkills(agent, checked ? "fox-first" : false)}
+              aria-label={gt`Fox skills for ${{ agent: agent.name }}`}
+            />
           ) : null}
         </li>
       ))}
@@ -107,11 +123,11 @@ export function FoxAgentStatus({ environmentId }: { readonly environmentId: Envi
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canChange =
+    useEnvironmentScope(environmentId, AuthSettingsWriteScope) && settings.claudeFoxDevEnabled;
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 text-sm text-muted-foreground sm:px-4">
-        <p>{gt`What each agent gets in its next session.`}</p>
+      <div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-3 text-sm text-muted-foreground sm:px-4">
         <Button size="sm" variant="outline" disabled={result.waiting} onClick={check}>
           {result.waiting ? gt`Checking…` : gt`Check`}
         </Button>
@@ -119,7 +135,7 @@ export function FoxAgentStatus({ environmentId }: { readonly environmentId: Envi
       {agents === null ? (
         result._tag === "Failure" ? (
           <p role="alert" className="px-3 py-3 text-sm text-destructive-foreground sm:px-4">
-            {gt`Could not check the agents. Try again.`}
+            {gt`Could not check agents.`}
           </p>
         ) : null
       ) : (
@@ -156,7 +172,6 @@ export function FoxAgentSettings({
     <>
       <SettingsRow
         {...searchableSetting("fox-db-agents")}
-        description={gt`Agents find code, callers and earlier decisions in an index that stays on this computer.`}
         control={
           <Switch
             checked={settings.foxdbForAgents}
@@ -170,7 +185,6 @@ export function FoxAgentSettings({
       />
       <SettingsRow
         {...searchableSetting("fox-skills")}
-        description={gt`Ways of working for planning, building, fixing and reviewing software. Agents load one when it fits, or when you type its name.`}
         control={
           <Switch
             checked={settings.claudeFoxDevEnabled}
@@ -184,7 +198,6 @@ export function FoxAgentSettings({
       />
       <SettingsRow
         {...searchableSetting("native-terminal-fox-tools")}
-        description={gt`Loads fox-db and Fox skills when a native tab starts.`}
         control={
           <Switch
             checked={settings.nativeTerminalFoxTools}
