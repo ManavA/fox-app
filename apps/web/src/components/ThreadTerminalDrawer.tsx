@@ -15,6 +15,7 @@ import {
   isAtomCommandInterrupted,
   executeAtomQuery,
   squashAtomCommandFailure,
+  type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
   INITIAL_TERMINAL_OUTPUT_CURSOR,
@@ -59,6 +60,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useContext,
   useEffectEvent,
@@ -593,6 +595,182 @@ export function TerminalViewport(props: TerminalViewportProps) {
 
 const loadCommandSyntax = () => import("@t3tools/client-runtime/work-log/command-syntax");
 
+type TerminalFileActivity =
+  | { readonly name: string; readonly progress: number }
+  | { readonly error: string; readonly paths?: string }
+  | null;
+
+interface TerminalWriteContext {
+  readonly environmentId: ScopedThreadRef["environmentId"];
+  readonly threadId: ThreadId;
+  readonly terminalId: string;
+  readonly terminal: GhosttyTerminalSurface;
+  readonly terminalRef: RefObject<GhosttyTerminalSurface | null>;
+  readonly session: TerminalSessionState;
+  readonly runTerminalWrite: (request: {
+    environmentId: ScopedThreadRef["environmentId"];
+    input: TerminalWriteInput;
+  }) => Promise<AtomCommandResult<unknown, unknown>>;
+  readonly setFileActivity: (activity: TerminalFileActivity) => void;
+  readonly m: M;
+}
+
+async function uploadTerminalFiles({
+  environmentId,
+  threadId,
+  terminalId,
+  terminal,
+  terminalRef,
+  session,
+  runTerminalWrite,
+  setFileActivity,
+  m,
+  entries,
+  insert,
+  configAtom,
+  readSession,
+  controller,
+  uploadController,
+}: TerminalWriteContext & {
+  readonly entries: readonly WorkspaceFileDropEntry[];
+  readonly insert: ((text: string) => boolean) | undefined;
+  readonly configAtom: ReturnType<typeof serverEnvironment.configValueAtom>;
+  readonly readSession: () => TerminalSessionState;
+  readonly controller: AbortController;
+  readonly uploadController: RefObject<AbortController | null>;
+}) {
+  const paths: string[] = [];
+  let name = "";
+  try {
+    for (const entry of entries) {
+      name = entry.file.name;
+      setFileActivity({ name, progress: 0 });
+      paths.push(
+        await resolveTerminalFile({
+          environmentId,
+          threadId,
+          entry,
+          signal: controller.signal,
+          onProgress: (progress) => setFileActivity({ name, progress }),
+        }),
+      );
+      controller.signal.throwIfAborted();
+    }
+    const config = appAtomRegistry.get(configAtom);
+    if (paths.some(isRiskyPaste)) {
+      throw new Error(m(msg("The file path contains a control character.")));
+    }
+    const text = quoteDroppedPaths(
+      paths,
+      config?.environment.platform.os === "windows" ? "windows" : "posix",
+    );
+    const current = readSession();
+    if (
+      terminalRef.current !== terminal ||
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
+      current.status !== "running" ||
+      current.pid !== session.pid ||
+      current.sessionGeneration !== session.sessionGeneration ||
+      current.hasRunningSubprocess !== session.hasRunningSubprocess ||
+      (session.summary?.foregroundPid !== undefined &&
+        current.summary?.foregroundPid !== session.summary.foregroundPid)
+    ) {
+      setFileActivity({ error: m(msg("The terminal program ended or restarted.")), paths: text });
+      return;
+    }
+    if (insert) {
+      if (!insert(text)) {
+        setFileActivity({ error: m(msg("Could not insert the paths.")), paths: text });
+        return;
+      }
+    } else {
+      if (!session.supportsConditionalWrites) {
+        // Local files can still be inserted on older servers, as before.
+        terminal.paste(text);
+      } else {
+        const result = await runTerminalWrite({
+          environmentId,
+          input: {
+            threadId,
+            terminalId,
+            ...terminalMessageTarget(session),
+            data: terminal.encodePaste(text),
+          },
+        });
+        if (result._tag !== "Success") {
+          setFileActivity({
+            error: isTerminalProcessChanged(squashAtomCommandFailure(result))
+              ? m(msg("The terminal program ended or restarted."))
+              : m(msg("Could not insert the paths.")),
+            paths: text,
+          });
+          return;
+        }
+      }
+    }
+    setFileActivity(null);
+  } catch (error) {
+    const detail = thrownErrorMessage(error, m) ?? m(msg("Upload failed"));
+    setFileActivity(
+      controller.signal.aborted
+        ? null
+        : {
+            error: m(msg`Could not attach ${{ name }}. ${{ detail }}`),
+          },
+    );
+  } finally {
+    uploadController.current = null;
+  }
+}
+
+async function sendTerminalMessage({
+  environmentId,
+  threadId,
+  terminalId,
+  terminal,
+  terminalRef,
+  session,
+  runTerminalWrite,
+  setFileActivity,
+  m,
+  messageText,
+  send,
+  onSuccess,
+  onFinish,
+}: TerminalWriteContext & {
+  readonly messageText: string;
+  readonly send: boolean;
+  readonly onSuccess: () => void;
+  readonly onFinish: () => void;
+}) {
+  const view = terminal.input.ownerDocument.defaultView ?? window;
+  try {
+    if (
+      isRiskyPaste(messageText) &&
+      !terminal.acceptsPasteAsBlock() &&
+      !(await confirmTerminalPaste(messageText, view, { required: true }))
+    )
+      return;
+    if (terminalRef.current !== terminal) return;
+    const data = terminal.encodePaste(messageText);
+    if (data.length === 0) return;
+    if (data.length > TERMINAL_WRITE_MAX_LENGTH) {
+      setFileActivity({ error: m(msg("The terminal message is too long.")) });
+      return;
+    }
+    const input = terminalMessageWrite({ threadId, terminalId }, session, data, send);
+    if (!input) return;
+    const result = await runTerminalWrite({ environmentId, input });
+    if (result._tag === "Success") {
+      onSuccess();
+    } else {
+      setFileActivity({ error: m(msg("Could not write the terminal message.")) });
+    }
+  } finally {
+    onFinish();
+  }
+}
+
 function TerminalSessionViewport({
   advancedTypography,
   threadRef,
@@ -617,11 +795,7 @@ function TerminalSessionViewport({
   const copyModeRef = useRef(false);
   const [isFileOver, setIsFileOver] = useState(false);
   const uploadController = useRef<AbortController | null>(null);
-  const [fileActivity, setFileActivity] = useState<
-    | { readonly name: string; readonly progress: number }
-    | { readonly error: string; readonly paths?: string }
-    | null
-  >(null);
+  const [fileActivity, setFileActivity] = useState<TerminalFileActivity>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts a transfer when its pane unmounts
   useEffect(() => () => uploadController.current?.abort(), []);
   const [copyMode, setCopyMode] = useState(false);
@@ -909,88 +1083,23 @@ function TerminalSessionViewport({
     if (!terminal) return;
     const controller = new AbortController();
     uploadController.current = controller;
-    const paths: string[] = [];
-    let name = "";
-    try {
-      for (const entry of entries) {
-        name = entry.file.name;
-        setFileActivity({ name, progress: 0 });
-        paths.push(
-          await resolveTerminalFile({
-            environmentId,
-            threadId,
-            entry,
-            signal: controller.signal,
-            onProgress: (progress) => setFileActivity({ name, progress }),
-          }),
-        );
-        controller.signal.throwIfAborted();
-      }
-      const config = appAtomRegistry.get(configAtom);
-      if (paths.some(isRiskyPaste)) {
-        throw new Error(m(msg("The file path contains a control character.")));
-      }
-      const text = quoteDroppedPaths(
-        paths,
-        config?.environment.platform.os === "windows" ? "windows" : "posix",
-      );
-      const current = appAtomRegistry.get(terminalSessionAtom);
-      if (
-        terminalRef.current !== terminal ||
-        !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
-        current.status !== "running" ||
-        current.pid !== session.pid ||
-        current.sessionGeneration !== session.sessionGeneration ||
-        current.hasRunningSubprocess !== session.hasRunningSubprocess ||
-        (session.summary?.foregroundPid !== undefined &&
-          current.summary?.foregroundPid !== session.summary.foregroundPid)
-      ) {
-        setFileActivity({ error: m(msg("The terminal program ended or restarted.")), paths: text });
-        return;
-      }
-      if (insert) {
-        if (!insert(text)) {
-          setFileActivity({ error: m(msg("Could not insert the paths.")), paths: text });
-          return;
-        }
-      } else {
-        if (!session.supportsConditionalWrites) {
-          // Local files can still be inserted on older servers, as before.
-          terminal.paste(text);
-        } else {
-          const result = await runTerminalWrite({
-            environmentId,
-            input: {
-              threadId,
-              terminalId,
-              ...terminalMessageTarget(session),
-              data: terminal.encodePaste(text),
-            },
-          });
-          if (result._tag !== "Success") {
-            setFileActivity({
-              error: isTerminalProcessChanged(squashAtomCommandFailure(result))
-                ? m(msg("The terminal program ended or restarted."))
-                : m(msg("Could not insert the paths.")),
-              paths: text,
-            });
-            return;
-          }
-        }
-      }
-      setFileActivity(null);
-    } catch (error) {
-      const detail = thrownErrorMessage(error, m) ?? m(msg("Upload failed"));
-      setFileActivity(
-        controller.signal.aborted
-          ? null
-          : {
-              error: m(msg`Could not attach ${{ name }}. ${{ detail }}`),
-            },
-      );
-    } finally {
-      uploadController.current = null;
-    }
+    return uploadTerminalFiles({
+      environmentId,
+      threadId,
+      terminalId,
+      entries,
+      insert,
+      session,
+      terminal,
+      terminalRef,
+      configAtom,
+      readSession: () => appAtomRegistry.get(terminalSessionAtom),
+      controller,
+      uploadController,
+      runTerminalWrite,
+      setFileActivity,
+      m,
+    });
   };
   const pasteTerminalFiles = useEffectEvent(
     (files: File[]) => void insertFiles(files.map((file) => ({ file, directory: false }))),
@@ -1012,34 +1121,27 @@ function TerminalSessionViewport({
       return;
     messageWriting.current = true;
     setMessageBusy(true);
-    const view = terminal.input.ownerDocument.defaultView ?? window;
-    try {
-      if (
-        isRiskyPaste(messageText) &&
-        !terminal.acceptsPasteAsBlock() &&
-        !(await confirmTerminalPaste(messageText, view, { required: true }))
-      )
-        return;
-      if (terminalRef.current !== terminal) return;
-      const data = terminal.encodePaste(messageText);
-      if (data.length === 0) return;
-      if (data.length > TERMINAL_WRITE_MAX_LENGTH) {
-        setFileActivity({ error: m(msg("The terminal message is too long.")) });
-        return;
-      }
-      const input = terminalMessageWrite({ threadId, terminalId }, session, data, send);
-      if (!input) return;
-      const result = await runTerminalWrite({ environmentId, input });
-      if (result._tag === "Success") {
+    return sendTerminalMessage({
+      environmentId,
+      threadId,
+      terminalId,
+      terminal,
+      terminalRef,
+      session,
+      messageText,
+      send,
+      runTerminalWrite,
+      setFileActivity,
+      m,
+      onSuccess: () => {
         if (send) changeMessage("");
         closeMessage();
-      } else {
-        setFileActivity({ error: m(msg("Could not write the terminal message.")) });
-      }
-    } finally {
-      messageWriting.current = false;
-      setMessageBusy(false);
-    }
+      },
+      onFinish: () => {
+        messageWriting.current = false;
+        setMessageBusy(false);
+      },
+    });
   };
   const subscribeTerminalSession = useEffectEvent(
     (listener: (session: TerminalSessionState) => void) =>

@@ -4336,7 +4336,7 @@ it("switches, closes, reopens and creates workspace tabs at phone width", async 
   await page.getByRole("menuitemradio", { name: first.title, exact: true }).click();
   await expect.element(menu).toHaveTextContent(`${first.title} (2)`);
   await menu.click();
-  await page.getByRole("menuitem", { name: `Close ${first.title}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await expect.element(menu).toHaveTextContent(`${second.title} (1)`);
   await menu.click();
   await page.getByRole("menuitem", { name: "Reopen tab", exact: true }).click();

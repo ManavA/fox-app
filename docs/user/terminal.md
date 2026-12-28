@@ -32,7 +32,8 @@ project, or folder. Choose a result under **Terminals** to open it and give it k
 focus. Results include connected computers you show in the sidebar.
 
 On web and desktop, right-click a workspace tab or press Shift+F10 on it for **Rename**, **Mark as unread**,
-**Mute**, and close actions. Search for the same actions in the palette to use them on
+**Mute**, and **Close**. On a narrow screen, open **Workspace tabs** to act on the current tab.
+Search for the same actions in the palette to use them on
 the current tab. Clear a terminal name to return to its automatic name. After **Close
 others**, **Reopen tab** restores the closed tabs together in their original order.
 

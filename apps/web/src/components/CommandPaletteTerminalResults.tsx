@@ -6,7 +6,8 @@ import {
   terminalSearchDescription,
   terminalSearchSubject,
 } from "@t3tools/client-runtime/state/terminal-search";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
@@ -77,39 +78,43 @@ export function useCommandPaletteTerminalResults(
         searchTerms: [],
         icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
         run: () =>
-          new Promise<void>((resolve, reject) => {
-            const unmount = appAtomRegistry.mount(paletteTerminalsAtom);
-            const open = async () => {
-              try {
-                const available = () =>
-                  !closingTerminalIds(ref).includes(terminal.terminalId) &&
-                  !isTabClosed(scopedThreadKey(ref), terminal.terminalId) &&
-                  appAtomRegistry
-                    .get(paletteTerminalsAtom)
-                    .terminals.some(
-                      (entry) =>
-                        terminalAttentionKey(entry.ref, entry.terminal.terminalId) === value,
-                    );
-                if (
-                  !(await openAttentionTerminal(
-                    router,
-                    ref,
-                    terminal.terminalId,
-                    projectId,
-                    available,
-                  ))
-                ) {
-                  toastManager.add({ type: "info", title: gt`The terminal has ended.` });
-                }
-              } finally {
-                unmount();
-              }
-            };
-            runAfterCommandPalette(() => void open().then(resolve, reject));
+          openPaletteTerminal(router, ref, terminal.terminalId, projectId, () => {
+            toastManager.add({ type: "info", title: gt`The terminal has ended.` });
           }),
       };
     }),
   };
+}
+
+function openPaletteTerminal(
+  router: AnyRouter,
+  ref: ScopedThreadRef,
+  terminalId: string,
+  projectId: ProjectId | undefined,
+  onEnded: () => void,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const unmount = appAtomRegistry.mount(paletteTerminalsAtom);
+    const open = async () => {
+      try {
+        const key = terminalAttentionKey(ref, terminalId);
+        const available = () =>
+          !closingTerminalIds(ref).includes(terminalId) &&
+          !isTabClosed(scopedThreadKey(ref), terminalId) &&
+          appAtomRegistry
+            .get(paletteTerminalsAtom)
+            .terminals.some(
+              (entry) => terminalAttentionKey(entry.ref, entry.terminal.terminalId) === key,
+            );
+        if (!(await openAttentionTerminal(router, ref, terminalId, projectId, available))) {
+          onEnded();
+        }
+      } finally {
+        unmount();
+      }
+    };
+    runAfterCommandPalette(() => void open().then(resolve, reject));
+  });
 }
 
 function isTabClosed(tabId: string, terminalId: string): boolean {

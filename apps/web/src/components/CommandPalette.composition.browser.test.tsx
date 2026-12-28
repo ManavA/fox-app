@@ -7,6 +7,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type * as Atom from "effect/reactivity/Atom";
 import { act, render, stubGlobal } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
 import { toastManager } from "./ui/toast";
@@ -91,21 +92,25 @@ const paletteEnvironments = () => [
     : []),
 ];
 
-vi.mock("@effect/atom-react", async (original) => ({
-  ...(await original<typeof import("@effect/atom-react")>()),
-  useAtomValue: (atom: unknown, select?: (value: unknown) => unknown) => {
-    if (atom === environmentServerConfigsAtom) {
-      const configs = new Map(
-        paletteEnvironments().map(({ environmentId, serverConfig }) => [
-          environmentId,
-          serverConfig,
-        ]),
-      );
-      return select ? select(configs) : configs;
-    }
-    return atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [];
-  },
-}));
+vi.mock("@effect/atom-react", async (original) => {
+  const actual = await original<typeof import("@effect/atom-react")>();
+  return {
+    ...actual,
+    useAtomValue: (atom: Atom.Atom<unknown>, select?: (value: unknown) => unknown) => {
+      if (atom === environmentServerConfigsAtom) {
+        const configs = new Map(
+          paletteEnvironments().map(({ environmentId, serverConfig }) => [
+            environmentId,
+            serverConfig,
+          ]),
+        );
+        return select ? select(configs) : configs;
+      }
+      if (atom === primaryServerKeybindingsAtom) return DEFAULT_RESOLVED_KEYBINDINGS;
+      return select ? actual.useAtomValue(atom, select) : actual.useAtomValue(atom);
+    },
+  };
+});
 vi.mock("./ProjectFavicon", async (original) => ({
   ...(await original<typeof import("./ProjectFavicon")>()),
   ProjectFavicon: () => null,
