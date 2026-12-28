@@ -43,6 +43,35 @@ function closeInlineTail(line: string): string {
   return trimmed + closing + line.slice(trimmed.length);
 }
 
+function standaloneIndentedFences(lines: readonly string[]): Map<number, number> {
+  const closingLengths = new Map<string, number>();
+  const openings = new Map<number, number>();
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!;
+    if (line[3] !== " ") continue;
+    const closing = /^( {4,8})([`~]{3,})\s*$/u.exec(line);
+    if (closing) {
+      const marker = /^(`+|~+)/u.exec(closing[2]!)![0];
+      const key = closing[1]! + marker[0];
+      closingLengths.set(key, Math.max(closingLengths.get(key) ?? 0, marker.length));
+      continue;
+    }
+    if (
+      index !== 0 &&
+      (lines[index - 1]?.trim() || /^\s*(?:[-+*]|\d+[.)])\s/u.test(lines[index - 2] ?? ""))
+    )
+      continue;
+    const opening = /^( {4,8})(`{3,}|~{3,})[\w+-].*$/u.exec(line);
+    if (opening) {
+      const indentation = opening[1]!;
+      const marker = opening[2]!;
+      if ((closingLengths.get(indentation + marker[0]) ?? 0) >= marker.length)
+        openings.set(index, indentation.length);
+    }
+  }
+  return openings;
+}
+
 /** Repairs display-only Markdown from providers. Keep source text for edits and citations. */
 export function repairAgentMarkdown(source: string, streaming = false): string {
   if (source.length > 100_000 || !/[#|•`~*[\u001b\u009b]/u.test(source)) return source;
@@ -58,6 +87,7 @@ export function repairAgentMarkdown(source: string, streaming = false): string {
   }
   text = unwrapMarkdown(text);
   const lines = text.split("\n");
+  const indentedFences = standaloneIndentedFences(lines);
   const repaired: string[] = [];
   let activeFence: string | undefined;
   let fenceIndent = "";
@@ -65,26 +95,11 @@ export function repairAgentMarkdown(source: string, streaming = false): string {
     let line = lines[index]!;
     if (activeFence && fenceIndent && line.startsWith(fenceIndent))
       line = line.slice(fenceIndent.length);
-    if (!activeFence && (index === 0 || !lines[index - 1]?.trim())) {
-      const indented = /^( {4,8})(`{3,}|~{3,})([\w+-].*)$/u.exec(line);
-      const indentation = indented?.[1];
-      const marker = indented?.[2];
-      // Only lift a complete standalone indented fence. Nested list fences are valid as written.
-      if (
-        indentation &&
-        marker &&
-        (index === 0 || !/^\s*(?:[-+*]|\d+[.)])\s/u.test(lines[index - 2] ?? "")) &&
-        lines
-          .slice(index + 1)
-          .some(
-            (next) =>
-              next.startsWith(indentation + marker) &&
-              /^[`~]+\s*$/u.test(next.slice(indentation.length)),
-          )
-      ) {
-        fenceIndent = indentation;
-        line = line.slice(indentation.length);
-      }
+    // Nested list fences remain indented.
+    const indentation = !activeFence ? indentedFences.get(index) : undefined;
+    if (indentation !== undefined) {
+      fenceIndent = line.slice(0, indentation);
+      line = line.slice(indentation);
     }
     const delimiter = fence.exec(line);
     const marker = delimiter?.[2];

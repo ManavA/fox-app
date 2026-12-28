@@ -3,7 +3,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
+  AGENT_TERMINAL_ID,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  DEFAULT_TERMINAL_ID,
   TerminalWriteInput,
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
@@ -40,6 +42,7 @@ import {
   createTerminalEnvironmentAtoms,
   createTerminalSession,
   INITIAL_TERMINAL_LIFECYCLE,
+  mobileTerminalPrimaryAction,
   transitionTerminalLifecycle,
   type TerminalLifecycleEvent,
   type TerminalSessionMode,
@@ -1544,3 +1547,10 @@ effectIt.effect(
       expect(cached.lastSequence).toBe(5);
     }),
 );
+
+it("offers an authorized agent terminal a return action instead of deleting output", () => {
+  expect(mobileTerminalPrimaryAction(AGENT_TERMINAL_ID, true)).toBe("return");
+  expect(mobileTerminalPrimaryAction(DEFAULT_TERMINAL_ID, true)).toBe("close");
+  expect(mobileTerminalPrimaryAction(AGENT_TERMINAL_ID, false)).toBeNull();
+  expect(mobileTerminalPrimaryAction(DEFAULT_TERMINAL_ID, false)).toBeNull();
+});

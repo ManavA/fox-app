@@ -1,3 +1,4 @@
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { readThreadShell } from "./state/entities";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
@@ -19,6 +20,7 @@ import { decodePaneTree, MAX_PANES_PER_TAB, paneIds } from "./panes/paneTree";
 import {
   EMPTY_WORKSPACE_LAYOUT,
   openWorkspaceTab,
+  reopenWorkspaceTab,
   retargetWorkspaceDraft,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
@@ -69,6 +71,7 @@ const SavedTab = Schema.Struct({
   zoomed: Schema.optionalKey(Schema.Boolean),
   terminalTabId: Schema.optionalKey(Schema.String),
   nativeLaunchFailed: Schema.optionalKey(Schema.Boolean),
+  nativeLaunchSelection: Schema.optionalKey(ModelSelection),
   terminalId: Schema.optionalKey(Schema.String),
   paneWidths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -130,6 +133,9 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
     ...(tab.zoomed === undefined ? {} : { zoomed: tab.zoomed }),
     ...(tab.terminalTabId === undefined ? {} : { terminalTabId: tab.terminalTabId }),
     ...(tab.nativeLaunchFailed === true ? { nativeLaunchFailed: true } : {}),
+    ...(tab.nativeLaunchSelection === undefined
+      ? {}
+      : { nativeLaunchSelection: tab.nativeLaunchSelection }),
     ...(tab.terminalId === undefined ? {} : { terminalId: tab.terminalId }),
     ...(tab.paneWidths === undefined ? {} : { paneWidths: tab.paneWidths }),
     ...(paneRatios === undefined
@@ -218,9 +224,11 @@ function seedLayout(tabs: readonly WorkspaceSeedTab[]): WorkspaceLayout {
 interface WorkspaceLayoutState {
   readonly layout: WorkspaceLayout;
   readonly initialized: boolean;
+  readonly storageRevision: number;
   readonly paneRequest?: { readonly tabId: string; readonly paneId: string; readonly zoom?: true };
   initialize: (tabs: readonly WorkspaceSeedTab[]) => void;
   restore: () => void;
+  refreshFromStorage: () => void;
   updateLayout: (update: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
 }
 
@@ -241,10 +249,16 @@ export function createWorkspaceLayoutStore(storage?: StateStorage, flush?: () =>
     return {
       layout: EMPTY_WORKSPACE_LAYOUT,
       initialized: false,
+      storageRevision: 0,
       restore: () => {
         if (get().initialized) return;
         const layout = read();
         if (layout !== null) set({ layout, initialized: true });
+      },
+      refreshFromStorage: () => {
+        if (!get().initialized) return;
+        const layout = read();
+        if (layout !== null) set({ layout, storageRevision: get().storageRevision + 1 });
       },
       initialize: (tabs) => {
         get().restore();
@@ -257,11 +271,13 @@ export function createWorkspaceLayoutStore(storage?: StateStorage, flush?: () =>
       updateLayout: (update) => {
         const current = get();
         if (!current.initialized) return;
-        const latest = read() ?? current.layout;
+        const external = read();
+        const latest = external ?? current.layout;
         const layout = update(latest);
-        if (layout !== current.layout) set({ layout });
+        if (layout !== latest) save(layout);
+        if (external !== null) set({ layout, storageRevision: current.storageRevision + 1 });
+        else if (layout !== current.layout) set({ layout });
         if (layout === latest) return;
-        save(layout);
         const activeTab = (value: WorkspaceLayout) =>
           value.spaces.find((space) => scopedProjectKey(space.project) === value.activeSpace)
             ?.activeTab;
@@ -282,6 +298,23 @@ export const workspaceLayoutStore = createWorkspaceLayoutStore(browserStorage, (
     void window.desktopBridge?.flushLocalStorage?.().catch(() => undefined);
   }
 });
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === WORKSPACE_LAYOUT_STORAGE_KEY && event.storageArea === window.localStorage) {
+      workspaceLayoutStore.getState().refreshFromStorage();
+    }
+  });
+}
+
+export function reopenLastWorkspaceTab(): WorkspaceTab | null {
+  let tab: WorkspaceTab | null = null;
+  workspaceLayoutStore.getState().updateLayout((current) => {
+    tab = current.closedTab?.tab ?? null;
+    return reopenWorkspaceTab(current);
+  });
+  return tab;
+}
 
 function workspacePanelsEnabled(): boolean {
   return typeof window !== "undefined" && getClientSettings().windowLayout === "tabs";

@@ -1,4 +1,6 @@
 {
+  "4a315b5961cba6d7": "Impossible de revenir à Fox",
+  "5efd7ec793b1e740": "Continuer dans la vue Fox",
   "0790045604eb5316": "Déconnectez-vous de Fox Connect, puis reconnectez-vous.",
   "08329bedfc48c6a3": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy. Associez Fox Connect pour obtenir une URL publique.",
   "0844bb28b4bf8c51": "Connectez-vous à Fox Connect avant de dissocier T3 Chat.",
@@ -3275,13 +3277,13 @@
   "f8752172d5aa01ce": [["input"], " en entrée, ", ["output"], " en sortie par million de tokens"],
   "c0144782a5b164b4": "Go subscription",
   "79854b2dc7ad6f1a": "Pay as you go",
-  "bf7b564bf10a2f92": "For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.",
+  "bf7b564bf10a2f92": "Pour utiliser DeepSeek V4.1 Flash et V4 Pro avec Go, ouvrez Paramètres, Confidentialité, Régions dans OpenCode et sélectionnez Global.",
   "591a282f64343d58": [["vendor"], " n’a pas accepté cette clé. Copiez-la de nouveau et collez la clé entière."],
   "4f22a4fc1702375d": ["Impossible de joindre ", ["vendor"], ". Vérifiez votre connexion internet et réessayez."],
   "bd0780c0705cb66f": ["Saisissez votre clé ", ["vendor"], "."],
   "dea2bdf828b6b388": ["Ce fournisseur ", ["vendor"], " a été supprimé. Ajoutez-le de nouveau."],
-  "3ea6f22171b7b394": "Your OpenCode account has no credit. Add credit in OpenCode Console and try again.",
-  "aecee5299c1a8a8e": "Your OpenCode Go limit was reached. Check your usage in OpenCode Console.",
+  "3ea6f22171b7b394": "Votre compte OpenCode n’a plus de crédit. Ajoutez du crédit dans OpenCode Console, puis réessayez.",
+  "aecee5299c1a8a8e": "Vous avez atteint la limite d’OpenCode Go. Consultez votre utilisation dans OpenCode Console.",
   "8708d960c63142d5": ["Impossible d’enregistrer ", ["vendor"], ". Réessayez."],
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
@@ -8395,5 +8397,6 @@
   "1a62e60df39cb96a": ["La compétence enregistrée ", ["name"], " a changé avant que Fox puisse la mettre à jour."],
   "a4719df8ab6789f0": ["Fox a restauré la version précédente de ", ["name"], "."],
   "54ce85af7d615b45": [["baseline"], " vérifications sur ", ["total"], " avant, ", ["candidate"], " sur ", ["total"], " après"],
+  "7b0aa21dde485b57": "Ouvert",
   "6965a1b5a9db097d": "Meilleurs résultats aux tests de ce projet"
 }

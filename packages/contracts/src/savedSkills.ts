@@ -55,7 +55,13 @@ export const SavedSkillRemoveInput = Schema.Struct({
 export type SavedSkillRemoveInput = typeof SavedSkillRemoveInput.Type;
 
 export class SavedSkillError extends Schema.TaggedError<SavedSkillError>()("SavedSkillError", {
-  reason: Schema.Literals(["nothing-to-save", "chat-unreadable", "agent-failed", "files"]),
+  reason: Schema.Literals([
+    "nothing-to-save",
+    "chat-unreadable",
+    "agent-failed",
+    "files",
+    "proposal-not-pending",
+  ]),
   detail: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
@@ -67,6 +73,8 @@ export class SavedSkillError extends Schema.TaggedError<SavedSkillError>()("Save
         return "Fox could not read this chat.";
       case "agent-failed":
         return this.detail ?? "The agent could not write the skill.";
+      case "proposal-not-pending":
+        return "The proposal is no longer pending.";
       case "files":
         return "Fox could not read or change the saved skills.";
     }

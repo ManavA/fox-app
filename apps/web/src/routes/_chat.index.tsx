@@ -1,3 +1,5 @@
+import { useStore } from "zustand";
+import { reopenLastWorkspaceTab, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { workspaceTabRoute } from "../workspace/workspaceTabRoute";
 import { useComposerDraftStore } from "../composerDraftStore";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -91,6 +93,8 @@ function IndexDraftLanding() {
   const workspaceEmpty = useRouterState({
     select: (state) => state.location.state.workspaceEmpty === true,
   });
+  const canReopen = useStore(workspaceLayoutStore, (state) => state.layout.closedTab !== null);
+  const gt = useGT();
   const workspace = windowLayout === "tabs" && !workspaceEmpty ? savedTab : null;
   const startupDraft = useComposerDraftStore((store) =>
     workspace?.draftId === undefined ? null : store.getDraftSession(workspace.draftId),
@@ -197,7 +201,7 @@ function IndexDraftLanding() {
       <SidebarInset className="h-dvh min-h-0">
         {isElectron ? <WorkspacePageHeader electron /> : null}
         {mostRecentProject ? (
-          <div className="grid flex-1 place-items-center">
+          <div className="flex flex-1 items-center justify-center gap-2">
             <Button
               variant="outline"
               ref={(button) => {
@@ -215,6 +219,17 @@ function IndexDraftLanding() {
             >
               <T>New chat</T>
             </Button>
+            {canReopen ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const tab = reopenLastWorkspaceTab();
+                  if (tab) void router.navigate(workspaceTabRoute(tab));
+                }}
+              >
+                {gt`Reopen tab`}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </SidebarInset>

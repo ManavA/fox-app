@@ -61,7 +61,8 @@ export interface SkillImprovementHost<E> {
     project: ProjectId,
     before: SkillSnapshot,
     after: SkillSnapshot,
-  ) => Effect.Effect<boolean, E>;
+    canReplace?: () => boolean,
+  ) => Effect.Effect<boolean | "canceled", E>;
   readonly readiness: (project: ProjectId) => Effect.Effect<
     | {
         readonly idle: boolean;
@@ -145,6 +146,8 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
 ) {
   const lock = yield* Semaphore.make(1);
   let offRequests = 0;
+  let askRequests = 0;
+  const dismissals = new Map<string, number>();
   let active: { stop: Deferred.Deferred<void>; started: boolean } | undefined;
   const stop = Effect.suspend(() =>
     active ? Deferred.succeed(active.stop, undefined).pipe(Effect.asVoid) : Effect.void,
@@ -185,19 +188,32 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     const after = undo ? version.before : version.after;
     const alreadyChanged =
       recovery && sameSkill(yield* host.readSkill(version.projectId, version.name), after);
-    if (
-      !undo &&
-      !alreadyChanged &&
-      (turningOff() ||
-        state.mode === "off" ||
-        (version.automaticApply &&
-          ((yield* stopped) || !(yield* available(version.projectId)) || (yield* stopped))))
-    ) {
-      const paused = { ...version, automaticApply: false, status: "ready" } as const;
+    const automatic = undo ? version.automaticUndo : version.automaticApply;
+    const canReplace = () => {
+      if (undo && !automatic) return true;
+      if (turningOff() || state.mode === "off") return false;
+      if (automatic && active && Deferred.isDoneUnsafe(active.stop)) return false;
+      return (
+        undo ||
+        !automatic ||
+        (state.mode === "automatic" && askRequests === 0 && !dismissals.has(version.id))
+      );
+    };
+    const changed = alreadyChanged
+      ? true
+      : !canReplace() || (!undo && automatic && !(yield* available(version.projectId)))
+        ? "canceled"
+        : yield* host.replaceSkill(version.projectId, before, after, canReplace);
+    if (changed === "canceled") {
+      const paused = {
+        ...version,
+        status: undo ? "kept" : "ready",
+        automaticApply: false,
+        automaticUndo: false,
+      } as const;
       yield* replaceVersion(state, paused);
       return paused;
     }
-    const changed = alreadyChanged || (yield* host.replaceSkill(version.projectId, before, after));
     const status = !changed
       ? "superseded"
       : !undo
@@ -234,8 +250,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     yield* replaceVersion(state, pending);
     const completed = yield* finish(state, pending);
     return (
-      completed.status === "kept" ||
-      completed.status === "undone" ||
+      completed.status === (status === "applying" ? "kept" : "undone") ||
       completed.status === "reverted"
     );
   });
@@ -243,6 +258,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
   const setMode = (mode: SkillImprovementMode) =>
     Effect.suspend(() => {
       if (mode === "off") offRequests++;
+      if (mode === "ask") askRequests++;
       return (mode === "off" ? stop : Effect.void).pipe(
         Effect.andThen(
           lock.withPermits(1)(
@@ -255,6 +271,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
         Effect.ensuring(
           Effect.sync(() => {
             if (mode === "off") offRequests--;
+            if (mode === "ask") askRequests--;
           }),
         ),
       );
@@ -530,13 +547,26 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
   }, withTrial);
 
   const drop = Effect.fn("SkillImprovement.drop")(function* (id: string) {
-    const state = yield* recover;
-    const version = state.versions.find((item) => item.id === id);
-    if (version?.status !== "ready" && version?.status !== "waiting") return false;
-    yield* replaceVersion(state, { ...version, status: "dismissed" });
-    return true;
-  }, lock.withPermits(1));
-
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => dismissals.set(id, (dismissals.get(id) ?? 0) + 1)),
+      () =>
+        lock.withPermits(1)(
+          Effect.gen(function* () {
+            const state = yield* recover;
+            const version = state.versions.find((item) => item.id === id);
+            if (version?.status !== "ready" && version?.status !== "waiting") return false;
+            yield* replaceVersion(state, { ...version, status: "dismissed" });
+            return true;
+          }),
+        ),
+      () =>
+        Effect.sync(() => {
+          const remaining = (dismissals.get(id) ?? 1) - 1;
+          if (remaining === 0) dismissals.delete(id);
+          else dismissals.set(id, remaining);
+        }),
+    );
+  });
   const undo = Effect.fn("SkillImprovement.undo")(function* (id: string) {
     const state = yield* recover;
     const version = state.versions.find((item) => item.id === id);

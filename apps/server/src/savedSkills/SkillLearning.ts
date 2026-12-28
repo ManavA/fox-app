@@ -4,12 +4,12 @@ import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type {
+import {
   SavedSkillError,
-  SkillImprovementAction,
-  SkillImprovementEntry,
-  SkillImprovementMode,
-  SkillImprovementView,
+  type SkillImprovementAction,
+  type SkillImprovementEntry,
+  type SkillImprovementMode,
+  type SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -334,7 +334,9 @@ const make = Effect.gen(function* () {
       }
       case "dismiss":
         if (requested === id) requested = undefined;
-        yield* loop.drop(id);
+        if (!(yield* loop.drop(id))) {
+          return yield* new SavedSkillError({ reason: "proposal-not-pending" });
+        }
         return;
       case "keep":
       case "undo": {

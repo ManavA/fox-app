@@ -6,6 +6,10 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 export const DEFAULT_TERMINAL_ID = "term-1";
 /** The terminal that continues a thread's own agent session. Only the server starts it. */
 export const AGENT_TERMINAL_ID = "agent-session";
+
+export function canReadNativeTerminalHistory(driver: string): boolean {
+  return driver === "codex" || driver === "claudeAgent" || driver === "pi";
+}
 export const NATIVE_TERMINAL_AGENTS = {
   claude: { label: "Claude Code", commands: ["claude"] },
   codex: { label: "Codex", commands: ["codex"] },
@@ -62,8 +66,17 @@ export function nativeAgentMatchesProvider(
     readonly installed: boolean;
     readonly adoptsNativeTab?: boolean | undefined;
   },
+  selectedInstanceId?: ProviderInstanceId,
 ): boolean {
-  if (!provider.enabled || !provider.installed || provider.adoptsNativeTab !== true) return false;
+  if (!provider.enabled || !provider.installed) return false;
+  if (selectedInstanceId !== undefined && provider.instanceId !== selectedInstanceId) return false;
+  if (selectedInstanceId !== undefined && (agent === "claude" || agent === "codex")) {
+    return (
+      provider.vendor === undefined &&
+      provider.driver === (agent === "claude" ? "claudeAgent" : agent)
+    );
+  }
+  if (provider.adoptsNativeTab !== true) return false;
   if (agent === "deepseek") return provider.driver === "acpRegistry" && provider.vendor === "dsh";
   const driver = agent === "claude" ? "claudeAgent" : agent;
   return agent !== "antigravity" && provider.driver === driver && provider.instanceId === driver;
@@ -330,7 +343,7 @@ export const TerminalOpenInput = Schema.Struct({
   stopOnSettle: Schema.optional(Schema.Boolean),
   /** Start in this terminal's current folder, or in `cwd` when it has none. */
   startIn: Schema.optional(TerminalIdSchema),
-  nativeAgentAction: Schema.optional(Schema.Literals(["start", "resume"])),
+  nativeAgentAction: Schema.optional(Schema.Literals(["start", "resume", "retry"])),
   nativeModelSelection: Schema.optionalKey(ModelSelection),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
@@ -526,6 +539,7 @@ export const TerminalSummary = Schema.Struct({
   /** Absent while the program reports nothing, and from older servers. */
   programStatus: Schema.optionalKey(TerminalProgramStatus),
   nativeSessionAvailable: Schema.optionalKey(Schema.Boolean),
+  nativeModelSelection: Schema.optionalKey(ModelSelection),
   nativeSessionHandoffPending: Schema.optionalKey(Schema.Boolean),
   notice: Schema.optionalKey(TerminalNotice),
 });
@@ -797,6 +811,7 @@ export const ThreadTerminalUnavailableReason = Schema.Literals([
   "managed-policy",
   "start-failed",
   "still-closing",
+  "history-unavailable",
 ]);
 export type ThreadTerminalUnavailableReason = typeof ThreadTerminalUnavailableReason.Type;
 
@@ -831,6 +846,8 @@ export class ThreadTerminalUnavailableError extends Schema.TaggedError<ThreadTer
         return "Program failed to start";
       case "still-closing":
         return "Program still closing";
+      case "history-unavailable":
+        return "Native history unavailable";
     }
   }
 }

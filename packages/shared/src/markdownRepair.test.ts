@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { repairAgentMarkdown } from "./markdownRepair.ts";
 
 it.each([
@@ -36,4 +36,22 @@ it("preserves path escapes in code and complete reference links in a streamed ta
   expect(repairAgentMarkdown("[guide]: https://example.org\n\nThe [guide]", true)).toBe(
     "[guide]: https://example.org\n\nThe [guide]",
   );
+});
+
+it("does bounded fence lookahead for malformed streamed Markdown", () => {
+  const source = "    ```ts\n\n".repeat(2500);
+  const slice = vi.spyOn(Array.prototype, "slice");
+  let result: string;
+  let lookahead: number;
+  try {
+    result = repairAgentMarkdown(source, true);
+    lookahead = slice.mock.results.reduce(
+      (total, { value }) => total + (Array.isArray(value) ? value.length : 0),
+      0,
+    );
+  } finally {
+    slice.mockRestore();
+  }
+  expect(result).toBe(source);
+  expect(lookahead).toBeLessThan(source.length);
 });

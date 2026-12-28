@@ -78,7 +78,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   );
   let confirmedRefresh: number | undefined;
   let needsSignIn = false;
-  let pendingRefresh: Fiber.Fiber<number | undefined> | undefined;
+  let pendingRefresh: { fiber: Fiber.Fiber<number | undefined>; startedAt: number } | undefined;
 
   const refreshSignIn = Effect.fn("SkillImprovement.refreshSignIn")(
     function* () {
@@ -115,19 +115,44 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       (confirmedRefresh !== undefined && now - confirmedRefresh > refreshIntervalMs)
     ) {
       confirmedRefresh = undefined;
-      if (needsSignIn && pendingRefresh && !pendingRefresh.pollUnsafe()) return;
-      // Let Codex finish writing rotated credentials if the round stops waiting.
-      const refresh =
-        pendingRefresh ??
-        (yield* refreshSignIn().pipe(
-          Effect.forkIn(lifetime),
-          Effect.tap((fiber) =>
-            Effect.sync(() => {
-              pendingRefresh = fiber;
-            }),
-          ),
-          Effect.uninterruptible,
-        ));
+      if (pendingRefresh) {
+        const completed = pendingRefresh.fiber.pollUnsafe();
+        if (completed) {
+          pendingRefresh = undefined;
+          if (
+            Exit.isSuccess(completed) &&
+            completed.value !== undefined &&
+            now - completed.value <= refreshIntervalMs
+          ) {
+            confirmedRefresh = completed.value;
+            needsSignIn = false;
+            return confirmedRefresh;
+          }
+        } else {
+          // A committed sign-in can be used even if the renewal's reply never arrived.
+          const signIn = yield* readSignIn;
+          const refreshed = signIn ? Date.parse(signIn.last_refresh) : NaN;
+          if (
+            refreshed >= pendingRefresh.startedAt &&
+            refreshed <= now &&
+            now - refreshed <= refreshIntervalMs
+          ) {
+            confirmedRefresh = refreshed;
+          }
+          needsSignIn = confirmedRefresh === undefined;
+          return confirmedRefresh;
+        }
+      }
+      // Keep a single renewal alive while Codex may still be writing rotated credentials.
+      const refresh = yield* refreshSignIn().pipe(
+        Effect.forkIn(lifetime),
+        Effect.tap((fiber) =>
+          Effect.sync(() => {
+            pendingRefresh = { fiber, startedAt: now };
+          }),
+        ),
+        Effect.uninterruptible,
+      );
       const result = yield* Fiber.join(refresh).pipe(Effect.timeoutOption("30 seconds"));
       if (Option.isSome(result)) {
         pendingRefresh = undefined;
@@ -419,7 +444,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
 
   const signInRequired = () => {
     if (!needsSignIn) return false;
-    const completed = pendingRefresh?.pollUnsafe();
+    const completed = pendingRefresh?.fiber.pollUnsafe();
     return !completed || !Exit.isSuccess(completed) || completed.value === undefined;
   };
   return { prepareTrial, signInRequired, propose, replay };

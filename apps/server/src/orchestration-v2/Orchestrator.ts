@@ -243,6 +243,7 @@ import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { ThreadsInTerminal } from "./ThreadsInTerminal.ts";
 import {
   DispatchModeLimit,
   exceededDispatchModeLimit,
@@ -2117,6 +2118,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .pipe(Effect.map((policy) => policy.cwd));
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const threadsInTerminal = yield* ThreadsInTerminal;
   // Usage snapshots repeat the running turn. Once the queue is empty, only parking
   // another steer under the thread lock can give this attempt something to deliver.
   const checkedSteers = new Map<
@@ -5186,7 +5188,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: command.modelSelection.instanceId,
       occurredAt: now,
-      payload: thread,
+      payload:
+        command.importedNativeThread === undefined
+          ? thread
+          : { ...thread, historyOrigin: "native_pending" },
     });
     if (command.importedNativeThread !== undefined) {
       const providerThreadId = nativeImportProviderThreadId(
@@ -8859,6 +8864,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (threadsInTerminal.has(command.threadId)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Already open in the terminal",
+      });
+    }
+    if (
+      projection.thread.historyOrigin === "native_pending" ||
+      (command.threadId.startsWith("import:") &&
+        projection.thread.historyOrigin !== "v1_import" &&
+        projection.providerThreads.some(
+          ({ providerInstanceId, nativeThreadRef }) =>
+            nativeThreadRef !== null &&
+            command.threadId === `import:${providerInstanceId}:${nativeThreadRef.nativeId}`,
+        ) &&
+        projection.runs.length === 0)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Native history import is pending.",
+      });
+    }
     if (command.racePrompt === true && hasLiveRun(projection)) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,

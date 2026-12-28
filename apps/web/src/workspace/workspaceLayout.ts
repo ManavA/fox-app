@@ -1,3 +1,4 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { DraftId } from "../composerDraftStore";
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -68,6 +69,7 @@ export interface WorkspaceTab {
   readonly zoomed?: boolean;
   readonly terminalTabId?: string;
   readonly nativeLaunchFailed?: boolean;
+  readonly nativeLaunchSelection?: ModelSelection;
   readonly terminalId?: string;
   readonly paneWidths?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
   readonly paneRatios?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
@@ -143,6 +145,7 @@ export function openWorkspaceTerminalTab(
   terminalId: string,
   draftId?: DraftId,
   nativeLaunchFailed = false,
+  nativeLaunchSelection?: ModelSelection,
 ): WorkspaceLayout {
   const opened = openWorkspaceTab(layout, project, thread, draftId);
   return updateWorkspaceTab(opened, project, scopedThreadKey(thread), (tab) => ({
@@ -150,6 +153,7 @@ export function openWorkspaceTerminalTab(
     focusedPane: SECOND_PANE,
     terminalTabId: terminalId,
     ...(nativeLaunchFailed ? { nativeLaunchFailed } : {}),
+    ...(nativeLaunchSelection === undefined ? {} : { nativeLaunchSelection }),
     zoomed: true,
   }));
 }
@@ -170,18 +174,23 @@ export function retargetWorkspaceDraft(
     const spaceKey = scopedProjectKey(space.project);
     const destination = project ?? { ...space.project, environmentId: thread.environmentId };
     const destinationKey = scopedProjectKey(destination);
+    const existing = layout.spaces
+      .find((entry) => scopedProjectKey(entry.project) === destinationKey)
+      ?.tabs.find((tab) => tab !== draft && tab.id === id);
     if (destinationKey !== spaceKey) {
       const moved = closeWorkspaceTab(layout, space.project, draft.id);
       const opened = openWorkspaceTab(moved, destination, thread);
       const active = layout.activeSpace === spaceKey && space.activeTab === draft.id;
       next = {
-        ...updateWorkspaceTab(opened, destination, id, () => replacement),
+        ...(existing === undefined
+          ? updateWorkspaceTab(opened, destination, id, () => replacement)
+          : opened),
         activeSpace: active ? destinationKey : layout.activeSpace,
         closedTab: layout.closedTab,
       };
     } else if (keepDraftId === undefined || draft.id !== id) {
       const tabs = space.tabs.flatMap((tab) =>
-        tab === draft ? [replacement] : tab.id === id ? [] : [tab],
+        tab === draft ? (existing === undefined ? [replacement] : []) : [tab],
       );
       next = {
         ...layout,

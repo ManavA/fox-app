@@ -1,4 +1,6 @@
 {
+  "4a315b5961cba6d7": "Fox に戻れませんでした",
+  "5efd7ec793b1e740": "Fox ビューで続ける",
   "0790045604eb5316": "Fox Connect からサインアウトして、もう一度サインインしてください。",
   "08329bedfc48c6a3": "この環境のアドレスに到達できる場所ならどこでも動作します (Tailscale や独自のプロキシ経由など)。公開 URL を使うには Fox Connect をリンクしてください。",
   "0844bb28b4bf8c51": "T3 Chat のリンクを解除する前に Fox Connect にサインインしてください。",
@@ -3282,13 +3284,13 @@
   "f8752172d5aa01ce": ["100万トークンあたり入力 ", ["input"], "、出力 ", ["output"]],
   "c0144782a5b164b4": "Go subscription",
   "79854b2dc7ad6f1a": "Pay as you go",
-  "bf7b564bf10a2f92": "For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.",
+  "bf7b564bf10a2f92": "Go で DeepSeek V4.1 Flash と V4 Pro を使うには、OpenCode の設定で「プライバシー」から「地域」を開き、「グローバル」を選択してください。",
   "591a282f64343d58": [["vendor"], " がこのキーを受け付けませんでした。もう一度コピーして、キー全体を貼り付けてください。"],
   "4f22a4fc1702375d": [["vendor"], " に接続できませんでした。インターネット接続を確認して、もう一度お試しください。"],
   "bd0780c0705cb66f": [["vendor"], " のキーを入力してください。"],
   "dea2bdf828b6b388": ["この ", ["vendor"], " プロバイダーは削除されました。もう一度追加してください。"],
-  "3ea6f22171b7b394": "Your OpenCode account has no credit. Add credit in OpenCode Console and try again.",
-  "aecee5299c1a8a8e": "Your OpenCode Go limit was reached. Check your usage in OpenCode Console.",
+  "3ea6f22171b7b394": "OpenCode アカウントの残高がありません。OpenCode Console で残高を追加し、もう一度お試しください。",
+  "aecee5299c1a8a8e": "OpenCode Go の利用上限に達しました。OpenCode Console で使用状況を確認してください。",
   "8708d960c63142d5": [["vendor"], " を保存できませんでした。もう一度お試しください。"],
   "b1b6544a2908aef6": "課題",
   "883cb1fd1467ce6f": "使用量",
@@ -8389,5 +8391,6 @@
   "1a62e60df39cb96a": ["Fox が更新する前に、保存済みスキル ", ["name"], " が変更されました。"],
   "a4719df8ab6789f0": ["Fox が ", ["name"], " を以前のバージョンに戻しました。"],
   "54ce85af7d615b45": ["変更前は ", ["total"], " 件中 ", ["baseline"], " 件、変更後は ", ["total"], " 件中 ", ["candidate"], " 件のチェックに合格"],
+  "7b0aa21dde485b57": "開いています",
   "6965a1b5a9db097d": "このプロジェクトのテストで最良の結果"
 }

@@ -97,6 +97,7 @@ function OutputFold({
   lines: OutputLine[];
   openLink: (href: string) => void;
 }) {
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   return (
     <View>
@@ -104,6 +105,8 @@ function OutputFold({
         compact
         tone="text"
         label={label}
+        accessibilityExpanded={open}
+        accessibilityValue={open ? m(msg("Open")) : m(msg("Closed"))}
         icon={open ? "chevron.down" : "chevron.right"}
         onPress={() => setOpen(!open)}
       />

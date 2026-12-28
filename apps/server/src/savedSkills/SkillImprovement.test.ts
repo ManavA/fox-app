@@ -32,6 +32,7 @@ const fixture = Effect.gen(function* () {
   let caseEpoch = 0;
   let reserve = Effect.void;
   let runReplay = Effect.void;
+  let storeRollback = Effect.void;
   let signedIn = true;
   const preparation: boolean[] = [];
   const visits: string[] = [];
@@ -47,11 +48,13 @@ const fixture = Effect.gen(function* () {
     store: (next) =>
       Effect.gen(function* () {
         if (next.launches.length > (state?.launches.length ?? 0)) yield* reserve;
+        if (next.versions.some(({ status }) => status === "reverting")) yield* storeRollback;
         state = next;
       }),
     readSkill: () => Effect.sync(() => saved),
-    replaceSkill: (_project, before, after) =>
+    replaceSkill: (_project, before, after, canReplace) =>
       Effect.sync(() => {
+        if (canReplace && !canReplace()) return "canceled" as const;
         if (saved.instructions !== before.instructions) return false;
         saved = after;
         return true;
@@ -113,6 +116,9 @@ const fixture = Effect.gen(function* () {
     read: () => saved,
     duringReservation(effect: Effect.Effect<void>) {
       reserve = effect;
+    },
+    duringRollback(effect: Effect.Effect<void>) {
+      storeRollback = effect;
     },
     duringReplay(effect: Effect.Effect<void>) {
       runReplay = effect;
@@ -309,5 +315,64 @@ it.effect("interrupts a provider call when learning is turned off", () =>
     expect(yield* Fiber.join(trial)).toMatchObject({ status: "waiting" });
     expect(visits).toEqual([]);
     expect((yield* loop.view).mode).toBe("off");
+  }),
+);
+
+it.effect.each(["ask", "dismiss"] as const)(
+  "%s during replay prevents an automatic edit",
+  (action) =>
+    Effect.gen(function* () {
+      const { loop, read, duringReplay } = yield* fixture;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      duringReplay(
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      yield* loop.setMode("automatic");
+      const trial = yield* Effect.forkChild(loop.round(projectId, oldSkill.name));
+      yield* Deferred.await(started);
+      const change = yield* Effect.forkChild(
+        action === "ask"
+          ? loop.setMode("ask")
+          : loop.drop("1").pipe(
+              Effect.tap((dropped) =>
+                Effect.sync(() => {
+                  expect(dropped).toBe(true);
+                }),
+              ),
+              Effect.asVoid,
+            ),
+        { startImmediately: true },
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(trial);
+      yield* Fiber.join(change);
+      expect(read()).toEqual(oldSkill);
+      expect((yield* loop.view).entries[0]?.status).toBe(action === "ask" ? "ready" : "dismissed");
+    }),
+);
+
+it.effect("turning off during rollback intent leaves the kept skill available for Undo", () =>
+  Effect.gen(function* () {
+    const { loop, read, regressions, nextWeek, duringRollback } = yield* fixture;
+    yield* loop.setMode("automatic");
+    yield* loop.round(projectId, oldSkill.name);
+    regressions.add("work-2");
+    nextWeek();
+    const storing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    duringRollback(
+      Deferred.succeed(storing, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    );
+    const monitor = yield* Effect.forkChild(loop.monitor(projectId, oldSkill.name));
+    yield* Deferred.await(storing);
+    const off = yield* Effect.forkChild(loop.setMode("off"), { startImmediately: true });
+    yield* Deferred.succeed(release, undefined);
+    expect(yield* Fiber.join(monitor)).toBe(false);
+    yield* Fiber.join(off);
+    expect(read()).toEqual(newSkill);
+    expect((yield* loop.view).entries[0]?.status).toBe("kept");
+    expect(yield* loop.undo("1")).toBe(true);
+    expect(read()).toEqual(oldSkill);
   }),
 );

@@ -161,7 +161,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         .find(({ tabs }) => tabs.some((tab) => tab.draftId === draftId))
         ?.tabs.find((tab) => tab.draftId === draftId)?.terminalTabId,
   );
-  const terminal = useWorkspaceTerminal(props.thread, terminalId);
+  const terminal = useWorkspaceTerminal(props.thread, terminalId, props.isActive);
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
     assistantCitationsToPlainText(
@@ -247,6 +247,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         aria-label={accessibility.label}
         aria-current={accessibility.current}
         data-testid="sidebar-draft-row"
+        ref={terminal?.observeTitle}
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive

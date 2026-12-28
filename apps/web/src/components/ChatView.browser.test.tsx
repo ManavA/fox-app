@@ -8,6 +8,7 @@ import { layoutIssues } from "../../test/layoutIssues";
 import { removePane } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
+  closeWorkspaceTab,
   openWorkspaceTab,
   openWorkspaceTerminalTab,
   EMPTY_WORKSPACE_LAYOUT,
@@ -2557,12 +2558,22 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native", 1);
   const adopted = threadWithHistory("native-adopted", 1);
+  const work = ProviderInstanceId.make("claude-work");
+  const model = CLAUDE_PROVIDER.models[0]!.slug;
   using _environment = installFakeEnvironment([thread, adopted], {
     nativeTerminalAgents: ["claude"],
+    settings: {
+      providerInstances: { [work]: { driver: "claudeAgent" } },
+      projectSettingsOverrides: {
+        [PROJECT_ID]: { defaultModelSelection: { instanceId: work, model } },
+      },
+    },
     providers: [
+      { ...CLAUDE_PROVIDER, adoptsNativeTab: true },
       {
         ...CLAUDE_PROVIDER,
-        adoptsNativeTab: true,
+        instanceId: work,
+        displayName: "Claude Work",
         models: CLAUDE_PROVIDER.models.map((model) => ({
           ...model,
           capabilities: {
@@ -2610,7 +2621,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByRole("tablist", { name: "Workspace tabs" })).toBeVisible();
   await page.getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Claude Work", exact: true }).click();
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   await expect
     .element(strip.getByRole("tab", { name: "Claude Code" }))
@@ -2654,7 +2665,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
     expect.objectContaining({
       cwd: "/workspace/render",
       nativeAgentAction: "start",
-      nativeModelSelection: expect.objectContaining({ options: [{ id: "effort", value: "high" }] }),
+      nativeModelSelection: { instanceId: work, model, options: [{ id: "effort", value: "high" }] },
       terminalId: expect.stringMatching(/^native-claude-/),
     }),
   ]);
@@ -2668,6 +2679,9 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
           ...snapshot(launched),
           hasRunningSubprocess: true,
           nativeSessionAvailable: true,
+          ...(launched.nativeModelSelection === undefined
+            ? {}
+            : { nativeModelSelection: launched.nativeModelSelection }),
           programStatus: { state: "idle", kind: null, progress: null, message: null },
         },
       }),
@@ -2689,6 +2703,7 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
     providers: [CLAUDE_PROVIDER],
   });
   let launch: TerminalOpenInput | undefined;
+  const requests: TerminalOpenInput[] = [];
   const stopped = (input: TerminalOpenInput): TerminalSessionSnapshot => ({
     threadId: input.threadId,
     terminalId: input.terminalId,
@@ -2704,6 +2719,7 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
   });
   using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
     launch = input;
+    requests.push(input);
     return Effect.succeed(stopped(input));
   });
   using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
@@ -2726,7 +2742,9 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
     .element(page.getByRole("tab", { name: "Claude Code" }))
     .toHaveAttribute("aria-selected", "true");
   await expect.element(page.getByText("The program exited.", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await vi.waitFor(() => expect(requests[1]).toMatchObject({ nativeAgentAction: "retry" }));
+  expect(requests[1]?.nativeModelSelection).toBeUndefined();
   await expect
     .element(page.getByRole("button", { name: "Open a chat instead", exact: true }))
     .toBeVisible();
@@ -3015,6 +3033,38 @@ it("shows a saved native title and closes only unused terminal tabs from the tab
   await expect.element(strip.getByRole("tab", { name: "Saved task title" })).toBeVisible();
   expect(attach).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
+});
+
+it("loads saved terminal titles for visible tabs without inspecting the entire strip", async () => {
+  await page.viewport(1400, 900);
+  const chat = threadWithHistory("native-title-host", 1);
+  using _environment = installFakeEnvironment([chat]);
+  const inspect = vi.fn(() => Effect.succeed({ title: "Saved task title" }));
+  using _info = answerRpc(WS_METHODS.terminalInspectTab, inspect);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await expect.element(strip.getByRole("tab", { name: chat.title })).toBeVisible();
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  const host = scopeThreadRef(ENVIRONMENT_ID, chat.id);
+  await act(() => {
+    workspaceLayoutStore.getState().updateLayout((layout) => {
+      let next = layout;
+      for (let index = 0; index < 80; index++) {
+        next = openWorkspaceTerminalTab(
+          next,
+          project,
+          scopeThreadRef(ENVIRONMENT_ID, ThreadId.make(`saved-title-${index}`)),
+          "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+        );
+      }
+      return openWorkspaceTab(next, project, host);
+    });
+  });
+  await expect
+    .element(strip.getByRole("tab", { name: "Saved task title", exact: true }).first())
+    .toBeVisible();
+  expect(strip.getByRole("tab").all()).toHaveLength(81);
+  expect(inspect.mock.calls.length).toBeLessThan(20);
 });
 
 it("keeps workspace tabs in the project and closes and reopens them without changing threads", async () => {
@@ -4099,3 +4149,89 @@ it.each(["standard", "terminal"] as const)(
     );
   },
 );
+
+it("switches, closes, reopens and creates workspace tabs at phone width", async () => {
+  await page.viewport(390, 844);
+  const first = threadWithHistory("phone-tab-first", 1);
+  const second = threadWithHistory("phone-tab-second", 1);
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  await expect
+    .element(page.getByRole("button", { name: "Workspace tabs" }))
+    .toHaveTextContent(`${first.title} (1)`);
+  await app.router.navigate({
+    to: "/$environmentId/$threadId",
+    params: {
+      environmentId: ENVIRONMENT_ID,
+      threadId: second.id,
+    },
+  });
+  const menu = page.getByRole("button", { name: "Workspace tabs" });
+  await expect.element(menu).toHaveTextContent(`${second.title} (2)`);
+  await menu.click();
+  await page.getByRole("menuitemradio", { name: first.title, exact: true }).click();
+  await expect.element(menu).toHaveTextContent(`${first.title} (2)`);
+  await menu.click();
+  await page.getByRole("menuitem", { name: `Close ${first.title}`, exact: true }).click();
+  await expect.element(menu).toHaveTextContent(`${second.title} (1)`);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Reopen tab", exact: true }).click();
+  await expect.element(menu).toHaveTextContent(`${first.title} (2)`);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Chat", exact: true }).click();
+  await expect.element(menu).toHaveTextContent("New chat (3)");
+});
+
+it("moves off a workspace tab closed by another window", async () => {
+  await page.viewport(1400, 900);
+  const first = threadWithHistory("remote-close-first", 1);
+  const second = threadWithHistory("remote-close-second", 1);
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await expect.element(strip.getByRole("tab", { name: first.title })).toBeVisible();
+  const other = createWorkspaceLayoutStore(localStorage);
+  other.getState().restore();
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  other
+    .getState()
+    .updateLayout((layout) =>
+      openWorkspaceTab(layout, project, scopeThreadRef(ENVIRONMENT_ID, second.id)),
+    );
+  other
+    .getState()
+    .updateLayout((layout) =>
+      closeWorkspaceTab(layout, project, scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, first.id))),
+    );
+  const publishStorage = () => {
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: WORKSPACE_LAYOUT_STORAGE_KEY,
+        storageArea: localStorage,
+        newValue: localStorage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY),
+      }),
+    );
+  };
+  publishStorage();
+  await expect
+    .poll(() => app.router.state.location.pathname)
+    .toBe(`/${ENVIRONMENT_ID}/${second.id}`);
+  await expect.element(strip.getByRole("tab", { name: first.title })).not.toBeInTheDocument();
+
+  other
+    .getState()
+    .updateLayout((layout) =>
+      closeWorkspaceTab(
+        layout,
+        project,
+        scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, second.id)),
+      ),
+    );
+  publishStorage();
+  await expect.poll(() => app.router.state.location.pathname).toBe("/");
+  await page.getByRole("button", { name: "Reopen tab", exact: true }).click();
+  await expect
+    .element(strip.getByRole("tab", { name: second.title, selected: true }))
+    .toBeVisible();
+});

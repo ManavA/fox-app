@@ -1,4 +1,6 @@
 {
+  "4a315b5961cba6d7": "Could not return to Fox",
+  "5efd7ec793b1e740": "Continue in Fox view",
   "0790045604eb5316": "Sign out of Fox Connect and sign in again.",
   "08329bedfc48c6a3": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Fox Connect for a public URL.",
   "0844bb28b4bf8c51": "Sign in to Fox Connect before unlinking T3 Chat.",
@@ -7883,5 +7885,6 @@
   "1a62e60df39cb96a": ["The saved skill ", ["name"], " changed before Fox could update it."],
   "a4719df8ab6789f0": ["Fox restored the earlier version of ", ["name"], "."],
   "54ce85af7d615b45": [["baseline"], " of ", ["total"], " checks before, ", ["candidate"], " of ", ["total"], " after"],
+  "7b0aa21dde485b57": "Open",
   "6965a1b5a9db097d": "Did best on tests in this project"
 }

@@ -313,6 +313,36 @@ it.live("blocks a round if Codex does not confirm renewal by the deadline", () =
   ),
 );
 
+it.live("accepts a saved renewal even when the app-server reply is stalled", () =>
+  runFixture(
+    Effect.gen(function* () {
+      const { codex, auth } = yield* withFakeCodex("exit 1", "darwin", "hang");
+      const fs = yield* FileSystem.FileSystem;
+      const clock = yield* Clock.clockWith(Effect.succeed);
+      const prepare = codex.prepareTrial(true).pipe(
+        Effect.provideService(Clock.Clock, {
+          ...clock,
+          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+          currentTimeMillis: clock.currentTimeMillis,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          sleep: (duration) =>
+            Duration.toMillis(duration) === 30_000 ? Effect.void : clock.sleep(duration),
+        }),
+      );
+      expect(yield* prepare).toBe(false);
+      const refreshed = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+      const previous = yield* fs.readFileString(auth);
+      yield* fs.writeFileString(auth + ".new", previous.replace("2020-01-01T00:00:00Z", refreshed));
+      yield* fs.rename(auth + ".new", auth);
+      expect(yield* prepare).toBe(true);
+      expect(codex.signInRequired()).toBe(false);
+    }),
+  ),
+);
+
 it.live("removes trial sign-in files after failure and on restart", () =>
   runFixture(
     Effect.gen(function* () {

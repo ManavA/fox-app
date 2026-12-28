@@ -7,6 +7,8 @@ const OVERLAY_LAYOUT = { position: "absolute" as const, top: 0, left: 0, right: 
 interface NativeProps extends SharedViewProps {
   items?: ReadonlyArray<NavigationFilter>;
   accessibilityTitle?: string;
+  accessibilityExpanded?: boolean | undefined;
+  accessibilityValue?: string | undefined;
   opensOnLongPress?: boolean;
 }
 
@@ -24,6 +26,12 @@ const NativeMenuButton = registerView("MenuButton", () => new MenuButton(), {
   accessibilityTitle: (view, value) => {
     view.accessibilityTitle = value ?? "";
   },
+  accessibilityExpanded: (view, value) => {
+    view.accessibilityExpanded = value;
+  },
+  accessibilityValue: (view, value) => {
+    view.accessibilityStateValue = value ?? "";
+  },
   opensOnLongPress: (view, value) => {
     view.opensOnLongPress = value ?? false;
   },
@@ -40,6 +48,8 @@ export function MenuOverlay(props: {
   readonly onSelect: (id: string) => void;
   readonly onPress?: () => void;
   readonly accessibilityTitle?: string;
+  readonly accessibilityExpanded?: boolean;
+  readonly accessibilityValue?: string | undefined;
 }) {
   const handlers = useRef({ onSelect: props.onSelect, onPress: props.onPress });
   useLayoutEffect(() => {
@@ -58,6 +68,8 @@ export function MenuOverlay(props: {
     <NativeMenuButton
       items={props.items}
       accessibilityTitle={props.accessibilityTitle ?? ""}
+      accessibilityExpanded={props.accessibilityExpanded}
+      accessibilityValue={props.accessibilityValue}
       opensOnLongPress={props.onPress !== undefined}
       layout={OVERLAY_LAYOUT}
       ref={ref}
