@@ -619,6 +619,8 @@ type MessagesTimelineRowContent =
       displayLabel?: string;
       /** Set on a step that has a row of its own instead of sitting in a folded group. */
       detail?: OpenChatDetail;
+      /** The step the working agent did last. It stays open until the next one starts. */
+      latest?: true;
     }
   | {
       kind: "work-live";
@@ -3031,9 +3033,21 @@ export function deriveMessagesTimelineRows(
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
+  const latestStepIndex =
+    detail !== undefined && input.isWorking
+      ? result.findLastIndex((row) => row.kind !== "working" && row.kind !== "thinking")
+      : -1;
   return result.map((row, index) => {
-    if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
-      return { ...row, continuesWorkLog: true };
+    if (timelineRowIsWorkLog(row)) {
+      const latest = index === latestStepIndex && row.kind === "work";
+      const continues = timelineRowIsWorkLog(result[index + 1]);
+      return latest || continues
+        ? {
+            ...row,
+            ...(latest ? { latest: true as const } : {}),
+            ...(continues ? { continuesWorkLog: true } : {}),
+          }
+        : row;
     }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
@@ -3511,6 +3525,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.isExpandedToolGroup === bw.isExpandedToolGroup &&
         a.displayLabel === bw.displayLabel &&
         a.detail === bw.detail &&
+        a.latest === bw.latest &&
         sameWorkEntries(a.groupedEntries, bw.groupedEntries)
       );
     }

@@ -1,5 +1,6 @@
 import { openImport } from "../importDialogStore";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { toggleTerminalView } from "../terminalViewStore";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -72,6 +73,7 @@ import {
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
+  CircleAlertIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -91,6 +93,7 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  SquareTerminalIcon,
   ListTreeIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -215,6 +218,7 @@ import {
   isWindowsPlatform,
   newProjectId,
 } from "../lib/utils";
+import { readNextAgentNeedingYou } from "../state/agentList";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   applyWslEnvironmentConfiguration,
@@ -559,6 +563,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -1779,6 +1784,18 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (activeThread) {
+    actionItems.push({
+      kind: "action",
+      value: "toggle-terminal-view",
+      title: gt`Toggle terminal view of this thread`,
+      searchTerms: ["terminal", "transcript", "monospace", "raw", "output"],
+      icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+      run: async () =>
+        toggleTerminalView(scopeThreadRef(activeThread.environmentId, activeThread.id)),
+    });
+  }
+
   if (activeThreadPreviewOpen && previewBridge) {
     actionItems.push({
       kind: "action",
@@ -2093,6 +2110,34 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeAppearanceItem);
 
   actionItems.push(themeEditorItem);
+
+  actionItems.push({
+    kind: "action",
+    value: "action:next-agent-needs-you",
+    title: gt`Next agent that needs you`,
+    searchTerms: ["next agent", "waiting", "approval", "question", gt`Needs you`],
+    icon: <CircleAlertIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "agent.nextNeedsYou",
+    run: async () => {
+      const next = readNextAgentNeedingYou(
+        paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null,
+      );
+      if (next === null) {
+        toastManager.add(stackedThreadToast({ type: "info", title: gt`No agent needs you` }));
+        return;
+      }
+      await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-agents-by-state",
+    title: agentsByState ? gt`Stop listing agents by state` : gt`List agents by state`,
+    searchTerms: ["agents by state", "needs you", "sidebar", gt`Agents by state`],
+    icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
+    run: () => updateClientSettings({ sidebarAgentsByState: !agentsByState }),
+  });
 
   actionItems.push({
     kind: "action",

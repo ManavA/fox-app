@@ -49,6 +49,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection id="beta" title={gt`Beta`}>
+        <AgentsByStateRow />
         <BoringSidebarRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
@@ -119,6 +120,27 @@ function BoringSidebarRow() {
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function AgentsByStateRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("agents-by-state")}
+      devicePreference
+      description={gt`List threads by what their agent is doing: Needs you, Done, Working, then Idle. Replaces project folders, thread groups and your own order until you turn it off.`}
+      control={
+        <Switch
+          checked={settings.sidebarAgentsByState}
+          onCheckedChange={(checked) => updateSettings({ sidebarAgentsByState: Boolean(checked) })}
+          aria-label={gt`Agents by state`}
+        />
+      }
+    />
   );
 }
 

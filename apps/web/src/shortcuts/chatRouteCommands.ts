@@ -1,11 +1,12 @@
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg, mSource, type M } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
+import { useAgentPeekStore } from "../agentPeekStore";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
@@ -34,6 +35,7 @@ import {
   buildSidebarProjectSnapshots,
   resolveSidebarProjectScopeKeys,
 } from "../sidebarProjectGrouping";
+import { readNextAgentNeedingYou } from "../state/agentList";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { readPagePanelRef } from "../state/pagePanel";
@@ -42,7 +44,7 @@ import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
-import { resolveThreadRouteTarget } from "../threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
 
@@ -137,6 +139,14 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     });
   };
 
+  const nextAgent = (current: ScopedThreadRef | null) => {
+    const next = readNextAgentNeedingYou(current);
+    if (next === null) {
+      toastManager.add(stackedThreadToast({ type: "info", title: m(msg("No agent needs you")) }));
+    }
+    return next;
+  };
+
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
@@ -149,6 +159,21 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
   return registerCommands(
     {
       "chat.newLocal": startNewLocal,
+      "agent.nextNeedsYou": (event) => {
+        claim(event);
+        const next = nextAgent(readRouteThreadRef());
+        if (next === null) return;
+        useAgentPeekStore.getState().close();
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(next),
+        });
+      },
+      "agent.peekNextNeedsYou": (event) => {
+        claim(event);
+        const next = nextAgent(useAgentPeekStore.getState().threadRef ?? readRouteThreadRef());
+        if (next !== null) useAgentPeekStore.getState().peek(next);
+      },
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
@@ -177,7 +202,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           scopedProjectGroups:
             hasEnvironmentFilter && visibleGroups.length === 1
               ? visibleGroups
-              : settings.boringSidebarEnabled
+              : settings.boringSidebarEnabled && !settings.sidebarAgentsByState
                 ? []
                 : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,

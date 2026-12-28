@@ -12,7 +12,15 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
+import { useAgentPeekStore } from "../agentPeekStore";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
+import {
+  describeAgentRow,
+  readNextAgentNeedingYou,
+  useAgentSections,
+  useListHold,
+} from "../state/agentList";
+import { AgentSectionHeader, agentSectionRowId, AgentSubagentRow } from "./sidebar/AgentListRows";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -545,6 +553,8 @@ function useSidebarThreads(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
+  // Set when the list groups threads by agent state; hold keeps rows still under the pointer.
+  readonly agentsByState: { readonly hold: boolean } | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
@@ -560,13 +570,16 @@ function useSidebarThreads(input: {
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    agentsByState,
     folderGroups,
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
+    useClientSettings((s) => s.sidebarWorkingShelfEnabled) &&
+    folderGroups === null &&
+    agentsByState === null;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -678,11 +691,21 @@ function useSidebarThreads(input: {
             canShowLess: showAll && hidden.length > 0,
           };
         });
+  const agentSections = useAgentSections({
+    enabled: agentsByState !== null,
+    hold: agentsByState?.hold === true,
+    threads: activeThreads,
+    allThreads: threads,
+    openThreadKey: routeRowThreadKey,
+    now: partition.snoozeNow,
+  });
   const orderedThreads = [
     ...pinnedThreads,
-    ...(projectFolders === null
-      ? activeThreads
-      : projectFolders.flatMap((folder) => folder.threads)),
+    ...(agentSections !== null
+      ? agentSections.flatMap((section) => section.threads)
+      : projectFolders === null
+        ? activeThreads
+        : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
@@ -727,6 +750,7 @@ function useSidebarThreads(input: {
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
+    agentSections,
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1104,7 +1128,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const boringSidebarEnabled =
+    useClientSettings((settings) => settings.boringSidebarEnabled) && !agentsByState;
+  const listHold = useListHold();
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
@@ -1502,6 +1529,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
+    agentSections,
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -1525,6 +1553,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    agentsByState: agentsByState ? { hold: listHold.held } : null,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
@@ -1539,7 +1568,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     useSidebarOutlines({
       sections: [
         ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
+        ["active", projectFolders === null && agentSections === null ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
@@ -1722,6 +1751,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(state ? { state } : {}),
     });
   };
+
+  const peekThread = useAgentPeekStore((state) => state.peek);
+  const openNextAgentNeedingYou = useStableCallback(() => {
+    const next = readNextAgentNeedingYou(routeThreadRef);
+    if (next !== null) void navigateToThread(next);
+  });
 
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
     clearSelection();
@@ -2098,6 +2133,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // order, so nothing sorts in the list.
   const isContextDrag =
     projectFolders !== null ||
+    agentSections !== null ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
@@ -2407,7 +2443,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       16;
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
-      viewport && projectFolders === null && activeSection !== "working" && !draggedGroup
+      viewport &&
+      projectFolders === null &&
+      agentSections === null &&
+      activeSection !== "working" &&
+      !draggedGroup
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -2625,6 +2665,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
       )
       .join("\n") ?? "",
+    agentSections
+      ?.map(
+        (section) =>
+          `${section.state}:${section.threads.map(threadShellKey).join(",")}:${[...section.subagents.values()].flat().map(threadShellKey).join(",")}`,
+      )
+      .join("\n") ?? "",
     draftIds.join("\n"),
   ].join("\0");
   const listMotionAnimate = dragState === null && sidebarListItems.length + draftIds.length > 0;
@@ -2779,7 +2825,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
+    if (projectFolders !== null || agentSections !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
@@ -4039,6 +4085,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               >
                 <ul
                   ref={attachTreeRef}
+                  {...(agentsByState ? listHold.handlers : {})}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
                   role="presentation"
@@ -4077,15 +4124,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const agent =
+                        agentSections !== null && isCard
+                          ? describeAgentRow(thread, messages)
+                          : undefined;
                       const rowVariant = outline
                         ? "outline"
-                        : folderRow
-                          ? folderRowsMultiline
-                            ? "folder-multiline"
-                            : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                        : agent !== undefined
+                          ? "agent"
+                          : folderRow
+                            ? folderRowsMultiline
+                              ? "folder-multiline"
+                              : "folder"
+                            : isCard
+                              ? "card"
+                              : "slim";
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
@@ -4098,6 +4151,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
+                          agentDetail={agent}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -4189,6 +4243,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
+                          onPeek={peekThread}
                           onFileDropThreads={handleFileDrop}
                         />
                       );
@@ -4299,9 +4354,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (projectFolders !== null && item.section === "active") continue;
+                        if (
+                          (projectFolders !== null || agentSections !== null) &&
+                          item.section === "active"
+                        )
+                          continue;
                         if (!item.hidden)
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                        continue;
+                      }
+                      if (agentSections !== null && item.marker === "active-placeholder") {
+                        for (const section of agentSections) {
+                          items.push(
+                            <AgentSectionHeader
+                              key={`agents:${section.state}`}
+                              state={section.state}
+                              count={section.count}
+                              expanded={section.expanded}
+                              onToggle={section.toggle}
+                              onNext={
+                                section.state === "needs-you" ? openNextAgentNeedingYou : undefined
+                              }
+                              shortcutLabel={shortcutLabelForCommand(
+                                keybindings,
+                                "agent.nextNeedsYou",
+                              )}
+                            />,
+                          );
+                          for (const thread of section.threads) {
+                            items.push(
+                              renderThreadRow(thread, "active", agentSectionRowId(section.state)),
+                            );
+                            for (const child of section.subagents.get(threadShellKey(thread)) ??
+                              []) {
+                              items.push(
+                                <AgentSubagentRow
+                                  key={`subagent:${threadShellKey(child)}`}
+                                  thread={child}
+                                  parentRowKey={agentSectionRowId(section.state)}
+                                  isActive={routeThreadKey === threadShellKey(child)}
+                                  onOpen={navigateToThread}
+                                />,
+                              );
+                            }
+                          }
+                        }
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {

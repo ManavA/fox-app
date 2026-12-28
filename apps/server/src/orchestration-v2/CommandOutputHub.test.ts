@@ -3,6 +3,7 @@ import { type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2ActivityLinesFrame,
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
@@ -227,6 +228,45 @@ layer("CommandOutputHub", (it) => {
         });
         assert.equal(yield* Queue.take(frames), "ended");
       }),
+  );
+
+  it.effect("activity lines send each thread's newest line at most once a second", () =>
+    Effect.gen(function* () {
+      const hub = yield* CommandOutputHub.CommandOutputHub;
+      const early = yield* seedThread;
+      const later = yield* seedThread;
+      yield* hub.append({
+        threadId: early,
+        itemId: ITEM_ID,
+        chunk: "one\n\u001b[32mtwo\u001b[0m\n\n",
+      });
+      const frames = yield* Queue.unbounded<OrchestrationV2ActivityLinesFrame>();
+      yield* hub.activityLines.pipe(
+        Stream.runForEach((frame) => Queue.offer(frames, frame)),
+        Effect.forkScoped,
+      );
+      const nextLines = Queue.take(frames).pipe(
+        Effect.map((frame) =>
+          frame
+            .filter(({ threadId }) => threadId === early || threadId === later)
+            .map(({ threadId, kind, text }) => ({ threadId, kind, text })),
+        ),
+      );
+      assert.deepEqual(yield* nextLines, [{ threadId: early, kind: "output", text: "two" }]);
+
+      yield* writeCommandItem(later, { status: "running" });
+      for (let index = 0; index < 5_000; index += 1) {
+        yield* hub.append({ threadId: early, itemId: ITEM_ID, chunk: `line ${index}\n` });
+      }
+      assert.equal(yield* Queue.size(frames), 0);
+      yield* TestClock.adjust("1 second");
+      assert.sameDeepMembers(yield* nextLines, [
+        { threadId: later, kind: "command", text: "yes | head -n 1000000" },
+        { threadId: early, kind: "output", text: "line 4999" },
+      ]);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(yield* Queue.size(frames), 0);
+    }),
   );
 
   it.effect("a finished command sends only its bounded final output", () =>

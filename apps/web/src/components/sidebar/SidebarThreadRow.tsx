@@ -1,3 +1,5 @@
+import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
+import { agentWorkingSince } from "../../state/agentList";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -59,6 +61,7 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
+  EyeIcon,
 } from "lucide-react";
 import {
   memo,
@@ -884,7 +887,10 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  // "agent" is a row in a section of agents by state, with the project icon and `agentDetail`.
+  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "agent";
+  /** Agent rows: what the agent wants, on the second line. */
+  agentDetail?: string | null | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -952,6 +958,8 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  /** Agent rows: shows the thread over the present page. */
+  onPeek?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -1131,13 +1139,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  const activityLinesSupported = useActivityLinesSupported(thread.environmentId);
+  // An agent row with a second line asks for something, so it never steps back.
+  const shouldRecede =
+    props.agentDetail == null &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1886,14 +1898,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   if (variant !== "card") {
     const outline = variant === "outline";
-    const multiline = variant === "folder-multiline" || outline;
-    const inFolder = variant === "folder" || multiline;
+    const agent = variant === "agent";
+    const agentDetail = agent ? (props.agentDetail ?? null) : null;
+    const workingSince =
+      agent && agentDetail === null && activityLinesSupported ? agentWorkingSince(thread) : null;
+    const multiline =
+      variant === "folder-multiline" || outline || agentDetail !== null || workingSince !== null;
+    const inFolder = !agent && (variant === "folder" || multiline);
+    const hasSecondLine = agent ? multiline : metaLine !== null;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
     const skipOffscreenClassName = cn(
       "[content-visibility:auto]",
-      metaLine !== null && multiline
+      hasSecondLine && multiline
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
@@ -1964,9 +1982,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-testid={
                 outline
                   ? "sidebar-row-outline"
-                  : inFolder
-                    ? "sidebar-row-folder"
-                    : "sidebar-row-slim"
+                  : agent
+                    ? "sidebar-row-agent"
+                    : inFolder
+                      ? "sidebar-row-folder"
+                      : "sidebar-row-slim"
               }
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
@@ -2015,13 +2035,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
                 {titleLineItems}
               </span>
-            ) : multiline ? (
+            ) : multiline && !agent ? (
               titleLineItems
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
-            {multiline || !shows("terminals") ? null : terminalStatusIcon}
-            {multiline || !shows("issues") ? null : issueBadge}
+            {(multiline && !agent) || !shows("terminals") ? null : terminalStatusIcon}
+            {(multiline && !agent) || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2074,7 +2094,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {outline ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (
-                    <span className="text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-xs">
                       <RelativeTimeLabel
                         timestamp={
                           variantAction === "unsettle"
@@ -2082,6 +2102,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             : resolveThreadActivityTimestamp(thread)
                         }
                       />
+                      {/* The section names the state, so an agent row shows its mark alone. */}
+                      {agent && topStatus ? (
+                        <span className={cn("inline-flex", topStatus.className)}>
+                          <TopStatusIcon icon={topStatus.icon} />
+                        </span>
+                      ) : null}
                     </span>
                   )}
                 </span>
@@ -2141,6 +2167,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
+                    {agent && props.onPeek && !props.isActive ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        label={<T>Peek at this thread</T>}
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt`Peek at this thread`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onPeek?.(threadRef);
+                            }}
+                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                      >
+                        <EyeIcon className="size-3.5" />
+                      </SharedTooltipTrigger>
+                    ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
@@ -2169,7 +2214,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline ? metaLine : null}
+          {agentDetail !== null ? (
+            <span
+              dir={textDirection(agentDetail)}
+              data-testid="sidebar-agent-detail"
+              className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
+            >
+              {agentDetail}
+            </span>
+          ) : workingSince !== null ? (
+            <AgentActivityLine
+              threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+              since={workingSince}
+              className="ps-6.5 pb-0.5 text-start"
+            />
+          ) : multiline && !agent ? (
+            metaLine
+          ) : null}
         </ThreadHoverCardTrigger>
       </li>
     );

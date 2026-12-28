@@ -26,6 +26,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ActivityLinesFrame,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -77,6 +78,7 @@ const descriptor = {
     fileAttachments: { maxUploadBytes: 10_000_000 },
     threadStop: true,
     threadContinueInTerminal: true,
+    activityLines: true,
   },
 };
 const auth = {
@@ -264,6 +266,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** What the thread list says about it, over the defaults. */
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -340,6 +344,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 
@@ -449,6 +454,7 @@ const subscribeConfig = () =>
       configSubscribers.delete(queue);
     };
   });
+let activityLinesSubscriber: Queue.Queue<OrchestrationV2ActivityLinesFrame> | null = null;
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
@@ -546,6 +552,14 @@ const handlers: Record<string, RpcHandler> = {
         };
       },
     ),
+  [ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines]: (_input, environmentId) =>
+    subscribe<OrchestrationV2ActivityLinesFrame>([], (queue) => {
+      if (environmentId !== ENVIRONMENT_ID) return () => {};
+      activityLinesSubscriber = queue;
+      return () => {
+        if (activityLinesSubscriber === queue) activityLinesSubscriber = null;
+      };
+    }),
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
     const thread = threads.find((candidate) => candidate.id === input.threadId);
     if (!thread) return Stream.never;
@@ -753,6 +767,12 @@ export async function rejectPendingCommand(message: string): Promise<void> {
 }
 
 /** Commands the app dispatched to the environment, oldest first. */
+/** Sends activity lines to the open lists. False while none is subscribed. */
+export function pushActivityLines(lines: OrchestrationV2ActivityLinesFrame): boolean {
+  if (activityLinesSubscriber === null) return false;
+  return Queue.offerUnsafe(activityLinesSubscriber, lines);
+}
+
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }

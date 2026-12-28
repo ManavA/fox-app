@@ -37,6 +37,9 @@
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
+@custom-variant terminal-look (&:is([data-terminal-look], [data-terminal-look] *));
+/* One thread drawn as a full terminal transcript. */
+@custom-variant terminal-view (&:is([data-terminal-view], [data-terminal-view] *));
 @custom-variant wco (&:is(.wco, .wco *));
 
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
@@ -2209,6 +2212,11 @@ code {
 }
 
 /* Chat markdown rendering */
+
+[data-monospace-chat] .chat-markdown {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code, var(--text-xs));
+}
 
 .chat-markdown > :first-child {
   margin-top: 0;

@@ -78,12 +78,14 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   isExpandedToolGroup,
   displayLabel,
   detail,
+  latest,
 }: {
   anchorKey: string;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
   detail?: OpenChatDetail | undefined;
+  latest?: boolean | undefined;
 }) {
   const { workspaceRoot, routeThreadKey } = use(TimelineRowCtx);
   const gt = useGT();
@@ -113,6 +115,7 @@ export const WorkGroupSection = memo(function WorkGroupSection({
         <SimpleWorkEntryRow
           key={detail ? `${detail}:${workEntry.id}` : workEntry.id}
           detail={detail}
+          latest={latest}
           workEntry={workEntry}
           workspaceRoot={workspaceRoot}
           displayLabel={displayLabel}
@@ -425,7 +428,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <div className="border-b border-border/60 pb-2 pt-1 select-none">
       <div
         className={cn(
-          "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
+          "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums terminal-look:font-mono terminal-look:text-xs",
           agents ? "min-h-6 items-center" : "h-6 items-baseline px-1",
         )}
       >

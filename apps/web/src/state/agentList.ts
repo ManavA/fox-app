@@ -1,0 +1,197 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  activeSubagentsByParent,
+  AGENT_LIST_STATES,
+  agentStateSince,
+  type AgentListEntry,
+  type AgentListPlacement,
+  type AgentListState,
+  describeAgentRequest,
+  nextAgentNeedingYou,
+  placeAgentList,
+  resolveAgentListState,
+} from "@t3tools/client-runtime/state/agent-list";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
+import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { useMessages } from "gt-react";
+import * as Schema from "effect/Schema";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+
+import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import { useUiStateStore } from "../uiStateStore";
+import { readDelegatedUnderParent, readVisibleThreadShells } from "./entities";
+
+/** A parked pointer must not freeze the list, so stillness ends the hold. */
+const LIST_HOLD_MS = 3_000;
+const COLLAPSED_KEY = "t3code:sidebar:agent-sections-collapsed";
+const CollapsedStates = Schema.Array(Schema.String);
+const DEFAULT_COLLAPSED: readonly string[] = ["idle"];
+
+const keyOf = (thread: EnvironmentThreadShell) =>
+  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+function agentEntry(
+  thread: EnvironmentThreadShell,
+  localVisits: Readonly<Record<string, string>>,
+  now: string,
+): AgentListEntry<EnvironmentThreadShell> {
+  const key = keyOf(thread);
+  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
+  const wokeAt = threadWokeAt(thread, { now });
+  const woke =
+    wokeAt !== null &&
+    (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt));
+  const state = resolveAgentListState({ ...thread, lastVisitedAt }, { woke });
+  return { key, state, since: agentStateSince(thread, state), item: thread };
+}
+
+export interface AgentSection {
+  readonly state: AgentListState;
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly toggle: () => void;
+  readonly threads: readonly EnvironmentThreadShell[];
+  /** The open agent's subagents at work, by the key of the thread they work for. */
+  readonly subagents: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
+}
+
+const NO_PLACEMENT: AgentListPlacement = [];
+const NO_THREADS: readonly EnvironmentThreadShell[] = [];
+
+/** The unpinned threads by what their agent is doing. Null while the list is not grouped so. */
+export function useAgentSections(input: {
+  readonly enabled: boolean;
+  readonly hold: boolean;
+  readonly threads: readonly EnvironmentThreadShell[];
+  readonly allThreads: readonly EnvironmentThreadShell[];
+  readonly openThreadKey: string | null;
+  readonly now: string;
+}): readonly AgentSection[] | null {
+  const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const [collapsed, setCollapsed] = useLocalStorage(
+    COLLAPSED_KEY,
+    DEFAULT_COLLAPSED,
+    CollapsedStates,
+  );
+  const [previous, setPrevious] = useState(NO_PLACEMENT);
+  const placed = placeAgentList({
+    entries: input.enabled
+      ? input.threads.map((thread) => agentEntry(thread, localVisits, input.now))
+      : [],
+    previous,
+    hold: input.hold,
+    openKey: input.openThreadKey,
+  });
+  const moved =
+    placed.length !== previous.length ||
+    placed.some(
+      (row, index) => row.key !== previous[index]?.key || row.state !== previous[index]?.state,
+    );
+  if (moved) setPrevious(placed.map(({ key, state }) => ({ key, state })));
+  if (!input.enabled) return null;
+  // Only the open agent, or the parent of the open subagent, lists its subagents.
+  const subagents = new Map(
+    [
+      ...activeSubagentsByParent(
+        input.allThreads,
+        (environmentId, threadId) => `${environmentId}:${threadId}`,
+      ),
+    ].filter(
+      ([parentKey, children]) =>
+        parentKey === input.openThreadKey ||
+        children.some((child) => keyOf(child) === input.openThreadKey),
+    ),
+  );
+  return AGENT_LIST_STATES.flatMap((state) => {
+    const rows = placed.filter((row) => row.state === state);
+    if (rows.length === 0) return [];
+    const expanded = !collapsed.includes(state);
+    return [
+      {
+        state,
+        count: rows.length,
+        expanded,
+        toggle: () =>
+          setCollapsed((current) =>
+            current.includes(state)
+              ? current.filter((name) => name !== state)
+              : [...current, state],
+          ),
+        // A closed section keeps the open thread's row, so the user can see where they are.
+        threads: rows
+          .filter((row) => expanded || row.key === input.openThreadKey)
+          .map((row) => row.item),
+        subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
+      },
+    ];
+  });
+}
+
+/** Holds a list still while the mouse moves over it. Touch and pen scroll, so they never hold. */
+export function useListHold() {
+  const [held, setHeld] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const release = () => {
+    clearTimeout(timer.current);
+    setHeld(false);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the hold timer when the list unmounts
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return {
+    held,
+    handlers: {
+      onPointerMove: (event: ReactPointerEvent) => {
+        if (event.pointerType !== "mouse") return;
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setHeld(false), LIST_HOLD_MS);
+        setHeld(true);
+      },
+      onPointerLeave: release,
+    },
+  };
+}
+
+/** The agent row's second line, or null for one line. */
+export function describeAgentRow(
+  thread: EnvironmentThreadShell,
+  m: ReturnType<typeof useMessages>,
+): string | null {
+  const request = describeAgentRequest(thread);
+  return request === null ? null : m(request);
+}
+
+/** When a working agent's present turn began. Null while it is not at work. */
+export function agentWorkingSince(thread: EnvironmentThreadShell): number | null {
+  const state = resolveAgentListState(thread, { woke: false });
+  return state === "working" ? agentStateSince(thread, state) : null;
+}
+
+/**
+ * The next thread that needs the user, pinned ones first and then the longest wait. It covers
+ * every project and machine, whatever the sidebar's filter or grouping shows.
+ */
+export function readNextAgentNeedingYou(current: ScopedThreadRef | null): ScopedThreadRef | null {
+  const now = new Date().toISOString();
+  const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
+  const { pinnedThreads, activeThreads } = partitionThreadList({
+    threads: readVisibleThreadShells(),
+    now,
+    scopedProjectKeys: null,
+    delegatedUnderParent: readDelegatedUnderParent(),
+    workingShelfEnabled: false,
+  });
+  const place = (threads: readonly EnvironmentThreadShell[]) =>
+    placeAgentList({
+      entries: threads.map((thread) => agentEntry(thread, localVisits, now)),
+      previous: NO_PLACEMENT,
+      hold: false,
+      openKey: null,
+    });
+  const rows = [...place(pinnedThreads), ...place(activeThreads)];
+  const next = nextAgentNeedingYou(rows, current === null ? null : scopedThreadKey(current));
+  const thread = rows.find((row) => row.key === next)?.item;
+  return thread === undefined ? null : scopeThreadRef(thread.environmentId, thread.id);
+}

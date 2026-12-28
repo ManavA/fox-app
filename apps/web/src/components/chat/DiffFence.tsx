@@ -181,7 +181,7 @@ function StepDiffFrame({
   const wrap = useClientSettings((settings) => settings.wordWrap);
   const digits = String(lines.reduce((most, line) => Math.max(most, line.number ?? 0), 0)).length;
   return (
-    <pre className="overflow-x-auto rounded-md border border-border/60 bg-(--code-background) py-1 font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal text-(--code-foreground) select-text [scrollbar-width:thin]">
+    <pre className="overflow-x-auto rounded-md border border-border/60 terminal-look:rounded-none terminal-look:border-0 terminal-look:border-s bg-(--code-background) py-1 font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal text-(--code-foreground) select-text [scrollbar-width:thin]">
       <code
         className={cn(
           "block",

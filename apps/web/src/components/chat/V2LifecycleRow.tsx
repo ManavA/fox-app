@@ -79,6 +79,7 @@ import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon"
 import { cn } from "~/lib/utils";
 import { ThreadNameLink } from "./ThreadNameLink";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { formatTokens } from "@t3tools/shared/usageFormat";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { FoxMark } from "../FoxMark";
@@ -568,6 +569,7 @@ function SubagentTimelineLink(props: {
   const rawDetail = settled ? result || progress : progress || result;
   const detail = subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
   const failed = status === "failed";
+  const tokens = agent ? projectedSubagentsToRuntime([agent])[0]?.usage?.totalTokens : undefined;
   const timing = {
     status: liveStatus,
     startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
@@ -707,6 +709,7 @@ function SubagentTimelineLink(props: {
           </>
         ) : (
           <>
+            {tokens ? <span>{gt`${{ tokens: formatTokens(tokens) }} tokens`}</span> : null}
             <AgentElapsed agent={timing} />
             {failed ? (
               <XIcon aria-hidden className="size-3.5 text-destructive" />

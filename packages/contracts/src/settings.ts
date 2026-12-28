@@ -640,6 +640,8 @@ export const ClientSettingsSchema = Schema.Struct({
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Groups sidebar threads by what their agent is doing instead of by project. */
+  sidebarAgentsByState: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -649,6 +651,10 @@ export const ClientSettingsSchema = Schema.Struct({
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
+  /** Draws the agent's activity in chats like a terminal: code type, tight rows, prompt marks. */
+  terminalLook: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Sets messages and thinking in the code font too. */
+  monospaceChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -748,6 +754,7 @@ export type ClientSettings = typeof ClientSettingsSchema.Type;
 /** Labs toggles saved on the client. Full telemetry reports the names of those that are on. */
 export const CLIENT_LABS_SETTING_KEYS = [
   "boringSidebarEnabled",
+  "sidebarAgentsByState",
   "boringSidebarMultilineRows",
   "sidebarThreadGroupTint",
   "threadPopoutWindowsEnabled",

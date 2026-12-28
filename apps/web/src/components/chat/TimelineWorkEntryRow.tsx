@@ -76,6 +76,7 @@ import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2It
 import { ThreadNameLink } from "./ThreadNameLink";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
 import {
+  TerminalLookContext,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
@@ -362,12 +363,24 @@ function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: Open
 }
 
 type WorkEntryRowProps = {
+  latest?: boolean | undefined;
   detail?: OpenChatDetail | undefined;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
   groupAnchorKey?: string;
 };
+
+function PromptMark({ running }: { running: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("font-mono text-sm leading-none font-semibold", running && "text-primary")}
+    >
+      $
+    </span>
+  );
+}
 
 /** The threads a row names: what a notice is about, who answered, or what a tool call acted on. */
 function rowRelatedThreads(
@@ -441,7 +454,8 @@ export function ViewedImagesTimelineRow({
 }
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
-  const { workEntry, workspaceRoot, groupAnchorKey, detail } = props;
+  const { workEntry, workspaceRoot, groupAnchorKey, detail, latest = false } = props;
+  const terminalLook = use(TerminalLookContext);
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
@@ -635,6 +649,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     );
   }
   const toneIconClassName = workToneIconClassName(workEntry.tone);
+  const showsPrompt = terminalLook && workEntry.itemType === "command_execution";
   const showWarningIndicator = workEntry.sourceActivityKind === "runtime.warning";
   const showFailedIndicator =
     !showWarningIndicator && workEntryDisplayIndicatesToolFailure(workEntry);
@@ -817,12 +832,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           role={showFailedIndicator ? "img" : undefined}
           aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
         >
-          <ToolActivityIconView
-            icon={entryToolIcon}
-            fallbackName={entryIconName}
-            className="block size-4 shrink-0 stroke-2"
-            muted
-          />
+          {showsPrompt ? (
+            <PromptMark running={workEntry.toolLifecycleStatus === "inProgress"} />
+          ) : (
+            <ToolActivityIconView
+              icon={entryToolIcon}
+              fallbackName={entryIconName}
+              className="block size-4 shrink-0 stroke-2"
+              muted
+            />
+          )}
         </span>
       }
       label={
@@ -868,6 +887,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   label={previewText}
                   target={stepTarget(workEntry, workspaceRoot)}
                   input={stepInput(workEntry)}
+                  command={showsPrompt}
                 />
               ) : (
                 threadNames.parts.map((part) =>
@@ -974,7 +994,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     >
       {detail && (!expanded || item?.type === "file_change") ? (
-        <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
+        <StepPreview entry={workEntry} detail={detail} latest={latest} onExpand={toggleExpanded} />
       ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">

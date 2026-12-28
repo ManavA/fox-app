@@ -809,6 +809,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
       terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
+      terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
+      monospaceChat: DEFAULT_UNIFIED_SETTINGS.monospaceChat,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
       browserDefaultZoomFactor: DEFAULT_UNIFIED_SETTINGS.browserDefaultZoomFactor,

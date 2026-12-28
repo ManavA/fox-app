@@ -1323,6 +1323,7 @@ const ORCHESTRATION_READ_WS_RPC_TAGS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeShell,
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
   ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
+  ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines,
 ] as const;
 export const OrchestrationReadWsRpcGroup = pickServerWsRpcGroup(ORCHESTRATION_READ_WS_RPC_TAGS);
 
@@ -3263,6 +3264,7 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
             Effect.as(commandOutputHub.subscribe(input)),
           ),
         ),
+      [ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines]: () => commandOutputHub.activityLines,
     });
   }),
 );

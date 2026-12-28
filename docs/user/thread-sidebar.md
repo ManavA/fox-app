@@ -74,6 +74,23 @@ While the setting is off for a machine, its threads list as normal threads on ev
 
 Mobile cannot drag threads or add several selected threads to a group; use web or desktop for those. Threads on a machine with an older server cannot join a group until you update it. Rename and ungroup do not reach archived threads, or older settled threads this device has not loaded.
 
+### List agents by state (beta)
+
+Enable **Settings → Labs → Agents by state** on web or desktop (per device) to see at a glance which agent needs you. Threads from all your projects and machines go into four sections:
+
+- **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
+- **Done**: finished, and you have not looked yet. The open thread stays here until you leave it.
+- **Working**: running now. The second line is the newest real line from the agent: command output, the command, a thought, or the file it edits. It updates about once a second. Open a thread to list its active subagents under it.
+- **Idle**: everything else. This section starts folded.
+
+Pinned threads stay on top, and **Snoozed** and **Settled** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.
+
+Press `mod+;` to open the next agent that needs you, in any layout. It covers every project, also those the sidebar filter hides.
+
+To answer without leaving your page, point at a row and choose the eye button, or press `mod+shift+;`. The thread opens over the right side with its chat, approvals, and composer. While the agent works, its newest line shows at the top. **Next** goes to the next agent that needs you, **Open** shows the thread as a page, and `Esc` closes it.
+
+This list replaces project folders, thread groups, and your own order while it is on. Turn it off to get them back unchanged. The phone apps do not have it yet. The newest line needs an up-to-date Fox on the machine that runs the agent.
+
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.

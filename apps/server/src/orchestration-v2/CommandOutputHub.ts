@@ -1,10 +1,13 @@
 import {
   isOrchestrationV2WorkActive,
   OrchestrationV2CommandOutputError,
+  type OrchestrationV2ActivityLine,
+  type OrchestrationV2ActivityLinesFrame,
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2SubscribeCommandOutputInput,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,
@@ -16,6 +19,7 @@ import { commandItemOutput } from "@t3tools/shared/commandOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -38,6 +42,10 @@ const COMMAND_OUTPUT_MAX_APPEND_CHARS = 16 * 1024;
 const MAX_LIVE_COMMANDS = 64;
 /** Retain finished tails for settlements that omit output. */
 const MAX_FINISHED_COMMANDS = 16;
+/** Lists need the newest line, not every line. */
+const ACTIVITY_LINES_INTERVAL_MS = 1_000;
+const ACTIVITY_LINE_MAX_CHARS = 200;
+const MAX_ACTIVITY_THREADS = 512;
 const MAX_FINAL_SOURCE_CHARS = TERMINAL_OUTPUT_TAIL_CHARS * 4;
 
 interface Subscriber {
@@ -45,6 +53,17 @@ interface Subscriber {
   needsReplace: boolean;
   /** `needsReplace` was caused by the subscriber falling behind. */
   overflowed: boolean;
+  readonly wake: Queue.Queue<void>;
+}
+
+type ActivityText = Pick<OrchestrationV2ActivityLine, "kind" | "text">;
+
+interface LineSubscriber {
+  /** Each thread's newest step since the last frame. Null reads the command's live output. */
+  readonly changed: Map<
+    ThreadId,
+    { readonly itemId: TurnItemId; readonly line: ActivityText | null }
+  >;
   readonly wake: Queue.Queue<void>;
 }
 
@@ -63,6 +82,8 @@ export interface CommandOutputHubShape {
   readonly subscribe: (
     input: CommandOutputTarget,
   ) => Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /** The newest line of each thread at work, for lists that show many threads at once. */
+  readonly activityLines: Stream.Stream<OrchestrationV2ActivityLinesFrame>;
 }
 
 export class CommandOutputHub extends Context.Service<CommandOutputHub, CommandOutputHubShape>()(
@@ -73,6 +94,37 @@ const isCommandOutputError = Schema.is(OrchestrationV2CommandOutputError);
 
 function commandKey(target: CommandOutputTarget): string {
   return `${target.threadId}\u0000${target.itemId}`;
+}
+
+function newestLine(text: string): string {
+  // Long output is common here, so look only at its end.
+  const lines = text.slice(-4_096).split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!.replace(/\u001B\[[\d;]*m/gu, "").trim();
+    if (line !== "") return line.slice(0, ACTIVITY_LINE_MAX_CHARS);
+  }
+  return "";
+}
+
+function itemActivityLine(item: OrchestrationV2TurnItem): ActivityText | null {
+  const line = (kind: OrchestrationV2ActivityLine["kind"], text: string | null | undefined) => {
+    const newest = newestLine(text ?? "");
+    return newest === "" ? null : { kind, text: newest };
+  };
+  switch (item.type) {
+    case "command_execution":
+      return line("output", item.output) ?? line("command", item.input.split("\n", 1)[0]);
+    case "reasoning":
+      return line("thinking", item.text);
+    case "file_change":
+      return line("edit", item.changes?.[0]?.path ?? item.fileName);
+    case "dynamic_tool":
+      return line("tool", item.title ?? item.toolName);
+    case "file_search":
+      return line("tool", item.pattern);
+    default:
+      return null;
+  }
 }
 
 function persistedCommandOutput(output: string | undefined): {
@@ -119,6 +171,8 @@ export const make = Effect.gen(function* () {
   const finished = new Map<string, TerminalOutputState>();
   const subscribers = new Map<string, Set<Subscriber>>();
 
+  const lineSubscribers = new Set<LineSubscriber>();
+
   const wakeAll = (key: string, chunk: string, replace = false) =>
     Effect.forEach(
       subscribers.get(key) ?? [],
@@ -155,7 +209,11 @@ export const make = Effect.gen(function* () {
           subscriber.pendingAppend = "";
         }
       });
-      return wakeAll(key, chunk, replace === true);
+      for (const { changed } of lineSubscribers)
+        changed.set(target.threadId, { itemId: target.itemId, line: null });
+      return Effect.forEach(lineSubscribers, ({ wake }) => Queue.offer(wake, undefined), {
+        discard: true,
+      }).pipe(Effect.andThen(wakeAll(key, chunk, replace === true)));
     });
 
   const finish: CommandOutputHubShape["finish"] = (target) =>
@@ -319,6 +377,69 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const activityLines: CommandOutputHubShape["activityLines"] = Stream.unwrap(
+    Effect.gen(function* () {
+      const wake = yield* Queue.sliding<void>(1);
+      const subscriber: LineSubscriber = { changed: new Map(), wake };
+      lineSubscribers.add(subscriber);
+      yield* Effect.addFinalizer(() => Effect.sync(() => lineSubscribers.delete(subscriber)));
+      for (const key of tails.keys()) {
+        const [threadId, itemId] = key.split("\u0000");
+        subscriber.changed.set(ThreadId.make(threadId!), {
+          itemId: TurnItemId.make(itemId!),
+          line: null,
+        });
+      }
+      if (subscriber.changed.size > 0) yield* Queue.offer(wake, undefined);
+      yield* eventSink
+        .stream({
+          afterSequence: yield* eventSink.latestSequence(),
+          eventType: "turn-item.updated",
+        })
+        .pipe(
+          Stream.runForEach(({ event }) => {
+            if (
+              event.type !== "turn-item.updated" ||
+              !isOrchestrationV2WorkActive(event.payload.status)
+            ) {
+              return Effect.void;
+            }
+            const line = itemActivityLine(event.payload);
+            if (line === null) return Effect.void;
+            subscriber.changed.set(event.payload.threadId, { itemId: event.payload.id, line });
+            return Queue.offer(wake, undefined);
+          }),
+          Effect.forkScoped,
+        );
+      const sent = new Map<ThreadId, string>();
+      let nextFrameAt = 0;
+      const nextFrame = Effect.gen(function* () {
+        yield* Queue.take(wake);
+        // What changes during the wait goes out as one line per thread.
+        const wait = nextFrameAt - (yield* Clock.currentTimeMillis);
+        if (wait > 0) yield* Effect.sleep(wait);
+        const now = yield* Clock.currentTimeMillis;
+        nextFrameAt = now + ACTIVITY_LINES_INTERVAL_MS;
+        const at = DateTime.formatIso(DateTime.makeUnsafe(now));
+        const frame: OrchestrationV2ActivityLine[] = [];
+        for (const [threadId, { itemId, line }] of subscriber.changed) {
+          const key = commandKey({ threadId, itemId });
+          const { kind, text } = line ?? {
+            kind: "output" as const,
+            text: newestLine((tails.get(key) ?? finished.get(key))?.text ?? ""),
+          };
+          const step = `${itemId}\u0000${text}`;
+          if (text === "" || sent.get(threadId) === step) continue;
+          setBounded(sent, threadId, step, MAX_ACTIVITY_THREADS);
+          frame.push({ threadId, kind, text, at });
+        }
+        subscriber.changed.clear();
+        return frame;
+      });
+      return Stream.fromEffectRepeat(nextFrame).pipe(Stream.filter((frame) => frame.length > 0));
+    }).pipe(Effect.orDie),
+  );
+
   const withLiveOutput: CommandOutputHubShape["withLiveOutput"] = (item) =>
     Effect.sync(() => {
       if (item.type !== "command_execution" || !isOrchestrationV2WorkActive(item.status)) {
@@ -329,7 +450,7 @@ export const make = Effect.gen(function* () {
       return tail === undefined ? item : { ...item, output: tail.text };
     });
 
-  return CommandOutputHub.of({ append, finish, subscribe, withLiveOutput });
+  return CommandOutputHub.of({ append, finish, subscribe, activityLines, withLiveOutput });
 });
 
 export const layer: Layer.Layer<

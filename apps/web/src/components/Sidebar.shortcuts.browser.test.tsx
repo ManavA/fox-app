@@ -1,14 +1,30 @@
+import {
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
+  dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  pushActivityLines,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 
@@ -31,6 +47,8 @@ vi.mock(import("~/state/server"), async (original) => {
     { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
+    { key: "mod+;", command: "agent.nextNeedsYou" },
+    { key: "mod+shift+;", command: "agent.peekNextNeedsYou" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
@@ -72,4 +90,177 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   input.focus();
   await userEvent.keyboard("{Meta>}1{/Meta}");
   expect(app.router.history.location.pathname).toBe(path(second.id));
+});
+
+const at = (time: string) => DateTime.makeUnsafe(`2026-03-17T${time}:00.000Z`);
+const agent = (
+  name: string,
+  shell: Partial<OrchestrationV2ThreadShell>,
+  extra: Partial<FakeThread> = {},
+): FakeThread => ({ ...threadWithHistory(name, 1), title: name, shell, ...extra });
+const request = (kind: "command" | "user_input", summary: string, asked: string) => ({
+  status: "waiting" as const,
+  pendingRuntimeRequest: {
+    id: RuntimeRequestId.make(`request-${asked}`),
+    kind,
+    createdAt: at(asked),
+    summary,
+  },
+});
+const working = { status: "running" as const, activityRunStatus: "running" as const };
+
+const parent = agent("Fix retry backoff", working);
+const AGENTS = [
+  agent("Checkout form", request("user_input", "Keep the coupon field?", "20:05")),
+  agent("Move sessions", request("command", "pnpm db:migrate", "20:01")),
+  parent,
+  agent("Write failing test", working, { providerSubagentOf: parent.id }),
+  agent("Search page", { latestRunCompletedAt: at("21:00") }),
+  agent("Old question", {}),
+];
+
+const openAgents = (id: string) => {
+  // Folded sections are kept there.
+  localStorage.removeItem("t3code:sidebar:agent-sections-collapsed");
+  return openApp(`/${ENVIRONMENT_ID}/${id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      sidebarAgentsByState: true,
+    }),
+  );
+};
+const rowsOf = () =>
+  [...document.querySelectorAll("[data-testid^=sidebar-agents-], [data-testid=sidebar-row-agent]")]
+    .map((row) => row.getAttribute("data-testid")!.replace("sidebar-agents-", "# "))
+    .join();
+
+it("lists agents by state, says what each one asks, and goes through them with one key", async () => {
+  using _environment = installFakeEnvironment(AGENTS);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await page.viewport(1400, 900);
+  await using app = await openAgents("Old question");
+
+  await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
+  await expect.element(page.getByText("Asks: Keep the coupon field?")).toBeVisible();
+  const subagent = page.getByRole("button", { name: "Write failing test, Working" });
+  await expect.element(subagent).not.toBeInTheDocument();
+  const row = "sidebar-row-agent";
+  // Idle is folded, but the open thread stays listed in it.
+  expect(rowsOf()).toBe(
+    ["# needs-you", row, row, "# done", row, "# working", row, "# idle", row].join(),
+  );
+
+  const path = () => decodeURIComponent(app.router.history.location.pathname);
+  await userEvent.keyboard("{Control>};{/Control}");
+  await expect.poll(path).toBe(`/${ENVIRONMENT_ID}/Move sessions`);
+  await userEvent.keyboard("{Control>};{/Control}");
+  await expect.poll(path).toBe(`/${ENVIRONMENT_ID}/Checkout form`);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect.poll(path).toBe(`/${ENVIRONMENT_ID}/Move sessions`);
+
+  // Only the open agent lists its subagents.
+  await page.getByTestId(row).filter({ hasText: "Fix retry backoff" }).click();
+  await expect.element(subagent).toBeVisible();
+  await page.getByRole("button", { name: /^Working/ }).click();
+  await expect.element(subagent).not.toBeInTheDocument();
+});
+
+it("answers an approval from a peek and stays on the page", async () => {
+  const asking = threadWithHistory("Rename the column", 1);
+  const requestId = RuntimeRequestId.make("request-20:01");
+  const sessionId = ProviderSessionId.make("session");
+  const approval: OrchestrationV2TurnItem = {
+    id: TurnItemId.make("approval"),
+    threadId: asking.id,
+    runId: asking.runs[0]!.id,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 2,
+    title: null,
+    startedAt: at("20:01"),
+    updatedAt: at("20:01"),
+    completedAt: null,
+    status: "waiting",
+    type: "approval_request",
+    requestId,
+    requestKind: "command",
+    prompt: "pnpm db:migrate",
+  };
+  using _environment = installFakeEnvironment(
+    [
+      agent("Old question", {}),
+      {
+        ...asking,
+        title: "Rename the column",
+        shell: request("command", "pnpm db:migrate", "20:01"),
+        runs: [{ ...asking.runs[0]!, status: "waiting", completedAt: null }],
+        items: [...asking.items, approval],
+        runtimeRequests: [
+          {
+            id: requestId,
+            nodeId: NodeId.make("node-approval"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "live", providerSessionId: sessionId },
+            createdAt: at("20:01"),
+            resolvedAt: null,
+          },
+        ],
+      },
+    ],
+    { acceptCommands: true },
+  );
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await page.viewport(1400, 900);
+  await using app = await openAgents("Old question");
+  await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
+
+  await userEvent.keyboard("{Control>}{Shift>};{/Shift}{/Control}");
+  const peek = page.getByTestId("agent-peek");
+  await peek.getByRole("button", { name: "Approve" }).click();
+  await expect
+    .poll(() => dispatchedCommands().map((command) => command.type))
+    .toContain("runtime-request.respond");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(peek).not.toBeInTheDocument();
+  expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
+    `/${ENVIRONMENT_ID}/Old question`,
+  );
+});
+
+it("shows a working agent's newest line in the list and the peek", async () => {
+  const running = agent("Run the auth tests", {
+    ...working,
+    latestRunStartedAt: at("20:10"),
+  });
+  using _environment = installFakeEnvironment([agent("Old question", {}), running]);
+  await page.viewport(1400, 900);
+  await using _app = await openAgents("Old question");
+  const row = page.getByTestId("sidebar-row-agent").filter({ hasText: "Run the auth tests" });
+  await expect.element(row.getByText("No output yet")).toBeVisible();
+
+  const line = (text: string, time: string) => ({
+    threadId: running.id,
+    kind: "output" as const,
+    text,
+    at: DateTime.formatIso(at(time)),
+  });
+  await expect.poll(() => pushActivityLines([line("from the turn before", "20:09")])).toBe(true);
+  pushActivityLines([line("session.test.ts 41 passed", "20:11")]);
+  await expect.element(row.getByText("session.test.ts 41 passed")).toBeVisible();
+  pushActivityLines([line("still the turn before", "20:09")]);
+  await expect.element(row.getByText("No output yet")).toBeVisible();
+  pushActivityLines([line("session.test.ts 42 passed", "20:12")]);
+
+  await row.hover();
+  await row.getByRole("button", { name: /^Peek/ }).click();
+  await expect
+    .element(page.getByTestId("agent-peek").getByText("session.test.ts 42 passed"))
+    .toBeVisible();
 });

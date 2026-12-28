@@ -156,3 +156,6 @@ export type TimelineWorkEntry = Extract<
 >["groupedEntries"][number];
 
 export type TimelineRow = MessagesTimelineRow;
+
+/** Whether the chat draws the agent's activity like a terminal. */
+export const TerminalLookContext = createContext(false);
