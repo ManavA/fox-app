@@ -142,7 +142,7 @@ describe("DesktopLifecycle", () => {
       return Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register(Effect.succeed(true));
+          yield* lifecycle.register(Effect.succeed(true), Effect.succeed(true));
 
           appListeners.get("before-quit-for-update")?.();
           yield* Effect.yieldNow;
@@ -217,7 +217,7 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
           const installing = yield* Ref.make(true);
-          yield* lifecycle.register(Ref.get(installing));
+          yield* lifecycle.register(Ref.get(installing), Effect.succeed(true));
 
           const event = { preventDefault: () => events.push("prevent") };
           appListeners.get("before-quit")?.(event);
@@ -309,7 +309,7 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register(Effect.succeed(true));
+          yield* lifecycle.register(Effect.succeed(true), Effect.succeed(true));
 
           let prevented = 0;
           const event = {

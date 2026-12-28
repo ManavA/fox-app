@@ -205,30 +205,38 @@ export const actsAsCaller = <P, A, E, R>(
     undefined,
   );
 
-/** Sees and drives the user's own desktop, so only a live Full access thread of this environment may. */
-export const controlsComputer = <P, A, E, R>(
-  handle: (params: P, caller: OrchestrationV2ThreadShell) => Effect.Effect<A, E, R>,
-) =>
-  declare(
-    (params: P) =>
-      Effect.gen(function* () {
-        const scope = yield* requireThreadCaller;
-        const current = yield* writingCaller;
-        yield* assertNotLinked(current, "control this computer");
-        yield* assertFullAccess(
-          current,
-          "Computer control needs this thread to run with Full access. Ask the user to change the thread's access mode.",
-        );
-        if (current.caller === undefined) {
-          return yield* new OrchestratorMcpFailure({
-            code: "thread_not_found",
-            message: `The calling thread ${scope.thread.threadId} was not found.`,
-          });
-        }
-        return yield* handle(params, current.caller);
-      }),
-    undefined,
-  );
+/** For what the user has open on this machine: only a live Full access thread of this environment. */
+const asFullAccessThread =
+  (action: string, refusal: string) =>
+  <P, A, E, R>(handle: (params: P, caller: OrchestrationV2ThreadShell) => Effect.Effect<A, E, R>) =>
+    declare(
+      (params: P) =>
+        Effect.gen(function* () {
+          const scope = yield* requireThreadCaller;
+          const current = yield* writingCaller;
+          yield* assertNotLinked(current, action);
+          yield* assertFullAccess(current, refusal);
+          if (current.caller === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: `The calling thread ${scope.thread.threadId} was not found.`,
+            });
+          }
+          return yield* handle(params, current.caller);
+        }),
+      undefined,
+    );
+
+export const controlsComputer = asFullAccessThread(
+  "control this computer",
+  "Computer control needs this thread to run with Full access. Ask the user to change the thread's access mode.",
+);
+
+/** A terminal is an unrestricted shell, so narrower modes would escape their limits through it. */
+export const usesTerminals = asFullAccessThread(
+  "use this environment's terminals",
+  "Terminals need this thread to run with Full access. Use your own shell, or ask the user to change the thread's access mode.",
+);
 
 /**
  * Changes something that belongs to no thread, such as a pending upload or a

@@ -66,6 +66,9 @@ export class DesktopBackendConfiguration extends Context.Service<
     >;
     readonly resolvePrimaryLabel: Effect.Effect<string>;
     readonly currentBootstrapToken: Effect.Effect<string, PlatformError.PlatformError>;
+    /** Signs in to a running background service, which knows its own secret and not this launch's. */
+    readonly useBootstrapSecret: (secret: string) => Effect.Effect<void>;
+    readonly hostScope: Effect.Effect<string>;
   }
 >()("@t3tools/desktop/backend/DesktopBackendConfiguration") {}
 
@@ -135,7 +138,7 @@ const nodeBinDirOf = (nodePath: string): string => {
   return lastSlash > 0 ? nodePath.slice(0, lastSlash) : "/usr/bin";
 };
 
-const backendChildEnvPatch = (): Record<string, string | undefined> =>
+export const backendChildEnvPatch = (): Record<string, string | undefined> =>
   Object.fromEntries(DESKTOP_BACKEND_ENV_NAMES.map((name) => [name, undefined]));
 
 // Windows can add its Detectors* layers to the app's own process. Inherited by an agent's commands,
@@ -916,6 +919,10 @@ export const make = Effect.gen(function* () {
 
   return DesktopBackendConfiguration.of({
     currentBootstrapToken,
+    useBootstrapSecret: Effect.fn("desktop.backendConfiguration.useBootstrapSecret")((secret) =>
+      SynchronizedRef.set(secretRef, Option.some(secret)),
+    ),
+    hostScope,
     resolvePrimary: Effect.gen(function* () {
       const { useWsl, wslRequested } = yield* describePrimary;
       if (useWsl) {

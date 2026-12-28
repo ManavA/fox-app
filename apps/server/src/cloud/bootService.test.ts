@@ -18,6 +18,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
+import type { AppRuntimeSource } from "./appRuntime.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
@@ -217,7 +218,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
               : input.args[0] === "__service-preflight"
                 ? JSON.stringify(
                     runServicePreflight({
-                      version: /versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3",
+                      version:
+                        /versions[\\/]([^\\/.][^\\/]*)[\\/]/.exec(input.command)?.[1] ?? "1.2.3",
                       databasePath: input.args[2]!,
                       launcherProtocol: Number(input.args[4]),
                     }),
@@ -270,17 +272,21 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
     published = true,
+    appRuntime?: AppRuntimeSource,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
-      yield* fs.makeDirectory(path.dirname(paths.entryPath), { recursive: true });
-      yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n", { mode: 0o755 });
-      yield* fs.writeFileString(paths.sentinelPath, `${cliVersion}\n`);
+      if (appRuntime === undefined) {
+        yield* fs.makeDirectory(path.dirname(paths.entryPath), { recursive: true });
+        yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n", { mode: 0o755 });
+        yield* fs.writeFileString(paths.sentinelPath, `${cliVersion}\n`);
+      }
       return yield* BootService.make({
         baseDir: serviceBaseDir,
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
         host: { execPath: hostExecPath },
+        ...(appRuntime === undefined ? {} : { appRuntime }),
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -361,6 +367,37 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(failure.message).toBe(FOX_SERVICE_OFF);
       expect(commands).toEqual(before);
       expect(yield* fs.exists(statePath)).toBe(false);
+    }),
+  );
+
+  it.effect("installs the desktop app's own copy while Fox has no releases", () =>
+    Effect.gen(function* () {
+      const { makeService, commands, fs, baseDir, home } = yield* makeHarness("darwin");
+      const path = yield* Path.Path;
+      const appDir = path.join(home, "Fox.app");
+      yield* fs.makeDirectory(path.join(appDir, "Contents", "MacOS"), { recursive: true });
+      yield* fs.writeFileString(path.join(appDir, "Contents", "MacOS", "Fox"), "one");
+      const install = (build: string) =>
+        makeService(undefined, "1.2.3", undefined, false, undefined, false, false, {
+          appDir,
+          executable: "Contents/MacOS/Fox",
+          entry: "Contents/Resources/app.asar/apps/server/dist/bin.mjs",
+          build,
+        }).pipe(Effect.flatMap((service) => service.install()));
+
+      yield* install("build-1");
+      const versionDir = path.join(baseDir, "runtime", "versions", "1.2.3");
+      const copied = path.join(versionDir, "app", "Contents", "MacOS", "Fox");
+      expect(yield* fs.readFileString(copied)).toBe("one");
+      expect(commands.some((command) => command.startsWith("launchctl bootstrap "))).toBe(true);
+
+      // A rebuilt app can carry the same version, and must still replace the copy.
+      yield* fs.writeFileString(path.join(appDir, "Contents", "MacOS", "Fox"), "two");
+      yield* install("build-1");
+      expect(yield* fs.readFileString(copied)).toBe("one");
+      yield* install("build-2");
+      expect(yield* fs.readFileString(copied)).toBe("two");
+      expect(yield* fs.readDirectory(path.dirname(versionDir))).toEqual(["1.2.3"]);
     }),
   );
 

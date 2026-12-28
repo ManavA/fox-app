@@ -63,6 +63,8 @@ export class DesktopLifecycle extends Context.Service<
     ) => Effect.Effect<void, never, DesktopLifecycleRuntimeServices>;
     readonly register: (
       isInstallActive: Effect.Effect<boolean>,
+      /** Runs before a quit that the person started. False keeps the app open. */
+      confirmQuit: Effect.Effect<boolean>,
     ) => Effect.Effect<void, never, Scope.Scope | DesktopLifecycleRegistrationServices>;
   }
 >()("@t3tools/desktop/app/DesktopLifecycle") {}
@@ -108,7 +110,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 );
 
 interface QuitState {
-  phase: "running" | "waiting" | "allowed";
+  phase: "running" | "asking" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
 }
 
@@ -150,6 +152,7 @@ function handleBeforeQuit(
   ) => Promise<A>,
   quit: QuitState,
   isInstallActive: () => boolean,
+  confirmQuit: Effect.Effect<boolean>,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
@@ -163,6 +166,7 @@ function handleBeforeQuit(
   }
 
   event.preventDefault();
+  if (quit.phase === "asking") return;
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
     return;
@@ -175,8 +179,18 @@ function handleBeforeQuit(
     );
     return;
   }
+  quit.phase = "asking";
+  let confirmed = false;
   void runEffect(
     Effect.gen(function* () {
+      const answer = yield* confirmQuit;
+      // A signal or the updater may have taken over while the question was open.
+      if (quit.phase !== "asking") return;
+      if (!answer) {
+        quit.phase = "running";
+        return;
+      }
+      confirmed = true;
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       yield* startWaitingForShutdown(quit);
@@ -192,6 +206,7 @@ function handleBeforeQuit(
       );
     }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
   ).finally(() => {
+    if (!confirmed) return;
     quit.phase = "allowed";
     void runEffect(
       Effect.gen(function* () {
@@ -237,7 +252,8 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     yield* logLifecycleInfo("desktop relaunch requested", { reason });
     yield* Effect.gen(function* () {
       yield* Effect.yieldNow;
-      if (!channelSwitch && quit.phase === "running") yield* startWaitingForShutdown(quit);
+      if (!channelSwitch && (quit.phase === "running" || quit.phase === "asking"))
+        yield* startWaitingForShutdown(quit);
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
       yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
@@ -270,7 +286,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       Effect.asVoid,
     );
   }),
-  register: Effect.fn("desktop.lifecycle.register")(function* (isInstallActive) {
+  register: Effect.fn("desktop.lifecycle.register")(function* (isInstallActive, confirmQuit) {
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -307,6 +323,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         runEffect,
         quit,
         () => environment.platform === "linux" && Effect.runSyncWith(context)(isInstallActive),
+        confirmQuit,
       );
     });
     yield* electronApp.on("activate", () => {

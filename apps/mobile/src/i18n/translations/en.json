@@ -3445,6 +3445,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Tried to use browser ", ["count"], " time"], "other": ["Tried to use browser ", ["count"], " times"] }]],
   "92951811e5db9301": ["Fox controlled ", ["app"]],
   "0d07f8f572cf5882": ["Fox tried to control ", ["app"]],
+  "f3c58b9cfd41ef2b": "Used a terminal",
+  "c2b022114e6f19a0": "Tried to use a terminal",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Used device controls ", ["count"], " time"], "other": ["Used device controls ", ["count"], " times"] }]],
   "527bcefa90d24de5": [["count", "plural", { "one": ["Tried to use device controls ", ["count"], " time"], "other": ["Tried to use device controls ", ["count"], " times"] }]],
   "44ffe89f0d8b4186": [["count", "plural", { "one": ["Checked orchestration capabilities ", ["count"], " time"], "other": ["Checked orchestration capabilities ", ["count"], " times"] }]],

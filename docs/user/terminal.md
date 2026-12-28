@@ -105,6 +105,12 @@ In the desktop app, drop files or folders on a terminal to insert their paths, q
 
 On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
 
+## Let agents use your terminals
+
+An agent in a thread with [Full access](./permission-modes.md) can use the terminals of its own thread: list them, open one, read the output, type, and wait for a command to finish or for some text to appear. You see the same terminal and can type in it too. Ask, for example, "start the dev server in a terminal and watch it for errors".
+
+Agents cannot use the terminals of other threads. Threads with less than Full access, and work that a linked environment started, get no terminals.
+
 ## Quick terminal
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.

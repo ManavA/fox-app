@@ -15,6 +15,8 @@ The page says what agents can do, and its button is your yes. When you turn it o
 
 Agents then act without asking for each app or step. Other threads do not get these tools.
 
+Computer control needs the desktop app's own server. It does not work while the [background service](./background-service.md#keep-agents-working-after-you-quit-fox) runs. To use it, set **Settings → General → When you quit Fox** to **Stop everything**, then quit and open Fox again.
+
 ## While an agent is in control
 
 - A window with the app's name, the thread's title and a **Stop** button stays on the screen. **Ctrl+Shift+Esc** does the same. The chat also says which app Fox is controlling.

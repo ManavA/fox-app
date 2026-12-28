@@ -24,6 +24,7 @@ import * as CliError from "effect/cli/CliError";
 
 import { isRemoteReachableHost } from "../auth/utils.ts";
 import { readBootstrapEnvelope } from "../bootstrap.ts";
+import { readDesktopServiceSecret } from "../cloud/desktopServiceSecret.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
@@ -334,7 +335,14 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     () => mode === "desktop",
   );
   const desktopBootstrapToken = bootstrap?.desktopBootstrapToken;
-  const desktopBootstrapSecret = bootstrap?.desktopBootstrapSecret;
+  const serviceManaged = yield* resolveServiceLauncherMode().pipe(
+    Effect.map((launcher) => launcher.managed),
+    Effect.orElseSucceed(() => false),
+  );
+  // The desktop app starts its own server with a secret; the service finds the app's in a file.
+  const desktopBootstrapSecret =
+    bootstrap?.desktopBootstrapSecret ??
+    (serviceManaged ? yield* readDesktopServiceSecret(derivedPaths.secretsDir) : undefined);
   const desktopReadinessSecret = bootstrap?.desktopReadinessSecret;
   const shellEnvironmentPrepared = bootstrap?.shellEnvironmentPrepared;
   const desktopTelemetryFd = bootstrap?.desktopTelemetryFd;
@@ -396,12 +404,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const privateNetworkOnly =
     Option.isNone(explicitHost) &&
     mode === "web" &&
-    (Option.isSome(lan)
-      ? lan.value
-      : yield* resolveServiceLauncherMode().pipe(
-          Effect.map((launcher) => launcher.managed),
-          Effect.orElseSucceed(() => false),
-        ));
+    (Option.isSome(lan) ? lan.value : serviceManaged);
   const host = Option.getOrElse(explicitHost, () =>
     privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
   );

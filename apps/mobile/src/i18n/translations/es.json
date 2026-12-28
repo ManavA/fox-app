@@ -3451,6 +3451,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Intentó usar el navegador ", ["count"], " vez"], "other": ["Intentó usar el navegador ", ["count"], " veces"] }]],
   "92951811e5db9301": ["Fox controló ", ["app"]],
   "0d07f8f572cf5882": ["Fox intentó controlar ", ["app"]],
+  "f3c58b9cfd41ef2b": "Terminal utilizada",
+  "c2b022114e6f19a0": "No se pudo usar una terminal",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Se usaron los controles del dispositivo ", ["count"], " vez"], "other": ["Se usaron los controles del dispositivo ", ["count"], " veces"] }]],
   "527bcefa90d24de5": [["count", "plural", { "one": ["Intentó usar los controles del dispositivo ", ["count"], " vez"], "other": ["Intentó usar los controles del dispositivo ", ["count"], " veces"] }]],
   "44ffe89f0d8b4186": [["count", "plural", { "one": ["Consultó las capacidades de orquestación ", ["count"], " vez"], "other": ["Consultó las capacidades de orquestación ", ["count"], " veces"] }]],

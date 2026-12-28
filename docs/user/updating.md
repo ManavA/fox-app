@@ -1,6 +1,6 @@
 # Updating T3 Code
 
-> **Fox does not update itself yet.** It has no published releases, so the app, `fox-app update` and the update buttons install nothing, and an administrator's update feed stays unused. Install a newer Fox build by hand. The rest of this page describes T3 Code, and will apply once Fox publishes releases.
+> **Fox does not update itself yet.** It has no published releases, so the app, `fox-app update` and the update buttons install nothing, and an administrator's update feed stays unused. Install a newer Fox build by hand. If agents keep working in the [background service](./background-service.md#keep-agents-working-after-you-quit-fox), Fox moves it to the new build once nothing is running in it. The rest of this page describes T3 Code, and will apply once Fox publishes releases.
 
 T3 Code clients and servers can run on different machines and must share a compatible orchestration protocol. When a server or provider is behind, the sidebar update button and **Settings → Environments** handle updates.
 

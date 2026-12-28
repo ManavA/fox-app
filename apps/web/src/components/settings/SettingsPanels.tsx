@@ -144,6 +144,7 @@ import {
   TerminalOptionAsAltRow,
   TerminalPasteRow,
 } from "./TerminalInputSettings";
+import { QuitActionSetting } from "./QuitActionSetting";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -1189,6 +1190,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <QuitActionSetting />
         {isElectron ? (
           <SettingsRow
             {...setting("quit-confirmation")}

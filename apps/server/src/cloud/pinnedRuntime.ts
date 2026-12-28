@@ -54,7 +54,7 @@ const PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW = 3 * 1024 * 1024;
 const TRICKLE_DESCRIPTION = "download stayed below the minimum throughput";
 const PINNED_RUNTIME_ARCHIVE_FILE = "t3-runtime-archive";
 // Separate layers share one install lock across this process.
-const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
+export const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
 
 export interface PinnedRuntimePaths {
   readonly versionDir: string;
@@ -716,8 +716,8 @@ export const ensurePinnedRuntimeInstalled = Effect.fn("cloud.pinned_runtime.ensu
   return yield* pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
 });
 
-const PINNED_RUNTIME_STAGING_PREFIX = ".staging-";
-const PINNED_RUNTIME_PRUNED_PREFIX = ".pruned-";
+export const PINNED_RUNTIME_STAGING_PREFIX = ".staging-";
+export const PINNED_RUNTIME_PRUNED_PREFIX = ".pruned-";
 /**
  * Another process may have just published a runtime it has not yet pointed anything at: an
  * update, a downgrade, or the install script between unpacking and linking. The install lock only

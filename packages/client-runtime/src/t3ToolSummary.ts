@@ -1868,6 +1868,10 @@ export function summarizeT3ToolCalls(
         : resolve(msg`Fox tried to control ${{ app: names }}`);
       break;
     }
+    case "terminal": {
+      label = done ? resolve(msg`Used a terminal`) : resolve(msg`Tried to use a terminal`);
+      break;
+    }
     case "device": {
       const count = selected.length;
       label = done
