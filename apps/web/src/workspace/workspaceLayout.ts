@@ -62,6 +62,7 @@ export interface WorkspacePane {
 export interface WorkspaceTab {
   readonly id: string;
   readonly draftId?: DraftId;
+  readonly draftTitle?: string;
   readonly thread: ScopedThreadRef;
   readonly root: PaneNode;
   readonly panes: Readonly<Record<string, WorkspacePane>>;
@@ -81,16 +82,18 @@ export interface WorkspaceSpace {
   readonly activeTab: string | null;
 }
 
+interface ClosedWorkspaceTab {
+  readonly project: ScopedProjectRef;
+  readonly index: number;
+  readonly tab: WorkspaceTab;
+}
+
 export interface WorkspaceLayout {
   readonly spaces: readonly WorkspaceSpace[];
   readonly activeSpace: string | null;
-  readonly closedTab: {
-    readonly project: ScopedProjectRef;
-    readonly index: number;
-    readonly tab: WorkspaceTab;
-  } | null;
+  readonly closedTab: ClosedWorkspaceTab | null;
+  readonly closedTabs?: readonly ClosedWorkspaceTab[] | undefined;
 }
-
 export const EMPTY_WORKSPACE_LAYOUT: WorkspaceLayout = {
   spaces: [],
   activeSpace: null,
@@ -187,6 +190,7 @@ export function retargetWorkspaceDraft(
           : opened),
         activeSpace: active ? destinationKey : layout.activeSpace,
         closedTab: layout.closedTab,
+        closedTabs: layout.closedTabs,
       };
     } else if (keepDraftId === undefined || draft.id !== id) {
       const tabs = space.tabs.flatMap((tab) =>
@@ -202,15 +206,21 @@ export function retargetWorkspaceDraft(
       };
     }
   }
-  if (keepDraftId === undefined && next.closedTab?.tab.draftId === draftId) {
-    next = {
-      ...next,
-      closedTab: {
-        ...next.closedTab,
-        project: project ?? { ...next.closedTab.project, environmentId: thread.environmentId },
-        tab: replacement,
-      },
-    };
+  if (keepDraftId === undefined) {
+    const retargetClosed = (closed: ClosedWorkspaceTab) =>
+      closed.tab.draftId === draftId
+        ? {
+            ...closed,
+            project: project ?? { ...closed.project, environmentId: thread.environmentId },
+            tab: replacement,
+          }
+        : closed;
+    if (next.closedTab?.tab.draftId === draftId) {
+      next = { ...next, closedTab: retargetClosed(next.closedTab) };
+    }
+    if (next.closedTabs?.some(({ tab }) => tab.draftId === draftId)) {
+      next = { ...next, closedTabs: next.closedTabs.map(retargetClosed) };
+    }
   }
   return next;
 }
@@ -287,57 +297,64 @@ export function closeWorkspaceTab(
   project: ScopedProjectRef,
   tabId: string,
 ): WorkspaceLayout {
+  return closeWorkspaceTabs(layout, project, [tabId]);
+}
+
+export function closeWorkspaceTabs(
+  layout: WorkspaceLayout,
+  project: ScopedProjectRef,
+  tabIds: readonly string[],
+): WorkspaceLayout {
   const projectKey = scopedProjectKey(project);
   const space = layout.spaces.find(
     (candidate) => scopedProjectKey(candidate.project) === projectKey,
   );
-  const index = space?.tabs.findIndex((tab) => tab.id === tabId) ?? -1;
-  const tab = space?.tabs[index];
-  if (!space || !tab) return layout;
-
-  const tabs = space.tabs.filter((candidate) => candidate.id !== tabId);
+  if (!space) return layout;
+  const ids = new Set(tabIds);
+  const closed = space.tabs.flatMap((tab, index) =>
+    ids.has(tab.id) ? [{ project, index, tab }] : [],
+  );
+  const last = closed.find(({ tab }) => tab.id === space.activeTab) ?? closed.at(-1);
+  if (!last) return layout;
+  const tabs = space.tabs.filter((tab) => !ids.has(tab.id));
+  const selected =
+    space.activeTab !== null && ids.has(space.activeTab)
+      ? ((space.tabs.slice(last.index + 1).find((tab) => !ids.has(tab.id)) ?? tabs.at(-1))?.id ??
+        null)
+      : space.activeTab;
   return {
     ...layout,
     spaces: layout.spaces.map((candidate) =>
-      candidate === space
-        ? {
-            ...space,
-            tabs,
-            activeTab:
-              space.activeTab === tabId
-                ? (tabs[index]?.id ?? tabs[index - 1]?.id ?? null)
-                : space.activeTab,
-          }
-        : candidate,
+      candidate === space ? { ...space, tabs, activeTab: selected } : candidate,
     ),
-    closedTab: { project, index, tab },
+    closedTab: last,
+    ...(closed.length > 1
+      ? { closedTabs: closed.filter((entry) => entry !== last) }
+      : layout.closedTabs === undefined
+        ? {}
+        : { closedTabs: undefined }),
   };
 }
 
 export function reopenWorkspaceTab(layout: WorkspaceLayout): WorkspaceLayout {
   const closed = layout.closedTab;
   if (!closed) return layout;
-  const { project, index, tab } = closed;
-  const activeSpace = scopedProjectKey(project);
-  if (!layout.spaces.some((space) => scopedProjectKey(space.project) === activeSpace)) {
-    return {
-      ...layout,
-      activeSpace,
-      closedTab: null,
-      spaces: [...layout.spaces, { project, tabs: [tab], activeTab: tab.id }],
-    };
+  const activeSpace = scopedProjectKey(closed.project);
+  const spaces = new Map(layout.spaces.map((space) => [scopedProjectKey(space.project), space]));
+  for (const { index, tab, project } of [closed, ...(layout.closedTabs ?? [])].sort(
+    (a, b) => a.index - b.index,
+  )) {
+    const key = scopedProjectKey(project);
+    const existing = spaces.get(key);
+    const tabs = [...(existing?.tabs ?? [])];
+    if (!tabs.some((candidate) => candidate.id === tab.id)) tabs.splice(index, 0, tab);
+    spaces.set(key, {
+      project,
+      tabs,
+      activeTab: key === activeSpace ? closed.tab.id : (existing?.activeTab ?? tab.id),
+    });
   }
-  return {
-    activeSpace,
-    closedTab: null,
-    spaces: layout.spaces.map((space) => {
-      if (scopedProjectKey(space.project) !== activeSpace) return space;
-      const tabs = space.tabs.some((candidate) => candidate.id === tab.id)
-        ? space.tabs
-        : [...space.tabs.slice(0, index), tab, ...space.tabs.slice(index)];
-      return { ...space, tabs, activeTab: tab.id };
-    }),
-  };
+  return { activeSpace, spaces: [...spaces.values()], closedTab: null };
 }
 
 export function moveWorkspaceTab(

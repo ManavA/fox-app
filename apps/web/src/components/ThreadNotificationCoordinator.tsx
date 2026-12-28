@@ -1,3 +1,4 @@
+import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
 import { attentionItemsAtom } from "../state/attention";
 import { attentionReasonLabel, chatAttentionReason } from "../state/attention.logic";
 import { openAttentionChat } from "../lib/openAttention";
@@ -639,6 +640,10 @@ export function startThreadNotifications(
     kind: AttentionAlertKind,
   ) =>
     !watched.get(environmentId)?.reconnecting &&
+    !workspaceNotificationsMuted({ environmentId, threadId: state.thread.id }, undefined, (id) => {
+      const lineage = watched.get(environmentId)?.previous.get(id)?.raw.lineage;
+      return lineage?.relationshipToParent === "subagent" ? lineage.parentThreadId : undefined;
+    }) &&
     state.thread.archivedAt === null &&
     (kind === "done"
       ? state.settled

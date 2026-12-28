@@ -17,7 +17,7 @@ import {
 
 export interface CommandPaletteItem {
   readonly key: string;
-  readonly kind: "action" | "project" | "thread";
+  readonly kind: "action" | "project" | "thread" | "terminal";
   readonly project?: EnvironmentProject;
   readonly title: string;
   readonly detail?: string;

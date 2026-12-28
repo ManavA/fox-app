@@ -64,6 +64,7 @@ const SavedPane = Schema.Struct({
 
 const SavedTab = Schema.Struct({
   draftId: Schema.optionalKey(DraftId),
+  draftTitle: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   thread: ScopedThreadRef,
   root: Schema.Unknown,
   panes: Schema.Record(Schema.String, SavedPane),
@@ -77,6 +78,11 @@ const SavedTab = Schema.Struct({
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 });
 
+const SavedClosedTab = Schema.Struct({
+  project: ScopedProjectRef,
+  index: Schema.Int,
+  tab: SavedTab,
+});
 const SavedLayout = Schema.Struct({
   version: Schema.Literal(VERSION),
   layout: Schema.Struct({
@@ -88,13 +94,8 @@ const SavedLayout = Schema.Struct({
         tabs: Schema.Array(SavedTab),
       }),
     ),
-    closedTab: Schema.NullOr(
-      Schema.Struct({
-        project: ScopedProjectRef,
-        index: Schema.Int,
-        tab: SavedTab,
-      }),
-    ),
+    closedTab: Schema.NullOr(SavedClosedTab),
+    closedTabs: Schema.optionalKey(Schema.Array(SavedClosedTab)),
   }),
 });
 
@@ -126,6 +127,7 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
   return {
     id: scopedThreadKey(tab.thread),
     ...(tab.draftId === undefined ? {} : { draftId: tab.draftId }),
+    ...(tab.draftTitle === undefined ? {} : { draftTitle: tab.draftTitle }),
     thread: tab.thread,
     root,
     panes: Object.fromEntries(restoredIds.map((id) => [id, id === "chat" ? chat : tab.panes[id]!])),
@@ -175,6 +177,15 @@ function restoreLayout(raw: string | null): WorkspaceLayout | null {
       : spaces[0]
         ? scopedProjectKey(spaces[0].project)
         : null,
+    ...(layout.closedTabs === undefined
+      ? {}
+      : {
+          closedTabs: layout.closedTabs.map((entry) => ({
+            ...entry,
+            index: Math.max(0, entry.index),
+            tab: restoreTab(entry.tab),
+          })),
+        }),
     closedTab:
       layout.closedTab === null
         ? null

@@ -1,3 +1,13 @@
+import { environmentSession, sessionHasScope } from "../../state/server.ts";
+import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import {
+  createTerminalSearchMetadata,
+  searchThreadTerminals,
+  terminalSearchDescription,
+} from "@t3tools/client-runtime/state/terminal-search";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { displayedTerminalAtom, terminalEnvironment } from "../../state/terminal.ts";
+import { alert } from "../../ui/uikit.ts";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -141,9 +151,16 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
 };
 
 const ROW_MIN_HEIGHT = 50;
+const paletteTerminalMetadata = createTerminalSearchMetadata(
+  terminalEnvironment.metadata,
+  (get, environmentId) =>
+    sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), AuthTerminalReadScope),
+);
+const noTerminalEnvironments: readonly [] = [];
 
 function itemIcon(item: CommandPaletteItem): string {
   if (item.kind === "thread") return "text.bubble";
+  if (item.kind === "terminal") return "terminal";
   return ACTION_ICONS[item.key] ?? "ellipsis";
 }
 
@@ -723,7 +740,7 @@ function OpenCommandPaletteContent() {
     [messageOrder.keys, messageOrder.shown],
   );
 
-  const results = useMemo(() => {
+  const threadResults = useMemo(() => {
     const ranked = filterCommandPaletteItems(
       items,
       query,
@@ -736,6 +753,55 @@ function OpenCommandPaletteContent() {
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
   }, [activeThread, contentMatchByKey, items, messageMatchKeys, leadKey, now, query, search.query]);
 
+  const terminalMetadata = useAtomValue(
+    paletteTerminalMetadata(
+      query.trim() && !query.startsWith(">") ? searchEnvironmentIds : noTerminalEnvironments,
+    ),
+  );
+  const displayedTerminal = useAtomValue(displayedTerminalAtom);
+  const terminalResults: CommandPaletteResult[] = searchThreadTerminals(
+    terminalMetadata,
+    threads,
+    projects,
+    query,
+    m,
+    (ref, id) =>
+      id === displayedTerminal?.terminalId &&
+      ref.environmentId === displayedTerminal.environmentId &&
+      ref.threadId === displayedTerminal.threadId,
+  ).map((entry) => ({
+    key: JSON.stringify([entry.ref.environmentId, entry.ref.threadId, entry.terminal.terminalId]),
+    kind: "terminal",
+    title: entry.title,
+    detail: terminalSearchDescription(entry, environmentLabels?.[entry.ref.environmentId], m),
+    searchTerms: [],
+    run: () => {
+      const metadata = appAtomRegistry.get(
+        terminalEnvironment.metadata({
+          environmentId: entry.ref.environmentId,
+          input: null,
+        }),
+      );
+      if (
+        AsyncResult.isSuccess(metadata) &&
+        !metadata.value.some(
+          (terminal) =>
+            terminal.threadId === entry.ref.threadId &&
+            terminal.terminalId === entry.terminal.terminalId,
+        )
+      ) {
+        openAppLink({ kind: "thread", ...entry.ref });
+        alert(m(msg("The terminal has ended.")), "");
+        return;
+      }
+      openAppLink({
+        kind: "thread-terminal",
+        ...entry.ref,
+        terminalId: entry.terminal.terminalId,
+      });
+    },
+  }));
+  const results = terminalResults.length ? [...threadResults, ...terminalResults] : threadResults;
   const selectedIndex = Math.max(
     0,
     results.findIndex((item) => item.key === selection),
@@ -858,6 +924,13 @@ function OpenCommandPaletteContent() {
             type: "section",
             key: `section:messages:${item.key}`,
             data: { title: m(msg("In messages")) },
+          });
+        }
+        if (item.kind === "terminal" && results[index - 1]?.kind !== "terminal") {
+          rows.push({
+            type: "section",
+            key: "section:terminals",
+            data: { title: m(msg("Terminals")) },
           });
         }
         const match = item.fromMessages ? contentMatchByKey.get(item.key) : undefined;

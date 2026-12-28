@@ -1,3 +1,4 @@
+import { closingTerminalsAtom } from "../components/terminal/closingTerminals";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
@@ -238,6 +239,39 @@ function readTerminalItem(
     project: project?.title,
   };
 }
+
+export const paletteTerminalsAtom = Atom.make((get) => {
+  const { excluded } = get(attentionUiAtom);
+  const closing = get(closingTerminalsAtom);
+  const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
+  const environments = get(environmentSummaries.connectedEnvironmentIdsAtom).filter(
+    (environmentId) => !excluded.includes(environmentId),
+  );
+  const terminals = environments.flatMap((environmentId) => {
+    const owners = get(liveThreadIndex(environmentId));
+    return get(readableTerminals(environmentId)).flatMap((terminal) => {
+      const ref = { environmentId, threadId: ThreadId.make(terminal.threadId) };
+      const key = threadKey(ref);
+      const owner = owners?.get(ref.threadId);
+      if (
+        closing.get(scopedThreadKey(ref))?.has(terminal.terminalId) ||
+        hidden.has(key) ||
+        owner?.archivedAt
+      )
+        return [];
+      const quick = ref.threadId === QUICK_TERMINAL_THREAD_ID;
+      const projectId =
+        owner?.projectId ??
+        get(draftProjectIndexAtom).get(key) ??
+        (quick ? quickTerminalProjectId(terminal.terminalId) : undefined);
+      if (!owner && !quick && projectId === undefined) return [];
+      const project = projectFor(get, environmentId, projectId);
+      if (project?.archivedAt) return [];
+      return [{ ref, terminal, projectId, project: project?.title ?? "", chatTitle: owner?.title }];
+    });
+  });
+  return { terminals, showEnvironment: environments.length > 1 };
+});
 
 export const attentionItemsAtom = Atom.make((get): readonly AttentionItem[] => {
   const { excluded } = get(attentionUiAtom);

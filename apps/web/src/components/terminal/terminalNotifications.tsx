@@ -1,3 +1,4 @@
+import { workspaceNotificationsMuted } from "../../workspace/workspaceTabPreferences";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { environmentProjects } from "../../state/projects";
 import { environmentShell } from "../../state/shell";
@@ -103,9 +104,14 @@ export function startTerminalNotifications(
     )
       return;
     const shell = registry.get(environmentShell.stateValueAtom(environmentId));
-    const thread = Option.getOrUndefined(shell.snapshot)?.threads.find(
-      ({ id }) => id === threadRef.threadId,
-    );
+    const threads = Option.getOrUndefined(shell.snapshot)?.threads;
+    const thread = threads?.find(({ id }) => id === threadRef.threadId);
+    const muted = () =>
+      workspaceNotificationsMuted(threadRef, terminalId, (id) => {
+        const lineage = threads?.find((entry) => entry.id === id)?.lineage;
+        return lineage?.relationshipToParent === "subagent" ? lineage.parentThreadId : undefined;
+      });
+    if (muted()) return;
     if (thread?.archivedAt) return;
     const drafts = useComposerDraftStore.getState();
     const draftId = drafts.getDraftIdByRef(threadRef);
@@ -136,10 +142,13 @@ export function startTerminalNotifications(
       markSeen();
       return;
     }
-    if (mode === "off") return;
+    if (mode === "off" || muted()) return;
     if (mode === "sound") {
       const sound = tone === "success" ? "completion" : tone === "error" ? "failed" : "input";
-      void playNotificationSound(sound, () => getClientSettings()[preference] === "sound");
+      void playNotificationSound(
+        sound,
+        () => !muted() && getClientSettings()[preference] === "sound",
+      );
     }
     const open = async () => {
       await openAttentionTerminal(router, threadRef, terminalId, projectId);

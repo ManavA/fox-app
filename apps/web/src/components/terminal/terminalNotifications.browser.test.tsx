@@ -1,3 +1,6 @@
+import { useThreadPopoutStore, type ThreadPopout } from "../../threadPopoutStore";
+import { openAttentionTerminal } from "../../lib/openAttention";
+import { WORKSPACE_MUTED_KEY, workspaceTargetKey } from "../../workspace/workspaceTabPreferences";
 import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { workspaceLayoutStore } from "../../workspaceLayoutStore";
@@ -5,6 +8,9 @@ import {
   findWorkspaceTab,
   closeWorkspaceTab,
   openWorkspaceTerminalTab,
+  openWorkspaceTab,
+  setWorkspaceSecondPane,
+  updateWorkspaceTab,
 } from "../../workspace/workspaceLayout";
 import "../../index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -181,4 +187,95 @@ it("reopens a closed native Claude tab from its question notification", async ()
     findWorkspaceTab(workspaceLayoutStore.getState().layout, project, scopedThreadKey(ref))
       ?.terminalTabId,
   ).toBe(terminalId);
+});
+
+it("opens a terminal in another project's zoomed workspace pane", async () => {
+  using terminals = setup("tabs");
+  const thread = { environmentId, threadId: ThreadId.make("other-project-thread") };
+  const project = scopeProjectRef(environmentId, ProjectId.make("other-project"));
+  const store = workspaceLayoutStore.getState();
+  store.initialize([]);
+  store.updateLayout((layout) =>
+    updateWorkspaceTab(
+      openWorkspaceTab(layout, project, thread),
+      project,
+      scopedThreadKey(thread),
+      (tab) => ({
+        ...setWorkspaceSecondPane(tab, { kind: "terminal", thread, terminalId: "term-1" }),
+        focusedPane: "chat",
+        zoomed: true,
+      }),
+    ),
+  );
+  try {
+    const router = { navigate: terminals.navigate } as unknown as AnyRouter;
+    expect(await openAttentionTerminal(router, thread, "term-1", project.projectId)).toBe(true);
+    expect(terminals.navigate).toHaveBeenCalledWith(expect.objectContaining({ params: thread }));
+    expect(
+      findWorkspaceTab(workspaceLayoutStore.getState().layout, project, scopedThreadKey(thread)),
+    ).toMatchObject({ focusedPane: "beside", zoomed: true });
+  } finally {
+    store.updateLayout((layout) => closeWorkspaceTab(layout, project, scopedThreadKey(thread)));
+  }
+});
+
+it("opens the thread without creating a terminal that ended while navigating", async () => {
+  using _terminals = setup();
+  const thread = { environmentId, threadId: ThreadId.make("ended-during-navigation") };
+  let available = true;
+  const navigate = async () => {
+    available = false;
+  };
+  const router = { navigate } as unknown as AnyRouter;
+  expect(await openAttentionTerminal(router, thread, "term-1", undefined, () => available)).toBe(
+    false,
+  );
+  expect(
+    useTerminalUiStateStore.getState().terminalUiStateByThreadKey[scopedThreadKey(thread)],
+  ).toBeUndefined();
+});
+
+it("suppresses a muted chat's terminal alert and still alerts for another terminal", async () => {
+  using terminals = setup();
+  await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+  const thread = { environmentId, threadId: ThreadId.make("thread") };
+  const original = window.localStorage.getItem(WORKSPACE_MUTED_KEY);
+  window.localStorage.setItem(WORKSPACE_MUTED_KEY, JSON.stringify([workspaceTargetKey(thread)]));
+  try {
+    window.focus();
+    const other = { ...summary(), threadId: "other-thread", label: "Other terminal" };
+    terminals.emit([summary(), other]);
+    const failure = { text: "npm test", exitCode: 1, durationMs: 75_000, finishedAt: 5 };
+    terminals.emit([summary(failure), { ...other, finishedCommand: failure }]);
+    await expect.element(page.getByText("Other terminal failed", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Terminal 1 failed", { exact: true }))
+      .not.toBeInTheDocument();
+  } finally {
+    if (original === null) window.localStorage.removeItem(WORKSPACE_MUTED_KEY);
+    else window.localStorage.setItem(WORKSPACE_MUTED_KEY, original);
+  }
+});
+
+it("uses the drawer of a popped-out thread without navigating the main window", async () => {
+  using terminals = setup("tabs");
+  const threadRef = { environmentId, threadId: ThreadId.make("popped-out") };
+  const key = scopedThreadKey(threadRef);
+  const { popouts } = useThreadPopoutStore.getState();
+  const entry = { key, threadRef, name: "popped-out" } as ThreadPopout;
+  useThreadPopoutStore.setState({ popouts: [...popouts, entry] });
+  try {
+    const router = { navigate: terminals.navigate } as unknown as AnyRouter;
+    expect(
+      await openAttentionTerminal(router, threadRef, "term-1", ProjectId.make("project")),
+    ).toBe(true);
+    expect(terminals.navigate).not.toHaveBeenCalled();
+    expect(useTerminalUiStateStore.getState().terminalUiStateByThreadKey[key]).toMatchObject({
+      terminalOpen: true,
+      activeTerminalId: "term-1",
+    });
+  } finally {
+    useThreadPopoutStore.setState({ popouts });
+    useTerminalUiStateStore.getState().clearTerminalUiState(threadRef);
+  }
 });

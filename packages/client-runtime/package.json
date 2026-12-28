@@ -207,6 +207,7 @@
     "./state/issue-trackers": "./src/state/issueTrackers.ts",
     "./state/source-control": "./src/state/sourceControl.ts",
     "./state/terminal": "./src/state/terminal.ts",
+    "./state/terminal-search": "./src/state/terminalSearch.ts",
     "./state/threads": "./src/state/threads.ts",
     "./state/thread-activity-announcement": "./src/state/threadActivityAnnouncement.ts",
     "./state/subagent-display": "./src/state/subagentDisplay.ts",

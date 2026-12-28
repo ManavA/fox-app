@@ -51,6 +51,11 @@ interface TerminalFocusTarget {
 }
 
 const focusTargets = new Set<TerminalFocusTarget>();
+export function readFocusedTerminal(element: Element | null) {
+  return element
+    ? [...focusTargets].find((target) => target.element?.contains(element))
+    : undefined;
+}
 const lastThreadFocus = new Map<
   string,
   { sideChatId: string | undefined } | { terminalId: string }

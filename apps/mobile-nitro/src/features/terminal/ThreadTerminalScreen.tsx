@@ -1,3 +1,4 @@
+import { useIsFocused } from "../../lib/screenState.ts";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   createTerminalPasteSession,
@@ -25,7 +26,7 @@ import {
 } from "@t3tools/contracts/terminal";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -43,6 +44,7 @@ import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
 import {
+  displayedTerminalAtom,
   terminalEnvironment,
   useAttachedTerminalSession,
   useKnownTerminalSessions,
@@ -189,6 +191,17 @@ export function ThreadTerminalScreen(props?: {
   }
   const explicitTerminalId = requestedTerminalId ?? bootstrapTerminalId;
   const terminalId = explicitTerminalId ?? DEFAULT_TERMINAL_ID;
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    if (!focused) return;
+    const target = { environmentId, threadId, terminalId };
+    appAtomRegistry.set(displayedTerminalAtom, target);
+    return () => {
+      if (appAtomRegistry.get(displayedTerminalAtom) === target) {
+        appAtomRegistry.set(displayedTerminalAtom, null);
+      }
+    };
+  }, [environmentId, focused, threadId, terminalId]);
   return (
     <ThreadTerminal
       key={`${environmentId}:${threadId}:${terminalId}`}

@@ -533,6 +533,8 @@ export const TerminalSummary = Schema.Struct({
   exitSignal: Schema.NullOr(Schema.Int),
   hasRunningSubprocess: Schema.Boolean,
   label: Schema.String.check(Schema.isMaxLength(128)),
+  programTitle: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  programName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   updatedAt: Schema.String,
   /** The last command that ran for ten seconds or more. Absent from older servers. */
   finishedCommand: Schema.optionalKey(TerminalFinishedCommand),

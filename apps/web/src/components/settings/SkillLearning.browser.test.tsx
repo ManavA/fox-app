@@ -25,7 +25,9 @@ it("hides work while off and offers the opt-in modes", async () => {
     />,
   );
   await expect.element(off.getByText("What Fox learned")).not.toBeInTheDocument();
-  await off.getByRole("combobox", { name: "Learn from my work" }).selectOptions("ask");
+  await off
+    .getByRole("combobox", { name: "Recursive learning and self-improvement" })
+    .selectOptions("ask");
   expect(onMode).toHaveBeenCalledWith("ask");
 });
 

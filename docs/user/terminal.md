@@ -25,6 +25,21 @@ Pages that aren't `http` or `https`, such as local files, open in the host's def
 
 A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches Fox, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the Fox data folder path has spaces or quotes. There, commands open pages as before.
 
+## Find terminals and manage tabs
+
+Open the command palette and search for a terminal name, program,
+project, or folder. Choose a result under **Terminals** to open it and give it keyboard
+focus. Results include connected computers you show in the sidebar.
+
+On web and desktop, right-click a workspace tab or press Shift+F10 on it for **Rename**, **Mark as unread**,
+**Mute**, and close actions. Search for the same actions in the palette to use them on
+the current tab. Clear a terminal name to return to its automatic name. After **Close
+others**, **Reopen tab** restores the closed tabs together in their original order.
+
+Muting suppresses sounds and system notifications on this device. A muted chat also
+mutes its terminals and subagents. Status marks and the **Needs you** list still update.
+The two native phone apps receive their notifications from the server.
+
 ## Scrollback and navigation
 
 Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the server. For up to 50,000 lines, use **Settings → Threads → Terminal history**. A terminal takes the value in force when it opens, and more lines use more memory. The mobile apps load the latest 512 KiB.

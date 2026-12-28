@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useAtomValue } from "@effect/atom-react";
 import {
   combineTerminalSessionState,
@@ -20,6 +21,9 @@ import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { m } from "../i18n/messages.ts";
 import { useEnvironmentScope } from "./server.ts";
 
+export const displayedTerminalAtom = Atom.make<
+  (ScopedThreadRef & { readonly terminalId: string }) | null
+>(null).pipe(Atom.keepAlive);
 export const terminalEnvironment = createTerminalEnvironmentAtoms(connectionAtomRuntime);
 
 const NO_RESULT = Atom.make(AsyncResult.initial<never, never>(false)).pipe(

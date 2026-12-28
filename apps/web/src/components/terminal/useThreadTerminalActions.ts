@@ -147,7 +147,11 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     target: ScopedThreadRef,
     terminalIds: readonly string[],
     hide: () => void,
-    options?: { readonly exited?: boolean; readonly restore?: () => boolean },
+    options?: {
+      readonly exited?: boolean;
+      readonly restore?: () => boolean;
+      readonly undo?: boolean;
+    },
   ) => {
     const live = options?.exited
       ? []
@@ -156,11 +160,17 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
           return state === "busy" || state === "idle";
         });
     let closing: Promise<readonly string[]> = Promise.resolve([]);
-    if (live.length > 0) closing = hideTerminalsWithUndo(target, live, hide, options?.restore);
+    if (live.length > 0 && options?.undo !== false)
+      closing = hideTerminalsWithUndo(target, live, hide, options?.restore);
     else hide();
     for (const terminalId of terminalIds) {
       void holdTerminalIdWhileClosing(target, terminalId, async () => {
-        if (live.includes(terminalId) && !(await closing).includes(terminalId)) return;
+        if (
+          options?.undo !== false &&
+          live.includes(terminalId) &&
+          !(await closing).includes(terminalId)
+        )
+          return;
         await endTerminalSession(target, terminalId);
       });
     }

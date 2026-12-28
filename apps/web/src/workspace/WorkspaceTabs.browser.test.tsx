@@ -1,5 +1,6 @@
 import "~/index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DraftId } from "../composerDraftStore";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -13,6 +14,7 @@ import {
   type WorkspaceTab,
 } from "./workspaceLayout";
 import { WorkspaceTabs } from "./WorkspaceTabs";
+import { WorkspaceTerminalMark } from "./WorkspaceTerminalMark";
 
 const environmentId = EnvironmentId.make("local");
 const project = { environmentId, projectId: ProjectId.make("project") };
@@ -215,4 +217,66 @@ it("keeps resize observations stable when selecting a different workspace tab", 
   } finally {
     observe.mockRestore();
   }
+});
+
+it("shows no program mark for an idle native terminal", async () => {
+  await using screen = await render(
+    <WorkspaceTerminalMark status={{ state: "idle", kind: null, message: null, progress: null }} />,
+  );
+  await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
+});
+
+it.each([
+  { name: "chat", tab: tabs[0]! },
+  {
+    name: "draft",
+    tab: openWorkspaceTab(
+      EMPTY_WORKSPACE_LAYOUT,
+      project,
+      { environmentId, threadId: ThreadId.make("menu-draft") },
+      DraftId.make("menu-draft"),
+    ).spaces[0]!.tabs[0]!,
+  },
+  ...["term-1", "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d"].map((terminalId) => ({
+    name: terminalId.startsWith("native") ? "native agent terminal" : "terminal",
+    tab: openWorkspaceTerminalTab(
+      EMPTY_WORKSPACE_LAYOUT,
+      project,
+      { environmentId, threadId: ThreadId.make("menu-terminal") },
+      terminalId,
+    ).spaces[0]!.tabs[0]!,
+  })),
+])("opens the $name tab menu by mouse and keyboard and returns focus", async ({ tab: target }) => {
+  const run = vi.fn();
+  await using screen = await render(
+    <WorkspaceTabs
+      workspaceId="context"
+      tabs={[target, tabs[1]!]}
+      active={target.id}
+      canReopen={false}
+      onSelect={vi.fn()}
+      onClose={vi.fn()}
+      onReopen={vi.fn()}
+      onMove={vi.fn()}
+      tabActions={() => ({
+        muted: false,
+        unread: false,
+        renaming: false,
+        enabled: () => true,
+        run,
+        finishRename: vi.fn(),
+      })}
+    />,
+  );
+  const tab = screen.getByRole("tab", { selected: true });
+  await tab.click({ button: "right" });
+  await expect.element(page.getByRole("menuitem", { name: "Close others" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Mark as unread" }).click();
+  expect(run).toHaveBeenCalledWith("workspace.markTabUnread");
+  await expect.element(tab).toHaveFocus();
+
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(tab).toHaveFocus();
 });

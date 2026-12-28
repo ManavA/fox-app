@@ -1,3 +1,15 @@
+import { WORKSPACE_TAB_COMMANDS, type WorkspaceTabCommand } from "@t3tools/contracts/keybindings";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { threadEnvironment } from "../state/threads";
+import { readEnvironmentScope } from "../state/session";
+import { useMarkThreadUnread } from "../hooks/useThreadActions";
+import {
+  WORKSPACE_MUTED_KEY,
+  WORKSPACE_UNREAD_KEY,
+  workspaceTargetKey,
+  workspaceTargetKeys,
+} from "./workspaceTabPreferences";
+import type { WorkspaceTabActions } from "./WorkspaceTabs";
 import { confirmNativeReturn, useAgentTerminal } from "../state/agentTerminal";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
@@ -111,7 +123,7 @@ import {
   useRightPanelStore,
 } from "../rightPanelStore";
 import {
-  closeWorkspaceTab,
+  closeWorkspaceTabs,
   findWorkspaceTab,
   moveWorkspaceTab,
   openWorkspaceTab,
@@ -164,6 +176,21 @@ export function WorkspaceView({
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
   const { continueInTerminal, returnToFox } = useAgentTerminal();
+  const [renamingTab, setRenamingTab] = useState<string | null>(null);
+  const [mutedTabs, setMutedTabs] = useLocalStorage(WORKSPACE_MUTED_KEY, [], workspaceTargetKeys);
+  const [unreadTabs, setUnreadTabs] = useLocalStorage(
+    WORKSPACE_UNREAD_KEY,
+    [],
+    workspaceTargetKeys,
+  );
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    label: "rename workspace chat",
+  });
+  const renameTerminalCommand = useAtomCommand(
+    terminalEnvironment.rename,
+    "rename workspace terminal",
+  );
+  const markThreadUnread = useMarkThreadUnread();
   const [returningToFox, setReturningToFox] = useState(false);
   const tabLaunch = useWorkspaceTabLaunch(project);
   const adoptNative = useAtomCommand(terminalEnvironment.adoptNative, "adopt native session");
@@ -778,7 +805,7 @@ export function WorkspaceView({
         return tab !== undefined && (eligible === undefined || eligible(tab));
       });
       closedActiveTab = closing.includes(active);
-      return closing.reduce((layout, id) => closeWorkspaceTab(layout, project, id), current);
+      return closeWorkspaceTabs(current, project, closing);
     });
     if (closedActiveTab) navigateAfterClose(workspaceLayoutStore.getState().layout);
   };
@@ -823,6 +850,202 @@ export function WorkspaceView({
       (tab) => unused.has(tab) && unusedTabTarget(tab) !== null,
     );
   };
+  const preferenceKey = (target: WorkspaceTab) =>
+    workspaceTargetKey(
+      target.thread,
+      target.terminalTabId === AGENT_TERMINAL_ID ? undefined : target.terminalTabId,
+    );
+  const previousTabVisit = useRef<{ tab: WorkspaceTab; key: string } | null>(null);
+  const visitTab = useStableCallback((visited: WorkspaceTab | undefined, paused: boolean) => {
+    if (paused) return;
+    const nextKey = visited ? preferenceKey(visited) : null;
+    const previous = previousTabVisit.current;
+    if (previous?.key === nextKey) return;
+    previousTabVisit.current = visited && nextKey ? { tab: visited, key: nextKey } : null;
+    if (
+      previous &&
+      unreadTabs.includes(previous.key) &&
+      previous.tab.draftId === undefined &&
+      (previous.tab.terminalTabId === undefined || previous.tab.terminalTabId === AGENT_TERMINAL_ID)
+    ) {
+      markThreadUnread(previous.tab.thread);
+    }
+    if (nextKey !== null && unreadTabs.includes(nextKey)) {
+      setUnreadTabs((keys) => keys.filter((key) => key !== nextKey));
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- entering and leaving a tab updates unread state
+  useLayoutEffect(() => visitTab(savedTab, background), [background, savedTab, visitTab]);
+
+  const closeOthers = async (target: WorkspaceTab) => {
+    const current = workspaceLayoutStore
+      .getState()
+      .layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
+    const others = current?.tabs.filter((candidate) => candidate.id !== target.id) ?? [];
+    const terminals = others.flatMap((candidate) => {
+      const terminalId = candidate.terminalTabId;
+      if (
+        terminalId === undefined ||
+        !readEnvironmentScope(candidate.thread.environmentId, AuthTerminalOperateScope)
+      )
+        return [];
+      const state = readTerminalRunState(candidate.thread, terminalId);
+      return state === "busy" || state === "idle" ? [{ candidate, terminalId, state }] : [];
+    });
+    const busy = terminals.filter(({ state }) => state === "busy");
+    const labels = await Promise.all(
+      busy.map(async ({ candidate, terminalId }) => {
+        const result = await recheckTerminalTab({
+          environmentId: candidate.thread.environmentId,
+          input: { threadId: candidate.thread.threadId, terminalId },
+        });
+        return result._tag === "Success" && result.value.title ? result.value.title : gt`Terminal`;
+      }),
+    );
+    const first = labels[0];
+    if (
+      first !== undefined &&
+      (!view || !(await confirmTerminalClose([first, ...labels.slice(1)], view, true)))
+    )
+      return;
+    const store = workspaceLayoutStore.getState();
+    const latest = store.layout.spaces.find(
+      (candidate) => scopedProjectKey(candidate.project) === key,
+    );
+    if (!latest?.tabs.some((candidate) => candidate.id === target.id)) return;
+    const toClose = new Set(others.filter((candidate) => latest.tabs.includes(candidate)));
+    const approvedBusy = new Set(busy.map(({ candidate }) => candidate));
+    for (const { candidate, terminalId } of terminals) {
+      if (
+        !approvedBusy.has(candidate) &&
+        readTerminalRunState(candidate.thread, terminalId) === "busy"
+      ) {
+        toClose.delete(candidate);
+      }
+    }
+    if (toClose.size === 0) return;
+    if ([...toClose].some((candidate) => candidate.id === active)) select(target);
+    closeTabs(
+      [...toClose].map(({ id }) => id),
+      (candidate) => toClose.has(candidate),
+    );
+    for (const { candidate, terminalId } of terminals) {
+      if (
+        toClose.has(candidate) &&
+        readTerminalRunState(candidate.thread, terminalId) !== "unknown"
+      ) {
+        terminalActions.closeTerminals(candidate.thread, [terminalId], () => {}, { undo: false });
+      }
+    }
+  };
+
+  const tabActions = (target: WorkspaceTab): WorkspaceTabActions => {
+    const terminalId =
+      target.terminalTabId === AGENT_TERMINAL_ID ? undefined : target.terminalTabId;
+    const targetKey = preferenceKey(target);
+    const muted = mutedTabs.includes(targetKey);
+    const enabled = (command: WorkspaceTabCommand) => {
+      switch (command) {
+        case "workspace.renameTab":
+          return terminalId
+            ? canOperateTerminal
+            : target.draftId !== undefined || canOperateOrchestration;
+        case "workspace.closeOtherTabs":
+          return (space?.tabs.length ?? 0) > 1;
+        case "workspace.closeUnusedTabs":
+          return terminalId !== undefined && canReadTerminal;
+        default:
+          return true;
+      }
+    };
+    return {
+      muted,
+      unread: unreadTabs.includes(targetKey),
+      renaming: renamingTab === target.id,
+      enabled,
+      run: (command) => {
+        if (!enabled(command)) return;
+        switch (command) {
+          case "workspace.renameTab":
+            setRenamingTab(target.id);
+            break;
+          case "workspace.markTabUnread":
+            setUnreadTabs((keys) => (keys.includes(targetKey) ? keys : [...keys, targetKey]));
+            if (target.id !== active && terminalId === undefined && target.draftId === undefined) {
+              markThreadUnread(target.thread);
+            }
+            break;
+          case "workspace.muteTab":
+            setMutedTabs((keys) =>
+              keys.includes(targetKey)
+                ? keys.filter((key) => key !== targetKey)
+                : [...keys, targetKey],
+            );
+            break;
+          case "workspace.closeTab":
+            close(target);
+            break;
+          case "workspace.closeOtherTabs":
+            void closeOthers(target);
+            break;
+          case "workspace.closeUnusedTabs":
+            void closeUnused();
+            break;
+        }
+      },
+      finishRename: (name) => {
+        setRenamingTab(null);
+        if (name === null) return;
+        const title = name.trim().slice(0, 128).trim();
+        if (terminalId !== undefined) {
+          void renameTerminalCommand({
+            environmentId: target.thread.environmentId,
+            input: {
+              threadId: target.thread.threadId,
+              terminalId,
+              name: title.slice(0, 64).trim() || null,
+            },
+          });
+        } else if (target.draftId !== undefined) {
+          workspaceLayoutStore.getState().updateLayout((layout) =>
+            updateWorkspaceTab(layout, project, target.id, (tab) => ({
+              ...tab,
+              draftTitle: title,
+            })),
+          );
+        } else if (title) {
+          void updateThreadMetadata({
+            environmentId: target.thread.environmentId,
+            input: { threadId: target.thread.threadId, title },
+          });
+        }
+      },
+    };
+  };
+  const runTabCommand = useStableCallback((command: WorkspaceTabCommand, event: KeyboardEvent) => {
+    if (!savedTab || (event.isTrusted && isCommandPaletteOpen())) return false;
+    const actions = tabActions(savedTab);
+    if (!actions.enabled(command) || blockConfirmationShortcut(event)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) actions.run(command);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- active workspace owns its tab commands
+  useLayoutEffect(
+    () =>
+      background
+        ? undefined
+        : registerCommands(
+            Object.fromEntries(
+              WORKSPACE_TAB_COMMANDS.map((command) => [
+                command,
+                (event: KeyboardEvent) => runTabCommand(command, event),
+              ]),
+            ),
+          ),
+    [background, runTabCommand],
+  );
+
   const reopen = () => {
     const tab = reopenLastWorkspaceTab();
     if (tab) select(tab);
@@ -1054,6 +1277,7 @@ export function WorkspaceView({
             canReopen={layout.closedTab !== null}
             onSelect={select}
             onClose={close}
+            tabActions={savedTab ? tabActions(savedTab) : undefined}
             onReopen={reopen}
             launchItems={launchItems}
           />
@@ -1065,7 +1289,7 @@ export function WorkspaceView({
             canReopen={layout.closedTab !== null}
             onSelect={select}
             onClose={close}
-            onCloseUnused={canReadTerminal ? () => void closeUnused() : undefined}
+            tabActions={tabActions}
             onReopen={reopen}
             onMove={(tab, by) =>
               workspaceLayoutStore

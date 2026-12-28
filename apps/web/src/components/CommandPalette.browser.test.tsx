@@ -1,3 +1,9 @@
+import type { TerminalSummary } from "@t3tools/contracts/terminal";
+import type * as Atom from "effect/reactivity/Atom";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { paletteTerminalsAtom } from "../state/attention";
+import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -19,6 +25,17 @@ const entities = vi.hoisted(() => ({
   handleNewThread: vi.fn(async () => undefined),
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
+vi.mock("../state/attention", async (original) => {
+  const actual = await original<typeof import("../state/attention")>();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    paletteTerminalsAtom: Atom.make<Atom.Type<typeof actual.paletteTerminalsAtom>>({
+      terminals: [],
+      showEnvironment: false,
+    }).pipe(Atom.keepAlive),
+  };
+});
 vi.mock("./CommandPalette.logic", { spy: true });
 vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
   ...(await original<typeof import("./chat/rightPanelSurfacePreload")>()),
@@ -305,4 +322,69 @@ describe("CommandPalette open intents", () => {
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
   });
+});
+
+it("finds a terminal in a large live list and opens its thread on Enter", async () => {
+  setup();
+  const state = paletteTerminalsAtom as Atom.Writable<Atom.Type<typeof paletteTerminalsAtom>>;
+  const environmentId = EnvironmentId.make("local");
+  const projectId = ProjectId.make("watch-project");
+  const terminals = Array.from({ length: 200 }, (_, index) => {
+    const threadId = ThreadId.make(`watch-${index}`);
+    const terminal: TerminalSummary = {
+      terminalId: "term-1",
+      threadId,
+      cwd: "/project/watch",
+      worktreePath: null,
+      status: "running",
+      pid: 1,
+      exitCode: null,
+      exitSignal: null,
+      hasRunningSubprocess: true,
+      label: `Violet watcher ${index}`,
+      updatedAt: "2026-03-01T00:00:00.000Z",
+    };
+    return {
+      terminal,
+      ref: { environmentId, threadId },
+      projectId,
+      project: "Watch",
+      chatTitle: undefined,
+    };
+  });
+  appAtomRegistry.set(state, { terminals, showEnvironment: false });
+  const target = terminals[199]!;
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <CommandPalette>{null}</CommandPalette>
+      </AppAtomRegistryProvider>,
+    );
+    openCommandPalette({});
+    const palette = page.getByTestId("command-palette");
+    await expect.element(palette.getByText("Terminals", { exact: true })).not.toBeInTheDocument();
+    const input = page.getByRole("combobox");
+    await userEvent.fill(input, "Violet watcher 199");
+    await expect.element(page.getByRole("option", { name: /Violet watcher 199/ })).toBeVisible();
+
+    appAtomRegistry.set(state, { terminals: terminals.slice(0, 199), showEnvironment: false });
+    await expect
+      .element(page.getByRole("option", { name: /Violet watcher 199/ }))
+      .not.toBeInTheDocument();
+    appAtomRegistry.set(state, { terminals, showEnvironment: false });
+    await expect
+      .element(page.getByRole("option", { name: /Violet watcher 199/ }))
+      .toHaveAttribute("data-active");
+
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => {
+      expect(screen.router?.state.location.pathname).toBe("/local/watch-199");
+      expect(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey[scopedThreadKey(target.ref)],
+      ).toMatchObject({ terminalOpen: true, activeTerminalId: "term-1" });
+    });
+  } finally {
+    appAtomRegistry.set(state, { terminals: [], showEnvironment: false });
+    useTerminalUiStateStore.getState().clearTerminalUiState(target.ref);
+  }
 });

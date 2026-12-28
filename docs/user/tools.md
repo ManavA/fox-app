@@ -185,7 +185,7 @@ restarts.
   configuration, so agents outside Fox do not see them. To share one with your team, copy its folder to
   `.agents/skills` or `.claude/skills` in the project.
 
-## Learning from work
+## Recursive learning and self-improvement
 
 Turn on learning in **Settings → Providers → Fox in your agents**. Fox can suggest short hints
 from checks it saw fail in a project. While the host is idle and plugged in, Fox can use an

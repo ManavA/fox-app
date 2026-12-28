@@ -1,3 +1,4 @@
+import { clearWorkspaceThreadPreferences } from "../workspace/workspaceTabPreferences";
 import {
   gitCommandErrorDetail,
   markedTextEnglish,
@@ -261,7 +262,7 @@ export async function navigateAfterThreadDeletion(navigate: () => Promise<void>)
   }
 }
 
-function useMarkThreadUnread() {
+export function useMarkThreadUnread() {
   const m = useMessages();
   const markThreadUnreadMutation = useAtomCommand(threadEnvironment.markUnread, {
     reportFailure: false,
@@ -322,6 +323,7 @@ function expireThreadUndos(target: ScopedThreadRef, kinds: readonly string[]) {
 }
 
 function clearDeletedThreadPanelState(ref: ScopedThreadRef) {
+  clearWorkspaceThreadPreferences(ref);
   clearThreadPreviewState(ref);
   useRightPanelStore.getState().removeThread(ref);
   useDiffPanelStore.getState().removeThread(ref);

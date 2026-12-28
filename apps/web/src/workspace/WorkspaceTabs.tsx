@@ -1,3 +1,7 @@
+import { WORKSPACE_TAB_COMMANDS, type WorkspaceTabCommand } from "@t3tools/contracts/keybindings";
+import { TabNameInput } from "../components/TabNameInput";
+import { workspaceTabMenuLabels } from "./workspaceTabCommands";
+import { BellOffIcon, CircleCheckIcon } from "lucide-react";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useAttentionItem } from "../state/attention";
 import { attentionReasonLabel } from "../state/attention.logic";
@@ -37,7 +41,10 @@ import { observeResize } from "../lib/observeResize";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "../textDirection";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenCompletion,
+  resolveThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { useQuietThreadShell } from "../state/entities";
 import { useWorkspaceTerminal, WorkspaceTerminalMark } from "./WorkspaceTerminalMark";
 import { Button } from "../components/ui/button";
@@ -137,10 +144,20 @@ function useWorkspaceTabTitle(tab: WorkspaceTab | undefined, selected = false) {
   const gt = useGT();
   const shell = useQuietThreadShell(tab?.draftId === undefined ? (tab?.thread ?? null) : null);
   const terminal = useWorkspaceTerminal(tab?.thread ?? null, tab?.terminalTabId, selected);
-  const chatTitle = tab?.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
+  const chatTitle =
+    tab?.draftId === undefined ? (shell?.title ?? gt`Chat`) : (tab.draftTitle ?? gt`New chat`);
   const title =
     tab?.terminalTabId === AGENT_TERMINAL_ID ? chatTitle : (terminal?.title ?? chatTitle);
   return { title, shell, terminal };
+}
+
+export interface WorkspaceTabActions {
+  readonly muted: boolean;
+  readonly unread: boolean;
+  readonly renaming: boolean;
+  readonly enabled: (command: WorkspaceTabCommand) => boolean;
+  readonly run: (command: WorkspaceTabCommand) => void;
+  readonly finishRename: (name: string | null) => void;
 }
 
 function WorkspaceTabItem({
@@ -150,6 +167,7 @@ function WorkspaceTabItem({
   selected,
   onSelect,
   onClose,
+  actions,
   onCloseUnused,
   onKeyDown,
 }: {
@@ -159,6 +177,7 @@ function WorkspaceTabItem({
   readonly selected: boolean;
   readonly onSelect: () => void;
   readonly onClose: () => void;
+  readonly actions?: WorkspaceTabActions | undefined;
   readonly onCloseUnused?: (() => void) | undefined;
   readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
@@ -171,13 +190,45 @@ function WorkspaceTabItem({
     tab.terminalTabId === undefined ? null : tab.thread,
     tab.terminalTabId,
   );
-  const item = terminalAttention ?? chatAttention;
+  const item = terminal ? terminalAttention : chatAttention;
   const reason = item === undefined ? undefined : attentionReasonLabel(item.reason, item.name, m);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
-  const warning = reason !== undefined || status === "offline" || status === "limited";
+  const unread =
+    !selected && (actions?.unread || (!terminal && shell && hasUnseenCompletion(shell)));
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id });
   const hint = reason ?? (!terminal && working ? gt`Working` : undefined);
+  const showMenu = async (button: HTMLButtonElement, position?: { x: number; y: number }) => {
+    const bounds = button.getBoundingClientRect();
+    const items = WORKSPACE_TAB_COMMANDS.flatMap((command) => {
+      if (command === "workspace.closeUnusedTabs" && !terminal) return [];
+      const enabled =
+        actions?.enabled(command) ??
+        (command === "workspace.closeTab" ||
+          (command === "workspace.closeUnusedTabs" && onCloseUnused !== undefined));
+      if (command === "workspace.closeUnusedTabs" && !enabled) return [];
+      return [
+        {
+          id: command,
+          label:
+            command === "workspace.muteTab" && actions?.muted
+              ? gt`Unmute`
+              : m(workspaceTabMenuLabels[command]),
+          disabled: !enabled,
+          separatorBefore: command === "workspace.closeTab",
+        },
+      ];
+    });
+    const choice = await readLocalApi()?.contextMenu.show(
+      items,
+      position ?? { x: bounds.left, y: bounds.bottom },
+      position ? "mouse" : "keyboard",
+    );
+    if (button.isConnected) button.focus({ preventScroll: true });
+    if (choice && actions) actions.run(choice);
+    else if (choice === "workspace.closeTab") onClose();
+    else if (choice === "workspace.closeUnusedTabs") onCloseUnused?.();
+  };
   return (
     <div
       ref={setNodeRef}
@@ -200,60 +251,64 @@ function WorkspaceTabItem({
               role="tab"
               id={ids.tab}
               aria-controls={ids.panel}
+              aria-haspopup="menu"
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
               onPointerDown={listeners?.onPointerDown as PointerEventHandler | undefined}
               onClick={onSelect}
-              onKeyDown={onKeyDown}
-              onContextMenu={
-                terminal && onCloseUnused
-                  ? (event) => {
-                      const api = readLocalApi();
-                      if (!api) return;
-                      event.preventDefault();
-                      const keyboard = event.clientX === 0 && event.clientY === 0;
-                      const bounds = event.currentTarget.getBoundingClientRect();
-                      const position = keyboard
-                        ? { x: bounds.left, y: bounds.bottom }
-                        : { x: event.clientX, y: event.clientY };
-                      void api.contextMenu
-                        .show(
-                          [{ id: "close-unused", label: gt`Close unused tabs` }],
-                          position,
-                          keyboard ? "keyboard" : "mouse",
-                        )
-                        .then((action) => {
-                          if (action === "close-unused") onCloseUnused();
-                        });
-                    }
-                  : undefined
-              }
+              onKeyDown={(event) => {
+                if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void showMenu(event.currentTarget);
+                } else {
+                  onKeyDown(event);
+                }
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                void showMenu(
+                  event.currentTarget,
+                  event.clientX || event.clientY
+                    ? { x: event.clientX, y: event.clientY }
+                    : undefined,
+                );
+              }}
               className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             />
           }
         >
           {reason !== undefined ? (
             <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
-          ) : terminal ? (
-            <WorkspaceTerminalMark
-              status={
-                terminal.status?.state === "blocked" || terminal.status?.state === "error"
-                  ? undefined
-                  : terminal.status
-              }
-            />
-          ) : working ? (
+          ) : terminal?.status && terminal.status.state !== "idle" ? (
+            <WorkspaceTerminalMark status={terminal.status} />
+          ) : !terminal && working ? (
             <CircleDotIcon className="size-3.5 shrink-0 text-ring" aria-hidden />
-          ) : warning ? (
-            <CircleAlertIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />
+          ) : unread ? (
+            <CircleCheckIcon
+              role="img"
+              aria-label={gt`Unread`}
+              className="size-3.5 shrink-0 text-success-foreground"
+            />
           ) : null}
-          <span className="truncate" dir={textDirection(title)}>
+          {actions?.muted ? (
+            <BellOffIcon role="img" aria-label={gt`Muted`} className="size-3.5 shrink-0" />
+          ) : null}
+          <span className={actions?.renaming ? "sr-only" : "truncate"} dir={textDirection(title)}>
             {terminalIndex !== undefined ? `${terminalIndex}:` : null}
             {title}
           </span>
           {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
           {reason !== undefined ? <span className="sr-only">{reason}</span> : null}
         </SharedTooltipTrigger>
+        {actions?.renaming ? (
+          <TabNameInput
+            label={gt`Tab name`}
+            name={title}
+            className="w-32"
+            onFinish={(name) => actions.finishRename(name === title ? null : name)}
+          />
+        ) : null}
         <button
           type="button"
           aria-label={gt`Close ${{ title }}`}
@@ -274,6 +329,7 @@ export function WorkspaceTabs({
   canReopen,
   onSelect,
   onClose,
+  tabActions,
   onCloseUnused,
   onReopen,
   onMove,
@@ -286,6 +342,7 @@ export function WorkspaceTabs({
   readonly newTab?: ReactNode;
   readonly onSelect: (tab: WorkspaceTab) => void;
   readonly onClose: (tab: WorkspaceTab) => void;
+  readonly tabActions?: ((tab: WorkspaceTab) => WorkspaceTabActions) | undefined;
   readonly onCloseUnused?: (() => void) | undefined;
   readonly onReopen: () => void;
   readonly onMove: (tab: WorkspaceTab, by: number) => void;
@@ -410,6 +467,7 @@ export function WorkspaceTabs({
                   selected={tab.id === active}
                   onSelect={() => onSelect(tab)}
                   onClose={() => onClose(tab)}
+                  actions={tabActions?.(tab)}
                   onCloseUnused={onCloseUnused}
                   onKeyDown={(event) => handleKey(event, index)}
                 />
@@ -461,6 +519,7 @@ export function CompactWorkspaceTabs({
   canReopen,
   onSelect,
   onClose,
+  tabActions,
   onReopen,
   launchItems,
 }: {
@@ -469,12 +528,14 @@ export function CompactWorkspaceTabs({
   readonly triggerRef: Ref<HTMLButtonElement>;
   readonly canReopen: boolean;
   readonly onSelect: (tab: WorkspaceTab) => void;
+  readonly tabActions?: WorkspaceTabActions | undefined;
   readonly onClose: (tab: WorkspaceTab) => void;
   readonly onReopen: () => void;
   readonly launchItems: ReactNode;
 }) {
   const gt = useGT();
   const titleId = useId();
+  const m = useMessages();
   const { title } = useWorkspaceTabTitle(tab, true);
   return (
     <div className="workspace-tab-titlebar flex min-w-0 flex-1 items-center self-stretch">
@@ -511,10 +572,31 @@ export function CompactWorkspaceTabs({
             <MenuSubTrigger>{gt`New tab`}</MenuSubTrigger>
             <MenuSubPopup>{launchItems}</MenuSubPopup>
           </MenuSub>
-          {tab ? <MenuItem onClick={() => onClose(tab)}>{gt`Close ${{ title }}`}</MenuItem> : null}
+          {tabActions ? (
+            WORKSPACE_TAB_COMMANDS.filter(tabActions.enabled).map((command) => (
+              <MenuItem key={command} onClick={() => tabActions.run(command)}>
+                {command === "workspace.muteTab" && tabActions.muted
+                  ? gt`Unmute`
+                  : m(workspaceTabMenuLabels[command])}
+              </MenuItem>
+            ))
+          ) : tab ? (
+            <MenuItem onClick={() => onClose(tab)}>{gt`Close ${{ title }}`}</MenuItem>
+          ) : null}
           {canReopen ? <MenuItem onClick={onReopen}>{gt`Reopen tab`}</MenuItem> : null}
         </MenuPopup>
       </Menu>
+      {tabActions?.renaming ? (
+        <TabNameInput
+          label={gt`Tab name`}
+          name={title}
+          className="w-32"
+          onFinish={(name) => tabActions.finishRename(name === title ? null : name)}
+        />
+      ) : null}
+      {tabActions?.muted ? (
+        <BellOffIcon role="img" aria-label={gt`Muted`} className="size-3.5 shrink-0" />
+      ) : null}
     </div>
   );
 }

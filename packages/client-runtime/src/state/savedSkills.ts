@@ -75,7 +75,7 @@ export function skillLearningLabels(m: M, view: SkillImprovementView) {
     "codex-usage": msg("Codex usage limits are unavailable."),
   };
   return {
-    title: m(msg("Learn from my work")),
+    title: m(msg("Recursive learning and self-improvement")),
     description:
       unavailable !== undefined && view.entries.some(({ status }) => status === "waiting")
         ? m(reasons[unavailable])

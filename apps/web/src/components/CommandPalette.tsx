@@ -1,3 +1,19 @@
+import { WORKSPACE_TAB_COMMANDS } from "@t3tools/contracts/keybindings";
+import { runMainWindowCommand } from "../shortcuts/dispatcher";
+import {
+  workspaceTabCommandLabels,
+  workspaceTabMenuLabels,
+} from "../workspace/workspaceTabCommands";
+import {
+  WORKSPACE_MUTED_KEY,
+  workspaceTargetKey,
+  workspaceTargetKeys,
+} from "../workspace/workspaceTabPreferences";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import { useCommandPaletteTerminalResults } from "./CommandPaletteTerminalResults";
+import { readFocusedTerminal } from "../lib/terminalFocus";
+import { terminalAttentionKey } from "../state/attention";
 import { focusWorkWindow } from "./ui/WorkWindow";
 import { cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 import {
@@ -25,6 +41,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
 import {
   scopedThreadKey,
+  scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
@@ -70,6 +87,7 @@ import {
   AuthFilesystemReadScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  AuthTerminalReadScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -2619,7 +2637,75 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  const [mutedWorkspaceTabs] = useLocalStorage(WORKSPACE_MUTED_KEY, [], workspaceTargetKeys);
+  const activeWorkspaceSpace = workspaceLayout.spaces.find(
+    ({ project }) => scopedProjectKey(project) === workspaceLayout.activeSpace,
+  );
+  const activeWorkspaceTab = workspaceEnabled
+    ? activeWorkspaceSpace?.tabs.find(({ id }) => id === activeWorkspaceSpace.activeTab)
+    : undefined;
+  const workspaceTabItems: CommandPaletteActionItem[] = activeWorkspaceTab
+    ? WORKSPACE_TAB_COMMANDS.flatMap((command) => {
+        if (command === "workspace.closeOtherTabs" && activeWorkspaceSpace?.tabs.length === 1)
+          return [];
+        if (
+          command === "workspace.closeUnusedTabs" &&
+          (!activeWorkspaceTab.terminalTabId ||
+            activeWorkspaceTab.terminalTabId === AGENT_TERMINAL_ID)
+        )
+          return [];
+        const terminalId =
+          activeWorkspaceTab.terminalTabId === AGENT_TERMINAL_ID
+            ? undefined
+            : activeWorkspaceTab.terminalTabId;
+        const { environmentId } = activeWorkspaceTab.thread;
+        if (
+          command === "workspace.closeUnusedTabs" &&
+          !readEnvironmentScope(environmentId, AuthTerminalReadScope)
+        )
+          return [];
+        const canRename =
+          terminalId !== undefined
+            ? readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+            : activeWorkspaceTab.draftId !== undefined ||
+              readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+        const targetKey = workspaceTargetKey(activeWorkspaceTab.thread, terminalId);
+        const label = messages(workspaceTabCommandLabels[command]);
+        const title =
+          command === "workspace.muteTab" && mutedWorkspaceTabs.includes(targetKey)
+            ? gt`Unmute`
+            : label;
+        return [
+          {
+            kind: "action",
+            value: command,
+            title,
+            searchTerms: [title, label, messages(workspaceTabMenuLabels[command]), "tab"],
+            disabled: command === "workspace.renameTab" && !canRename,
+            icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+            shortcutCommand: command,
+            run: async () =>
+              runAfterCommandPalette(() => {
+                const layout = workspaceLayoutStore.getState().layout;
+                const current = layout.spaces.find(
+                  ({ project }) => scopedProjectKey(project) === layout.activeSpace,
+                );
+                if (current?.activeTab === activeWorkspaceTab.id) {
+                  runMainWindowCommand(command, new KeyboardEvent("keydown"));
+                }
+              }),
+          },
+        ];
+      })
+    : [];
+
+  const rootGroups = buildRootGroups(
+    {
+      actionItems: deferredQuery.trim() ? [...actionItems, ...workspaceTabItems] : actionItems,
+      recentThreadItems,
+    },
+    messages,
+  );
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -2653,6 +2739,20 @@ function OpenCommandPaletteDialog(props: {
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
+  const [currentTerminal] = useState(() => {
+    const opener = getCommandPaletteReturnFocus();
+    const target = readFocusedTerminal(
+      opener instanceof HTMLElement ? opener : document.activeElement,
+    );
+    return target ? terminalAttentionKey(target.threadRef, target.terminalId) : undefined;
+  });
+  const terminalResults = useCommandPaletteTerminalResults(
+    router,
+    currentView === null ? deferredQuery : "",
+    environmentLabelById,
+    workspaceLayout,
+    currentTerminal,
+  );
   const searchedGroups = filterCommandPaletteGroups(
     {
       activeGroups,
@@ -2699,20 +2799,22 @@ function OpenCommandPaletteDialog(props: {
     messages,
   );
   // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
-  const filteredGroups = searchedGroups.map((group) => {
-    if (group.value !== NEW_THREAD_IN_GROUP) return group;
-    const jumpItems = new Map(
-      enumerateCommandPaletteItems(
-        group.items.filter(
-          (item): item is CommandPaletteActionItem =>
-            item.kind === "action" &&
-            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
-            item.value !== addProjectAction.value,
-        ),
-      ).map((item) => [item.value, item] as const),
-    );
-    return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
-  });
+  const filteredGroups = [...searchedGroups, ...(terminalResults ? [terminalResults] : [])].map(
+    (group) => {
+      if (group.value !== NEW_THREAD_IN_GROUP) return group;
+      const jumpItems = new Map(
+        enumerateCommandPaletteItems(
+          group.items.filter(
+            (item): item is CommandPaletteActionItem =>
+              item.kind === "action" &&
+              item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
+              item.value !== addProjectAction.value,
+          ),
+        ).map((item) => [item.value, item] as const),
+      );
+      return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
+    },
+  );
 
   function captureProjectViewCurrent(): () => boolean {
     const palette = useCommandPaletteStore.getState();

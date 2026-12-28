@@ -1,3 +1,4 @@
+import { workspaceTabCommandLabels } from "../../workspace/workspaceTabCommands";
 import {
   STATIC_KEYBINDING_COMMANDS,
   TERMINAL_KEYBINDING_COMMANDS,
@@ -570,6 +571,7 @@ const TERMINAL_COMMAND_LABELS = Object.fromEntries(
 ) as Record<TerminalKeybindingCommand, string>;
 
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  ...workspaceTabCommandLabels,
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.split": msg("Split workspace"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),

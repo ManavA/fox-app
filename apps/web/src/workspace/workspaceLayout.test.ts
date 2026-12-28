@@ -8,6 +8,7 @@ import { layoutPanes, paneIds } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
   closeWorkspaceTab,
+  closeWorkspaceTabs,
   EMPTY_WORKSPACE_LAYOUT,
   openWorkspaceTab,
   openWorkspaceTerminalTab,
@@ -158,3 +159,25 @@ it.each(["same project", "different project"] as const)(
     expect(adopted.spaces[0]?.tabs[0]).toBe(existing);
   },
 );
+
+it("reopens a batch in its original order with its panes intact", () => {
+  const third = { ...first, threadId: ThreadId.make("third") };
+  const before = openWorkspaceTab(
+    openWorkspaceTab(
+      openWorkspaceTerminalTab(EMPTY_WORKSPACE_LAYOUT, project, first, "terminal-1"),
+      project,
+      second,
+    ),
+    project,
+    third,
+  );
+  const closed = closeWorkspaceTabs(before, project, [
+    scopedThreadKey(third),
+    scopedThreadKey(first),
+  ]);
+  expect(closed.spaces[0]?.tabs.map(({ id }) => id)).toEqual([scopedThreadKey(second)]);
+  const reopened = reopenWorkspaceTab(closed);
+  expect(reopened.spaces[0]?.tabs).toEqual(before.spaces[0]?.tabs);
+  expect(reopened.closedTab).toBeNull();
+  expect(reopened.closedTabs).toBeUndefined();
+});

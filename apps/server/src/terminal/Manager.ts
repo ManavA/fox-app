@@ -737,6 +737,8 @@ function snapshotForAttach(
 function summary(session: TerminalSessionState): TerminalSummary {
   const { notice } = session.programSignals;
   const status = programStatus(session.programSignals);
+  const title = session.nativeTitle ?? session.programSignals.title;
+  const program = session.command?.label ?? session.childCommandLabel;
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -748,6 +750,8 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitSignal: session.exitSignal,
     hasRunningSubprocess: hasForegroundWork(session),
     label: terminalWireLabel(session),
+    ...(title != null ? { programTitle: truncateTerminalWireLabel(title) } : {}),
+    ...(program != null ? { programName: truncateTerminalWireLabel(program) } : {}),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
     ...(status === null ? {} : { programStatus: status }),

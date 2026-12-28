@@ -1,3 +1,12 @@
+import { environmentSession, sessionHasScope } from "../../state/session";
+import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import {
+  createTerminalSearchMetadata,
+  searchThreadTerminals,
+  terminalSearchDescription,
+} from "@t3tools/client-runtime/state/terminal-search";
+import { displayedTerminalAtom, terminalEnvironment } from "../../state/terminal";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -27,6 +36,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -101,6 +111,12 @@ const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   ...THREAD_JUMP_KEYBINDING_COMMANDS,
 ];
 const ROW_MIN_HEIGHT = 50;
+const paletteTerminalMetadata = createTerminalSearchMetadata(
+  terminalEnvironment.metadata,
+  (get, environmentId) =>
+    sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), AuthTerminalReadScope),
+);
+const noTerminalEnvironments: readonly [] = [];
 
 const ACTION_ICONS: Record<string, AppSymbolName> = {
   newTask: "square.and.pencil",
@@ -122,6 +138,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
   if (item.kind === "thread") return "text.bubble";
+  if (item.kind === "terminal") return ACTION_ICONS.terminal!;
   return ACTION_ICONS[item.key] ?? "ellipsis";
 }
 
@@ -252,6 +269,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -660,7 +678,7 @@ export function CommandPalette(props: {
     () => messageOrder.keys.slice(0, messageOrder.shown),
     [messageOrder.keys, messageOrder.shown],
   );
-  const results = useMemo(() => {
+  const threadResults = useMemo(() => {
     const ranked = filterCommandPaletteItems(
       items,
       query,
@@ -675,6 +693,54 @@ export function CommandPalette(props: {
       : null;
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
   }, [activeThread, contentMatchByKey, items, messageMatchKeys, leadKey, now, query, search.query]);
+  const terminalMetadata = useAtomValue(
+    paletteTerminalMetadata(
+      query.trim() && !query.startsWith(">") ? searchEnvironmentIds : noTerminalEnvironments,
+    ),
+  );
+  const displayedTerminal = useAtomValue(displayedTerminalAtom);
+  const terminalResults: CommandPaletteResult[] = searchThreadTerminals(
+    terminalMetadata,
+    threads,
+    projects,
+    query,
+    m,
+    (ref, id) =>
+      id === displayedTerminal?.terminalId &&
+      ref.environmentId === displayedTerminal.environmentId &&
+      ref.threadId === displayedTerminal.threadId,
+  ).map((entry) => ({
+    key: JSON.stringify([entry.ref.environmentId, entry.ref.threadId, entry.terminal.terminalId]),
+    kind: "terminal",
+    title: entry.title,
+    detail: terminalSearchDescription(entry, environmentLabels?.[entry.ref.environmentId], m),
+    searchTerms: [],
+    run: () => {
+      const metadata = appAtomRegistry.get(
+        terminalEnvironment.metadata({
+          environmentId: entry.ref.environmentId,
+          input: null,
+        }),
+      );
+      if (
+        AsyncResult.isSuccess(metadata) &&
+        !metadata.value.some(
+          (terminal) =>
+            terminal.threadId === entry.ref.threadId &&
+            terminal.terminalId === entry.terminal.terminalId,
+        )
+      ) {
+        selectDetail({ name: "Thread", params: entry.ref });
+        Alert.alert(gt`The terminal has ended.`);
+        return;
+      }
+      navigation.navigate("ThreadTerminal", {
+        ...entry.ref,
+        terminalId: entry.terminal.terminalId,
+      });
+    },
+  }));
+  const results = terminalResults.length ? [...threadResults, ...terminalResults] : threadResults;
   const runResult = (item: CommandPaletteResult) => {
     const thread =
       item.kind === "thread" && query.trim() && !query.startsWith(">")
@@ -874,6 +940,11 @@ export function CommandPalette(props: {
                         style={{ minHeight: 26 }}
                       >
                         <T>In messages</T>
+                      </Text>
+                    ) : null}
+                    {item.kind === "terminal" && results[index - 1]?.kind !== "terminal" ? (
+                      <Text className="px-5 pt-2 text-xs text-foreground-muted">
+                        <T>Terminals</T>
                       </Text>
                     ) : null}
                     <PaletteRow

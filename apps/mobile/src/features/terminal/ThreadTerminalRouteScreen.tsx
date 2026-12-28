@@ -28,10 +28,15 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { type M, msg, T, useGT, useMessages } from "gt-react-native";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -58,7 +63,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { useEnvironmentPresentation } from "../../state/presentation";
-import { terminalEnvironment } from "../../state/terminal";
+import { displayedTerminalAtom, terminalEnvironment } from "../../state/terminal";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -374,6 +379,20 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
   }
   const explicitTerminalId = requestedTerminalId ?? bootstrapTerminalId;
   const terminalId = explicitTerminalId ?? DEFAULT_TERMINAL_ID;
+  const focused = useIsFocused();
+  const selectedEnvironmentId = selectedThread?.environmentId;
+  const selectedThreadId = selectedThread?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the displayed session for palette focus
+  useLayoutEffect(() => {
+    if (!focused || selectedEnvironmentId === undefined || selectedThreadId === undefined) return;
+    const target = { environmentId: selectedEnvironmentId, threadId: selectedThreadId, terminalId };
+    appAtomRegistry.set(displayedTerminalAtom, target);
+    return () => {
+      if (appAtomRegistry.get(displayedTerminalAtom) === target) {
+        appAtomRegistry.set(displayedTerminalAtom, null);
+      }
+    };
+  }, [focused, selectedEnvironmentId, selectedThreadId, terminalId]);
   const gt = useGT();
 
   if (!selectedThread) {

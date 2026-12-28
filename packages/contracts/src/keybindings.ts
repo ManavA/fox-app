@@ -81,7 +81,18 @@ export const TERMINAL_KEYBINDING_COMMANDS = [
 ] as const;
 export type TerminalKeybindingCommand = (typeof TERMINAL_KEYBINDING_COMMANDS)[number];
 
+export const WORKSPACE_TAB_COMMANDS = [
+  "workspace.renameTab",
+  "workspace.markTabUnread",
+  "workspace.muteTab",
+  "workspace.closeTab",
+  "workspace.closeOtherTabs",
+  "workspace.closeUnusedTabs",
+] as const;
+export type WorkspaceTabCommand = (typeof WORKSPACE_TAB_COMMANDS)[number];
+
 export const STATIC_KEYBINDING_COMMANDS = [
+  ...WORKSPACE_TAB_COMMANDS,
   "workspace.focusNext",
   "workspace.split",
   "workspace.focusPrevious",

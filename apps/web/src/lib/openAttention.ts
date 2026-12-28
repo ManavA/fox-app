@@ -1,7 +1,7 @@
 import { useComposerDraftStore } from "../composerDraftStore";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRightPanelStore, selectThreadRightPanelState } from "../rightPanelStore";
-import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { revealThreadPopout, useThreadPopoutStore } from "../threadPopoutStore";
 import { hasWorkspacePanel } from "../workspaceLayoutStore";
 import {
@@ -19,6 +19,7 @@ import {
   openWorkspaceTab,
   openWorkspaceTerminalTab,
   reopenWorkspaceTab,
+  updateWorkspaceTab,
 } from "../workspace/workspaceLayout";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getClientSettings } from "../hooks/useSettings";
@@ -100,37 +101,64 @@ export async function openAttentionTerminal(
   threadRef: ScopedThreadRef,
   terminalId: string,
   projectId?: ProjectId,
-) {
+  available: () => boolean = () => true,
+): Promise<boolean> {
   if (threadRef.threadId === QUICK_TERMINAL_THREAD_ID) {
+    if (!available()) return false;
     await showQuickTerminal(
       scopeProjectRef(threadRef.environmentId, quickTerminalProjectId(terminalId)),
     );
-    return;
+    return true;
   }
   const poppedOut = revealThreadPopout(threadRef);
+  const drafts = useComposerDraftStore.getState();
+  const draftId = drafts.getDraftIdByRef(threadRef);
+  const draft = draftId === null ? null : drafts.getDraftSession(draftId);
   if (!poppedOut) {
     revealMainWindow();
-    const drafts = useComposerDraftStore.getState();
-    const draftId = drafts.getDraftIdByRef(threadRef);
-    const draft = draftId === null ? null : drafts.getDraftSession(draftId);
-    const targetProjectId = draft?.projectId ?? projectId;
-    if (
-      getClientSettings().windowLayout === "tabs" &&
-      readNativeTerminalId(terminalId) !== null &&
-      targetProjectId !== undefined
-    ) {
-      const project = scopeProjectRef(threadRef.environmentId, targetProjectId);
-      workspaceLayoutStore.getState().initialize([]);
-      workspaceLayoutStore.getState().updateLayout((layout) => {
-        const key = scopedThreadKey(threadRef);
+    if (draftId !== null && draft && draft.promotedTo == null) {
+      await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+    } else {
+      await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
+    }
+  }
+  if (!available()) return false;
+
+  const targetProjectId = draft?.projectId ?? projectId;
+  if (!poppedOut && getClientSettings().windowLayout === "tabs" && targetProjectId !== undefined) {
+    const project = scopeProjectRef(threadRef.environmentId, targetProjectId);
+    const key = scopedThreadKey(threadRef);
+    const workspace = workspaceLayoutStore.getState();
+    const current = findWorkspaceTab(workspace.layout, project, key);
+    if (current) {
+      const pane = Object.entries(current.panes).find(
+        ([, value]) => value.kind === "terminal" && value.terminalId === terminalId,
+      );
+      if (pane) {
+        workspace.updateLayout((layout) =>
+          updateWorkspaceTab(layout, project, key, (tab) => ({ ...tab, focusedPane: pane[0] })),
+        );
+        workspaceLayoutStore.setState({ paneRequest: { tabId: key, paneId: pane[0] } });
+        focusTerminalOnNavigation(threadRef, terminalId);
+        return true;
+      }
+    }
+    if (readNativeTerminalId(terminalId) !== null) {
+      workspace.initialize([]);
+      workspace.updateLayout((layout) => {
         const previous = layout.closedTab?.tab;
         const restored =
           previous?.id === key && previous.terminalTabId === terminalId
             ? reopenWorkspaceTab(layout)
             : layout;
-        const current = findWorkspaceTab(restored, project, key);
-        return current?.terminalTabId === terminalId
-          ? openWorkspaceTab(restored, project, threadRef, draftId ?? undefined)
+        const tab = findWorkspaceTab(restored, project, key);
+        return tab?.terminalTabId === terminalId
+          ? updateWorkspaceTab(
+              openWorkspaceTab(restored, project, threadRef, draftId ?? undefined),
+              project,
+              key,
+              (value) => ({ ...value, focusedPane: "beside" }),
+            )
           : openWorkspaceTerminalTab(
               restored,
               project,
@@ -139,12 +167,8 @@ export async function openAttentionTerminal(
               draftId ?? undefined,
             );
       });
-    }
-    focusTerminalOnNavigation(threadRef, terminalId);
-    if (draftId !== null && draft && draft.promotedTo == null) {
-      await router.navigate({ to: "/draft/$draftId", params: { draftId } });
-    } else {
-      await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
+      focusTerminalOnNavigation(threadRef, terminalId);
+      return true;
     }
   }
   const panel = selectThreadRightPanelState(
@@ -157,12 +181,18 @@ export async function openAttentionTerminal(
   if (panel) {
     panels.activateTerminal(threadRef, panel.id, terminalId);
     panels.activateSurface(threadRef, panel.id);
-  } else if (hasWorkspacePanel(threadRef)) {
-    panels.openTerminal(threadRef, terminalId);
   } else {
-    useTerminalUiStateStore
-      .getState()
-      .ensureTerminal(threadRef, terminalId, { open: true, active: true });
+    const drawer = useTerminalUiStateStore.getState();
+    const drawerHasTerminal = selectThreadTerminalUiState(
+      drawer.terminalUiStateByThreadKey,
+      threadRef,
+    ).terminalIds.includes(terminalId);
+    if (!drawerHasTerminal && hasWorkspacePanel(threadRef)) {
+      panels.openTerminal(threadRef, terminalId);
+    } else {
+      drawer.ensureTerminal(threadRef, terminalId, { open: true, active: true });
+    }
   }
   focusTerminalOnNavigation(threadRef, terminalId);
+  return true;
 }
