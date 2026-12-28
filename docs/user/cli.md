@@ -31,6 +31,7 @@ See [Install T3 Code](./install.md#command-line) for installation. The desktop a
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `fox-app thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
 | `fox-app project`  | Manage projects on the host (e.g. `fox-app project add <path> --track <folder>`).                                                                                                                                                                |
+| `fox-app swarm`    | Start and follow groups of agents (`start`, `list`, `wait`, `send`, `read`, `stop`). See [Agent groups](./subagents.md#agent-groups).                                                                                                            |
 | `fox-app workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                           |
 
 ## Environments, auth, themes, and policy

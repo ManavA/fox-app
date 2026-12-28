@@ -1,0 +1,123 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as TestConsole from "effect/testing/TestConsole";
+import * as Command from "effect/cli/Command";
+
+import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import {
+  makePersistedServerRuntimeState,
+  persistServerRuntimeState,
+} from "../serverRuntimeState.ts";
+import { ThreadToolSessionConnector } from "./thread.ts";
+import { swarmCommand } from "./swarm.ts";
+
+const none = { swarms: [], running: 0, limit: 16 };
+const answering =
+  (...results: ReadonlyArray<object>): McpToolSession["call"] =>
+  () => {
+    const [next, ...later] = results;
+    if (later.length > 0) results = later;
+    return Effect.succeed({ structuredContent: { ...next } });
+  };
+
+/** Runs `fox-app swarm <args>` against a live-looking server whose t3_swarm is `call`. */
+const runCli = (args: ReadonlyArray<string>, call: McpToolSession["call"]) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-swarm-cli-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const calls: Array<Readonly<Record<string, unknown>>> = [];
+    const error = yield* Command.runWith(swarmCommand, { version: "0.0.0" })([
+      ...args,
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      Effect.provideService(ThreadToolSessionConnector, () =>
+        Effect.succeed({
+          call: (tool, input) => {
+            calls.push(input);
+            return call(tool, input);
+          },
+        }),
+      ),
+      Effect.flip,
+      Effect.orElseSucceed(() => undefined),
+    );
+    return { error, calls, lines: yield* TestConsole.logLines };
+  }).pipe(
+    Effect.scoped,
+    // Not this process's own: a test run inside an agent's thread would answer as that thread.
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  );
+
+it.effect("start gives each task the next provider in turn", () =>
+  Effect.gen(function* () {
+    const { error, calls } = yield* runCli(
+      ["start", "--thread", "thread-1", "--provider", "claudeAgent, codex", "One", "Two", "Three"],
+      answering(none),
+    );
+    assert.isUndefined(error);
+    assert.deepStrictEqual(calls, [
+      {
+        action: "start",
+        threadId: "thread-1",
+        tasks: [
+          { task: "One", provider: "claudeAgent" },
+          { task: "Two", provider: "codex" },
+          { task: "Three", provider: "claudeAgent" },
+        ],
+      },
+    ]);
+  }),
+);
+
+it.effect("wait asks again until the wait did not time out", () =>
+  Effect.gen(function* () {
+    const { error, calls } = yield* runCli(
+      ["wait", "swarm-1", "--any"],
+      answering({ ...none, timedOut: true }, { ...none, timedOut: false }),
+    );
+    assert.isUndefined(error);
+    const wait = { action: "wait", group: "swarm-1", until: "any" };
+    assert.deepStrictEqual(calls, [wait, wait]);
+  }),
+);
+
+it.effect("stop tells a worker from a group by its id", () =>
+  Effect.gen(function* () {
+    const worker = yield* runCli(["stop", "worker-1"], answering(none));
+    assert.deepStrictEqual(worker.calls, [{ action: "stop", worker: "worker-1" }]);
+    const group = yield* runCli(["stop", "swarm-1"], answering(none));
+    assert.deepStrictEqual(group.calls, [{ action: "stop", group: "swarm-1" }]);
+  }),
+);
+
+it.effect("list says how many workers run", () =>
+  Effect.gen(function* () {
+    const { lines } = yield* runCli(["list"], answering({ ...none, running: 3 }));
+    assert.include(lines, "3 of 16 workers run now.");
+  }),
+);
