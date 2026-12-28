@@ -318,20 +318,6 @@ export function AgentsStep({
 
   return (
     <>
-      {toSetUp.length > 1 ? (
-        <div className="mb-3 flex justify-end">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={
-              !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
-            }
-            onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
-          >
-            <T>Set up all</T>
-          </Button>
-        </div>
-      ) : null}
       <SetupCard>
         {guided.map((provider) => (
           <SetupAgentRow
@@ -379,21 +365,36 @@ export function AgentsStep({
           </p>
         ))}
         <Collapsible open={showMore} onOpenChange={setMoreOpen}>
-          <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-            <RowIcon>
-              <PlusIcon className="size-4" />
-            </RowIcon>
-            <span
-              className={cn(
-                "text-sm group-hover:text-foreground",
-                listsAgents ? "text-muted-foreground" : "text-foreground",
-              )}
-            >
-              {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
-            </span>
-            {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
-            <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
-          </CollapsibleTrigger>
+          <div className="flex items-center gap-3">
+            <CollapsibleTrigger className="group flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+              <RowIcon>
+                <PlusIcon className="size-4" />
+              </RowIcon>
+              <span
+                className={cn(
+                  "text-sm group-hover:text-foreground",
+                  listsAgents ? "text-muted-foreground" : "text-foreground",
+                )}
+              >
+                {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
+              </span>
+              {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
+              <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
+            </CollapsibleTrigger>
+            {toSetUp.length > 1 ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={
+                  !canSetUp ||
+                  toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
+                }
+                onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+              >
+                <T>Set up all</T>
+              </Button>
+            ) : null}
+          </div>
           <CollapsiblePanel>
             <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
               {available.map((provider) => (

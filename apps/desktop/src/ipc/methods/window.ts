@@ -580,14 +580,8 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     const shell = yield* ElectronShell.ElectronShell;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
-    const owner = Electron.BrowserWindow.getFocusedWindow();
-    const opened = yield* shell.openSystemSettings(pane);
-    if (opened && environment.isPackaged) {
-      const permissions = yield* MacPermissions.MacPermissions;
-      const isGranted = yield* safariPermissionCheck;
-      yield* permissions.showHelper(pane, owner, isGranted);
-    }
-    return opened;
+    const permissions = yield* MacPermissions.MacPermissions;
+    return (yield* permissions.openCard(pane)) || (yield* shell.openSystemSettings(pane));
   }),
 });
 

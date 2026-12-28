@@ -12,6 +12,9 @@ const FOX: &[&str] = &[
     "t3code-nightly",
 ];
 
+/// Development and test copies have an id of their own.
+const FOX_VARIANT: &str = "com.foxapp.desktop.";
+
 /// Compared without case against an app's id, its last dotted part and its name.
 const ACCESS_DIALOGS: &[&str] = &[
     // macOS. System Settings holds the Privacy & Security switches, and its panes
@@ -121,7 +124,8 @@ pub fn is_access_dialog(app: &App) -> bool {
 }
 
 pub fn is_own(app: &App, own: &Own) -> bool {
-    own.pids.contains(&app.pid) || FOX.iter().any(|id| id.eq_ignore_ascii_case(&app.id))
+    let id = app.id.to_ascii_lowercase();
+    own.pids.contains(&app.pid) || FOX.contains(&id.as_str()) || id.starts_with(FOX_VARIANT)
 }
 
 /// Apps whose windows show another computer. Fox cannot see which dialog is open over there.
@@ -222,6 +226,7 @@ mod tests {
             "refused"
         );
         assert!(check(&app(41, "com.foxapp.Desktop", "Fox"), &own).is_err());
+        assert!(check(&app(41, "com.foxapp.desktop.dev", "Fox 2"), &own).is_err());
         assert!(check(&app(41, "org.kde.kcalc", "KCalc"), &own).is_ok());
     }
 

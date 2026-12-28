@@ -189,7 +189,7 @@ it("brings up the usual troubles by itself when the switch does not count", asyn
     .element(screen.getByRole("heading", { name: "Fox is not in the list" }))
     .toBeVisible();
   // macOS asks once, so the button now leads to the list.
-  await screen.getByRole("button", { name: "Open System Settings" }).click();
+  await screen.getByRole("button", { name: "Show the card again" }).click();
   expect(done).toContain("settings accessibility");
   await screen.getByRole("button", { name: "Show Fox in Finder" }).first().click();
   expect(done).toContain("finder accessibility");

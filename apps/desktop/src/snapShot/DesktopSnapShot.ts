@@ -1381,20 +1381,23 @@ export const make = Effect.gen(function* () {
     includeAccessibility: boolean,
   ) {
     if (environment.platform !== "darwin") return;
-    const owner = Electron.BrowserWindow.getFocusedWindow();
+    const mayRecord = () => Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
+    const needsAccessibility = () =>
+      includeAccessibility && !Electron.systemPreferences.isTrustedAccessibilityClient(false);
+    const missing = !mayRecord()
+      ? ("screen-recording" as const)
+      : needsAccessibility()
+        ? ("accessibility" as const)
+        : null;
+    if (missing === null || (yield* permissions.openCard(missing))) return;
+    // Fox from source has no card.
     yield* Effect.promise(() => requestMacSnapShotPermissions(includeAccessibility));
-    if (Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted") {
-      yield* permissions.showHelper("screen-recording", owner);
-    } else if (
-      includeAccessibility &&
-      !Electron.systemPreferences.isTrustedAccessibilityClient(false)
-    ) {
+    if (mayRecord() && needsAccessibility()) {
       yield* Effect.promise(() =>
         Electron.shell
           .openExternal(MAC_PERMISSION_SETTINGS_URLS.accessibility)
           .catch(() => undefined),
       );
-      yield* permissions.showHelper("accessibility", owner);
     }
   }, configurationMutex.withPermits(1));
 
@@ -1485,21 +1488,11 @@ export const make = Effect.gen(function* () {
           action,
           reason: "unsupported-session",
         });
-      const owner = Electron.BrowserWindow.getFocusedWindow();
-      if (action === "allow-accessibility") {
-        const granted = Electron.systemPreferences.isTrustedAccessibilityClient(true);
-        if (!granted && environment.isPackaged) {
-          yield* Effect.promise(() =>
-            Electron.shell
-              .openExternal(MAC_PERMISSION_SETTINGS_URLS.accessibility)
-              .catch(() => undefined),
-          );
-        }
+      const permission = action === "allow-accessibility" ? "accessibility" : "screen-recording";
+      if (yield* permissions.openCard(permission)) return;
+      if (permission === "accessibility") {
+        Electron.systemPreferences.isTrustedAccessibilityClient(true);
       } else yield* Effect.promise(requestMacScreenCapturePermission);
-      yield* permissions.showHelper(
-        action === "allow-accessibility" ? "accessibility" : "screen-recording",
-        owner,
-      );
     } else if (action !== "retry-shortcut") {
       if (!hasGnomeSetup())
         return yield* new DesktopSnapShotSetupError({

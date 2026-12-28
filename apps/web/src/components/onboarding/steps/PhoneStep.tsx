@@ -1,19 +1,103 @@
 import { useAuth } from "@clerk/react";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { MOBILE_APP_URL } from "../../../branding";
 import { useCloudLinkState } from "../../../cloud/cloudLinkState";
+import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
+import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { phoneWayKey, StoredPhoneWay } from "../../../onboarding/welcomeState";
+import { useManagedPolicy } from "../../../state/managedPolicy";
+import { useEnvironmentScope } from "../../../state/session";
 import { retryClerkLoad, useClerkLoadFailed } from "../../clerk/clerkLoadFailure";
 import { useT3ConnectAuthPrompt } from "../../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../../ui/button";
 import { QRCodeSvg } from "../../ui/qr-code";
+import { PhonePairingDialog } from "../PhonePairingDialog";
 import { SetupCard } from "./SetupCard";
 
-/** Getting the phone app, then signing in to the same account on both. */
+/** Pairing a phone with a code; the app that needs a T3 Connect account is the other way. */
 export function PhoneStep({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const [storedWay, storeWay] = useLocalStorage(phoneWayKey(environmentId), null, StoredPhoneWay);
+  // Fox restarts to open itself to other devices, then goes on where it was.
+  const [resumed] = useState(storedWay);
+  const [open, setOpen] = useState(resumed !== null);
+  const [usesApp, setUsesApp] = useState(false);
+  const canUseApp = useOffersConnectApp(environmentId);
+  if (usesApp) {
+    return (
+      <>
+        <ConnectAppCard environmentId={environmentId} />
+        <OtherWay onClick={() => setUsesApp(false)}>{gt`Pair with a code instead`}</OtherWay>
+      </>
+    );
+  }
+  return (
+    <>
+      <SetupCard>
+        <div className="flex flex-col items-center gap-3 py-3 text-center">
+          <p className="text-sm text-pretty text-muted-foreground">
+            <T>Scan a code, and Fox opens in the phone's browser. There is nothing to install.</T>
+          </p>
+          <Button onClick={() => setOpen(true)}>
+            <T>Pair a phone or tablet</T>
+          </Button>
+        </div>
+      </SetupCard>
+      {canUseApp ? (
+        <OtherWay onClick={() => setUsesApp(true)}>{gt`Use the T3 Code app instead`}</OtherWay>
+      ) : null}
+      {open ? (
+        <PhonePairingDialog
+          environmentId={environmentId}
+          resumed={resumed}
+          onRestart={storeWay}
+          onClose={() => {
+            storeWay(null);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function OtherWay({
+  onClick,
+  children,
+}: {
+  readonly onClick: () => void;
+  readonly children: string;
+}) {
+  return (
+    <div className="mt-2 flex justify-center">
+      <Button size="sm" variant="ghost-muted" onClick={onClick}>
+        {children}
+      </Button>
+    </div>
+  );
+}
+
+/** Whether this computer can be shared with the T3 Code app, which needs T3 Connect. */
+function useOffersConnectApp(environmentId: EnvironmentId) {
+  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
+  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const policy = useManagedPolicy(environmentId);
+  return (
+    hasCloudPublicConfig() &&
+    canReadRelay &&
+    canWriteRelay &&
+    managedCapabilityDenial(policy, "connect") === undefined
+  );
+}
+
+/** Getting the phone app, then signing in to the same account on both. */
+function ConnectAppCard({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   return (
     <SetupCard>
@@ -59,7 +143,7 @@ function NumberedItem({
 }
 
 /** Whether the phone app can reach this computer through T3 Connect. */
-export function usePhoneLink(environmentId: EnvironmentId) {
+function usePhoneLink(environmentId: EnvironmentId) {
   const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
   const linkState = useCloudLinkState(environmentId);
   const link = linkState.data;

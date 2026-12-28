@@ -2,6 +2,7 @@
 //! because asking for content without it makes macOS show a request.
 use crate::image::Frame;
 use crate::model::{Rect, Result, fail};
+use crate::turn;
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
@@ -19,6 +20,8 @@ use std::time::Duration;
 /// The longest side of a capture in pixels, which is also the largest picture an agent can get.
 const LARGEST: f64 = 2_560.0;
 const LIMIT: Duration = Duration::from_secs(5);
+/// As long as one capture that gets no answer, for the list and for the picture.
+const TURN_LIMIT: Duration = Duration::from_secs(10);
 
 pub enum Subject<'a> {
     Window(u32),
@@ -93,6 +96,10 @@ fn content() -> Result<Retained<SCShareableContent>> {
 }
 
 pub fn capture(subject: &Subject, full: bool) -> Result<Frame> {
+    let _turn = turn::take(
+        &std::env::temp_dir().join("t3-computer-control-capture.lock"),
+        TURN_LIMIT,
+    );
     let content = content()?;
     // SAFETY: plain property reads and initializers with matching argument types.
     let (filter, rect) = unsafe {

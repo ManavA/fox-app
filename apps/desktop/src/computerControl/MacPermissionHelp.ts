@@ -3,35 +3,24 @@ import * as Effect from "effect/Effect";
 
 import type { MacPermission } from "../permissions/MacPermission.ts";
 
-const PROMPT_WAIT = "1500 millis";
-
-/** macOS shows its request once at most and does not say whether it did. */
+/** Fox never lets macOS show its own request: the card leads to the same switch with less to read. */
 export const helpWithMacPermission =
   (ports: {
-    readonly askForAccessibility: Effect.Effect<void>;
-    readonly foxHasFocus: () => boolean;
-    readonly openSettings: (permission: MacPermission) => Effect.Effect<void>;
+    readonly openCard: (permission: MacPermission) => Effect.Effect<void>;
     readonly showInFinder: Effect.Effect<void>;
     readonly restart: Effect.Effect<void>;
   }) =>
   ({ permission, help }: ComputerPermissionInput): Effect.Effect<void> => {
     if (permission === "input") return Effect.void;
-    const openSettings = ports.openSettings(
-      permission === "accessibility" ? "accessibility" : "screen-recording",
-    );
     switch (help) {
+      case "ask":
       case "settings":
-        return openSettings;
+        return ports.openCard(
+          permission === "accessibility" ? "accessibility" : "screen-recording",
+        );
       case "finder":
         return ports.showInFinder;
       case "restart":
         return ports.restart;
-      case "ask":
-        return Effect.gen(function* () {
-          // The helper asks for screen recording, which macOS counts as Fox's own request.
-          if (permission === "accessibility") yield* ports.askForAccessibility;
-          yield* Effect.sleep(PROMPT_WAIT);
-          if (ports.foxHasFocus()) yield* openSettings;
-        });
     }
   };

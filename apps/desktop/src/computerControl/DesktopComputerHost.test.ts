@@ -27,6 +27,7 @@ const setup = Effect.gen(function* () {
         Effect.sync(() => calls.push("ask")),
         Deferred.await(answer),
       ),
+      allowFromPage: Effect.void,
       forget: Effect.sync(() => calls.push("forget")),
     },
     superAgent: {

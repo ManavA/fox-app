@@ -308,6 +308,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   copyFile: (input) => ipcRenderer.invoke(IpcChannels.COPY_FILE_CHANNEL, input),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
+  readMacPermissions: () => ipcRenderer.invoke(IpcChannels.READ_MAC_PERMISSIONS_CHANNEL),
+  allowComputerControl: () => ipcRenderer.invoke(IpcChannels.ALLOW_COMPUTER_CONTROL_CHANNEL),
+  openMacPermissions: (start) =>
+    ipcRenderer.invoke(IpcChannels.OPEN_MAC_PERMISSIONS_CHANNEL, start),
+  onMacPermissionsChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) =>
+      listener(status);
+    ipcRenderer.on(IpcChannels.MAC_PERMISSIONS_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.MAC_PERMISSIONS_CHANGED_CHANNEL, handler);
+  },
   readComputerSetup: () => ipcRenderer.invoke(IpcChannels.READ_COMPUTER_SETUP_CHANNEL),
   runComputerSetup: (action) => ipcRenderer.invoke(IpcChannels.RUN_COMPUTER_SETUP_CHANNEL, action),
   appleSpeech: {

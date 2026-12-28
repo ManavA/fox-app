@@ -15,6 +15,10 @@ import { useEnvironmentScope } from "../../state/session";
 import { useSuperAgentOn } from "../../state/superAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { computerPermissionCopy } from "../onboarding/computerPermissionCopy";
+import {
+  useMacPermissionCard,
+  useTurnOnComputerControlHere,
+} from "../onboarding/useMacPermissions";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -34,6 +38,7 @@ export function ComputerControlSettingsPanel() {
   const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
   const environmentId = connected ? selected.environmentId : null;
   const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
+  const turnOnHere = useTurnOnComputerControlHere();
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [asking, setAsking] = useState(false);
   const isHere = useAtomValue(localEnvironmentIdAtom) === environmentId && isElectron;
@@ -46,7 +51,7 @@ export function ComputerControlSettingsPanel() {
     environmentId && canChange
       ? () => {
           setAsking(true);
-          void turnOn({ environmentId, input: {} })
+          void (isHere ? turnOnHere(environmentId) : turnOn({ environmentId, input: {} }))
             .then((result) => {
               const status = result._tag === "Success" ? result.value : null;
               setAnswer(status);
@@ -65,7 +70,7 @@ export function ComputerControlSettingsPanel() {
           serverScoped
           settingKeys={["enableComputerControl"]}
           description={gt`Agents in threads with Full access can see the screen and use the apps on this environment's computer, without asking for each step. A window with a Stop button stays on that screen meanwhile. Chats that are already open get it with your next message.`}
-          status={<ComputerControlAnswer asking={asking} answer={answer} />}
+          status={<ComputerControlAnswer asking={asking && !isHere} answer={answer} />}
           control={
             <ScopedSwitch
               settingKeys={["enableComputerControl"]}
@@ -79,6 +84,9 @@ export function ComputerControlSettingsPanel() {
           }
         />
       </SettingsSection>
+      {environmentId && isHere && canChange ? (
+        <MacPermissionsSection environmentId={environmentId} />
+      ) : null}
       {environmentId && (settings.enableComputerControl || superAgentOn) ? (
         <ComputerControlState
           key={environmentId}
@@ -89,6 +97,25 @@ export function ComputerControlSettingsPanel() {
         />
       ) : null}
     </SettingsPageContainer>
+  );
+}
+
+function MacPermissionsSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const card = useMacPermissionCard(environmentId);
+  if (card === null) return null;
+  return (
+    <SettingsSection title={gt`Permissions of this Mac`}>
+      <SettingsRow
+        title={card.label}
+        description={card.detail}
+        control={
+          <Button size="sm" variant="outline" onClick={() => void card.action.run()}>
+            {card.action.label}
+          </Button>
+        }
+      />
+    </SettingsSection>
   );
 }
 
@@ -224,8 +251,12 @@ export function ComputerControlStatusSections({
       {status.approved ? null : (
         <SettingsSection title={gt`Not on yet`}>
           <SettingsRow
-            title={gt`Needs your answer in the desktop app`}
-            description={gt`The setting is on, but nobody has allowed it in the desktop app on this environment's computer. Agents cannot use the computer until then.`}
+            title={onSetUp ? gt`Needs your answer` : gt`Needs your answer in the desktop app`}
+            description={
+              onSetUp
+                ? gt`The setting is on, but nobody has allowed it on this computer yet. Agents in threads with Full access can then see the screen and use your apps without asking for each step.`
+                : gt`The setting is on, but nobody has allowed it in the desktop app on this environment's computer. Agents cannot use the computer until then.`
+            }
             control={
               <Button
                 size="sm"
@@ -233,7 +264,7 @@ export function ComputerControlStatusSections({
                 disabled={onApprove === null}
                 onClick={() => onApprove?.()}
               >
-                <T>Ask in the desktop app</T>
+                {onSetUp ? gt`Turn on computer control` : gt`Ask in the desktop app`}
               </Button>
             }
           />

@@ -19,7 +19,12 @@ import {
   type SnapShotKeyChord,
   SnapShotShortcut,
 } from "./settings.ts";
-import type { DesktopComputerSetup, DesktopComputerSetupAction } from "./computerControl.ts";
+import type {
+  DesktopComputerSetup,
+  DesktopComputerSetupAction,
+  MacPermissionId,
+  MacPermissionStatus,
+} from "./computerControl.ts";
 import type { EditorId } from "./editor.ts";
 import { TerminalLook } from "./terminalLook.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
@@ -1319,6 +1324,13 @@ export interface DesktopBridge {
   readComputerSetup?: () => Promise<DesktopComputerSetup>;
   /** Resolves to whether it worked. */
   runComputerSetup?: (action: DesktopComputerSetupAction) => Promise<boolean>;
+  /** The person said yes to computer control on this page, so the app does not ask again. */
+  allowComputerControl?: () => Promise<void>;
+  /** Null where the permission card does not exist: another system, or Fox from source. */
+  readMacPermissions?: () => Promise<MacPermissionStatus | null>;
+  /** Opens the permission card and starts with this permission. */
+  openMacPermissions?: (start: MacPermissionId | null) => Promise<boolean>;
+  onMacPermissionsChanged?: (listener: (status: MacPermissionStatus) => void) => () => void;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out

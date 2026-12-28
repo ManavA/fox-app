@@ -110,9 +110,21 @@ it("sends another device to the computer itself", async () => {
   expect(screen.container.textContent).not.toContain("Set it up on the computer itself");
 });
 
-it("says that the setting alone is not enough and asks in the desktop app", async () => {
+it("says that the setting alone is not enough, and takes the yes where the computer is", async () => {
+  const here: Array<string> = [];
+  await using local = await render(sections({ ...ready, approved: false }, here));
+  await expect.element(local.getByText(/use your apps without asking for each step/)).toBeVisible();
+  await local.getByRole("button", { name: "Turn on computer control" }).click();
+  expect(here).toEqual(["approve"]);
+  await local.unmount();
+
   const done: Array<string> = [];
-  await using screen = await render(sections({ ...ready, approved: false }, done));
+  await using screen = await render(
+    <ComputerControlStatusSections
+      {...sections({ ...ready, approved: false }, done).props}
+      onSetUp={null}
+    />,
+  );
   await expect.element(screen.getByText("Needs your answer in the desktop app")).toBeVisible();
   await screen.getByRole("button", { name: "Ask in the desktop app" }).click();
   expect(done).toEqual(["approve"]);

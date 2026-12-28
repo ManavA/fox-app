@@ -97,6 +97,30 @@ export const DesktopComputerSetupAction = Schema.Literals([
 ]);
 export type DesktopComputerSetupAction = typeof DesktopComputerSetupAction.Type;
 
+/** What macOS asks a person to allow Fox, in the order in which the permission card shows it. */
+export const MacPermissionId = Schema.Literals([
+  "accessibility",
+  "screen-recording",
+  "full-disk-access",
+  "notifications",
+  "microphone",
+]);
+export type MacPermissionId = typeof MacPermissionId.Type;
+
+export const MacPermissionStatus = Schema.Struct({
+  permissions: Schema.Array(
+    Schema.Struct({
+      id: MacPermissionId,
+      granted: Schema.Boolean,
+      /** Left out of the count of permissions that Fox needs. */
+      optional: Schema.Boolean,
+    }),
+  ),
+  /** Granted, but this running Fox does not have it yet. */
+  needsRestart: Schema.Boolean,
+});
+export type MacPermissionStatus = typeof MacPermissionStatus.Type;
+
 export class ComputerControlError extends Schema.TaggedError<ComputerControlError>()(
   "ComputerControlError",
   {

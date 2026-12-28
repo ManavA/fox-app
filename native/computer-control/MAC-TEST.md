@@ -79,6 +79,16 @@ A person at the Mac then runs, in Terminal in `~/fox-computer-test`:
 
 Use the same model and effort in both. The clock includes the time the model thinks. Claude Code's number of calls is in its own output.
 
-## 7. Remove it
+## 7. The permission card
+
+Needs a signed Fox in `/Applications`, because macOS keeps permissions for the app that starts the helper.
+
+1. What macOS allows Fox now, and the program it counts for. `subject` must be the one in `Fox.app/Contents/MacOS`: start Fox with `open`, never over SSH, then read the log for "counts Fox's permissions for another program".
+2. In System Settings, remove Fox and any `t3-computer-control` entry from Accessibility, Screen & System Audio Recording and Full Disk Access.
+3. In Fox, open Settings, Computer control and press **Grant**. The card must stand beside System Settings and follow it, also to a second display.
+4. Drag the icon into the list. The screen must go dark except the card and the list, and turn bright on the drop. **Granted** must show within half a second of the password.
+5. Repeat with Reduce Motion on, with System Settings closed during a drag, and with the card moved by hand.
+
+## 8. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.

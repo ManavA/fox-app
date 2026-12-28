@@ -457,15 +457,14 @@ function ApproveStep({ status, isDone, actions, onSkip }: StepProps) {
       >
         <p>
           <T>
-            Agents in threads with Full access can then see the screen and use your apps. A window
-            with a Stop button stays on the screen meanwhile.
+            Agents in threads with Full access can then see the screen and use your apps, without
+            asking for each step. A window with a Stop button stays on the screen meanwhile.
           </T>
         </p>
       </StepText>
-      <StepFailure cause={failure} fallback={gt`Could not ask.`} />
+      <StepFailure cause={failure} fallback={gt`Could not turn it on.`} />
       <StepControls
         isDone={isDone}
-        waiting={asking ? gt`Fox asks you once more in its own window. Answer there.` : null}
         button={
           <Button
             disabled={asking}
@@ -541,7 +540,7 @@ function PermissionStep({
           !asked
             ? null
             : isMac
-              ? gt`macOS asks only once. If you see no question, look for Fox in System Settings. This turns green by itself.`
+              ? gt`Follow the card beside System Settings. This turns green by itself.`
               : gt`Waiting for your desktop. This turns green by itself.`
         }
         button={
@@ -549,7 +548,7 @@ function PermissionStep({
             disabled={pending && !isMac}
             onClick={() => help(asked && isMac ? "settings" : "ask")}
           >
-            {asked && isMac ? gt`Open System Settings` : messages(copy.action)}
+            {asked && isMac ? gt`Show the card again` : messages(copy.action)}
           </Button>
         }
         without={messages(WITHOUT_PERMISSION[step])}

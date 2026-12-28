@@ -2315,7 +2315,15 @@ export const layerServerConfigWsRpc = (options: {
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
-      const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
+      // The desktop app runs on this computer and opens files here. Looking for a way in from other
+      // computers dials this one's network addresses, which macOS can ask the person about.
+      const remoteOpenTargets =
+        currentSession.subject === "desktop-bootstrap"
+          ? {
+              resolveTargets: () => Effect.succeed([]),
+              resolveSettledTargets: () => Effect.succeed([]),
+            }
+          : yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -5211,6 +5219,7 @@ const layerWsRpc = (
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
           [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
+          [WS_METHODS.phoneAlertsTailscaleSignIn]: () => phoneAlerts.signInToTailscale,
           [WS_METHODS.phoneAlertsTurnOn]: (input) =>
             phoneAlerts.turnOn(currentSession.sessionId, input),
           [WS_METHODS.phoneAlertsRemove]: ({ id }) =>

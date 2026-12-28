@@ -207,6 +207,7 @@ function makeTestInstance(input: MakeInstanceInput) {
     }),
     DesktopBrowserHost.layer,
     Layer.succeed(DesktopComputerHost.DesktopComputerHost, {
+      allowFromPage: Effect.void,
       events: Stream.empty,
       handleCommandLine: () => Effect.void,
     }),

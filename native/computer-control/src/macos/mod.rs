@@ -1,5 +1,6 @@
 mod ax;
 mod capture;
+mod card;
 mod keyboard;
 pub mod text;
 
@@ -21,15 +22,15 @@ use objc2_app_kit::{
 };
 use objc2_application_services::{AXError, AXIsProcessTrusted, AXObserver, AXUIElement};
 use objc2_core_foundation::{
-    CFArray, CFDictionary, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFRunLoopSource,
-    CFRunLoopSourceContext, CFString, CFType, CGPoint, CGRect, kCFRunLoopDefaultMode,
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult,
+    CFRunLoopSource, CFRunLoopSourceContext, CFString, CFType, CGPoint, CGRect,
+    kCFRunLoopDefaultMode,
 };
 use objc2_core_graphics::{
     CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID,
     CGEventTapLocation, CGEventType, CGGetActiveDisplayList, CGMouseButton,
-    CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
-    CGRequestScreenCaptureAccess, CGScrollEventUnit, CGWindowListCopyWindowInfo,
-    CGWindowListOption,
+    CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation, CGScrollEventUnit,
+    CGWindowListCopyWindowInfo, CGWindowListOption,
 };
 use objc2_foundation::NSProcessInfo;
 use std::cell::Cell;
@@ -191,14 +192,21 @@ struct Listed {
     owner: String,
     title: String,
     layer: i64,
+    alpha: f64,
+    shown: bool,
     rect: Rect,
 }
 
 /// Windows on the screen, front to back. Titles are empty without Screen Recording.
 fn on_screen() -> Vec<Listed> {
-    let options =
-        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
+    listed(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        0,
+    )
+}
+
+fn listed(options: CGWindowListOption, window: u32) -> Vec<Listed> {
+    let Some(list) = CGWindowListCopyWindowInfo(options, window) else {
         return Vec::new();
     };
     // SAFETY: the list holds dictionaries keyed by strings.
@@ -231,6 +239,12 @@ fn on_screen() -> Vec<Listed> {
                 owner: text("kCGWindowOwnerName"),
                 title: text("kCGWindowName"),
                 layer: number("kCGWindowLayer").unwrap_or(0),
+                alpha: get("kCGWindowAlpha")
+                    .and_then(|value| value.downcast_ref::<CFNumber>()?.as_f64())
+                    .unwrap_or(1.0),
+                shown: get("kCGWindowIsOnscreen")
+                    .and_then(|value| Some(value.downcast_ref::<CFBoolean>()?.as_bool()))
+                    .unwrap_or(false),
                 rect: ax::rect(area.origin, area.size),
             })
         })
@@ -789,11 +803,8 @@ impl Backend for Mac {
 
     fn request(&mut self, permission: Permission) -> Result<()> {
         match permission {
-            // The desktop app asks for it itself.
-            Permission::Accessibility => {}
-            Permission::ScreenRecording => {
-                CGRequestScreenCaptureAccess();
-            }
+            // The desktop app's permission card leads the person through both.
+            Permission::Accessibility | Permission::ScreenRecording => {}
             Permission::Input => return Err(fail("invalid", "macOS has no such permission.")),
         }
         Ok(())
@@ -1433,10 +1444,17 @@ pub fn system_version() -> String {
 unsafe extern "C-unwind" fn wake(_: *mut c_void) {}
 
 pub fn run() {
-    if std::env::args().nth(1).as_deref() == Some(MAY_RECORD) {
+    let mode = std::env::args().nth(1);
+    if mode.as_deref() == Some(MAY_RECORD) {
         std::process::exit(i32::from(!CGPreflightScreenCaptureAccess()));
     }
+    if mode.as_deref() == Some(card::PERMISSIONS) {
+        return card::print_permissions();
+    }
     let main = MainThreadMarker::new().expect("runs on the main thread");
+    if mode.as_deref() == Some(card::PERMISSION_CARD) {
+        return card::run(main);
+    }
     // ScreenCaptureKit and the keyboard layout need a connection to the window server.
     let app = NSApplication::sharedApplication(main);
     app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);

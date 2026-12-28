@@ -21,12 +21,12 @@ fn same_app(helper: &Path, parent: &Path) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn executable(pid: u32) -> Option<PathBuf> {
+pub fn executable(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 #[cfg(target_os = "macos")]
-fn executable(pid: u32) -> Option<PathBuf> {
+pub fn executable(pid: u32) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     unsafe extern "C" {
         fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;

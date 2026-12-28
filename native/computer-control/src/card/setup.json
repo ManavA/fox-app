@@ -1,0 +1,74 @@
+{
+  "subject": "/Applications/Fox.app",
+  "icon": "",
+  "start": "accessibility",
+  "rows": [
+    {
+      "id": "accessibility",
+      "source": "accessibility",
+      "name": "Device Control and Data Access",
+      "purpose": "Agents can click and type in your apps.",
+      "symbol": "accessibility",
+      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+      "granted": false,
+      "refused": false,
+      "optional": false
+    },
+    {
+      "id": "notifications",
+      "source": "app",
+      "name": "Notifications",
+      "purpose": "Fox tells you when an agent needs you or is done.",
+      "symbol": "bell.badge",
+      "page": "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.example.fox",
+      "granted": false,
+      "refused": true,
+      "optional": false
+    },
+    {
+      "id": "full-disk-access",
+      "source": "disk",
+      "name": "Full Disk Access",
+      "purpose": "Agents can read folders that macOS protects, without a question each time.",
+      "symbol": "internaldrive",
+      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+      "granted": false,
+      "refused": false,
+      "optional": false
+    },
+    {
+      "id": "microphone",
+      "source": "app",
+      "name": "Microphone",
+      "purpose": "Only for dictation. You can leave this out.",
+      "symbol": "mic",
+      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+      "granted": false,
+      "refused": false,
+      "optional": true
+    },
+    {
+      "id": "screen-recording",
+      "source": "screen",
+      "name": "Screen & System Audio Recording",
+      "purpose": "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.",
+      "symbol": "rectangle.dashed.badge.record",
+      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+      "granted": true,
+      "refused": false,
+      "optional": false
+    }
+  ],
+  "text": {
+    "title": "Allow Fox on this Mac",
+    "grant": "Grant",
+    "granted": "Granted",
+    "drag": "Drag this icon into the list",
+    "plus": "Press + below the list, then drag this icon into the window that opens",
+    "add": "Now press the button in that window to add Fox",
+    "confirm": "Enter your password if macOS asks, then check that the switch of Fox is on",
+    "answer": "Allow Fox in the question from macOS",
+    "switch": "Turn on the switch for Fox in System Settings",
+    "restart": "Is the switch on? Restart Fox"
+  }
+}

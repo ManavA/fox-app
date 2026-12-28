@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -5,6 +6,9 @@ import * as Option from "effect/Option";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import type { ComputerApproval } from "./DesktopComputerHost.ts";
+
+/** A yes from the page counts for the request that the page sends right after it. */
+const PAGE_YES_MS = 10_000;
 
 /**
  * Agents can write any file of the user's, so the answer is kept encrypted with the system's key.
@@ -22,6 +26,7 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const file = environment.path.join(environment.stateDir, `${name}-approval.bin`);
   let approved: boolean | undefined;
+  let pageYesUntil = 0;
 
   const canKeep = Effect.gen(function* () {
     const backend = yield* safeStorage.selectedStorageBackend;
@@ -57,8 +62,14 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
     return approved;
   });
 
+  const allowFromPage = Effect.gen(function* () {
+    pageYesUntil = (yield* Clock.currentTimeMillis) + PAGE_YES_MS;
+  });
+
   const ask = Effect.gen(function* () {
-    if (!(yield* confirm)) return false;
+    const saidYes = (yield* Clock.currentTimeMillis) < pageYesUntil;
+    pageYesUntil = 0;
+    if (!saidYes && !(yield* confirm)) return false;
     approved = true;
     if (yield* canKeep) {
       yield* safeStorage.encryptString(granted).pipe(
@@ -74,5 +85,7 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
     ),
   );
 
-  return { read, ask, forget } satisfies ComputerApproval;
+  return { read, ask, allowFromPage, forget } satisfies ComputerApproval & {
+    allowFromPage: Effect.Effect<void>;
+  };
 });

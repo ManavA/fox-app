@@ -2,6 +2,7 @@ import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { isLocalLoopbackHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,6 +35,37 @@ const TAILSCALE_PROBE_TIMEOUT = Duration.millis(2_500);
 
 const tailscaleCommandForPlatform = (platform: NodeJS.Platform): "tailscale" | "tailscale.exe" =>
   platform === "win32" ? "tailscale.exe" : "tailscale";
+
+/**
+ * Whether a Mac without the `tailscale` command may use the one inside the Tailscale app. Off
+ * unless the person asked for Tailscale, because starting the app's own binary can make macOS ask.
+ */
+export const MayUseTailscaleApp = Context.Reference<boolean>(
+  "@t3tools/tailscale/MayUseTailscaleApp",
+  {
+    defaultValue: () => false,
+  },
+);
+const MAC_APP_COMMAND = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+const spawnTailscale = Effect.fnUntraced(function* (args: readonly string[]) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const platform = yield* HostProcess.Platform;
+  const options = { forceKillAfter: TAILSCALE_KILL_GRACE };
+  const command = spawner.spawn(
+    ChildProcess.make(tailscaleCommandForPlatform(platform), [...args], options),
+  );
+  if (platform !== "darwin" || !(yield* MayUseTailscaleApp)) return yield* command;
+  const app = spawner.spawn(
+    ChildProcess.make(MAC_APP_COMMAND, [...args], {
+      ...options,
+      // Without it the binary opens the app's window.
+      env: { TAILSCALE_BE_CLI: "1" },
+      extendEnv: true,
+    }),
+  );
+  return yield* command.pipe(Effect.catchCause(() => app));
+});
 
 const TailscaleCommandContext = {
   executable: Schema.Literals(["tailscale", "tailscale.exe"]),
@@ -165,6 +197,8 @@ export interface TailscaleStatus {
    * does not mean the tailnet is reachable. `null` when the CLI omits BackendState.
    */
   readonly running: boolean | null;
+  /** What keeps it from running, as far as the CLI says. */
+  readonly waitsFor: "sign-in" | "approval" | null;
   readonly magicDnsName: string | null;
   readonly tailnetIpv4Addresses: readonly string[];
   /**
@@ -235,6 +269,12 @@ export const parseTailscaleStatus = (
       const capMap = parsed.Self?.CapMap;
       return {
         running: parsed.BackendState === undefined ? null : parsed.BackendState === "Running",
+        waitsFor:
+          parsed.BackendState === "NeedsLogin"
+            ? "sign-in"
+            : parsed.BackendState === "NeedsMachineAuth"
+              ? "approval"
+              : null,
         magicDnsName: normalizeMagicDnsName(parsed),
         tailnetIpv4Addresses,
         httpsServeEnabled:
@@ -250,7 +290,6 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
   args: readonly string[],
   timeout: Duration.Duration = TAILSCALE_STATUS_TIMEOUT,
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
   const executable = tailscaleCommandForPlatform(hostPlatform);
   const commandContext = {
@@ -258,11 +297,8 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
     subcommand,
     argumentCount: args.length,
   };
-  const command = ChildProcess.make(executable, [...args], {
-    forceKillAfter: TAILSCALE_KILL_GRACE,
-  });
   return yield* Effect.gen(function* () {
-    const child = yield* spawner.spawn(command).pipe(
+    const child = yield* spawnTailscale(args).pipe(
       Effect.mapError((cause) => new TailscaleCommandSpawnError({ ...commandContext, cause })),
       // Spawning can also fail as a defect rather than a typed error - a
       // non-directory entry on PATH makes node throw ENOTDIR synchronously.
@@ -311,6 +347,63 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
 
 export const readTailscaleStatus = readTailscaleOutput("status", ["status", "--json"]).pipe(
   Effect.flatMap(parseTailscaleStatus),
+);
+
+/** How long the person has to finish on Tailscale's page before Fox stops waiting. */
+const TAILSCALE_SIGN_IN_LIMIT = Duration.minutes(10);
+
+export type TailscaleSignInState =
+  | { readonly state: "opening" | "signed-in" | "failed" | "timed-out" }
+  | { readonly state: "waiting" | "needs-approval"; readonly url: string };
+
+/**
+ * Signs this computer in to Tailscale. `tailscale up` without options changes no setting: with
+ * settings of its own that it would undo, it refuses. Ending the stream stops waiting.
+ */
+export const signInToTailscale: Stream.Stream<
+  TailscaleSignInState,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner
+> = Stream.unwrap(
+  Effect.gen(function* () {
+    const child = yield* spawnTailscale(["up"]);
+    // The link has a line of its own, under one that says what it is for.
+    const links = Stream.merge(
+      child.stderr.pipe(Stream.decodeText(), Stream.splitLines),
+      child.stdout.pipe(Stream.decodeText(), Stream.splitLines),
+    ).pipe(
+      Stream.mapAccum(
+        () => "",
+        (heading: string, line): readonly [string, ReadonlyArray<TailscaleSignInState>] => {
+          const text = line.trim();
+          if (text === "") return [heading, []];
+          if (!/^https:\/\/\S+$/u.test(text)) return [text, []];
+          const state = /approve/iu.test(heading) ? "needs-approval" : "waiting";
+          return [heading, [{ state, url: text }]];
+        },
+      ),
+    );
+    const end = Stream.fromEffect(
+      child.exitCode.pipe(
+        Effect.map((code): TailscaleSignInState => ({
+          state: Number(code) === 0 ? "signed-in" : "failed",
+        })),
+      ),
+    );
+    return Stream.concat(links, end);
+  }),
+).pipe(
+  // Neither the output nor the link goes to a log: whoever opens the link adds this computer.
+  Stream.catchCause(() => Stream.make<[TailscaleSignInState]>({ state: "failed" })),
+  Stream.merge(
+    Stream.fromEffect(
+      Effect.as(Effect.sleep(TAILSCALE_SIGN_IN_LIMIT), {
+        state: "timed-out",
+      } satisfies TailscaleSignInState),
+    ),
+    { haltStrategy: "either" },
+  ),
+  (states) => Stream.concat(Stream.make<[TailscaleSignInState]>({ state: "opening" }), states),
 );
 
 const TailscaleExitNodeJson = Schema.Struct({
@@ -404,7 +497,6 @@ const runTailscaleCommand = Effect.fn("tailscale.runTailscaleCommand")(function*
   args: readonly string[],
   timeoutInput: Duration.Input,
 ): Effect.fn.Return<void, TailscaleCommandError, ChildProcessSpawner.ChildProcessSpawner> {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
   const executable = tailscaleCommandForPlatform(hostPlatform);
   const commandContext = {
@@ -414,14 +506,12 @@ const runTailscaleCommand = Effect.fn("tailscale.runTailscaleCommand")(function*
   };
   const timeout = Duration.fromInputUnsafe(timeoutInput);
   return yield* Effect.gen(function* () {
-    const child = yield* spawner
-      .spawn(ChildProcess.make(executable, args, { forceKillAfter: TAILSCALE_KILL_GRACE }))
-      .pipe(
-        Effect.mapError((cause) => new TailscaleCommandSpawnError({ ...commandContext, cause })),
-        Effect.catchDefect((cause) =>
-          Effect.fail(new TailscaleCommandSpawnError({ ...commandContext, cause })),
-        ),
-      );
+    const child = yield* spawnTailscale(args).pipe(
+      Effect.mapError((cause) => new TailscaleCommandSpawnError({ ...commandContext, cause })),
+      Effect.catchDefect((cause) =>
+        Effect.fail(new TailscaleCommandSpawnError({ ...commandContext, cause })),
+      ),
+    );
     // An unread stdout pipe fills on a long success summary and blocks the child before it exits.
     const [, stderr, exitCode] = yield* Effect.all(
       [

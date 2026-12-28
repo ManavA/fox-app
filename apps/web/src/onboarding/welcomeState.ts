@@ -25,3 +25,9 @@ export const welcomeImportSelectionKey = (environmentId: EnvironmentId) =>
 export const StoredSetupStep = Schema.NullOr(Schema.Literals(SETUP_STEPS));
 
 export const setupStepKey = (environmentId: EnvironmentId) => `t3code:setup-step:${environmentId}`;
+
+/** The way a phone was being paired when Fox restarted to open it; the dialog comes back with it. */
+export const StoredPhoneWay = Schema.NullOr(Schema.Literals(["network", "tailscale"]));
+
+export const phoneWayKey = (environmentId: EnvironmentId) =>
+  `t3code:phone-pairing-way:${environmentId}`;

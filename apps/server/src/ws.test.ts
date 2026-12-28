@@ -1990,6 +1990,55 @@ it.effect.each([
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 
+it.effect.each([
+  { subject: "desktop-bootstrap", looks: 0 },
+  { subject: "phone", looks: 1 },
+])("looks for a way in from other computers $looks times for $subject", ({ subject, looks }) =>
+  Effect.gen(function* () {
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    let looked = 0;
+    const look = Effect.sync(() => {
+      looked++;
+      return [];
+    });
+    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
+              discard: true,
+            })
+          : Effect.void,
+    }).pipe(
+      Effect.provide(
+        makeServerConfigRpcLayer(subject).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerServerConfigRpcServices("config-open-targets-test"),
+              Layer.succeed(
+                RemoteOpenTargets.RemoteOpenTargets,
+                RemoteOpenTargets.RemoteOpenTargets.of({
+                  resolveTargets: () => look,
+                  resolveSettledTargets: () => Effect.succeed([]),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("config-open-targets"),
+      tag: WS_METHODS.subscribeServerConfig,
+      payload: {},
+      headers: Headers.empty,
+    });
+    assert.equal((yield* Queue.take(responses)).type, "snapshot");
+    assert.equal(looked, looks);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
+);
+
 it.effect(
   "subscribeServerConfig with discoveryDeltas emits compact discoveryUpdated events and delivers late scratch-root recovery",
   () =>

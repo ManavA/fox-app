@@ -32,6 +32,7 @@ import {
   readComputerSetupInProgress,
   saveComputerSetupInProgress,
 } from "./computerSetupProgress";
+import { useTurnOnComputerControlHere } from "./useMacPermissions";
 
 interface PageProps {
   readonly environmentId: EnvironmentId;
@@ -138,7 +139,7 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
   const choice = useAudioChoice();
   const notificationMode = useClientSettings((settings) => settings.notificationMode);
   const runningChats = useAtomValue(runningThreadCountAtom(environmentId));
-  const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
+  const turnOn = useTurnOnComputerControlHere();
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
   const test = useAtomCommand(computerControlEnvironment.test);
   const [resumed] = useState(readComputerSetupInProgress);
@@ -188,7 +189,7 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
       onClose={onClose}
       actions={{
         approve: async () => {
-          const result = await turnOn({ environmentId, input: {} });
+          const result = await turnOn(environmentId);
           refresh();
           return result._tag === "Success" ? null : squashAtomCommandFailure(result);
         },

@@ -1,13 +1,12 @@
-import { AuthRelayReadScope, AuthRelayWriteScope } from "@t3tools/contracts/auth";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { useBlocker, useNavigate } from "@tanstack/react-router";
+import { useBlocker } from "@tanstack/react-router";
 import { T, useGT, plural, part } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { completeOnboarding } from "../../onboarding/firstRun";
@@ -31,25 +30,26 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { useEnvironmentScope } from "../../state/session";
 import { toastManager } from "../ui/toast";
 import { AgentsStep } from "./steps/AgentsStep";
-import { ComputerStep, useSetupComputer } from "./steps/ComputerStep";
+import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
 import { LookStep } from "./steps/LookStep";
 import { PhoneStep } from "./steps/PhoneStep";
 import { ReadyStep } from "./steps/ReadyStep";
-import {
-  AgentsDrawing,
-  ComputerDrawing,
-  LookDrawing,
-  PhoneDrawing,
-  ReadyDrawing,
-  WelcomeDrawing,
-  WorkDrawing,
-} from "./steps/SetupDrawings";
+import { AgentsDrawing, PhoneDrawing, FoxDrawing } from "./steps/SetupDrawings";
 import { continueLabel, SetupFrame, type SetupAction } from "./steps/SetupFrame";
 import { TelemetryNotice } from "./steps/TelemetryNotice";
 import { useGhosttyLook } from "./steps/useGhosttyLook";
 import { useProjectImport } from "./steps/useProjectImport";
 import { useWelcomeAgents } from "./steps/useWelcomeAgents";
 import { WorkStep } from "./steps/WorkStep";
+
+const WIDTH = {
+  welcome: "narrow",
+  look: "tiles",
+  work: "tiles",
+  agents: "list",
+  phone: "narrow",
+  ready: "narrow",
+} as const satisfies Record<SetupStep, string>;
 
 /**
  * Setup for one computer, one step at a time in the app's main pane. Every step is optional; only
@@ -72,7 +72,6 @@ export function WelcomePage({
 }) {
   const environments = useEnvironmentIdentities();
   const gt = useGT();
-  const navigate = useNavigate();
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
@@ -82,16 +81,14 @@ export function WelcomePage({
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `fox-app` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
-  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
+    canPair: canReadAccess && canWriteAccess,
     policy: useManagedPolicy(environmentId),
   });
-  const computer = useSetupComputer(environmentId, isPrimary);
+  const offersPermissions = useOffersMacPermissions(environmentId, isPrimary);
   const onlyStep = reviewProjects ? "work" : setupInstanceId === undefined ? null : "agents";
   const ghostty = useGhosttyLook(onlyStep === null);
   const [storedStep, storeStep] = useLocalStorage(
@@ -104,7 +101,8 @@ export function WelcomePage({
   const steps: ReadonlyArray<SetupStep> =
     onlyStep === null
       ? applicableSetupSteps({
-          computer: computer.offered || (computer.checking && savedStep === "computer"),
+          // Ready asks for this step by name, also when nothing was found.
+          work: agentReady || ghostty.look !== null || savedStep === "work",
           phone: showPhone,
         })
       : [onlyStep];
@@ -273,7 +271,6 @@ export function WelcomePage({
     broughtIn ?? (projects[0] ? scopeProjectRef(environmentId, projects[0].id) : undefined);
   const titleOf = (ref: ScopedProjectRef | null | undefined) =>
     projects.find((project) => project.id === ref?.projectId)?.title ?? null;
-  const landingTitle = titleOf(landing);
   const leave = useStableCallback((projectRef?: ScopedProjectRef) => {
     keepUnreadChoices();
     void finish(projectRef);
@@ -316,19 +313,24 @@ export function WelcomePage({
     welcome: {
       title: gt`Make Fox yours`,
       sentence: gt`Pick a look, connect an agent and bring in your projects. You can skip any step.`,
-      drawing: <WelcomeDrawing />,
+      drawing: <FoxDrawing />,
       main: { ...next, label: gt`Start setup` },
-      skip: { label: gt`Skip setup`, onClick: close ?? (() => leave()) },
+      skip: { label: gt`Skip for now`, onClick: close ?? (() => leave()) },
     },
     look: {
       title: gt`Choose your look`,
       sentence: gt`Every choice changes Fox right away. Settings has more themes.`,
-      drawing: <LookDrawing />,
+      drawing: null,
       main: next,
       skip: null,
     },
     agents: {
-      title: isPrimary ? gt`Set up an agent` : gt`Set up an agent on ${{ computer: label }}`,
+      title:
+        offersPermissions && onlyStep === null
+          ? gt`Agents and permissions`
+          : isPrimary
+            ? gt`Set up an agent`
+            : gt`Set up an agent on ${{ computer: label }}`,
       sentence: agentReady
         ? gt`${plural(
             { count: readyCount },
@@ -338,7 +340,11 @@ export function WelcomePage({
             },
           )}`
         : gt`This is the one step you need for chatting. Fox works with the agents you already pay for.`,
-      drawing: <AgentsDrawing agents={firstClass} />,
+      drawing: offersPermissions ? null : (
+        <div className="[@media(max-height:740px)]:hidden">
+          <AgentsDrawing agents={firstClass} />
+        </div>
+      ),
       main:
         onlyStep === null
           ? { ...next, disabled: !agentReady }
@@ -355,27 +361,10 @@ export function WelcomePage({
             ? { label: gt`Start without an agent`, onClick: () => leave() }
             : null,
     },
-    computer: {
-      title: gt`Let agents use your Mac`,
-      sentence: gt`Agents can then see your screen and use your apps for you. Leave it off if you only write code.`,
-      drawing: <ComputerDrawing />,
-      main: computer.isReady
-        ? next
-        : {
-            label: gt`Set up`,
-            disabled: computer.status === null,
-            onClick: () =>
-              void navigate({
-                to: "/setup/computer",
-                search: { machine: environmentId, from: "welcome" },
-              }),
-          },
-      skip: computer.isReady ? null : skip,
-    },
     work: {
       title: gt`Bring your work`,
       sentence: gt`Continue the projects and chats you started in other apps.`,
-      drawing: <WorkDrawing />,
+      drawing: null,
       main: isImporting
         ? { ...next, label: selected.length > 0 ? gt`Importing…` : gt`Starting…` }
         : selected.length > 0
@@ -420,18 +409,20 @@ export function WelcomePage({
       sentence: agentReady
         ? gt`You can change all of this later. Search for "setup" to come back here.`
         : gt`Fox needs an agent to chat. You can look around first and add one later.`,
-      drawing: <ReadyDrawing />,
+      drawing: <FoxDrawing landing />,
       main: {
         label: isFinishing
           ? gt`Starting…`
           : !agentReady
             ? gt`Start without an agent`
-            : landingTitle === null
-              ? gt`Start a chat`
-              : gt`Open ${{ project: landingTitle }}`,
+            : gt`Start a new thread`,
         onClick: () => leave(landing),
       },
-      skip: null,
+      skip: !agentReady
+        ? { label: gt`Set up an agent`, onClick: () => goTo("agents") }
+        : landing === undefined
+          ? { label: gt`Add a project first`, onClick: () => goTo("work") }
+          : null,
     },
   };
   const view = views[step];
@@ -445,7 +436,7 @@ export function WelcomePage({
       title={view.title}
       sentence={view.sentence}
       drawing={view.drawing}
-      wide={step === "welcome"}
+      width={WIDTH[step]}
       back={back}
       skip={view.skip}
       main={view.main}
@@ -458,10 +449,7 @@ export function WelcomePage({
           : close
       }
     >
-      {step === "look" ? <LookStep ghostty={ghostty} /> : null}
-      {step === "computer" ? (
-        <ComputerStep environmentId={environmentId} computer={computer} />
-      ) : null}
+      {step === "look" ? <LookStep /> : null}
       {step === "work" ? (
         <WorkStep
           environmentId={environmentId}
@@ -480,29 +468,33 @@ export function WelcomePage({
           }}
           indexedProject={titleOf(indexed)}
           onAgents={() => goTo("agents")}
+          ghostty={ghostty}
         />
       ) : null}
       {step === "phone" ? <PhoneStep environmentId={environmentId} /> : null}
-      {step === "ready" ? (
-        <ReadyStep
-          environmentId={environmentId}
-          steps={steps}
-          readyCount={readyCount}
-          computerReady={computer.isReady}
-          projectCount={projects.length}
-          onStep={goTo}
-        />
-      ) : null}
+      {step === "ready" ? <ReadyStep /> : null}
       {/* Stays mounted, so installs and sign-ins go on while the person is on another step. */}
       {onlyStep === "work" ? null : (
-        <div hidden={step !== "agents"}>
-          <AgentsStep
-            environmentId={environmentId}
-            label={label}
-            isPrimary={isPrimary}
-            setupInstanceId={setupInstanceId}
-            onImportSourceEnabled={() => scans[0]?.refresh()}
-          />
+        <div
+          hidden={step !== "agents"}
+          className={
+            offersPermissions && onlyStep === null
+              ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
+              : "mx-auto max-w-xl"
+          }
+        >
+          <div>
+            <AgentsStep
+              environmentId={environmentId}
+              label={label}
+              isPrimary={isPrimary}
+              setupInstanceId={setupInstanceId}
+              onImportSourceEnabled={() => scans[0]?.refresh()}
+            />
+          </div>
+          {offersPermissions && onlyStep === null ? (
+            <MacPermissionsTile environmentId={environmentId} />
+          ) : null}
         </div>
       )}
       {step === "welcome" || onlyStep !== null ? (

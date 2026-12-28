@@ -143,7 +143,7 @@ class ComputerSetupError extends Schema.TaggedError<ComputerSetupError>()("Compu
   }
 }
 
-const showTestNotification = Effect.callback<boolean>((resume) => {
+export const showTestNotification = Effect.callback<boolean>((resume) => {
   if (!Electron.Notification.isSupported()) return resume(Effect.succeed(false));
   const notification = new Electron.Notification({
     title: "Fox",

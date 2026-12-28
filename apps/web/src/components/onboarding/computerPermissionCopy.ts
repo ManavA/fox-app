@@ -21,7 +21,7 @@ function macPermission(id: ComputerPermissionId, systemVersion = "0"): Permissio
     return {
       title: major < 15 ? msg("Screen Recording") : msg("Screen & System Audio Recording"),
       purpose: msg("This lets agents take pictures of windows."),
-      instruction: msg("Switch on Fox in the list."),
+      instruction: msg("Fox shows a small card. Drag the Fox icon from it into the list."),
       action: msg("Allow screen recording"),
     };
   }
@@ -34,14 +34,14 @@ function macPermission(id: ComputerPermissionId, systemVersion = "0"): Permissio
       ...control,
       title: msg("System & App Protection Override"),
       instruction: msg(
-        "Press + and add Fox, then press Override System Protections, not Choose Apps.",
+        "Fox shows a small card that leads you. At the end press Override System Protections, not Choose Apps.",
       ),
     };
   }
   return {
     ...control,
     title: major < 27 ? msg("Accessibility") : msg("Device Control and Data Access"),
-    instruction: msg("Switch on Fox in the list."),
+    instruction: msg("Fox shows a small card. Drag the Fox icon from it into the list."),
   };
 }
 

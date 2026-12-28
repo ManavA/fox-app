@@ -71,7 +71,7 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 
 On macOS, move Fox to **Applications** before you open it, so that macOS keeps the permissions you give it. If you forget, Fox offers to move itself.
 
-If agents should use your apps, press **Set up** in the **Your Mac** step of the Welcome page. On Linux, use **Settings → Computer control**. Fox leads you through each permission and shows what to press. See [Computer control](./computer-control.md).
+If agents should use your apps, press **Grant** in the **Agents and permissions** step of the Welcome page. On Linux, use **Settings → Computer control**. Fox leads you through each permission and shows what to press. See [Computer control](./computer-control.md).
 
 ### The `fox-app` command
 

@@ -11,6 +11,7 @@ import {
   type PhoneAlertTurnOnInput,
   PhonePushSubscription,
   type PhoneQuietHours,
+  type TailscaleSignIn,
 } from "@t3tools/contracts/phoneAlerts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
@@ -109,6 +110,7 @@ export class PhoneAlerts extends Context.Service<
   {
     readonly status: (sessionId: AuthSessionId) => Effect.Effect<PhoneAlertStatus, PhoneAlertError>;
     readonly address: Effect.Effect<PhoneAlertAddress>;
+    readonly signInToTailscale: Stream.Stream<TailscaleSignIn>;
     readonly turnOn: (
       sessionId: AuthSessionId,
       input: PhoneAlertTurnOnInput,
@@ -520,6 +522,7 @@ const make = Effect.gen(function* () {
   return PhoneAlerts.of({
     status,
     address: phoneAddress.resolve,
+    signInToTailscale: phoneAddress.signIn,
     turnOn,
     remove,
     setOptions,

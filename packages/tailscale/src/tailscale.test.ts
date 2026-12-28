@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -21,7 +22,9 @@ import {
   parseTailscaleServeRoutesTo,
   parseTailscaleStatus,
   probeTailscaleHttpsEndpoint,
+  MayUseTailscaleApp,
   readTailscaleStatus,
+  signInToTailscale,
   TailscaleCommandExitError,
 } from "./tailscale.ts";
 
@@ -102,6 +105,93 @@ function layerMockSpawner(
     }),
   );
 }
+
+const signInHandle = (output: string, exitCode: Effect.Effect<number>) => ({
+  ...mockHandle({}),
+  stderr: Stream.make(encoder.encode(output)),
+  exitCode: Effect.map(exitCode, ChildProcessSpawner.ExitCode),
+});
+
+describe("signing in to Tailscale", () => {
+  const LINKS =
+    "\nTo authenticate, visit:\n\n\thttps://login.example/a/1\n\n" +
+    "\nTo approve your machine, visit (as admin):\n\n\thttps://login.example/admin\n\n";
+
+  it.effect("passes on the link, the wait for an approval and the end", () =>
+    Effect.gen(function* () {
+      const states = yield* Stream.runCollect(signInToTailscale);
+      assert.deepEqual(states, [
+        { state: "opening" },
+        { state: "waiting", url: "https://login.example/a/1" },
+        { state: "needs-approval", url: "https://login.example/admin" },
+        { state: "signed-in" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerSpawner(
+          ChildProcessSpawner.make(() => Effect.succeed(signInHandle(LINKS, Effect.succeed(0)))),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("fails when Tailscale would lose settings of its own", () =>
+    Effect.gen(function* () {
+      const states = yield* Stream.runCollect(signInToTailscale);
+      assert.deepEqual(states, [{ state: "opening" }, { state: "failed" }]);
+    }).pipe(
+      Effect.provide(
+        layerMockSpawner(() => ({
+          code: 1,
+          stderr: "Error: changing settings via 'tailscale up' requires mentioning all\n",
+        })),
+      ),
+    ),
+  );
+
+  it.effect("stops waiting after ten minutes, and ends the command", () =>
+    Effect.gen(function* () {
+      let ended = false;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.acquireRelease(Effect.succeed(signInHandle(LINKS, Effect.never)), () =>
+          Effect.sync(() => {
+            ended = true;
+          }),
+        ),
+      );
+      const fiber = yield* Stream.runLast(signInToTailscale).pipe(
+        Effect.provide(layerSpawner(spawner)),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(Duration.minutes(10));
+      assert.deepEqual(yield* Fiber.join(fiber), Option.some({ state: "timed-out" }));
+      assert.isTrue(ended);
+    }),
+  );
+
+  it.effect("uses the command inside the Mac app only when the person asked for Tailscale", () =>
+    Effect.gen(function* () {
+      const commands: Array<string> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        const { command: name } = command as unknown as { readonly command: string };
+        commands.push(name);
+        return name === "tailscale"
+          ? Effect.die(new Error("ENOENT"))
+          : Effect.succeed(mockHandle({ stdout: '{"BackendState":"NeedsLogin"}' }));
+      });
+      const mac = Layer.merge(
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HostProcess.Platform, "darwin"),
+      );
+      const read = readTailscaleStatus.pipe(Effect.provide(mac));
+      yield* Effect.flip(read);
+      assert.deepEqual(commands, ["tailscale"]);
+      const status = yield* read.pipe(Effect.provideService(MayUseTailscaleApp, true));
+      assert.equal(status.waitsFor, "sign-in");
+      assert.equal(commands.length, 3);
+    }),
+  );
+});
 
 describe("tailscale", () => {
   it.effect("does not treat another T3 server behind the Serve URL as this server", () =>
@@ -265,6 +355,7 @@ describe("tailscale", () => {
       const status = yield* parseTailscaleStatus(tailscaleStatusJson);
       assert.deepEqual(status, {
         running: null,
+        waitsFor: null,
         magicDnsName: "desktop.tail.ts.net",
         tailnetIpv4Addresses: ["100.100.100.100"],
         httpsServeEnabled: null,

@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { XIcon } from "lucide-react";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
 import { isElectron } from "../../../env";
@@ -10,6 +10,13 @@ import { Button } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { SidebarInset } from "../../ui/sidebar";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
+
+const FADE = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
+const STEP_FADE =
+  "*:transition-opacity *:duration-300 *:starting:opacity-0 motion-reduce:*:transition-none";
+
+/** One narrow column, wider where a step has tiles or a list. */
+const COLUMN = { narrow: "max-w-md", tiles: "max-w-xl", list: "max-w-3xl" } as const;
 
 export interface SetupAction {
   readonly label: ReactNode;
@@ -22,23 +29,14 @@ function useSetupStepNames(): Record<SetupStep, string> {
   return {
     welcome: gt`Welcome`,
     look: gt({ context: "setup step, how the app looks" })`Look`,
-    agents: gt`Agents`,
-    computer: gt`Your Mac`,
+    agents: gt`Agents and permissions`,
     work: gt`Your work`,
-    phone: gt`Phone`,
+    phone: gt`Phone and tablet`,
     ready: gt({ context: "last setup step" })`Ready`,
   };
 }
 
-function StepHeading({
-  title,
-  sentence,
-  wide,
-}: {
-  readonly title: string;
-  readonly sentence: string;
-  readonly wide: boolean;
-}) {
+function StepHeading({ title, sentence }: { readonly title: string; readonly sentence: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the focus to a new step, so a screen reader reads it
   useEffect(() => {
@@ -49,23 +47,18 @@ function StepHeading({
       <h1
         ref={ref}
         tabIndex={-1}
-        className={cn(
-          "font-semibold tracking-tight text-balance text-foreground outline-none",
-          wide ? "text-4xl" : "text-2xl",
-        )}
+        className="text-3xl font-semibold tracking-tight text-balance text-foreground outline-none"
       >
         {title}
       </h1>
-      <p className={cn("text-pretty text-muted-foreground", wide ? "text-lg" : "text-sm")}>
-        {sentence}
-      </p>
+      <p className="text-pretty text-muted-foreground">{sentence}</p>
     </div>
   );
 }
 
 /**
- * One step of setup: a drawing, a title, a sentence, the step itself, and Back, Skip and the main
- * action, always in the same place. It fills the main pane of the app and blocks nothing around it.
+ * One step of setup: a drawing, a title, a sentence, the step itself, and Back, the main action and
+ * Skip, always in the same place. It fills the main pane of the app and blocks nothing around it.
  */
 export function SetupFrame({
   steps,
@@ -75,7 +68,7 @@ export function SetupFrame({
   title,
   sentence,
   drawing,
-  wide = false,
+  width,
   back,
   skip,
   main,
@@ -92,8 +85,7 @@ export function SetupFrame({
   readonly title: string;
   readonly sentence: string;
   readonly drawing: ReactNode;
-  /** One centered column, for a step with nothing to fill in. */
-  readonly wide?: boolean;
+  readonly width: keyof typeof COLUMN;
   readonly back: SetupAction | null;
   readonly skip: SetupAction | null;
   readonly main: SetupAction;
@@ -195,59 +187,54 @@ export function SetupFrame({
             </span>
           </WorkspacePageHeader>
         ) : null}
-        <div
-          className={cn(
-            "flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both",
-            !wide && "@3xl:flex-row @3xl:overflow-hidden",
-          )}
-        >
-          <div
-            key={step}
-            className={cn(
-              "flex shrink-0 flex-col justify-center px-6",
-              wide
-                ? "m-auto w-full max-w-xl py-6"
-                : "pt-4 @3xl:w-[40%] @3xl:max-w-lg @3xl:overflow-y-auto @3xl:px-10 @3xl:py-8",
-            )}
-          >
-            <div
-              className={cn(
-                "flex flex-col gap-6 transition-[opacity,translate] duration-300 ease-drawer starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none",
-                wide && "items-center text-center",
-              )}
-            >
-              <div aria-hidden className={wide ? undefined : "@max-3xl:hidden"}>
-                {drawing}
-              </div>
-              <StepHeading title={title} sentence={sentence} wide={wide} />
-            </div>
-          </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
           <div
             className={cn(
-              "flex min-w-0 flex-col scrollbar-gutter-both px-6 py-6",
-              !wide && "flex-1 @3xl:overflow-y-auto @3xl:pr-10 @3xl:pl-2",
+              "m-auto flex w-full flex-col items-center gap-5 px-6 py-4",
+              COLUMN[width],
             )}
           >
-            <div className={cn("m-auto w-full max-w-2xl", !wide && "@max-3xl:mt-0")}>
-              {children}
+            <div key={step} className={cn("flex flex-col items-center gap-5 text-center", FADE)}>
+              {drawing === null ? null : <div aria-hidden>{drawing}</div>}
+              <StepHeading title={title} sentence={sentence} />
             </div>
+            {/* Not remounted: installs and sign-ins on the agents step go on behind the others. */}
+            <div className={cn("w-full", STEP_FADE)}>{children}</div>
           </div>
         </div>
-        <footer className="flex min-h-16 shrink-0 flex-wrap items-center gap-3 border-t border-border/60 px-6 py-3">
-          {back === null ? null : (
-            <Button variant="ghost-muted" disabled={busy || back.disabled} onClick={back.onClick}>
-              {back.label}
+        {/* A fixed height keeps the buttons in place from step to step. */}
+        <footer className="flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
+          <div className="flex items-center gap-3">
+            {back === null ? null : (
+              <Button
+                variant="outline"
+                size="icon-lg-pill"
+                disabled={busy || back.disabled}
+                onClick={back.onClick}
+              >
+                <ArrowLeftIcon aria-hidden />
+                <span className="sr-only">{back.label}</span>
+              </Button>
+            )}
+            <Button
+              size="lg-pill"
+              className="min-w-52"
+              disabled={busy || main.disabled}
+              onClick={main.onClick}
+            >
+              {main.label}
             </Button>
-          )}
-          <span className="flex-1" />
+          </div>
           {skip === null ? null : (
-            <Button variant="ghost-muted" disabled={busy || skip.disabled} onClick={skip.onClick}>
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              disabled={busy || skip.disabled}
+              onClick={skip.onClick}
+            >
               {skip.label}
             </Button>
           )}
-          <Button disabled={busy || main.disabled} onClick={main.onClick}>
-            {main.label}
-          </Button>
         </footer>
       </div>
     </SidebarInset>

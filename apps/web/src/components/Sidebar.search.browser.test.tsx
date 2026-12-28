@@ -1,7 +1,15 @@
-import type { PhoneAlertAddress, PhoneAlertPhone } from "@t3tools/contracts/phoneAlerts";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PhoneAlertAddress,
+  PhoneAlertPhone,
+  TailscaleSignIn,
+} from "@t3tools/contracts/phoneAlerts";
 import type { SavedSkill, SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -18,6 +26,7 @@ import {
   answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  pushAuthAccess,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -334,7 +343,7 @@ it("comes back to the open step from the computer control page", async () => {
 it("lands the icon on the last step, and keeps it still with reduced motion", async () => {
   const { app, screen } = await openSetup("/welcome", "ready", true);
   await using _app = app;
-  await expect.element(screen.getByText("Good to know")).toBeVisible();
+  await expect.element(screen.getByText("Find anything or run a command")).toBeVisible();
   // The first run has no thread list.
   expect(screen.getByRole("combobox", { name: "Search threads" }).query()).toBeNull();
   const animation = () =>
@@ -349,4 +358,131 @@ it("lands the icon on the last step, and keeps it still with reduced motion", as
   await setMotion("reduce");
   await using _motion = { [Symbol.asyncDispose]: () => setMotion("") };
   await vi.waitFor(() => expect(animation()).toBe("none"));
+});
+
+/** A stream that the test writes to; each subscription starts again with `first`. */
+function pushStream<A>(first: ReadonlyArray<A>) {
+  let controller: ReadableStreamDefaultController<A> | null = null;
+  return {
+    push: (value: A) => controller?.enqueue(value),
+    isOpen: () => controller !== null,
+    stream: Stream.fromReadableStream({
+      evaluate: () =>
+        new ReadableStream<A>({
+          start: (opened) => {
+            controller = opened;
+            for (const value of first) opened.enqueue(value);
+          },
+          cancel: () => {
+            controller = null;
+          },
+        }),
+      onError: (cause) => cause,
+    }),
+  };
+}
+
+/** Setup's phone step for the owner of this computer, with a device list the test can change. */
+async function openPhoneStep(address: () => PhoneAlertAddress) {
+  await using stack = new AsyncDisposableStack();
+  const revoked: Array<unknown> = [];
+  let codes = 0;
+  stack.use(
+    installFakeEnvironment([], {
+      scopes: AuthAdministrativeClientScopes,
+      posts: {
+        "/api/auth/pairing-token": () => {
+          codes += 1;
+          return {
+            id: `link-${codes}`,
+            credential: `CODE${codes}`,
+            expiresAt: DateTime.formatIso(DateTime.addDuration(DateTime.nowUnsafe(), "5 minutes")),
+          };
+        },
+        "/api/auth/pairing-links/revoke": (body) => {
+          revoked.push(body);
+          return { revoked: true };
+        },
+      },
+    }),
+  );
+  stack.use(
+    vi
+      .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+      .mockResolvedValue({ status: "authenticated" }),
+  );
+  stack.use(answerRpc("phoneAlerts.address", () => Effect.sync(address)));
+  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify("phone"));
+  stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
+  await page.viewport(1280, 800);
+  const screen = stack.use(await openApp("/welcome"));
+  await screen.getByRole("button", { name: "Pair a phone or tablet" }).click();
+  return { app: stack.move(), dialog: page.getByRole("dialog"), revoked };
+}
+
+it("pairs a phone: shows a code, names the phone that joins, and withdraws the code", async () => {
+  const { app, dialog, revoked } = await openPhoneStep(() => ({
+    state: "ready",
+    url: "https://fox.example.ts.net/",
+  }));
+  await using _app = app;
+  await expect.element(dialog.getByText(/Waiting for the phone/)).toBeVisible();
+  // Back shows the ways, and the code nobody can see any more stops working.
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect.element(dialog.getByRole("radio", { name: /Tailscale/ })).toBeChecked();
+  await vi.waitFor(() => expect(revoked).toContainEqual({ id: "link-1" }));
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect.element(dialog.getByText(/Waiting for the phone/)).toBeVisible();
+
+  const now = DateTime.nowUnsafe();
+  pushAuthAccess({
+    version: 1,
+    revision: 2,
+    type: "clientUpserted",
+    payload: {
+      sessionId: AuthSessionId.make("phone"),
+      subject: "client",
+      scopes: [],
+      method: "bearer-access-token",
+      client: { deviceType: "mobile", os: "iOS", browser: "Safari" },
+      issuedAt: now,
+      expiresAt: now,
+      lastConnectedAt: now,
+      connected: true,
+      current: false,
+    },
+  });
+  await expect.element(dialog.getByRole("heading", { name: "Paired" })).toBeVisible();
+  await expect.element(dialog.getByText(/iOS · Safari can now use Fox/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("signs in to Tailscale from the phone page, and cancelling ends the wait", async () => {
+  let address: PhoneAlertAddress = {
+    state: "tailscale-off",
+    waitsFor: "sign-in",
+    command: "tailscale serve",
+  };
+  const { app, dialog } = await openPhoneStep(() => address);
+  await using _app = app;
+  const signIn = pushStream<TailscaleSignIn>([{ state: "opening" }]);
+  using _signIn = answerRpc("phoneAlerts.tailscaleSignIn", () => signIn.stream);
+  using open = vi.spyOn(window, "open").mockReturnValue(null);
+
+  await dialog.getByText("Tailscale, from anywhere").click();
+  await dialog.getByRole("button", { name: "Sign in to Tailscale" }).click();
+  await vi.waitFor(() => expect(signIn.isOpen()).toBe(true));
+  signIn.push({ state: "waiting", url: "https://login.example/a/1" });
+  await expect.element(dialog.getByText(/Waiting for you to sign in/)).toBeVisible();
+  expect(open).toHaveBeenCalledOnce();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog.getByText(/Sign-in cancelled/)).toBeVisible();
+  await vi.waitFor(() => expect(signIn.isOpen()).toBe(false));
+
+  await dialog.getByRole("button", { name: "Sign in to Tailscale" }).click();
+  await vi.waitFor(() => expect(signIn.isOpen()).toBe(true));
+  address = { state: "ready", url: "https://fox.example.ts.net/" };
+  signIn.push({ state: "signed-in" });
+  await expect.element(dialog.getByText(/Waiting for the phone/)).toBeVisible();
 });

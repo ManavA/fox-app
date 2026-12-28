@@ -158,6 +158,10 @@ export const make = ElectronApp.of({
       try: () => Electron.app.whenReady(),
       catch: (cause) => new ElectronAppWhenReadyError({ isPackaged, cause }),
     });
+    // Chromium's own resolver writes to the router, for which macOS asks about the local network.
+    if ((yield* HostProcess.Platform) === "darwin") {
+      Electron.app.configureHostResolver({ enableBuiltInResolver: false });
+    }
   }),
   requestSingleInstanceLock: Effect.fn("ElectronApp.requestSingleInstanceLock")(
     function (additionalData) {

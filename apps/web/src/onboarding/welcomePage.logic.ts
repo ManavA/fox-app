@@ -53,7 +53,8 @@ export const isBundledAgent = (driver: string) => driver === "cursor";
 /** What a user has to know before setting the agent up: the models it runs, or the plan it needs. */
 export function welcomeAgentNote(driver: string): string | null {
   if (driver === "antigravity") return msg("Use Gemini models with your Google account.");
-  if (driver === "cursor") return msg("Sign in at cursor.com. Needs a paid Grok Build plan.");
+  if (driver === "cursor")
+    return msg("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.");
   return null;
 }
 
@@ -135,21 +136,17 @@ export function isBrokenVersion(provider: ServerProvider) {
 }
 
 /**
- * The phone joins by signing in to T3 Connect, which shares the primary computer. Another
- * computer, a build without T3 Connect, or a policy that turns it off gets no Phone section.
+ * A phone joins the primary computer with a pairing code, so setup offers it to a person who may
+ * let devices in, unless a policy keeps other devices out.
  */
 export function welcomeOffersPhone(input: {
   readonly isPrimary: boolean;
-  readonly cloud: boolean;
-  // Relay read and write access, which sharing this computer through T3 Connect needs.
-  readonly canShare: boolean;
+  readonly canPair: boolean;
   readonly policy: ManagedPolicySummary | undefined;
 }) {
   return (
     input.isPrimary &&
-    input.cloud &&
-    input.canShare &&
-    managedCapabilityDenial(input.policy, "remoteClients") === undefined &&
-    managedCapabilityDenial(input.policy, "connect") === undefined
+    input.canPair &&
+    managedCapabilityDenial(input.policy, "remoteClients") === undefined
   );
 }
