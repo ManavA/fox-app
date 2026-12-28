@@ -2393,7 +2393,9 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     shellIntegration: {
       directory: path.join(config.stateDir, "shell-integration"),
       enabled: serverSettings.getSettings.pipe(
-        Effect.map((settings) => settings.terminalCommandMarks),
+        Effect.map(
+          (settings) => settings.terminalCommandMarks || settings.terminalInputHighlighting,
+        ),
         Effect.orElseSucceed(() => false),
       ),
     },

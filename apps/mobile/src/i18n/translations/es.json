@@ -8338,5 +8338,17 @@
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
   "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
   "b18e3e588eda37c4": "Aprobado",
+  "4d0df5282d73a152": "Comillas sin cerrar",
+  "7b64221bed532bc2": "Corchete o paréntesis sin cerrar",
+  "796e98c56d1ef30b": "Bloque de shell sin cerrar",
+  "fe3ce5128705afab": "Documento incrustado sin cerrar",
+  "ed2b89da8dbe2e4e": "La variable sin comillas puede dividirse en varios argumentos",
+  "29f08452c0adcddb": "La ruta no existe",
+  "90ee7bb736578df2": "El programa no existe",
+  "c3a6e286c8dac635": "Se ejecuta como administrador",
+  "5aa6292d9b6487d1": "Elimina archivos",
+  "92524aaa0dad4416": "Descarga y ejecuta un script",
+  "92c0b417e710b111": "Escribe fuera del proyecto",
+  "7a23f27a14868707": "Fuerza el envío de cambios",
   "a834b9c36f29aa87": "Este comando puede volver a ejecutarse una vez sin el entorno aislado."
 }

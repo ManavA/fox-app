@@ -8098,5 +8098,17 @@
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
   "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
   "b18e3e588eda37c4": "Godkänd",
+  "4d0df5282d73a152": "Oavslutat citattecken",
+  "7b64221bed532bc2": "Oavslutat parentespar",
+  "796e98c56d1ef30b": "Oavslutat skalblock",
+  "fe3ce5128705afab": "Oavslutat inbäddat dokument",
+  "ed2b89da8dbe2e4e": "En variabel utan citattecken kan delas upp i flera argument",
+  "29f08452c0adcddb": "Sökvägen finns inte",
+  "90ee7bb736578df2": "Programmet finns inte",
+  "c3a6e286c8dac635": "Körs som administratör",
+  "5aa6292d9b6487d1": "Tar bort filer",
+  "92524aaa0dad4416": "Hämtar och kör ett skript",
+  "92c0b417e710b111": "Skriver utanför projektet",
+  "7a23f27a14868707": "Tvingar push",
   "a834b9c36f29aa87": "Kommandot kan köras igen en gång utan sandlådan."
 }

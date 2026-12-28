@@ -32,8 +32,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
-    use(TimelineRowCtx);
+  const {
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval,
+    activeThreadEnvironmentId,
+    threadRef,
+  } = use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
@@ -88,6 +93,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         ) : (
           <ApprovalRequestText
             approval={approval}
+            threadRef={threadRef}
             fallback={m(presentation.label)}
             label={m(presentation.detailLabel)}
           />

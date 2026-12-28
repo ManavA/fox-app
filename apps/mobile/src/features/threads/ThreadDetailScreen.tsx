@@ -2243,6 +2243,10 @@ function ThreadDetailBody(
                               environmentId={props.environmentId}
                               canOperateThread={props.canOperateThread}
                               approval={props.activePendingApproval}
+                              threadRef={{
+                                environmentId: props.environmentId,
+                                threadId: props.selectedThread.id,
+                              }}
                               respondingApprovalId={props.respondingApprovalId}
                               onRespond={props.onRespondToApproval}
                             />

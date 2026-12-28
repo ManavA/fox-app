@@ -7846,5 +7846,17 @@
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
   "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
   "b18e3e588eda37c4": "Approved",
+  "4d0df5282d73a152": "Unclosed quote",
+  "7b64221bed532bc2": "Unclosed bracket",
+  "796e98c56d1ef30b": "Unclosed shell block",
+  "fe3ce5128705afab": "Unclosed here-document",
+  "ed2b89da8dbe2e4e": "Unquoted variable can split into multiple arguments",
+  "29f08452c0adcddb": "Path does not exist",
+  "90ee7bb736578df2": "Program does not exist",
+  "c3a6e286c8dac635": "Runs as administrator",
+  "5aa6292d9b6487d1": "Deletes files",
+  "92524aaa0dad4416": "Downloads and runs a script",
+  "92c0b417e710b111": "Writes outside the project",
+  "7a23f27a14868707": "Force pushes",
   "a834b9c36f29aa87": "This command may retry once without the sandbox."
 }

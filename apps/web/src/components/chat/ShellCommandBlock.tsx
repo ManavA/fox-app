@@ -3,7 +3,11 @@ import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
 } from "@t3tools/client-runtime/work-log/command-label";
-import { MAX_HIGHLIGHTED_COMMAND_LENGTH } from "@t3tools/client-runtime/work-log/command-syntax";
+import {
+  COMMAND_CHECK_MESSAGES,
+  MAX_HIGHLIGHTED_COMMAND_LENGTH,
+  type CommandCheckContext,
+} from "@t3tools/client-runtime/work-log/command-syntax";
 import { msg, useGT, useMessages } from "gt-react";
 import { Suspense, use, useDeferredValue, useId, useState, type ReactNode } from "react";
 
@@ -48,13 +52,36 @@ function loadCommandSyntax() {
   return commandSyntaxModule;
 }
 
-function HighlightedCommand({ code, theme }: { code: string; theme: "light" | "dark" }) {
+export function HighlightedCommand({
+  code,
+  theme,
+  language = commandHighlightLanguage(code),
+  context,
+  codeLines,
+  markedLines,
+  breakAfterOperators = false,
+}: {
+  code: string;
+  theme: "light" | "dark";
+  language?: ReturnType<typeof commandHighlightLanguage>;
+  context?: CommandCheckContext | undefined;
+  codeLines?: boolean;
+  markedLines?: readonly number[] | undefined;
+  breakAfterOperators?: boolean;
+}) {
   const { embeddedScripts } = use(loadEmbeddedScripts());
-  const { commandSyntaxRanges, hasCommandSyntaxGrammar } = use(loadCommandSyntax());
+  const { commandSyntaxChecks, commandSyntaxRanges, hasCommandSyntaxGrammar } =
+    use(loadCommandSyntax());
   const palette = useCodePalette(theme);
-  const language = commandHighlightLanguage(code);
+  const m = useMessages();
+  const marks = commandSyntaxChecks(code, context, language).map(({ kind, start, end }) => ({
+    start,
+    end,
+    reason: m(COMMAND_CHECK_MESSAGES[kind]),
+  }));
   const embedded = embeddedScripts(code);
-  const overlays = commandSyntaxRanges(code, embedded).map(({ role, start, end }) => ({
+  const ranges = commandSyntaxRanges(code, embedded, language);
+  const overlays = ranges.map(({ role, start, end }) => ({
     start,
     end,
     color: palette[role],
@@ -66,12 +93,28 @@ function HighlightedCommand({ code, theme }: { code: string; theme: "light" | "d
       embedded={embedded.filter(hasCommandSyntaxGrammar)}
       overlays={overlays}
       theme={theme}
-      wordClassName={WORD_CLASS_NAME}
+      wordClassName={codeLines ? undefined : WORD_CLASS_NAME}
+      marks={marks}
+      codeLines={codeLines ?? false}
+      markedLines={markedLines}
+      breakAfter={
+        breakAfterOperators
+          ? new Set(ranges.filter(({ role }) => role === "operator").map(({ end }) => end))
+          : undefined
+      }
     />
   );
 }
 
-export function InlineShellCommand({ code }: { code: string }) {
+export function InlineShellCommand({
+  code,
+  context,
+  breakAfterOperators = false,
+}: {
+  code: string;
+  breakAfterOperators?: boolean;
+  context?: CommandCheckContext | undefined;
+}) {
   const theme = useRenderedAppearance();
   const plain = <PlainWords code={code} />;
   const { visible, observe } = useSyntaxVisibility();
@@ -82,7 +125,12 @@ export function InlineShellCommand({ code }: { code: string }) {
       {visible && deferredCode === code ? (
         <RenderErrorBoundary fallback={plain} resetKeys={[code]}>
           <Suspense fallback={plain}>
-            <HighlightedCommand code={code} theme={theme} />
+            <HighlightedCommand
+              code={code}
+              theme={theme}
+              context={context}
+              breakAfterOperators={breakAfterOperators}
+            />
           </Suspense>
         </RenderErrorBoundary>
       ) : (
@@ -113,7 +161,7 @@ function CollapsibleCommand({ code }: { code: string }) {
           !expanded && "line-clamp-4",
         )}
       >
-        <InlineShellCommand code={code} />
+        <InlineShellCommand code={code} breakAfterOperators={expanded} />
       </div>
       {clipped || expanded ? (
         <InlineButton

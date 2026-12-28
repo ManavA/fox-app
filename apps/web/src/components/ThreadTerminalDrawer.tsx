@@ -97,6 +97,8 @@ import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
 import { useClientSettings } from "../hooks/useSettings";
+import { useRenderedAppearance } from "../hooks/useTheme";
+import { useCodePalette } from "../lib/codeThemes";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -753,6 +755,50 @@ function TerminalSessionViewport({
     configAtom,
     (config) => config?.settings.terminalCommandMarks ?? true,
   );
+  const highlightsInput = useAtomValue(
+    configAtom,
+    (config) => config?.settings.terminalInputHighlighting ?? true,
+  );
+  const commandPalette = useCodePalette(useRenderedAppearance());
+  const inputHighlightRequest = useRef(0);
+  const readInputHighlightOptions = useEffectEvent(
+    () => [highlightsInput, commandPalette] as const,
+  );
+  const configureInputHighlighter = useEffectEvent(
+    (terminal: GhosttyTerminalSurface, enabled: boolean, palette: typeof commandPalette) => {
+      const request = ++inputHighlightRequest.current;
+      if (!enabled) {
+        terminal.setInputHighlighter(null);
+        return;
+      }
+      void import("@t3tools/client-runtime/work-log/command-syntax").then(
+        ({ commandSyntaxRanges, commandSyntaxChecks }) => {
+          if (request !== inputHighlightRequest.current) return;
+          terminal.setInputHighlighter((text) => {
+            const quote = commandSyntaxChecks(text, {}, "shellscript").find(
+              ({ kind }) => kind === "quote",
+            );
+            const ranges = commandSyntaxRanges(text, undefined, "shellscript");
+            return ranges.map(({ start, end, role }) => ({
+              start,
+              end,
+              color: parseTerminalColor(palette[role], { r: 145, g: 145, b: 145 }),
+              ...(quote &&
+                start <= quote.start &&
+                quote.start < end && {
+                  underline: parseTerminalColor(palette.comment, { r: 145, g: 145, b: 145 }),
+                }),
+            }));
+          });
+        },
+      );
+      return () => {
+        if (request !== inputHighlightRequest.current) return;
+        inputHighlightRequest.current++;
+        terminal.setInputHighlighter(null);
+      };
+    },
+  );
   // Fixed for this surface: another size would attach it again.
   const [historyLines] = useState(
     () =>
@@ -876,6 +922,12 @@ function TerminalSessionViewport({
     terminalRef.current?.setCommandMarks(showsCommandMarks);
   }, [showsCommandMarks]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the syntax palette and setting to the terminal canvas
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (terminal) return configureInputHighlighter(terminal, highlightsInput, commandPalette);
+  }, [highlightsInput, commandPalette]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the Option key setting to the live Ghostty terminal surface
   useEffect(() => {
     terminalRef.current?.setOptionAsAlt(optionAsAlt);
@@ -930,6 +982,7 @@ function TerminalSessionViewport({
       terminal.setTheme(terminalThemeFromApp(mount));
       terminal.setCursor(readCursor());
       terminal.setCommandMarks(readShowsCommandMarks());
+      configureInputHighlighter(terminal, ...readInputHighlightOptions());
       terminal.setOptionAsAlt(readOptionAsAlt());
       setupTerminal = terminal;
       terminalRef.current = terminal;

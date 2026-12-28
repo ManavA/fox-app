@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "../../index.css";
@@ -70,4 +71,30 @@ it("numbers long fenced blocks and marks explicitly selected lines", async () =>
   expect(
     Array.from(screen.container.querySelectorAll("[data-marked-line]"), (line) => line.textContent),
   ).toEqual(["value2", "value4", "value5"]);
+});
+
+it("marks an unfinished quote in a bash fence with a keyboard-readable reason", async () => {
+  const command = 'git diff --stat | rg "unfinished';
+  await using screen = await render(
+    <Suspense>
+      <SuspenseShikiCodeBlock
+        // oxlint-disable-next-line shadcn/no-unknown-classes -- the Markdown fence class names the language
+        className="language-bash"
+        isStreaming={false}
+        code={command}
+        themeName="pierre-light"
+      />
+    </Suspense>,
+    { router: false },
+  );
+  const mark = screen.getByLabelText(/Unclosed quote/);
+  await expect.element(mark).toBeVisible();
+  expect(screen.container.querySelector("pre code")?.textContent).toBe(command);
+  await userEvent.tab();
+  await expect.element(mark).toHaveFocus();
+  await vi.waitFor(() => {
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe(
+      "Unclosed quote",
+    );
+  });
 });

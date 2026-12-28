@@ -8967,5 +8967,17 @@
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
   "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
   "b18e3e588eda37c4": "Zatwierdzono",
+  "4d0df5282d73a152": "Niezamknięty cudzysłów",
+  "7b64221bed532bc2": "Niezamknięty nawias",
+  "796e98c56d1ef30b": "Niezamknięty blok powłoki",
+  "fe3ce5128705afab": "Niezamknięty dokument here-doc",
+  "ed2b89da8dbe2e4e": "Zmienna bez cudzysłowu może zostać podzielona na wiele argumentów",
+  "29f08452c0adcddb": "Ścieżka nie istnieje",
+  "90ee7bb736578df2": "Program nie istnieje",
+  "c3a6e286c8dac635": "Uruchamia z uprawnieniami administratora",
+  "5aa6292d9b6487d1": "Usuwa pliki",
+  "92524aaa0dad4416": "Pobiera i uruchamia skrypt",
+  "92c0b417e710b111": "Zapisuje poza projektem",
+  "7a23f27a14868707": "Wymusza wysłanie zmian",
   "a834b9c36f29aa87": "To polecenie może zostać ponowione raz bez piaskownicy."
 }

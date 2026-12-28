@@ -13,28 +13,57 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { InlineShellCommand } from "./ShellCommandBlock";
+import {
+  COMMAND_CHECK_MESSAGES,
+  commandApprovalFacts,
+  type CommandCheckContext,
+} from "@t3tools/client-runtime/work-log/command-syntax";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useProject, useThreadWorkspace } from "../../state/entities";
 
 export function ApprovalRequestText({
   approval,
   label,
   fallback,
+  threadRef,
 }: {
   approval: ThreadPendingApproval;
   label?: string | undefined;
   fallback: string;
+  threadRef?: ScopedThreadRef | null;
 }) {
   const m = useMessages();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const display = approvalCommandPresentation(approval);
   const command = approval.requestKind === "command";
+  const workspace = useThreadWorkspace(threadRef ?? null);
+  const project = useProject(
+    threadRef && workspace
+      ? { environmentId: threadRef.environmentId, projectId: workspace.projectId }
+      : null,
+  );
+  const context: CommandCheckContext = {
+    approval: true,
+    cwd: display?.cwd,
+    projectRoot: workspace?.worktreePath ?? project?.workspaceRoot,
+  };
+  const facts = commandApprovalFacts(approval.command?.text ?? "", context);
   return (
     <>
       <ApprovalText
         text={display?.command ?? (approval.detail || fallback)}
         label={label}
         command={command}
+        context={command ? context : undefined}
         className={command ? undefined : "font-sans text-muted-foreground"}
       />
+      {facts.length > 0 ? (
+        <ul className="list-none text-xs text-warning-foreground">
+          {facts.map((fact) => (
+            <li key={fact}>{m(COMMAND_CHECK_MESSAGES[fact])}</li>
+          ))}
+        </ul>
+      ) : null}
       {display?.directory ? (
         <small className="block font-mono text-muted-foreground wrap-anywhere">
           {display.directory}
@@ -50,7 +79,7 @@ export function ApprovalRequestText({
           </summary>
           {detailsOpen ? (
             <>
-              <ApprovalText text={display.original} command showAll />
+              <ApprovalText text={display.original} command context={context} showAll />
               {display.cwd ? <ApprovalText text={display.cwd} showAll /> : null}
             </>
           ) : null}
@@ -73,6 +102,7 @@ export function ApprovalText({
   label,
   className,
   command = false,
+  context,
   showAll = false,
 }: {
   text: string;
@@ -80,6 +110,7 @@ export function ApprovalText({
   className?: string | undefined;
   /** A shell command takes the code colors, unless it has characters to warn about. */
   command?: boolean;
+  context?: CommandCheckContext | undefined;
   showAll?: boolean;
 }) {
   const gt = useGT();
@@ -95,6 +126,7 @@ export function ApprovalText({
       <ApprovalTextBox
         parts={parts}
         command={command}
+        context={cut ? undefined : context}
         label={label}
         className={className}
         detail={cut ? "cut" : "complete"}
@@ -139,6 +171,7 @@ function ApprovalTextBox({
   label,
   className,
   command,
+  context,
   detail,
   fromEnd = false,
   onClipped,
@@ -147,6 +180,7 @@ function ApprovalTextBox({
   label?: string | undefined;
   className?: string | undefined;
   command: boolean;
+  context?: CommandCheckContext | undefined;
   detail: "complete" | "cut" | "end";
   /** Opens scrolled to its last line: the end of the text is what this box is for. */
   fromEnd?: boolean;
@@ -189,7 +223,7 @@ function ApprovalTextBox({
               {part.text}
             </span>
           ) : command && parts.length === 1 ? (
-            <InlineShellCommand key="command" code={part.text} />
+            <InlineShellCommand key="command" code={part.text} context={context} />
           ) : (
             part.text
           ),

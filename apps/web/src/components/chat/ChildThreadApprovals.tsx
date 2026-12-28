@@ -56,7 +56,11 @@ function ChildApproval({
           <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
         </>
       ) : (
-        <ApprovalRequestText approval={approval} fallback={approval.requestKind} />
+        <ApprovalRequestText
+          approval={approval}
+          threadRef={entry.thread}
+          fallback={approval.requestKind}
+        />
       )}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (

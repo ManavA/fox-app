@@ -1322,6 +1322,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "terminal-input-highlighting",
+    title: msg("Highlight terminal input"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("shell command syntax colors")],
+  },
+  {
     id: "terminal-command-marks",
     title: msg("Command marks"),
     to: "/settings/threads",

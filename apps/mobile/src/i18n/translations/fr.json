@@ -8358,5 +8358,17 @@
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
   "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
   "b18e3e588eda37c4": "Approuvé",
+  "4d0df5282d73a152": "Guillemet non fermé",
+  "7b64221bed532bc2": "Crochet ou parenthèse non fermé",
+  "796e98c56d1ef30b": "Bloc shell non fermé",
+  "fe3ce5128705afab": "Document en ligne non fermé",
+  "ed2b89da8dbe2e4e": "Une variable sans guillemets peut être scindée en plusieurs arguments",
+  "29f08452c0adcddb": "Le chemin n’existe pas",
+  "90ee7bb736578df2": "Le programme n’existe pas",
+  "c3a6e286c8dac635": "S’exécute en tant qu’administrateur",
+  "5aa6292d9b6487d1": "Supprime des fichiers",
+  "92524aaa0dad4416": "Télécharge et exécute un script",
+  "92c0b417e710b111": "Écrit en dehors du projet",
+  "7a23f27a14868707": "Force l’envoi des modifications",
   "a834b9c36f29aa87": "Cette commande peut être relancée une fois hors du bac à sable."
 }

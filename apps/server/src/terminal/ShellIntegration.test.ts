@@ -183,7 +183,7 @@ it.live("bash runs every element of a PROMPT_COMMAND list between the marks", ()
     });
     assert.include(output, "\x07code=4");
     assert.deepEqual(ends(output), [4, 0]);
-    assert.include(output, "READY> \x1b]133;B\x07");
+    assert.include(output, "READY> \x1b]133;B;fox_plain_input=1\x07");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -240,8 +240,24 @@ it.live("zsh reports each command and gets its ZDOTDIR back", ({ skip }) =>
       lines: ["echo $WHO-${ZDOTDIR-none}", "(exit 3)"],
     });
     assert.include(output, "envrc-none");
+    assert.include(output, "READY> \x1b]133;B;fox_plain_input=1\x07");
     assert.deepEqual(ends(output), [0, 3]);
     assert.deepEqual(commands(output), ["echo $WHO-${ZDOTDIR-none}", "(exit 3)"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("zsh leaves input highlighting to an installed highlighter", ({ skip }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const shell = "/bin/zsh";
+    if (!(yield* fs.exists(shell))) return skip("zsh is not installed");
+    const output = yield* runShell({
+      shell,
+      startup: { ".zshrc": "PS1='READY> '; _zsh_highlight() { :; }" },
+      lines: ["echo rendered"],
+    });
+    assert.include(output, "READY> \x1b]133;B\x07");
+    assert.notInclude(output, "fox_plain_input=1");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

@@ -1870,6 +1870,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_DEPTH)),
   ),
   /** zsh, bash and fish terminals report where each command starts and how it ended. New terminals follow a change; open ones keep how they started. */
+  terminalInputHighlighting: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   terminalCommandMarks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lines each terminal keeps. A terminal takes the value in force when it opens. */
   terminalHistoryLines: TerminalHistoryLines.pipe(
@@ -2669,6 +2670,7 @@ export const ServerSettingsPatch = Schema.Struct({
   acceptRemoteSwarmWorkers: Schema.optionalKey(Schema.Boolean),
   swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
+  terminalInputHighlighting: Schema.optionalKey(Schema.Boolean),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),
   terminalHistoryLines: Schema.optionalKey(TerminalHistoryLines),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),

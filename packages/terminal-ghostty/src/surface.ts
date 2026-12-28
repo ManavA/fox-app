@@ -15,6 +15,7 @@ import {
   GhosttyTerminalCore,
   ghosttyColorsEqual,
   type GhosttyCell,
+  type GhosttyColor,
   type GhosttyCursor,
   type GhosttyScrollbar,
   type GhosttyRow,
@@ -651,6 +652,15 @@ function isRiskyPaste(text: string): boolean {
   return /[^\P{Cc}\t]/u.test(text);
 }
 
+export interface TerminalInputStyle {
+  readonly start: number;
+  readonly end: number;
+  readonly color?: GhosttyColor;
+  readonly underline?: GhosttyColor;
+}
+
+export type TerminalInputHighlighter = (text: string) => readonly TerminalInputStyle[];
+
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
   readonly font?: GhosttyTerminalFont;
@@ -732,6 +742,9 @@ export class GhosttyTerminalSurface {
   private renderedCursorY: number | null = null;
   private renderedCommandsVersion = 0;
   private showsCommandMarks = false;
+  private inputHighlighter: TerminalInputHighlighter | null = null;
+  private previousInputRows: readonly number[] = [];
+  private styledInput: { text: string; styles: readonly TerminalInputStyle[] } | null = null;
   private optionAsAlt: OptionAsAlt = "off";
   /** Events name the side only when an Option key itself is pressed. */
   private readonly heldOptionKeys = new Set<string>();
@@ -1443,6 +1456,107 @@ export class GhosttyTerminalSurface {
     this.requestRender();
   }
 
+  setInputHighlighter(highlight: TerminalInputHighlighter | null): void {
+    if (this.disposed || this.inputHighlighter === highlight) return;
+    this.inputHighlighter = highlight;
+    this.styledInput = null;
+    this.requestRender();
+  }
+
+  private snapshotWithInputStyles(
+    snapshot: GhosttySnapshot,
+    firstRow: number | undefined,
+  ): GhosttySnapshot {
+    const styledRows = new Map<number, GhosttyRow>();
+    const start =
+      this.inputHighlighter &&
+      this.focused &&
+      !this.composing &&
+      firstRow !== undefined &&
+      snapshot.cursorVisible &&
+      !this.core.isMouseTracking()
+        ? this.core.commands.plainInputStart()
+        : null;
+    if (start && firstRow !== undefined) {
+      const row = start.y - firstRow;
+      if (row >= 0 && row <= snapshot.cursorY && row < snapshot.rows) {
+        this.styleInputRows(snapshot, start.x, row, styledRows);
+      }
+    }
+    if (!styledRows.size && !this.previousInputRows.length) return snapshot;
+    const dirtyRows = new Set([
+      ...snapshot.dirtyRows,
+      ...this.previousInputRows,
+      ...styledRows.keys(),
+    ]);
+    this.previousInputRows = [...styledRows.keys()];
+    return {
+      ...snapshot,
+      dirtyRows,
+      rowData: snapshot.rowData.map((row, index) => styledRows.get(index) ?? row),
+    };
+  }
+
+  private styleInputRows(
+    snapshot: GhosttySnapshot,
+    startColumn: number,
+    startRow: number,
+    styledRows: Map<number, GhosttyRow>,
+  ): void {
+    let text = "";
+    const cells: { row: number; column: number; start: number; end: number }[] = [];
+    let y = startRow;
+    for (; y < snapshot.rows; y++) {
+      const row = snapshot.rowData[y];
+      const from = y === startRow ? startColumn : 0;
+      if (!row || (y > startRow && !row.isWrapContinuation)) return;
+      for (let column = from; column < row.cells.length; column++) {
+        const cell = row.cells[column]!;
+        const glyph = terminalCellText(cell);
+        if (!glyph) continue;
+        if (
+          cell.invisible ||
+          cell.underline ||
+          !ghosttyColorsEqual(cell.foreground, snapshot.foreground)
+        )
+          return;
+        cells.push({ row: y, column, start: text.length, end: text.length + glyph.length });
+        text += glyph;
+        if (text.length > 1024) return;
+      }
+      if (!row.wrapsToNext) break;
+    }
+    if (y < snapshot.cursorY || y >= snapshot.rows) return;
+    text = text.trimEnd();
+    if (!text) return;
+    if (this.styledInput?.text !== text) {
+      this.styledInput = { text, styles: this.inputHighlighter?.(text) ?? [] };
+    }
+    const { styles } = this.styledInput;
+    let index = 0;
+    let current: GhosttyCell[] | undefined;
+    let currentRow = -1;
+    for (const cell of cells) {
+      if (cell.start >= text.length) break;
+      while (styles[index] && styles[index]!.end <= cell.start) index++;
+      const style = styles[index];
+      if (!style) break;
+      if (style.start >= cell.end) continue;
+      const row = snapshot.rowData[cell.row]!;
+      if (cell.row !== currentRow || !current) {
+        current = [...row.cells];
+        currentRow = cell.row;
+        styledRows.set(currentRow, { ...row, cells: current });
+      }
+      const original = current[cell.column]!;
+      current[cell.column] = {
+        ...original,
+        ...(style.color && { foreground: style.color }),
+        ...(style.underline && { underline: true, underlineColor: style.underline }),
+      };
+    }
+  }
+
   /** Scrolls the prompt before or after the top row to the top. False when there is none. */
   jumpToCommand(direction: "previous" | "next"): boolean {
     const state = this.readScrollbarState();
@@ -1878,6 +1992,7 @@ export class GhosttyTerminalSurface {
     this.clearPrimedCopy();
     this.clearCompositionInputSuppression();
     this.composing = true;
+    this.requestRender();
     // The PTY only receives committed text. Let the native textarea draw the
     // preedit and its selection at the cursor until the IME commits or cancels.
     this.sizeComposition();
@@ -1903,6 +2018,7 @@ export class GhosttyTerminalSurface {
 
   private readonly onCompositionEnd = (event: CompositionEvent) => {
     this.composing = false;
+    this.requestRender();
     this.input.style.opacity = "0";
     this.input.style.width = "1px";
     this.input.style.transform = "";
@@ -2734,7 +2850,7 @@ export class GhosttyTerminalSurface {
           : [],
       palette: this.theme.palette,
       context: this.context,
-      snapshot: this.snapshot,
+      snapshot: this.snapshotWithInputStyles(this.snapshot, scrollState?.offset),
       metrics: this.metrics,
       fontSize: this.fontSize,
       fontFamily: this.fontFamily,

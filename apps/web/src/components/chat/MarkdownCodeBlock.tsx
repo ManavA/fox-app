@@ -1,3 +1,5 @@
+import { MAX_HIGHLIGHTED_COMMAND_LENGTH } from "@t3tools/client-runtime/work-log/command-syntax";
+import { HighlightedCommand } from "./ShellCommandBlock";
 import { useGT } from "gt-react";
 import { PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { toHtml } from "hast-util-to-html";
@@ -303,6 +305,30 @@ export function SuspenseShikiCodeBlock({
     !isStreaming && !hasStreamed && !markedLines?.length
       ? highlightedCodeCache.get(cacheKey)
       : null;
+
+  const shellLanguage =
+    language === "fish" || language === "powershell"
+      ? language
+      : ["bash", "sh", "zsh", "shell", "shellscript"].includes(language)
+        ? "shellscript"
+        : null;
+  if (!isStreaming && code.length <= MAX_HIGHLIGHTED_COMMAND_LENGTH && shellLanguage) {
+    return (
+      <div className="chat-markdown-shiki" data-line-numbers={numbered ? "" : undefined}>
+        <pre className="shiki">
+          <code>
+            <HighlightedCommand
+              code={code}
+              language={shellLanguage}
+              theme={themeName.includes("light") ? "light" : "dark"}
+              codeLines
+              markedLines={markedLines}
+            />
+          </code>
+        </pre>
+      </div>
+    );
+  }
 
   if (cachedHighlightedHtml != null) {
     return (

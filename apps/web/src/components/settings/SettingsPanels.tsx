@@ -2154,6 +2154,30 @@ function PromptSuggestionsRow() {
   );
 }
 
+function TerminalInputHighlightingRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("terminal-input-highlighting")}
+      settingKeys={["terminalInputHighlighting"]}
+      control={
+        <ScopedSwitch
+          settingKeys={["terminalInputHighlighting"]}
+          checked={settings.terminalInputHighlighting}
+          onCheckedChange={(checked) =>
+            updateSettings({ terminalInputHighlighting: Boolean(checked) })
+          }
+          aria-label={gt`Highlight terminal input`}
+        />
+      }
+    />
+  );
+}
+
 function TerminalCommandMarksRow() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -2713,6 +2737,7 @@ export function ThreadsSettingsPanel() {
 
       <SettingsSection id="terminal" title={gt`Terminal`}>
         <TerminalCommandMarksRow />
+        <TerminalInputHighlightingRow />
         <TerminalHistoryRow />
         <TerminalPasteRow />
         {isMacPlatform(navigator.platform) ? <TerminalOptionAsAltRow /> : null}

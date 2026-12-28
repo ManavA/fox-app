@@ -1,3 +1,7 @@
+import {
+  COMMAND_CHECK_MESSAGES,
+  commandApprovalFacts,
+} from "@t3tools/client-runtime/work-log/command-syntax";
 import { useAtomValue } from "@effect/atom-react";
 import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/pending-user-input";
 import {
@@ -24,6 +28,7 @@ import { useState } from "react";
 import { ScrollView, ScrollViewContent, Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { environmentThreadShells, projectAtomOrNone } from "../../state/threads.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import {
   dismissUserInput,
@@ -210,6 +215,14 @@ export function PendingApprovalCard(props: {
   const canRespond = approval.responseCapability === "live";
   const { pushHooks } = approval;
   const command = approvalCommandPresentation(approval);
+  const workspace = useAtomValue(environmentThreadShells.threadWorkspaceAtom(props.threadRef));
+  const project = useAtomValue(
+    projectAtomOrNone(props.threadRef.environmentId, workspace?.projectId),
+  );
+  const facts = commandApprovalFacts(approval.command?.text ?? "", {
+    cwd: command?.cwd,
+    projectRoot: workspace?.worktreePath ?? project?.workspaceRoot,
+  });
   const detailTextValue = command?.command ?? approval.detail;
   const detail = !pushHooks && detailTextValue ? approvalTextParts(detailTextValue) : null;
   const [commandDetailsOpen, setCommandDetailsOpen] = useState(false);
@@ -253,6 +266,11 @@ export function PendingApprovalCard(props: {
           ) : null}
         </>
       ) : null}
+      {facts.map((fact) => (
+        <Text key={fact} fontSize={12} color={theme.warningForeground}>
+          {m(COMMAND_CHECK_MESSAGES[fact])}
+        </Text>
+      ))}
       {command?.directory ? (
         <Text fontSize={12} color={theme.muted}>
           {command.directory}

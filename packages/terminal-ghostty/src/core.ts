@@ -538,6 +538,16 @@ export class GhosttyTerminalCore {
   }
 
   write(data: string | Uint8Array, onSynchronizedOutputEnd?: () => void): void {
+    if (typeof data === "string") {
+      this.commands.writeWithPlainInput(data, (text) =>
+        this.writeVt(text, onSynchronizedOutputEnd),
+      );
+    } else {
+      this.writeVt(data, onSynchronizedOutputEnd);
+    }
+  }
+
+  private writeVt(data: string | Uint8Array, onSynchronizedOutputEnd?: () => void): void {
     this.ensureActive();
     // At most three UTF-8 bytes per UTF-16 unit. Keep split synchronized
     // writes on the path whose source cannot detach during WASM memory growth.

@@ -114,8 +114,11 @@ export function highlightCommand(
     subcommand: "keyword",
     path: "type",
     redirect: "variable.builtin",
+    value: "text",
+    expansion: "variable",
+    substitution: "string.escape",
   };
-  const overlays = commandSyntaxRanges(code, embedded).flatMap(({ start, end, role }) => {
+  const overlays = commandSyntaxRanges(code, embedded, language).flatMap(({ start, end, role }) => {
     const scope = Object.hasOwn(scopes, role) ? scopes[role as keyof typeof scopes] : role;
     const color = syntax?.[scope]?.color;
     return color ? [{ start, end, color }] : [];

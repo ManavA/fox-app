@@ -1,3 +1,7 @@
+import {
+  COMMAND_CHECK_MESSAGES,
+  commandApprovalFacts,
+} from "@t3tools/client-runtime/work-log/command-syntax";
 import { Button } from "../../components/ui/Button";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
@@ -23,11 +27,14 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useProject, useQuietThreadShell } from "../../state/entities";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
+  readonly threadRef?: ScopedThreadRef;
   readonly canOperateThread: boolean;
   readonly approval: PendingApproval;
   readonly respondingApprovalId: RuntimeRequestId | null;
@@ -57,6 +64,16 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
   const command = approvalCommandPresentation(props.approval);
+  const thread = useQuietThreadShell(props.threadRef ?? null);
+  const project = useProject(
+    thread && props.threadRef
+      ? { environmentId: props.threadRef.environmentId, projectId: thread.projectId }
+      : null,
+  );
+  const facts = commandApprovalFacts(props.approval.command?.text ?? "", {
+    cwd: command?.cwd,
+    projectRoot: thread?.worktreePath ?? project?.workspaceRoot,
+  });
   const detailTextValue = command?.command ?? props.approval.detail;
   const detail = !pushHooks && detailTextValue ? approvalTextParts(detailTextValue) : null;
   const [commandDetailsOpen, setCommandDetailsOpen] = useState(false);
@@ -106,6 +123,11 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           ) : null}
         </>
       ) : null}
+      {facts.map((fact) => (
+        <Text key={fact} className="font-sans text-xs text-warning-foreground">
+          {m(COMMAND_CHECK_MESSAGES[fact])}
+        </Text>
+      ))}
       {command?.directory ? (
         <Text className="font-mono text-xs text-foreground-muted">{command.directory}</Text>
       ) : null}

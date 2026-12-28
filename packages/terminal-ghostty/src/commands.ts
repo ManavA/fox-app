@@ -10,6 +10,7 @@ const ROW_DATA_SEMANTIC_PROMPT = 6;
 const ROW_SEMANTIC_NONE = 0;
 // Each reference is updated as rows scroll out, so an endless loop of commands must not add up.
 const MAX_COMMANDS = 1_000;
+const PLAIN_INPUT_MARKER = "\x1b]133;B;fox_plain_input=1\x07";
 
 /** A place in the screen and scrollback: `y` counts from the oldest kept row. */
 export interface TerminalPoint {
@@ -39,6 +40,9 @@ export class TerminalCommands {
   /** Grows with every report, so a renderer can tell when its marks are out of date. */
   version = 0;
   private commands: TrackedCommand[] = [];
+  private plainInputVersion = -1;
+  private promptTail = "";
+  private reportingPlainInput = false;
   private readonly runtime: GhosttyRuntime;
   private readonly terminal: number;
   private readonly isAlternateScreen: () => boolean;
@@ -80,7 +84,10 @@ export class TerminalCommands {
         if (this.commands.length > MAX_COMMANDS) this.free(this.commands.shift()!);
         return;
       case "input":
-        if (last && !last.output && !last.input) last.input = this.trackCursor();
+        if (last && !last.output && !last.input) {
+          last.input = this.trackCursor();
+          if (this.reportingPlainInput) this.plainInputVersion = this.version;
+        }
         return;
       case "output":
         if (last && !last.output) last.output = this.trackCursor();
@@ -113,8 +120,51 @@ export class TerminalCommands {
     return runtime.memoryDataView().getUint32(slot, true) !== ROW_SEMANTIC_NONE;
   }
 
+  writeWithPlainInput(data: string, write: (text: string) => void): void {
+    if (!this.promptTail && !data.includes("\x1b")) {
+      write(data);
+      return;
+    }
+    const previousLength = this.promptTail.length;
+    const source = this.promptTail + data;
+    const tailStart = source.lastIndexOf("\x1b");
+    const tail =
+      tailStart >= 0 && source.length - tailStart < PLAIN_INPUT_MARKER.length
+        ? source.slice(tailStart)
+        : "";
+    this.promptTail = PLAIN_INPUT_MARKER.startsWith(tail) ? tail : "";
+    let offset = 0;
+    for (
+      let index = source.indexOf(PLAIN_INPUT_MARKER);
+      index >= 0;
+      index = source.indexOf(PLAIN_INPUT_MARKER, index + PLAIN_INPUT_MARKER.length)
+    ) {
+      const start = Math.max(0, index - previousLength);
+      const end = index + PLAIN_INPUT_MARKER.length - previousLength;
+      if (start > offset) write(data.slice(offset, start));
+      // Only Ghostty's semantic callback can accept this marker on the primary screen.
+      this.reportingPlainInput = true;
+      try {
+        write(data.slice(start, end));
+      } finally {
+        this.reportingPlainInput = false;
+      }
+      offset = end;
+    }
+    if (offset < data.length) write(offset === 0 ? data : data.slice(offset));
+  }
+
+  plainInputStart(): TerminalPoint | null {
+    const last = this.commands.at(-1);
+    if (!last || this.plainInputVersion !== this.version || last.output || this.isAlternateScreen())
+      return null;
+    return this.position(last.input);
+  }
+
   clear(): void {
     this.version += 1;
+    this.plainInputVersion = -1;
+    this.promptTail = "";
     for (const command of this.commands) this.free(command);
     this.commands = [];
   }

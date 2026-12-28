@@ -8302,5 +8302,17 @@
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
   "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
   "b18e3e588eda37c4": "Aprovado",
+  "4d0df5282d73a152": "Aspas não fechadas",
+  "7b64221bed532bc2": "Parêntese ou colchete não fechado",
+  "796e98c56d1ef30b": "Bloco de shell não fechado",
+  "fe3ce5128705afab": "Documento embutido não fechado",
+  "ed2b89da8dbe2e4e": "Variável sem aspas pode ser dividida em vários argumentos",
+  "29f08452c0adcddb": "O caminho não existe",
+  "90ee7bb736578df2": "O programa não existe",
+  "c3a6e286c8dac635": "Executa como administrador",
+  "5aa6292d9b6487d1": "Exclui arquivos",
+  "92524aaa0dad4416": "Baixa e executa um script",
+  "92c0b417e710b111": "Grava fora do projeto",
+  "7a23f27a14868707": "Força o envio de alterações",
   "a834b9c36f29aa87": "Este comando pode ser executado novamente uma vez sem a sandbox."
 }
