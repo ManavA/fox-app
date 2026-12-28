@@ -20,7 +20,7 @@ The app brings fox-db and fox-dev with it. Install them separately only for agen
 
 - **You have `t3_*` tools.** You are in a Fox chat, or you connected to Fox over MCP. Fox keeps the `t3` prefix from the project it started from.
 - **`fox-app status` works, but you have no `t3_*` tools.** You are in a terminal on a computer with Fox. If the shell cannot find `fox-app`, try `~/.fox/bin/fox-app`.
-- **Neither.** Fox is not installed or has not been opened on this computer. Go to the next section.
+- **Neither.** Fox is not installed or not yet opened on the computer you run on. If you run in the cloud or on another machine, ask what the person's Mac has. Go to the next section.
 
 You may have some of the tools below and not others. That depends on the agent, the chat's permission mode and the settings. Look at your own tool list before you promise something.
 
@@ -30,11 +30,11 @@ The Mac app needs Apple silicon and macOS 13 or later. Computer control needs ma
 
 1. Get the DMG from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Ask before you download it.
 2. The person drags Fox to **Applications** and opens it.
-3. The setup finds the installed agents. If one is missing, help the person install it and sign in. Codex and Claude Code need no API key.
+3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key.
 4. Add a project: **Add project** in the app, or `fox-app project add <path>`.
 5. For computer control, open **Settings → Computer control**. A card opens the right page in System Settings, and the person drags the Fox icon into the list.
 
-Leave these to the person: passwords, sign-ins, API keys, macOS permission questions, and **Super agent mode**. That mode gives agents every permission that Fox has, and they do not ask again. Explain it if they ask, and do not suggest it as a fix.
+Leave these to the person: passwords, sign-ins, API keys, macOS permission questions, and **Super agent mode**. That mode gives agents every permission that Fox has, in every chat, and Fox accepts their requests without asking. If the person wants it, explain [what it allows](./docs/user/super-agent-mode.md). They turn it on themselves, at the top of **Settings**. Do not suggest it to fix a problem.
 
 For fox-db alone, follow its [AGENTS-SETUP.md](https://github.com/ManavA/fox-db/blob/main/AGENTS-SETUP.md). For fox-dev alone, follow its [README](https://github.com/ManavA/fox-dev#install-both).
 
@@ -92,7 +92,7 @@ Offer one of these that fits the person's project:
 ## Answer common questions
 
 - **Does my code leave the computer?** Fox and fox-db keep their data locally. The agent still sends what it reads to its own model provider. Fox reports no usage data unless someone sets up a collector. [More](./docs/user/telemetry.md)
-- **Do agents stop when I quit Fox?** The person chooses this in **Settings → General → When you quit Fox**. Computer control does not work while agents run in the background. [More](./docs/user/background-service.md)
+- **Do agents stop when I quit Fox?** Fox asks at the first quit: **Keep working** or **Stop everything**. While computer control is on, Fox stops everything without asking, unless the person chose **Keep working** in **Settings → General → When you quit Fox**. Computer control does not work while agents run in the background. [More](./docs/user/background-service.md)
 - **Why does an agent ask for each command, or never ask?** See [permission modes](./docs/user/permission-modes.md).
 - **Can I keep my other skill pack?** Yes. [Choose which one goes first](./docs/user/tools.md#fox-in-your-agents).
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
