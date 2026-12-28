@@ -1,4 +1,6 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Produces the fake program’s control sequence.
+import * as NodeCrypto from "node:crypto";
+import * as NodeCryptoServices from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { DEFAULT_TERMINAL_ID, type TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
@@ -16,7 +18,7 @@ import { expect } from "vite-plus/test";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
-const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+const node = Layer.mergeAll(NodeServices.layer, NodeCryptoServices.layer);
 const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node)));
 
 function fakePtyProcess(): PtyProcess {
@@ -125,6 +127,217 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
     }),
   );
 
+  it.effect("hands a native session over only after exit and retires the tab", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-handoff-" });
+      const sessionId = "a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+      const input = {
+        cwd,
+        threadId: "native-draft",
+        terminalId: `native-claude-${sessionId}`,
+      };
+      const process = fakePtyProcess();
+      let exited = false;
+      process.onExit(() => {
+        exited = true;
+      });
+      const manager = yield* makeWithOptions({
+        logsDir: cwd,
+        ptyAdapter: { spawn: () => Effect.succeed(process) },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+
+      yield* manager.open({ ...input, nativeAgentAction: "start" });
+      const adopted = yield* manager.handoffNative(input, ({ id }) =>
+        Effect.sync(() => {
+          expect(exited).toBe(true);
+          return id;
+        }),
+      );
+
+      expect(adopted).toBe(sessionId);
+      expect(
+        yield* Effect.result(manager.open({ ...input, nativeAgentAction: "resume" })),
+      ).toMatchObject({ _tag: "Failure" });
+    }),
+  );
+
+  it.effect("lets an interrupted handoff be retried after a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-handoff-retry-" });
+      const input = {
+        cwd,
+        threadId: "native-draft",
+        terminalId: "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+      };
+      const manager = makeWithOptions({
+        logsDir: cwd,
+        ptyAdapter: { spawn: () => Effect.sync(fakePtyProcess) },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          yield* terminals.open({ ...input, nativeAgentAction: "start" });
+        }),
+      );
+
+      const record = (yield* fs.readDirectory(cwd)).find((name) => name.endsWith(".native"));
+      expect(record).toBeDefined();
+      const file = path.join(cwd, record!);
+      yield* fs.rename(file, `${file}-handoff`);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          const stop = yield* terminals.attachStream(input, () => Effect.void);
+          stop();
+          expect(yield* terminals.listMetadata).toMatchObject([
+            { terminalId: input.terminalId, nativeSessionHandoffPending: true },
+          ]);
+          expect(
+            yield* Effect.result(terminals.open({ ...input, nativeAgentAction: "resume" })),
+          ).toMatchObject({ _tag: "Failure" });
+          expect(yield* terminals.handoffNative(input, ({ id }) => Effect.succeed(id))).toBe(
+            "a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+          );
+        }),
+      );
+    }),
+  );
+
+  it.effect("restores Codex using the ID its session hook reported", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-codex-" });
+      const input = {
+        cwd,
+        threadId: "codex-draft",
+        terminalId: "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+      };
+      const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+      const launches: Array<readonly string[]> = [];
+      const manager = makeWithOptions({
+        logsDir: cwd,
+        ptyAdapter: {
+          spawn: ({ args, env }) =>
+            Effect.gen(function* () {
+              launches.push(args ?? []);
+              if (env.FOX_NATIVE_SESSION_REPORT !== undefined) {
+                yield* fs
+                  .writeFileString(env.FOX_NATIVE_SESSION_REPORT, sessionId)
+                  .pipe(Effect.orDie);
+              }
+              return fakePtyProcess();
+            }),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          yield* terminals.open({ ...input, nativeAgentAction: "start" });
+          expect(launches[0]).toContain("--no-daemon");
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          const opened = yield* terminals.open({ ...input, nativeAgentAction: "resume" });
+          expect(opened.status).toBe("running");
+          expect(launches[1]?.slice(0, 3)).toEqual(["resume", sessionId, "--no-daemon"]);
+        }),
+      );
+    }),
+  );
+
+  it.effect.each([
+    {
+      agent: "opencode",
+      command: "opencode",
+      id: "ses_test",
+      args: ["--session", "ses_test", "--standalone"],
+    },
+    {
+      agent: "deepseek",
+      command: "dsh",
+      id: "dsh-session",
+      args: ["--profile", "tui", "--resume", "dsh-session"],
+    },
+  ] as const)("restores a reported $agent session after restart", ({ agent, command, args }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-report-" });
+      const input = {
+        cwd,
+        threadId: "test",
+        terminalId: `native-${agent}-a23c32d7-a8a0-40f2-b453-bfb5c615335d`,
+      };
+      const launches: Array<{ command: string; args: readonly string[] }> = [];
+      let emitOutput: ((data: string) => void) | undefined;
+      let report = "";
+      const manager = makeWithOptions({
+        logsDir: cwd,
+        ptyAdapter: {
+          spawn: ({ shell, args: argv, env }) =>
+            Effect.sync(() => {
+              launches.push({ command: shell, args: argv ?? [] });
+              const token = env.OSC7577_TOKEN;
+              expect(token).toBeDefined();
+              const encoded = [command, ...args]
+                .map((word) => Buffer.from(word).toString("base64"))
+                .join(",");
+              const body = `pid=42:time=1:argv=${encoded}`;
+              report = `]7577;${body}:mac=${NodeCrypto.createHash("sha256").update(`${body}:${token}`).digest("hex")}`;
+              return {
+                ...fakePtyProcess(),
+                onData: (listener) => {
+                  emitOutput = listener;
+                  return () => {
+                    emitOutput = undefined;
+                  };
+                },
+              };
+            }),
+        },
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (candidate) =>
+          candidate === command ? candidate : undefined,
+        ),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          yield* terminals.open({ ...input, nativeAgentAction: "start" });
+          const received = yield* Deferred.make<void>();
+          const stop = yield* terminals.subscribe((event) =>
+            event.type === "output" ? Deferred.succeed(received, undefined) : Effect.void,
+          );
+          emitOutput?.(report);
+          yield* Deferred.await(received);
+          stop();
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          yield* terminals.open({ ...input, nativeAgentAction: "resume" });
+          const resumed = launches[1];
+          expect(resumed?.command).toBe(command);
+          expect(
+            resumed?.args.filter(
+              (_, index, argv) => argv[index - 1] !== "--patch" && argv[index] !== "--patch",
+            ),
+          ).toEqual(args);
+        }),
+      );
+    }),
+  );
+
   it.effect.each([
     { agent: "codex", command: "codex" },
     { agent: "opencode", command: "opencode" },
@@ -164,7 +377,9 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         expect(
           yield* Effect.result(manager.open({ ...input, nativeAgentAction: "resume" })),
         ).toMatchObject({ _tag: "Failure" });
-        expect(launches).toEqual([{ shell: command, args: [] }]);
+        expect(launches).toHaveLength(1);
+        expect(launches[0]?.shell).toBe(command);
+        if (agent !== "codex") expect(launches[0]?.args).toEqual([]);
       }),
   );
 

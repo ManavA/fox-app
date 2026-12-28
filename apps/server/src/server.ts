@@ -626,14 +626,6 @@ const layerPortScanner = PortScanner.layer.pipe(
   Layer.provide(layerBackground),
 );
 
-const layerTerminal = TerminalManager.layer(
-  ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap,
-).pipe(
-  Layer.provide(layerPtyAdapter),
-  Layer.provide(layerPortScanner),
-  Layer.provide(layerNativeTelemetry),
-);
-
 const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(PreviewTunnel.layer),
   Layer.provideMerge(PreviewManager.layer),
@@ -658,6 +650,15 @@ const layerFoxAgents = FoxAgents.layer.pipe(
   Layer.provide(Layer.fresh(AgentMcpServers.layer)),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(layerServerSettings),
+);
+
+const layerTerminal = TerminalManager.layer(
+  ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap,
+).pipe(
+  Layer.provide(layerPtyAdapter),
+  Layer.provide(layerFoxAgents),
+  Layer.provide(layerPortScanner),
+  Layer.provide(layerNativeTelemetry),
 );
 
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));

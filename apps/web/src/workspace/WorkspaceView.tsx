@@ -1,7 +1,8 @@
+import { confirmNativeReturn, useAgentTerminal } from "../state/agentTerminal";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import type { DraftId } from "../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
 import {
@@ -15,9 +16,17 @@ import {
 } from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
-import { AGENT_TERMINAL_ID, readNativeTerminalId } from "@t3tools/contracts/terminal";
+import {
+  AGENT_TERMINAL_ID,
+  nativeAgentMatchesProvider,
+  readNativeTerminalId,
+} from "@t3tools/contracts/terminal";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
-import { focusTerminalOnNavigation } from "../lib/terminalFocus";
+import {
+  focusTerminal,
+  focusTerminalOnNavigation,
+  terminalViewportActions,
+} from "../lib/terminalFocus";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { readTerminalRunState, useKnownTerminalSessions } from "../state/terminalSessions";
@@ -41,11 +50,14 @@ import {
   readFocusContext,
   registerCommands,
 } from "../shortcuts/dispatcher";
+import { resolveWorkspacePrefix } from "./workspacePrefix";
 import { resolveWorkspaceShortcut } from "./workspaceShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
 import {
+  AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
   AuthFilesystemReadScope,
@@ -77,6 +89,7 @@ import {
   findWorkspaceTab,
   moveWorkspaceTab,
   openWorkspaceTab,
+  retargetWorkspaceDraft,
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
@@ -119,7 +132,10 @@ export function WorkspaceView({
   const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
+  const { returnToFox } = useAgentTerminal();
+  const [returningToFox, setReturningToFox] = useState(false);
   const tabLaunch = useWorkspaceTabLaunch(project);
+  const adoptNative = useAtomCommand(terminalEnvironment.adoptNative, "adopt native session");
   const resumeTerminal = useAtomCommand(terminalEnvironment.open, "resume terminal");
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
@@ -130,6 +146,9 @@ export function WorkspaceView({
   const chatRegion = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const splitButton = useRef<HTMLButtonElement>(null);
+  const newTabButton = useRef<HTMLButtonElement>(null);
+  const prefixArmedAt = useRef<number | null>(null);
+  const terminalPrefixKey = useClientSettings((settings) => settings.terminalPrefixKey);
   const measure = useStableCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     const update = () => setCompact(node.clientWidth < 720 || window.innerWidth < 760);
@@ -178,6 +197,7 @@ export function WorkspaceView({
     return item?.type === "proposed_plan" || item?.type === "todo_list" ? item : null;
   });
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canOperateOrchestration = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const previewState = useThreadPreviewState(canOperatePreview ? thread : null);
   const previewAvailable = canOperatePreview && isPreviewAvailableFor(environmentId);
@@ -192,9 +212,20 @@ export function WorkspaceView({
     threadId: tab?.terminalTabId ? threadId : null,
   })?.find((session) => session.target.terminalId === tab?.terminalTabId);
   const nativeAgent = tab?.terminalTabId ? readNativeTerminalId(tab.terminalTabId) : null;
-  const nativeAction =
-    nativeAgent?.agent === "claude" &&
-    (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
+  const nativeProviderAvailable = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      nativeAgent !== null &&
+      configs
+        .get(environmentId)
+        ?.providers.filter((provider) => nativeAgentMatchesProvider(nativeAgent.agent, provider))
+        .length === 1,
+  );
+  const nativeAction = terminalSession?.state.summary?.nativeSessionHandoffPending
+    ? null
+    : (terminalSession?.state.summary?.nativeSessionAvailable === true ||
+          nativeAgent?.agent === "claude") &&
+        (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
       ? "resume"
       : nativeAgent && terminalSession?.state.status === "error"
         ? "start"
@@ -299,6 +330,35 @@ export function WorkspaceView({
     changeTab((value) => setWorkspaceSecondPane(value, tabPane));
     if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
     if (restoreFocus) queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
+  };
+  const canAdoptNative =
+    nativeProviderAvailable &&
+    canOperateOrchestration &&
+    terminalSession?.state.summary?.nativeSessionAvailable === true &&
+    terminalSession.state.status !== "error";
+  const switchToFox = async () => {
+    if (returningToFox) return;
+    setReturningToFox(true);
+    try {
+      if (tabPane?.terminalId === AGENT_TERMINAL_ID) {
+        if (await returnToFox(thread)) closeSplit();
+      } else if (draftId !== undefined && tabPane?.terminalId && canAdoptNative) {
+        if (!(await confirmNativeReturn(thread, tabPane.terminalId))) return;
+        const adopted = await adoptNative({
+          environmentId,
+          input: { threadId, terminalId: tabPane.terminalId, projectId },
+        });
+        if (adopted._tag !== "Success") return;
+        const next = { environmentId, threadId: adopted.value.threadId };
+        workspaceLayoutStore
+          .getState()
+          .updateLayout((layout) => retargetWorkspaceDraft(layout, draftId, next, project));
+        useComposerDraftStore.getState().clearDraftThread(thread);
+        await navigate({ to: "/$environmentId/$threadId", params: next, replace: true });
+      }
+    } finally {
+      setReturningToFox(false);
+    }
   };
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
@@ -461,11 +521,68 @@ export function WorkspaceView({
   };
   const handleTabShortcut = useStableCallback((event: KeyboardEvent) => {
     if (!space || !tab || isCommandPaletteOpen()) return false;
+    const focus = readFocusContext(event);
+    if (focus.terminalFocus && paneRegion.current?.contains(event.target as Node)) {
+      const prefix = resolveWorkspacePrefix(
+        terminalPrefixKey,
+        prefixArmedAt.current,
+        event,
+        event.timeStamp,
+      );
+      prefixArmedAt.current = prefix.armedAt;
+      if (prefix.action !== null) {
+        if (blockConfirmationShortcut(event)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        switch (prefix.action) {
+          case "new":
+            newTabButton.current?.click();
+            break;
+          case "split": {
+            const surface = selectActiveRightPanelSurface(
+              useRightPanelStore.getState().byThreadKey,
+              thread,
+            );
+            if (surface?.kind !== "terminal") break;
+            const launched = terminalActions.launchTerminal({
+              place: (terminalId) =>
+                useRightPanelStore.getState().splitTerminal(thread, surface.id, terminalId),
+              startIn: surface.activeTerminalId,
+            });
+            if (launched) {
+              focusTerminal(thread, launched.terminalId);
+              void launched.result;
+            }
+            break;
+          }
+          case "next": {
+            const next = space.tabs[(space.tabs.indexOf(tab) + 1) % space.tabs.length];
+            if (next !== undefined) select(next);
+            break;
+          }
+          case "close":
+            close(tab);
+            break;
+          case "copy":
+            const surface = selectActiveRightPanelSurface(
+              useRightPanelStore.getState().byThreadKey,
+              thread,
+            );
+            const terminalId =
+              surface?.kind === "terminal" ? surface.activeTerminalId : tabPane?.terminalId;
+            if (terminalId) terminalViewportActions(thread, terminalId)?.copyMode();
+            break;
+        }
+        return;
+      }
+    } else {
+      prefixArmedAt.current = null;
+    }
     const action = resolveWorkspaceShortcut(
       event,
       appAtomRegistry.get(primaryServerKeybindingsAtom),
       {
-        ...readFocusContext(event),
+        ...focus,
         previewOpen: kind === "preview",
         rightPanelOpen: kind !== null,
         draftThreadRoute: draftId !== undefined,
@@ -548,7 +665,9 @@ export function WorkspaceView({
         />
         <Menu>
           <MenuTrigger
-            render={<Button variant="ghost" size="icon-sm" aria-label={gt`New tab`} />}
+            render={
+              <Button ref={newTabButton} variant="ghost" size="icon-sm" aria-label={gt`New tab`} />
+            }
             className="mb-0.5"
           >
             <PlusIcon aria-hidden />
@@ -740,6 +859,19 @@ export function WorkspaceView({
                         {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
                       </Button>
                     ) : null}
+                    {kind === "terminal" &&
+                    canOperateTerminal &&
+                    (tabPane?.terminalId === AGENT_TERMINAL_ID || canAdoptNative) ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={returningToFox}
+                        onClick={() => void switchToFox()}
+                      >
+                        {gt`Continue in Fox view`}
+                      </Button>
+                    ) : null}
+
                     <div className="ms-auto flex items-center gap-1">
                       {!compact ? (
                         <RightPanelMaximizeControl

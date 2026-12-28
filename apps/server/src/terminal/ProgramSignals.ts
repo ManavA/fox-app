@@ -106,6 +106,7 @@ interface ReadContext {
   readonly isProgramRunning: boolean;
   /** Reports about another computer, such as the far side of ssh, say nothing about this one. */
   readonly hostname: string;
+  readonly reportResume?: (body: string) => void;
 }
 
 /** Takes in one chunk of output. Returns what the terminal must answer. */
@@ -209,6 +210,9 @@ function readCommand(
       }
       return null;
     }
+    case "7577":
+      context.reportResume?.(body);
+      return null;
     case "7501":
       if (body === "?") return `7501;${STATUS_SUPPORT}`;
       readStatus(signals, body, context.now);

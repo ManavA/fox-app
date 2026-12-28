@@ -73,18 +73,16 @@ describe("buildThreadActionMenuItems", () => {
   );
 
   it.each([
-    [{ isRunning: false, hasProviderThread: true }, undefined, undefined],
-    [{ isRunning: true, hasProviderThread: true }, true, "Agent is working"],
-    [{ isRunning: false, hasProviderThread: false }, true, "Send a message first"],
-  ])("offers Continue in terminal or says why not (%o)", (state, disabled, detail) => {
+    [{ isRunning: false, hasProviderThread: true }, "Open in program"],
+    [{ isRunning: true, hasProviderThread: true }, undefined],
+    [{ isRunning: false, hasProviderThread: false }, undefined],
+  ])("offers Open in program for a settled session (%o)", (state, label) => {
     const find = (canContinueInTerminal: boolean) =>
       buildThreadActionMenuItems({ ...baseState, ...state, canContinueInTerminal }).find(
         ({ id }) => id === "continue-in-terminal",
       );
     expect(find(false)).toBeUndefined();
-    expect(find(true)).toMatchObject({ label: "Continue in terminal" });
-    expect(find(true)?.disabled).toBe(disabled);
-    expect(find(true)?.detail).toBe(detail);
+    expect(find(true)?.label).toBe(label);
   });
 
   it("offers Save as skill once an answer is there and nothing runs", () => {

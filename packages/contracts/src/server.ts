@@ -323,6 +323,8 @@ export const ServerProvider = Schema.Struct({
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),
   ),
+  opensInProgram: Schema.optionalKey(Schema.Boolean),
+  adoptsNativeTab: Schema.optionalKey(Schema.Boolean),
   nativeSessions: Schema.optional(
     Schema.Struct({
       canList: Schema.Boolean,

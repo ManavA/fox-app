@@ -302,6 +302,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
+import { makeAdoptNativeSession } from "./terminal/adoptNativeSession.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
@@ -3753,6 +3754,7 @@ const layerWsRpc = (
         const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
         const acpRegistryRuntimeCoordinator =
           yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
+        const adoptNativeSession = yield* makeAdoptNativeSession;
         const acpRegistrySessions = yield* AcpRegistrySessions.AcpRegistrySessions;
         const providerMaintenanceRunner =
           yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -4401,6 +4403,8 @@ const layerWsRpc = (
               "provider.instance_id": input.instanceId,
               "project.id": input.projectId,
             }).pipe(Effect.andThen(acpRegistrySessions.listSessions(input))),
+          [WS_METHODS.terminalAdoptNative]: (input) =>
+            authorizeEffect(AuthTerminalOperateScope, adoptNativeSession(input)),
           [WS_METHODS.serverImportAcpRegistrySession]: (input) =>
             Effect.annotateCurrentSpan({
               "provider.instance_id": input.instanceId,

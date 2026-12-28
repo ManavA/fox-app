@@ -1,3 +1,6 @@
+import { FoxAgents } from "../fox/FoxAgents.ts";
+import { prepareNativeFoxTools, type NativeFoxTools } from "./nativeFoxTools.ts";
+import { codexSessionReportArgs, readNativeProgramReport } from "./nativeProgramReports.ts";
 import { DesktopHandoff } from "../desktopHandoff.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
@@ -28,9 +31,12 @@ import {
   TerminalError,
   TerminalHistoryError,
   NATIVE_TERMINAL_AGENTS,
+  nativeProgramResumeArgs,
+  type NativeTerminalAgent,
   readNativeTerminalId,
   TerminalHandoffError,
   TerminalNotRunningError,
+  TerminalProgramBusyError,
   TerminalProcessChangedError,
   TerminalProviderInstanceNotFoundError,
   TerminalProviderEnvironmentError,
@@ -226,13 +232,25 @@ export class TerminalCwdRecovery extends Context.Reference<
 
 /** The one program a terminal runs instead of a shell. */
 export interface TerminalCommand {
+  readonly nativeAgent?: NativeTerminalAgent;
+  readonly fallbackArgs?: ReadonlyArray<string>;
   readonly command: string;
+  readonly resumeToken?: string;
+  readonly nativeSessionId?: string;
   readonly fallbackCommands?: ReadonlyArray<string>;
   readonly args: ReadonlyArray<string>;
   readonly label: string;
   readonly unsetEnv: ReadonlyArray<string>;
   /** Called once the process has exited, however it ended. */
   readonly onExit: () => void;
+}
+
+interface NativeSessionHandoff {
+  readonly agent: NativeTerminalAgent;
+  readonly id: string;
+  readonly cwd: string;
+  readonly worktreePath: string | null;
+  readonly title: string;
 }
 
 export class TerminalManager extends Context.Service<
@@ -309,9 +327,13 @@ export class TerminalManager extends Context.Service<
 
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
-      input: TerminalCloseInput & { readonly expectedPid?: number },
+      input: TerminalCloseInput & { readonly expectedPid?: number; readonly onlyIfIdle?: boolean },
     ) => Effect.Effect<void, TerminalError>;
 
+    readonly handoffNative: <A, E, R>(
+      input: { readonly threadId: string; readonly terminalId: string },
+      adopt: (session: NativeSessionHandoff) => Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, TerminalError | E, R>;
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
     readonly closeIdle: (input: {
@@ -433,6 +455,9 @@ interface TerminalSessionState {
   commandTimer: CommandTimer | null;
   finishedCommand: TerminalFinishedCommand | null;
   programSignals: ProgramSignals;
+  nativeSessionId: string | null;
+  nativeReportTime: number;
+  nativeSessionHandoffPending: boolean;
   /** What the person called this terminal. */
   name: string | null;
   /** Where the shell starts, which is not always the folder the terminal belongs to. */
@@ -474,6 +499,7 @@ type DrainProcessEventAction =
       terminalId: string;
       sequence: number;
       history: BoundedTerminalHistory | null;
+      nativeReport: string | null | undefined;
       data: string;
     }
   | {
@@ -670,6 +696,8 @@ function summary(session: TerminalSessionState): TerminalSummary {
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
     ...(status === null ? {} : { programStatus: status }),
+    ...(session.nativeSessionId === null ? {} : { nativeSessionAvailable: true }),
+    ...(session.nativeSessionHandoffPending ? { nativeSessionHandoffPending: true } : {}),
     ...(notice === null ? {} : { notice }),
   };
 }
@@ -2209,6 +2237,7 @@ function normalizedRuntimeEnv(
 }
 
 interface TerminalManagerOptions {
+  readonly nativeFoxTools?: Effect.Effect<NativeFoxTools>;
   logsDir: string;
   /** Read as each terminal opens. */
   historyLineLimit?: Effect.Effect<number>;
@@ -2359,6 +2388,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const foxAgents = yield* FoxAgents;
   const path = yield* Path.Path;
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
@@ -2380,6 +2410,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   );
   return yield* makeWithOptions({
     logsDir: terminalLogsDir,
+    nativeFoxTools: foxAgents.forNativeSession,
     ptyAdapter,
     processTable: nativeTelemetry.processTable.pipe(
       Effect.mapError(
@@ -3322,21 +3353,61 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
   });
 
+  const nativeClosing = new Map<string, Deferred.Deferred<void>>();
   const nativeRecordPath = (threadId: string, terminalId: string) =>
     historyPath(threadId, terminalId).replace(/\.log$/, ".native");
+  const nativePatchPath = (threadId: string, terminalId: string) =>
+    historyPath(threadId, terminalId).replace(/\.log$/, ".np");
+  const nativeSessionPath = (threadId: string, terminalId: string) =>
+    `${nativeRecordPath(threadId, terminalId)}-session`;
+  const readNativeSessionRecord = Effect.fnUntraced(function* (
+    native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
+    threadId: string,
+    terminalId: string,
+  ) {
+    if (native.agent === "claude") return { id: native.id, standalone: false };
+    const file = nativeSessionPath(threadId, terminalId);
+    const value = yield* fileSystem.stat(file).pipe(
+      Effect.flatMap(({ size }) =>
+        size <= 144n ? fileSystem.readFileString(file) : Effect.succeed(""),
+      ),
+      Effect.orElseSucceed(() => ""),
+    );
+    const standalone = native.agent === "opencode" && value.startsWith("standalone:");
+    const id = standalone ? value.slice("standalone:".length) : value;
+    return nativeProgramResumeArgs(native.agent, id) === null ? null : { id, standalone };
+  });
+  const readNativeSessionId = (
+    native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
+    threadId: string,
+    terminalId: string,
+  ) =>
+    readNativeSessionRecord(native, threadId, terminalId).pipe(
+      Effect.map((record) => record?.id ?? null),
+    );
+  const nativeHandoffExists = (threadId: string, terminalId: string) =>
+    historyExists(nativeHandoffPath(threadId, terminalId)).pipe(
+      Effect.mapError(
+        (cause) => new TerminalHistoryError({ operation: "read", threadId, terminalId, cause }),
+      ),
+    );
+  const nativeHandoffPath = (threadId: string, terminalId: string) =>
+    `${nativeRecordPath(threadId, terminalId)}-handoff`;
   const nativeRecord = (input: TerminalOpenInput) =>
     JSON.stringify({ cwd: path.resolve(input.cwd), worktreePath: input.worktreePath ?? null });
-  const readNativeRecord = (threadId: string, terminalId: string) =>
-    fileSystem.readFileString(nativeRecordPath(threadId, terminalId)).pipe(
-      Effect.catchTags({
-        PlatformError: (cause) =>
-          cause.reason._tag === "NotFound"
-            ? Effect.succeed(null)
-            : Effect.fail(
-                new TerminalHistoryError({ operation: "read", threadId, terminalId, cause }),
-              ),
-      }),
-    );
+  const readNativeRecord = (threadId: string, terminalId: string, pending = false) =>
+    fileSystem
+      .readFileString((pending ? nativeHandoffPath : nativeRecordPath)(threadId, terminalId))
+      .pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            cause.reason._tag === "NotFound"
+              ? Effect.succeed(null)
+              : Effect.fail(
+                  new TerminalHistoryError({ operation: "read", threadId, terminalId, cause }),
+                ),
+        }),
+      );
   const saveNativeRecord = (input: TerminalOpenInput) =>
     fileSystem
       .writeFileString(nativeRecordPath(input.threadId, input.terminalId), nativeRecord(input), {
@@ -3388,6 +3459,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ...historyPaths(threadId, terminalId),
         namePath(threadId, terminalId),
         nativeRecordPath(threadId, terminalId),
+        nativeHandoffPath(threadId, terminalId),
+        nativeSessionPath(threadId, terminalId),
+        nativePatchPath(threadId, terminalId),
+        `${nativePatchPath(threadId, terminalId)}.mjs`,
+        `${nativeSessionPath(threadId, terminalId)}.next`,
       ],
       (filePath) =>
         Effect.gen(function* () {
@@ -3562,11 +3638,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               enqueueMetadataChange({ type: "changed", threadId, terminalId });
             }
           }
+          const native = readNativeTerminalId(session.terminalId);
+          const resumeToken = session.command?.resumeToken;
+          const previousId = session.nativeSessionId;
           const answers = readProgramSignals(session.programSignals, nextEvent.data, {
+            ...(native && resumeToken
+              ? {
+                  reportResume: (body: string) => {
+                    const report = readNativeProgramReport(
+                      native.agent,
+                      resumeToken,
+                      session.cwd,
+                      body,
+                    );
+                    if (report === undefined || report.time <= session.nativeReportTime) return;
+                    session.nativeReportTime = report.time;
+                    session.nativeSessionId = report.id;
+                  },
+                }
+              : {}),
             now: clock.currentTimeMillisUnsafe(),
             isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
             hostname,
           });
+          const nativeReport =
+            session.nativeSessionId === previousId ? undefined : session.nativeSessionId;
           reportSignalChange(session);
           // An answer inside a paste would become part of the pasted text.
           if (!activePastes.has(session.process)) {
@@ -3605,6 +3701,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             terminalId: session.terminalId,
             sequence: eventStamp.sequence,
             history: sanitized.visibleText.length > 0 ? session.history : null,
+            nativeReport,
             data: nextEvent.data,
           } as const;
         }
@@ -3648,6 +3745,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       if (action.type === "output") {
+        if (action.nativeReport !== undefined) {
+          const report = nativeSessionPath(action.threadId, action.terminalId);
+          const value = action.nativeReport;
+          const standalone = readNativeTerminalId(action.terminalId)?.agent === "opencode";
+          yield* (
+            value === null
+              ? fileSystem.remove(report, { force: true })
+              : fileSystem
+                  .writeFileString(`${report}.next`, standalone ? `standalone:${value}` : value, {
+                    mode: 0o600,
+                  })
+                  .pipe(Effect.andThen(fileSystem.rename(`${report}.next`, report)))
+          ).pipe(Effect.ignore);
+          enqueueMetadataChange({
+            type: "changed",
+            threadId: action.threadId,
+            terminalId: action.terminalId,
+          });
+        }
         if (action.history !== null) {
           yield* queuePersist(action.threadId, action.terminalId, action.history);
         }
@@ -3703,6 +3819,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return [undefined, state] as const;
     });
 
+    if (readNativeTerminalId(session.terminalId) !== null) {
+      const key = toSessionKey(session.threadId, session.terminalId);
+      const exited = Deferred.makeUnsafe<void>();
+      nativeClosing.set(key, exited);
+      const unsubscribe = process.onExit(() => {
+        nativeClosing.delete(key);
+        Deferred.doneUnsafe(exited, Effect.void);
+      });
+      yield* Deferred.await(exited).pipe(
+        Effect.ensuring(Effect.sync(unsubscribe)),
+        Effect.interruptible,
+        Effect.forkIn(workerScope),
+      );
+    }
     yield* clearKillFiber(process);
     yield* unregisterTerminal({
       threadId: session.threadId,
@@ -3881,7 +4011,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.andThen(
           Effect.gen(function* () {
             const command = session.command;
-            const shellCandidates =
+            let shellCandidates =
               command === null
                 ? yield* resolveShellCandidates(
                     shellResolver,
@@ -3892,9 +4022,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                     Effect.provideService(FileSystem.FileSystem, fileSystem),
                     withShellPreparationTimeout,
                   )
-                : [command.command, ...(command.fallbackCommands ?? [])].map((shell) => ({
+                : [command.command, ...(command.fallbackCommands ?? [])].map((shell, index) => ({
                     shell,
-                    args: [...command.args],
+                    args: [
+                      ...(index === 0 ? command.args : (command.fallbackArgs ?? command.args)),
+                    ],
                   }));
             const spawnEnvironment = createTerminalSpawnEnv(
               baseEnv,
@@ -3905,9 +4037,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.threadId,
               options.browserCommand,
             );
-            const terminalEnv = readNativeTerminalId(session.terminalId)
-              ? yield* withVendorCliInstallPath(spawnEnvironment)
-              : spawnEnvironment;
+            const terminalEnv =
+              command?.nativeAgent !== undefined
+                ? yield* withVendorCliInstallPath(spawnEnvironment)
+                : spawnEnvironment;
             // Append managed install directories so agent commands resolve without shadowing user/system tools.
             if (
               options.managedBinaryCacheDir !== undefined &&
@@ -3942,10 +4075,45 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 }
               }
             }
+            if (command?.nativeAgent && command.nativeAgent !== "antigravity") {
+              const agent = command.nativeAgent;
+              const tools = options.nativeFoxTools ? yield* options.nativeFoxTools : {};
+              const launch = yield* prepareNativeFoxTools(
+                agent,
+                tools,
+                terminalEnv,
+                nativePatchPath(session.threadId, session.terminalId),
+                command.args.includes("--standalone"),
+                (agent === "deepseek" || agent === "opencode") &&
+                  readNativeTerminalId(session.terminalId) !== null
+                  ? {
+                      path: nativeSessionPath(session.threadId, session.terminalId),
+                      cwd: session.cwd,
+                    }
+                  : undefined,
+              ).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+                Effect.orElseSucceed(() => ({ args: [], env: {} })),
+              );
+              Object.assign(terminalEnv, launch.env);
+              shellCandidates = shellCandidates.map((candidate) => {
+                const args = candidate.args ?? [];
+                if (agent !== "deepseek") return { ...candidate, args: [...args, ...launch.args] };
+                if (!/^dsh(?:\.exe|\.cmd)?$/iu.test(path.basename(candidate.shell)))
+                  return candidate;
+                return {
+                  ...candidate,
+                  args: [...args.slice(0, 2), ...launch.args, ...args.slice(2)],
+                };
+              });
+            }
             const integrated = command === null && (yield* prepareShellIntegration);
             session.commandTimer = integrated ? makeCommandTimer() : null;
             session.finishedCommand = null;
             session.programSignals = makeProgramSignals();
+            session.nativeReportTime = -1;
+            session.nativeSessionId = command?.nativeSessionId ?? null;
             const spawnResult = yield* trySpawn(
               integrated
                 ? shellCandidates.map((candidate) =>
@@ -4129,6 +4297,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const pollSubprocessActivity = Effect.fn("terminal.pollSubprocessActivity")(function* () {
     const state = yield* readManagerState;
+    yield* Effect.forEach(
+      state.sessions.values(),
+      (session) =>
+        Effect.gen(function* () {
+          const native = readNativeTerminalId(session.terminalId);
+          if (
+            session.process === null ||
+            (native?.agent !== "codex" &&
+              native?.agent !== "deepseek" &&
+              native?.agent !== "opencode")
+          )
+            return;
+          if (native.agent === "codex" && session.nativeSessionId !== null) return;
+          if (native.agent === "opencode" && session.command?.args.includes("--standalone")) return;
+          const id = yield* readNativeSessionId(native, session.threadId, session.terminalId);
+          if (id === session.nativeSessionId) return;
+          session.nativeSessionId = id;
+          enqueueMetadataChange({
+            type: "changed",
+            threadId: session.threadId,
+            terminalId: session.terminalId,
+          });
+        }),
+      { discard: true },
+    );
     const runningSessions = [...state.sessions.values()]
       .filter(
         (session): session is TerminalSessionState & { pid: number } =>
@@ -4336,7 +4529,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
     command: TerminalCommand | null,
-    restoreNative = false,
+    restoreNative?: "available" | "handoff",
   ) {
     const terminalId = requestedInput.terminalId;
     if (!restoreNative) yield* assertValidCwd(requestedInput.cwd);
@@ -4414,6 +4607,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         commandTimer: null,
         finishedCommand: null,
         programSignals: makeProgramSignals(),
+        nativeSessionId: command?.nativeSessionId ?? null,
+        nativeReportTime: -1,
+        nativeSessionHandoffPending: restoreNative === "handoff",
         name: yield* readName(input.threadId, terminalId),
         startDirectory: input.cwd,
         signalReportPending: false,
@@ -4539,17 +4735,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const nativeCommand = (
     native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
+    sessionId: string | null,
     action: "start" | "resume",
+    standalone: boolean,
+    resumeToken?: string,
   ): TerminalCommand => {
     const agent = NATIVE_TERMINAL_AGENTS[native.agent];
+    const args =
+      action === "resume" && sessionId !== null
+        ? (nativeProgramResumeArgs(native.agent, sessionId) ?? [])
+        : native.agent === "claude"
+          ? ["--session-id", native.id]
+          : native.agent === "codex"
+            ? ["--no-daemon"]
+            : native.agent === "deepseek"
+              ? ["--profile", "tui"]
+              : [];
     return {
+      nativeAgent: native.agent,
       command: agent.commands[0],
       fallbackCommands: agent.commands.slice(1),
+      ...(native.agent === "deepseek" && action === "start" ? { fallbackArgs: [] } : {}),
       label: agent.label,
-      args:
-        native.agent === "claude"
-          ? [action === "resume" ? "--resume" : "--session-id", native.id]
-          : [],
+      args: [
+        ...args,
+        ...(native.agent === "opencode" && standalone ? ["--standalone"] : []),
+        ...(native.agent === "codex" ? codexSessionReportArgs : []),
+      ],
+      ...(resumeToken === undefined ? {} : { resumeToken }),
+      ...(sessionId === null ? {} : { nativeSessionId: sessionId }),
       unsetEnv: [],
       onExit: () => {},
     };
@@ -4560,12 +4774,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) {
     const { threadId, terminalId, nativeAgentAction: action } = input;
     const unavailable = new TerminalSessionLookupError({ threadId, terminalId });
-    if (action === undefined || (action === "resume" && native.agent !== "claude")) {
+    if (action === undefined) {
       return yield* unavailable;
     }
+    if (nativeClosing.has(toSessionKey(threadId, terminalId))) return yield* unavailable;
+    if (yield* nativeHandoffExists(threadId, terminalId)) return yield* unavailable;
     const existing = Option.getOrUndefined(yield* getSession(threadId, terminalId));
     const saved = yield* readNativeRecord(threadId, terminalId);
     if (saved !== null && saved !== nativeRecord(input)) return yield* unavailable;
+    const record = yield* readNativeSessionRecord(native, threadId, terminalId);
+    const sessionId = record?.id ?? null;
+    if (action === "resume" && sessionId === null) return yield* unavailable;
     if (existing?.process) return snapshot(existing);
     if (
       action === "resume"
@@ -4575,12 +4794,46 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return yield* unavailable;
     }
 
-    const resolved = yield* resolveLaunchInputEnvironment(input);
+    if (action === "start" && saved !== null && sessionId !== null) return yield* unavailable;
+    const launch = yield* resolveLaunchInputEnvironment(input);
+    const resumeToken =
+      native.agent === "opencode" || native.agent === "deepseek"
+        ? NodeCrypto.randomBytes(32).toString("hex")
+        : undefined;
+    const env = {
+      ...launch.env,
+      ...(resumeToken === undefined ? {} : { OSC7577_TOKEN: resumeToken }),
+      ...(native.agent === "codex"
+        ? { FOX_NATIVE_SESSION_REPORT: nativeSessionPath(threadId, terminalId) }
+        : {}),
+    };
+    const standalone =
+      native.agent === "opencode" &&
+      (action === "resume"
+        ? record?.standalone === true
+        : yield* processRunner
+            .run({
+              command: "opencode",
+              args: ["--help"],
+              cwd: input.cwd,
+              env: { ...baseEnv, ...env },
+              timeout: "2 seconds",
+              maxOutputBytes: 64 * 1024,
+            })
+            .pipe(
+              Effect.map(({ stdout }) => /(?:^|\s)--standalone(?:[\s,]|$)/mu.test(stdout)),
+              Effect.orElseSucceed(() => false),
+            ));
+    const resolved = { ...launch, env };
     yield* assertValidCwd(input.cwd);
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (action === "start" && saved === null) yield* saveNativeRecord(input);
-        return yield* openLocked(resolved, undefined, nativeCommand(native, action)).pipe(
+        return yield* openLocked(
+          resolved,
+          undefined,
+          nativeCommand(native, sessionId, action, standalone, resumeToken),
+        ).pipe(
           action === "start"
             ? Effect.onError(() =>
                 fileSystem
@@ -4642,12 +4895,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       const native = readNativeTerminalId(terminalId);
       if (native !== null && input.cwd) {
         const launch = { ...input, cwd: input.cwd };
-        const saved = yield* readNativeRecord(input.threadId, terminalId);
+        const available = yield* readNativeRecord(input.threadId, terminalId);
+        const saved = available ?? (yield* readNativeRecord(input.threadId, terminalId, true));
         if (saved === nativeRecord(launch)) {
           const session = yield* openWithWorkspaceLease(
             launch,
-            nativeCommand(native, "start"),
-            true,
+            nativeCommand(
+              native,
+              yield* readNativeSessionId(native, input.threadId, terminalId),
+              "start",
+              false,
+            ),
+            available === null ? "handoff" : "available",
           ).pipe(Effect.scoped);
           return snapshotForAttach(session, input);
         }
@@ -4670,6 +4929,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const session = existing.value;
+    const native = readNativeTerminalId(terminalId);
+    if (
+      (native?.agent === "codex" || native?.agent === "deepseek" || native?.agent === "opencode") &&
+      session.nativeSessionId === null
+    ) {
+      session.nativeSessionId = yield* readNativeSessionId(
+        native,
+        session.threadId,
+        session.terminalId,
+      );
+      if (session.nativeSessionId !== null) {
+        enqueueMetadataChange({ type: "changed", threadId: session.threadId, terminalId });
+      }
+    }
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
 
@@ -5456,6 +5729,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         if (input.terminalId) {
+          if (input.onlyIfIdle) {
+            const session = Option.getOrUndefined(
+              yield* getSession(input.threadId, input.terminalId),
+            );
+            const state = session?.process
+              ? programStatus(session.programSignals)?.state
+              : undefined;
+            if (state === "working" || state === "blocked") {
+              return yield* new TerminalProgramBusyError({
+                threadId: input.threadId,
+                terminalId: input.terminalId,
+              });
+            }
+          }
           if (input.expectedPid !== undefined) {
             const session = yield* getSession(input.threadId, input.terminalId);
             if (Option.isNone(session) || session.value.pid !== input.expectedPid) {
@@ -5536,6 +5823,85 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
+  const handoffNative: TerminalManager["Service"]["handoffNative"] = (input, adopt) =>
+    withThreadLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const { threadId, terminalId } = input;
+        const native = readNativeTerminalId(terminalId);
+        const unavailable = new TerminalSessionLookupError({ threadId, terminalId });
+        if (native === null) return yield* unavailable;
+        const session = Option.getOrUndefined(yield* getSession(threadId, terminalId));
+        if (
+          session === undefined ||
+          (yield* readNativeSessionId(native, threadId, terminalId)) === null
+        ) {
+          return yield* unavailable;
+        }
+        const status = session.process ? programStatus(session.programSignals)?.state : undefined;
+        if (status === "working" || status === "blocked") {
+          return yield* new TerminalProgramBusyError({ threadId, terminalId });
+        }
+        const title = terminalWireLabel(session);
+        const wasRunning = session.process !== null;
+        const key = toSessionKey(threadId, terminalId);
+        yield* stopProcess(session);
+        if (wasRunning) {
+          const event = advanceEventSequence(session);
+          yield* publishEvent({
+            type: "exited",
+            threadId,
+            terminalId,
+            sequence: event.sequence,
+            exitCode: session.exitCode,
+            exitSignal: session.exitSignal,
+          });
+        }
+        const exiting = nativeClosing.get(key);
+        if (
+          exiting &&
+          Option.isNone(yield* Deferred.await(exiting).pipe(Effect.timeoutOption("15 seconds")))
+        ) {
+          return yield* new TerminalNotRunningError({ threadId, terminalId });
+        }
+        const id = yield* readNativeSessionId(native, threadId, terminalId);
+        if (id === null) return yield* unavailable;
+        const saved = nativeRecordPath(threadId, terminalId);
+        const retired = nativeHandoffPath(threadId, terminalId);
+        const move = (from: string, to: string) =>
+          fileSystem
+            .rename(from, to)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new TerminalHistoryError({ operation: "save", threadId, terminalId, cause }),
+              ),
+            );
+        if (!(yield* nativeHandoffExists(threadId, terminalId))) yield* move(saved, retired);
+        const result = yield* adopt({
+          agent: native.agent,
+          id,
+          cwd: session.cwd,
+          worktreePath: session.worktreePath,
+          title,
+        }).pipe(
+          Effect.onError(() =>
+            move(retired, saved).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  session.nativeSessionHandoffPending = false;
+                  enqueueMetadataChange({ type: "changed", threadId, terminalId });
+                }),
+              ),
+              Effect.ignore,
+            ),
+          ),
+        );
+        yield* closeSession(threadId, terminalId, false);
+        return result;
+      }).pipe(Effect.uninterruptible),
+    );
+
   const closeOnSettle = Effect.fn("terminal.closeOnSettle")(function* (input: {
     readonly threadId: string;
   }) {
@@ -5591,6 +5957,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     rename,
     close,
     closeIdle,
+    handoffNative,
     closeOnSettle,
     hasActiveSubprocess,
     subscribe,

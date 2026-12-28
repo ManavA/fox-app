@@ -308,6 +308,7 @@ export const CodexDriver: ProviderDriver<
       getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       hasNeedsOwnTurn: true,
+      hasTerminalCommand: (yield* HostProcess.Platform) !== "win32",
       loadModule: () => import("../../orchestration-v2/Adapters/CodexAdapter.ts"),
       create: ({ createCodexAdapter }) =>
         createCodexAdapter(
@@ -579,6 +580,12 @@ export const CodexDriver: ProviderDriver<
       invalidateCaches: codexHelper.invalidateAll,
       // On Windows the idle helper locks the executable the updater must replace.
       beforeUpdate: codexHelper.invalidateAll,
+      adoptsNativeTab:
+        (environment?.length ?? 0) === 0 &&
+        !config.homePath.trim() &&
+        !config.shadowHomePath.trim() &&
+        !config.launchArgs.trim() &&
+        ["", "codex"].includes(config.binaryPath.trim()),
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,

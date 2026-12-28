@@ -7480,6 +7480,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         Effect.orElseSucceed(() => ({ bypassDisabled: true, autoDisabled: false })),
       );
       return {
+        nativeAgent: "claude" as const,
         command: adapterOptions.settings.binaryPath,
         args: claudeTerminalArgs({
           nativeThreadId,

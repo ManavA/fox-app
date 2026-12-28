@@ -815,6 +815,7 @@ export class GhosttyTerminalSurface {
   // Suppress its duplicate only for the current shortcut gesture.
   private pasteShortcutGesture: { code: string; readText: string } | null = null;
   private copyShortcutToken = 0;
+  private copyRow: { readonly cursor: number; readonly anchor: number } | null = null;
   private clearSelectionAfterCopy = false;
   private primedCopySelection = "";
   // The focused textarea is also the IME buffer, which has to be empty when text arrives in it.
@@ -1360,6 +1361,7 @@ export class GhosttyTerminalSurface {
     if (source === "user") this.linkActivationRequestId += 1;
     this.clearPrimedCopy();
     this.core.clearSelection();
+    this.copyRow = null;
     this.selectionEnd = null;
     this.selectionAnchorScreen = null;
     this.selectionMode = "cell";
@@ -1367,6 +1369,55 @@ export class GhosttyTerminalSurface {
     this.setSelectionAutoscroll(0);
     this.options.onSelectionChange();
     // Selection highlights span rows Ghostty may not mark dirty for this change.
+    this.forceFullRender = true;
+    this.requestRender();
+  }
+
+  selectHistoryRows(
+    move: "current" | "previous" | "next" | "page-up" | "page-down" | "first" | "last",
+    extend = false,
+  ): void {
+    const viewport = this.readScrollbarState();
+    if (viewport === null) return;
+    const selection = this.core.selectionRange();
+    const cursor = this.snapshot?.cursorY ?? -1;
+    const current =
+      this.copyRow?.cursor ??
+      selection?.end.y ??
+      viewport.offset + (cursor >= 0 ? cursor : viewport.len - 1);
+    const destination =
+      move === "first"
+        ? 0
+        : move === "last"
+          ? viewport.total - 1
+          : current +
+            (move === "previous"
+              ? -1
+              : move === "next"
+                ? 1
+                : move === "page-up"
+                  ? -viewport.len
+                  : move === "page-down"
+                    ? viewport.len
+                    : 0);
+    const line = Math.max(0, Math.min(viewport.total - 1, destination));
+    if (line < viewport.offset) this.scrollViewport(line - viewport.offset);
+    else if (line >= viewport.offset + viewport.len) {
+      this.scrollViewport(line - viewport.offset - viewport.len + 1);
+    }
+    const anchor = extend ? (this.copyRow?.anchor ?? current) : line;
+    this.copyRow = { cursor: line, anchor };
+    this.linkActivationRequestId += 1;
+    this.clearPrimedCopy();
+    this.core.setSelection(
+      { x: anchor > line ? this.cols - 1 : 0, y: anchor, tag: 2 },
+      { x: anchor > line ? 0 : this.cols - 1, y: line, tag: 2 },
+    );
+    this.selectionAnchorScreen = { x: 0, y: anchor };
+    this.selectionEnd = this.core.screenPointToViewport(this.cols - 1, line);
+    this.selectionMode = "cell";
+    this.selectionBase = null;
+    this.options.onSelectionChange();
     this.forceFullRender = true;
     this.requestRender();
   }
@@ -1420,6 +1471,7 @@ export class GhosttyTerminalSurface {
 
   /** Scrolls a match into view and selects it, which paints it in the selection color. */
   revealMatch(match: TerminalFindMatch, query: string): void {
+    this.copyRow = null;
     const state = this.readScrollbarState();
     if (state !== null && (match.row < state.offset || match.row >= state.offset + state.len)) {
       this.scrollViewport(match.row - state.offset - Math.floor(state.len / 2));

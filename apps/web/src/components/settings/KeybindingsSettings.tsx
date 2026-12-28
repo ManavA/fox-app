@@ -51,7 +51,8 @@ import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useClientSettings } from "../../hooks/useSettings";
+import { TerminalPrefixKey } from "@t3tools/contracts/settings";
+import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
@@ -1519,6 +1520,8 @@ function useKeybindingCatalog() {
   };
 }
 
+const terminalPrefixLabels = { "ctrl-space": "Ctrl+Space", "ctrl-b": "Ctrl+B" } as const;
+
 export function KeybindingsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1695,6 +1698,7 @@ export function KeybindingsSettingsPanel() {
   };
 
   const cancelAdd = () => setIsAddingBinding(false);
+  const terminalPrefixKey = useClientSettings((settings) => settings.terminalPrefixKey);
 
   const rowActions: KeybindingRowActions = {
     allRows,
@@ -1711,6 +1715,28 @@ export function KeybindingsSettingsPanel() {
         {...searchableSetting("keybindings")}
         headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}
       >
+        <SettingsRow
+          title={gt`Terminal prefix key`}
+          description={gt`C New tab · S Split · N Next tab · X Close tab · [ Copy mode`}
+          control={
+            <Select
+              value={terminalPrefixKey}
+              onValueChange={(value) => {
+                const key = TerminalPrefixKey.literals.find((candidate) => candidate === value);
+                if (key !== undefined) persistClientSettingsPatch({ terminalPrefixKey: key });
+              }}
+            >
+              <SelectTrigger size="compact" aria-label={gt`Terminal prefix key`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">{gt`Off`}</SelectItem>
+                <SelectItem value="ctrl-space">{terminalPrefixLabels["ctrl-space"]}</SelectItem>
+                <SelectItem value="ctrl-b">{terminalPrefixLabels["ctrl-b"]}</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        />
         <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">
           <KeybindingsSearchInput query={query} onChange={setQuery} inputRef={searchInputRef} />
           <Button

@@ -160,10 +160,10 @@ function ContinueInProgramItem({
   const { continueInTerminal } = useAgentTerminal();
   const workspace = useWorkspaceRightPanel();
   const panels = useChatRightPanelStore();
-  const working = !threadRuntimeCanArchive(thread.runtime);
+  if (!threadRuntimeCanArchive(thread.runtime) || thread.activeProviderThreadId === null)
+    return null;
   return (
     <MenuItem
-      disabled={working || thread.activeProviderThreadId === null}
       onClick={() =>
         void continueInTerminal(
           threadRef,
@@ -176,18 +176,7 @@ function ContinueInProgramItem({
         )
       }
     >
-      <span className="flex min-w-0 flex-col">
-        <span>
-          <T>Continue in terminal</T>
-        </span>
-        <span className="text-muted-foreground text-xs">
-          {working ? (
-            <T>Available when the agent stops working</T>
-          ) : (
-            <T>Opens this session in Claude Code itself</T>
-          )}
-        </span>
-      </span>
+      <T>Open in program</T>
     </MenuItem>
   );
 }

@@ -1,3 +1,5 @@
+import { requestConfirmDialog } from "../confirmDialog";
+import { knownTerminalSessionsAtom } from "./terminalSessions";
 import { useAtomValue } from "@effect/atom-react";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -9,7 +11,7 @@ import {
 import type { KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
-import { msg, useMessages } from "gt-react";
+import { getMessages, msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { focusTerminal } from "../lib/terminalFocus";
@@ -35,8 +37,11 @@ function supportsTerminalContinuation(
   return (
     config?.environment.capabilities.threadContinueInTerminal === true &&
     config.providers.some(
-      ({ instanceId, driver }) =>
-        instanceId === thread.providerInstanceId && driver === "claudeAgent",
+      ({ instanceId, driver, enabled, installed, opensInProgram }) =>
+        instanceId === thread.providerInstanceId &&
+        enabled &&
+        installed &&
+        (opensInProgram ?? driver === "claudeAgent"),
     )
   );
 }
@@ -62,6 +67,18 @@ export function useCanContinueInTerminal(
   );
   const permitted = useAtomValue(terminalEnvironment.continueThread.permissionAtom(environmentId));
   return supported && permitted;
+}
+
+export async function confirmNativeReturn(thread: ScopedThreadRef, terminalId: string) {
+  const state = appAtomRegistry
+    .get(knownTerminalSessionsAtom(thread.environmentId, thread.threadId))
+    ?.find((session) => session.target.terminalId === terminalId)?.state;
+  if (state?.status === "exited" || state?.status === "error" || state?.summary?.programStatus)
+    return true;
+  const m = await getMessages();
+  return (
+    (await requestConfirmDialog(m(msg("Stop the program and continue in Fox view?")))) ?? false
+  );
 }
 
 /** Moves a thread between Fox and its agent's own terminal session. */
@@ -96,10 +113,10 @@ export function useAgentTerminal() {
     else report(m(msg("Could not continue in the terminal")), result);
   };
   const returnToFox = async ({ environmentId, threadId }: ScopedThreadRef) => {
-    report(
-      m(msg("Could not return to Fox")),
-      await returnThread({ environmentId, input: { threadId } }),
-    );
+    if (!(await confirmNativeReturn({ environmentId, threadId }, AGENT_TERMINAL_ID))) return false;
+    const result = await returnThread({ environmentId, input: { threadId } });
+    report(m(msg("Could not return to Fox")), result);
+    return result._tag === "Success";
   };
   return { continueInTerminal, returnToFox, showTerminal };
 }

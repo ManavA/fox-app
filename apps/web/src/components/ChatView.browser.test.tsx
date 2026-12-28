@@ -1,4 +1,8 @@
-import type { TerminalOpenInput, TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
+import type {
+  TerminalAdoptNativeInput,
+  TerminalOpenInput,
+  TerminalSessionSnapshot,
+} from "@t3tools/contracts/terminal";
 import { layoutIssues } from "../../test/layoutIssues";
 import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -87,6 +91,7 @@ import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRe
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
+  pushTerminalMetadata,
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
@@ -2210,7 +2215,11 @@ it("splits an empty chat without a scrollbar and closes the split with Escape", 
 it("opens an installed native agent in its own full-size terminal tab", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native", 1);
-  using _environment = installFakeEnvironment([thread], { nativeTerminalAgents: ["claude"] });
+  const adopted = threadWithHistory("native-adopted", 1);
+  using _environment = installFakeEnvironment([thread, adopted], {
+    nativeTerminalAgents: ["claude"],
+    providers: [{ ...CLAUDE_PROVIDER, adoptsNativeTab: true }],
+  });
   const launches: TerminalOpenInput[] = [];
   const snapshot = ({ threadId, terminalId, cwd }: TerminalOpenInput): TerminalSessionSnapshot => ({
     threadId,
@@ -2224,6 +2233,11 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
     exitSignal: null,
     label: "Claude Code",
     updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const adoptionRequests: TerminalAdoptNativeInput[] = [];
+  using _adopt = answerRpc(WS_METHODS.terminalAdoptNative, (input: TerminalAdoptNativeInput) => {
+    adoptionRequests.push(input);
+    return Effect.succeed({ threadId: adopted.id });
   });
   using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
     launches.push(input);
@@ -2245,12 +2259,49 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
   await expect.element(page.getByLabelText("Terminal input", { exact: true })).toHaveFocus();
   await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
+  await act(async () => updateClientSettings({ terminalPrefixKey: "ctrl-b" }));
+  try {
+    await userEvent.keyboard("{Control>}b{/Control}[[");
+    await expect.element(page.getByText("Copy mode", { exact: true })).toBeVisible();
+    await userEvent.keyboard("/");
+    await expect.element(page.getByRole("searchbox", { name: "Find in terminal" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("Copy mode", { exact: true })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}b{/Control}n");
+    await expect
+      .element(strip.getByRole("tab", { name: "Claude Code" }))
+      .toHaveAttribute("aria-selected", "false");
+  } finally {
+    await act(async () => updateClientSettings({ terminalPrefixKey: "off" }));
+  }
   expect(launches).toEqual([
     expect.objectContaining({
       cwd: "/workspace/render",
       nativeAgentAction: "start",
       terminalId: expect.stringMatching(/^native-claude-/),
     }),
+  ]);
+  await strip.getByRole("tab", { name: "Claude Code" }).click();
+  const launched = launches[0]!;
+  await vi.waitFor(() => {
+    expect(
+      pushTerminalMetadata({
+        type: "upsert",
+        terminal: {
+          ...snapshot(launched),
+          hasRunningSubprocess: true,
+          nativeSessionAvailable: true,
+          programStatus: { state: "idle", kind: null, progress: null, message: null },
+        },
+      }),
+    ).toBe(true);
+  });
+  await page.getByRole("button", { name: "Continue in Fox view", exact: true }).click();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await expect.element(strip.getByRole("tab", { name: "Claude Code" })).not.toBeInTheDocument();
+  expect(adoptionRequests).toEqual([
+    { threadId: launched.threadId, terminalId: launched.terminalId, projectId: PROJECT_ID },
   ]);
 });
 
@@ -2637,12 +2688,9 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
   await page.getByRole("button", { name: /^Detail:/ }).click();
-  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
-  const returnButton = page.getByRole("button", { name: "Return to Fox" });
+  await page.getByRole("menuitem", { name: /Open in program/ }).click();
+  const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
   await expect.element(returnButton).toBeVisible();
-  await expect
-    .element(page.getByText(/Fox cannot show those messages in this thread/))
-    .toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "This conversation continues in the terminal" }))
     .toBeDisabled();
@@ -2653,7 +2701,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await act(async () => updateClientSettings({ look: "terminal" }));
   try {
     await page.getByRole("button", { name: "Chat actions" }).click();
-    await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
+    await page.getByRole("menuitem", { name: /Open in program/ }).click();
     await expect.element(returnButton).toBeVisible();
     await returnButton.click();
     await expect.element(returnButton).not.toBeInTheDocument();

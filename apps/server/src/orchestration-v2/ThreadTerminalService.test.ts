@@ -1,7 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import { EventId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { AGENT_TERMINAL_ID, ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
+import {
+  AGENT_TERMINAL_ID,
+  TerminalProgramBusyError,
+  ThreadTerminalUnavailableError,
+} from "@t3tools/contracts/terminal";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,6 +35,7 @@ interface Scenario {
   readonly maxRuntimeMode?: string;
   readonly secretEnvironment?: boolean;
   readonly unsupported?: boolean;
+  readonly nativeBusy?: boolean;
   readonly terminalStatus?: "running" | "error";
 }
 
@@ -145,7 +150,14 @@ const setup = Effect.fn("ThreadTerminalService.test.setup")(function* (scenario:
             commands.push(options.command);
             return { status: scenario.terminalStatus ?? "running" };
           }),
-        close: () => Effect.sync(() => void log.push("close")),
+        close: (input: { onlyIfIdle?: boolean }) => {
+          if (scenario.nativeBusy && input.onlyIfIdle) {
+            return Effect.fail(
+              new TerminalProgramBusyError({ threadId, terminalId: AGENT_TERMINAL_ID }),
+            );
+          }
+          return Effect.sync(() => void log.push("close"));
+        },
       }),
     ),
     Layer.succeed(
@@ -193,6 +205,19 @@ it.effect("closes the session first, holds the thread until the program exits, t
     assert.isFalse(h.held.has(threadId));
     yield* Deferred.await(h.noticed);
     assert.deepEqual(h.notices, [ThreadTerminalService.RETURNED_FROM_TERMINAL_NOTICE]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("leaves a working native program in control", () =>
+  Effect.gen(function* () {
+    const h = yield* setup({ nativeBusy: true });
+    yield* h.service.continueInTerminal({ threadId });
+
+    const result = yield* h.service.returnToFox(threadId).pipe(Effect.flip);
+
+    assert.equal(result.reason, "turn-running");
+    assert.isTrue(h.held.has(threadId));
+    assert.notInclude(h.log, "close");
   }).pipe(Effect.scoped),
 );
 

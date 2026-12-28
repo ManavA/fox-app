@@ -975,6 +975,22 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.getSelectionPosition()).toBeNull();
   });
 
+  it("selects terminal rows by keyboard and extends or retracts the selection", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("first\r\nsecond\r\nthird");
+    harness.flushFrame();
+
+    surface.selectHistoryRows("current");
+    expect(surface.getSelection().trim()).toBe("third");
+    surface.selectHistoryRows("first");
+    expect(surface.getSelection().trim()).toBe("first");
+    surface.selectHistoryRows("next", true);
+    expect(surface.getSelection().trim()).toBe("first\nsecond");
+    surface.selectHistoryRows("previous", true);
+    expect(surface.getSelection().trim()).toBe("first");
+  });
+
   it("reuses terminal search across selections but refreshes it after output and reflow", async () => {
     const harness = createHarness();
     const surface = await harness.create();

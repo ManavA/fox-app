@@ -182,6 +182,18 @@ export function FoxAgentSettings({
           />
         }
       />
+      <SettingsRow
+        {...searchableSetting("native-terminal-fox-tools")}
+        description={gt`Loads fox-db and Fox skills when a native tab starts.`}
+        control={
+          <Switch
+            checked={settings.nativeTerminalFoxTools}
+            disabled={!canWrite}
+            onCheckedChange={(checked) => updateSettings({ nativeTerminalFoxTools: checked })}
+            aria-label={gt`Fox tools in native tabs`}
+          />
+        }
+      />
       <FoxAgentStatus environmentId={environmentId} />
     </>
   );
