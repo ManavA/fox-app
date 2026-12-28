@@ -1567,6 +1567,7 @@
   "1e04834c2ea257b5": "One or more color themes in that extension could not be imported safely.",
   "1e088960607c3f2d": "The prompt was stashed, but browser storage rejected its images. They will be missing if you reload.",
   "1e18736c5a0b0c8f": ["on ", ["environment"]],
+  "2e719173ceeb0b2f": "Result not known",
   "31267e9436f284dd": "Checks failed",
   "4e61094d9e32d5fa": "Type check failed",
   "4fb1c7e6026bf6aa": "No checks ran",

@@ -1,8 +1,11 @@
-import { deriveRecordedTurnProofs, type TurnProof } from "@t3tools/client-runtime/state/turn-proof";
+import {
+  createRecordedTurnProofSelector,
+  type TurnProof,
+} from "@t3tools/client-runtime/state/turn-proof";
 import { ThreadProofContext, ThreadProofRow, type ProofWorkspace } from "../proof/ThreadProofs";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type ComponentProps, useLayoutEffect } from "react";
+import { type ComponentProps, useLayoutEffect, useState } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
 import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
@@ -15,6 +18,8 @@ import {
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
+
+const EMPTY_PROOFS: ReadonlyMap<RunId, TurnProof> = new Map();
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -69,11 +74,12 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
+  const [selectProofs] = useState(createRecordedTurnProofSelector);
   const { latestRun, runningRunId, turnDiffSummaries, footer } = timelineProps;
   const proofs: ReadonlyMap<RunId, TurnProof> =
     threadDetailRef === null || detailLoading
-      ? new Map()
-      : deriveRecordedTurnProofs(turnDiffSummaries, visibleTurnItems);
+      ? EMPTY_PROOFS
+      : selectProofs(turnDiffSummaries, visibleTurnItems);
   const currentRunId =
     latestRun?.completedAt != null && runningRunId == null ? latestRun.runId : null;
   const byMessage = new Map(

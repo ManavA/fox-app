@@ -23,12 +23,7 @@ import { getCachedNativeReviewDiffData } from "../review/nativeReviewDiffAdapter
 import { ReviewDiffView } from "../review/ReviewDiffView.tsx";
 import { buildReviewParsedDiff } from "../review/reviewModel.ts";
 
-function useClashes(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  group: boolean,
-  workerThreadIds?: ReadonlyArray<ThreadId>,
-) {
+function useClashes(environmentId: EnvironmentId, threadId: ThreadId, group: boolean) {
   const result = useAtomValue(
     orchestrationEnvironment.swarm.subscribe({
       environmentId,
@@ -39,7 +34,6 @@ function useClashes(
     AsyncResult.getOrElse(result, () => null),
     threadId,
     group,
-    workerThreadIds,
   );
 }
 
@@ -47,17 +41,37 @@ export function CollisionRows({
   environmentId,
   threadId,
   group = false,
-  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
-  readonly workerThreadIds?: ReadonlyArray<ThreadId>;
+}) {
+  const clashes = useClashes(environmentId, threadId, group);
+  return (
+    <ClashButtons
+      environmentId={environmentId}
+      threadId={threadId}
+      group={group}
+      clashes={clashes}
+    />
+  );
+}
+
+export function ClashButtons({
+  environmentId,
+  threadId,
+  group,
+  clashes,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly group: boolean;
+  readonly clashes: ReadonlyArray<CollisionClash>;
 }) {
   const m = useMessages();
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  return useClashes(environmentId, threadId, group, workerThreadIds).map((clash) => (
+  return clashes.map((clash) => (
     <Pressable
       key={clash.id}
       layout={{

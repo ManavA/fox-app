@@ -48,6 +48,7 @@ export function recordedCheckKind(command: string): CheckKind | null {
   );
   // A compound command's single exit code cannot establish the outcome of its checks.
   if (/[;&|\n`<>]|\$\(/.test(line)) return null;
+  if (/\s--if-present(?:\s|=|$)/.test(line)) return null;
   if (
     /\s(?:--(?:help|version|showConfig|listTests|list|collect-only|co|print-config|dry-run)|-[hV])(?:\s|=|$)/i.test(
       line,
@@ -134,18 +135,75 @@ type ProofSummaries = ReadonlyArray<
   >
 >;
 
+const settledProofs = new WeakMap<
+  ProofSummaries[number],
+  {
+    readonly rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+    readonly proof: TurnProof | undefined;
+  }
+>();
+
 export function deriveRecordedTurnProofs(
   summaries: ProofSummaries,
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   onlyRunId?: RunId,
 ): ReadonlyMap<RunId, TurnProof> {
-  const partialRuns = new Set<RunId>();
-  for (const { visibility, item } of items) {
-    if (visibility === "local" && item.deferredWork !== undefined && item.runId !== null) {
-      partialRuns.add(item.runId);
-    }
+  const byRun = new Map<RunId, OrchestrationV2ProjectedTurnItem[]>();
+  for (const row of items) {
+    const { item, visibility } = row;
+    if (
+      visibility !== "local" ||
+      item.runId === null ||
+      (onlyRunId !== undefined && item.runId !== onlyRunId) ||
+      (item.deferredWork === undefined && item.type !== "command_execution")
+    )
+      continue;
+    const group = byRun.get(item.runId);
+    if (group === undefined) byRun.set(item.runId, [row]);
+    else group.push(row);
   }
-  return deriveTurnProofs(summaries, recordedTurnCommands(items), { onlyRunId, partialRuns });
+  const proofs = new Map<RunId, TurnProof>();
+  for (const summary of summaries) {
+    const { runId } = summary;
+    if (onlyRunId !== undefined && runId !== onlyRunId) continue;
+    const rows = byRun.get(runId) ?? [];
+    const cached = settledProofs.get(summary);
+    if (
+      cached !== undefined &&
+      cached.rows.length === rows.length &&
+      rows.every((row, index) => row.item === cached.rows[index]?.item)
+    ) {
+      if (cached.proof !== undefined) proofs.set(runId, cached.proof);
+      continue;
+    }
+    const partialRuns = new Set<RunId>();
+    if (rows.some(({ item }) => item.deferredWork !== undefined)) partialRuns.add(runId);
+    const proof = deriveTurnProofs([summary], recordedTurnCommands(rows), { partialRuns }).get(
+      runId,
+    );
+    settledProofs.set(summary, { rows, proof });
+    if (proof !== undefined) proofs.set(runId, proof);
+  }
+  return proofs;
+}
+
+export function createRecordedTurnProofSelector() {
+  let previous: ReadonlyMap<RunId, TurnProof> = new Map();
+  let lastSummaries: ProofSummaries | undefined;
+  let lastItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem> | undefined;
+  return (summaries: ProofSummaries, items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => {
+    if (lastSummaries === summaries && lastItems === items) return previous;
+    lastSummaries = summaries;
+    lastItems = items;
+    const next = deriveRecordedTurnProofs(summaries, items);
+    if (
+      next.size !== previous.size ||
+      [...next].some(([id, proof]) => previous.get(id) !== proof)
+    ) {
+      previous = next;
+    }
+    return previous;
+  };
 }
 
 export function deriveTurnProofs(
@@ -200,13 +258,8 @@ export function deriveTurnProofs(
     );
     proofs.set(summary.runId, {
       checks,
-      result: checks.some((check) => check.exitCode !== 0)
-        ? "failed"
-        : partialRuns?.has(summary.runId) === true
-          ? "incomplete"
-          : checks.length > 0
-            ? "passed"
-            : "none",
+      // Recorded commands carry neither the execution checkout nor the tested revision.
+      result: checks.length > 0 || partialRuns?.has(summary.runId) === true ? "incomplete" : "none",
       totals: { files: totals.count, additions: totals.additions, deletions: totals.deletions },
       files,
       visual: files.some(({ path }) => isVisualFile(path)),

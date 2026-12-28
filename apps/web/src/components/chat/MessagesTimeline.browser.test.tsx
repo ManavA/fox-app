@@ -931,6 +931,32 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("shows one clash when both worker rows are absent from the feed", async () => {
+    setup();
+    const edit = { path: "greet.ts", before: "return 0;", after: "return 1;" };
+    const clash = {
+      id: "greet-clash",
+      kind: "both",
+      symbol: "greet",
+      path: edit.path,
+      left: { ...edit, title: "Worker A", threadIds: [ThreadId.make("worker-a")] },
+      right: { ...edit, title: "Worker B", threadIds: [ThreadId.make("worker-b")] },
+    };
+    environmentQuery.swarmData = {
+      swarms: [
+        { workers: [], clashes: [clash] },
+        { workers: [], clashes: [clash] },
+      ],
+    };
+    onTestFinished(() => {
+      environmentQuery.swarmData = undefined;
+    });
+    await using screen = await renderTimeline([message("See the group result", {}, "prompt")]);
+    const label = "Clashes with Worker A / Worker B: greet";
+    await expect.element(screen.getByRole("button", { name: label })).toBeVisible();
+    expect(screen.buttons(label)).toHaveLength(1);
+  });
+
   it("keeps one row per worker as group progress gives way to results", async () => {
     setup();
     using threadAtom = vi

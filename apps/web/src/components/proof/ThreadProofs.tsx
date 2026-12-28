@@ -8,7 +8,8 @@ import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { useReadyChecks } from "../fox/runReadyChecks";
 import { foxTarget, type FoxWorkspace } from "../fox/foxWorkspace";
-import { useProofScreenshot } from "./ProofCapture";
+import { useProofCapture, useProofScreenshot } from "./ProofCapture";
+import { Button } from "../ui/button";
 import { ProofRow } from "./ProofRow";
 
 export type ProofWorkspace = Omit<FoxWorkspace, "visible" | "onInsertText">;
@@ -64,7 +65,11 @@ export function ThreadProofRow({
     <ProofRow
       proof={proof}
       callers={query.data?.callers}
-      preview={proof.visual ? <ProofImage threadRef={threadRef} runId={runId} /> : undefined}
+      preview={
+        proof.visual ? (
+          <ProofImage threadRef={threadRef} runId={runId} eligible={workspace !== null} />
+        ) : undefined
+      }
       onRunChecks={canRun && query.data !== null ? runChecks : undefined}
       running={state === "running" || state === "waiting"}
     />
@@ -74,13 +79,28 @@ export function ThreadProofRow({
 function ProofImage({
   threadRef,
   runId,
+  eligible,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly runId: RunId;
+  readonly eligible: boolean;
 }) {
   const gt = useGT();
   const screenshot = useProofScreenshot(threadRef, runId);
-  return screenshot === undefined ? null : (
+  const capture = useProofCapture(threadRef, runId, eligible && screenshot === undefined);
+  return screenshot === undefined ? (
+    capture === undefined ? null : (
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={capture.capturing}
+        onClick={() => void capture.capture()}
+      >
+        {gt`Capture screenshot`}
+      </Button>
+    )
+  ) : (
     <img
       src={screenshot}
       alt={gt`Preview after this turn`}

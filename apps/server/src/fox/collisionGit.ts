@@ -101,11 +101,47 @@ export const makeCollisionGit = Effect.gen(function* () {
     Effect.orElseSucceed(() => undefined),
   );
 
-  const changes = Effect.fn("CollisionGuard.changes")(function* (
+  const squashBase = Effect.fn("CollisionGuard.squashBase")(function* (
     cwd: string,
     base: string,
     mainHead: string,
   ) {
+    if (base === mainHead) return base;
+    const log = yield* run(cwd, [
+      "log",
+      "--first-parent",
+      "--max-count=64",
+      "--format=%B",
+      "-z",
+      `${base}..${mainHead}`,
+    ]);
+    const squashed = new Set(
+      (log ?? "")
+        .split("\0")
+        .flatMap((message) =>
+          message.startsWith("Squashed commit of the following:")
+            ? [...message.matchAll(/^commit ([0-9a-f]{40}|[0-9a-f]{64})$/gm)].map(
+                (match) => match[1]!,
+              )
+            : [],
+        ),
+    );
+    if (squashed.size === 0) return base;
+    const workerCommits = yield* run(cwd, [
+      "rev-list",
+      "--first-parent",
+      "--max-count=64",
+      `${base}..HEAD`,
+    ]);
+    return workerCommits?.split("\n").find((commit) => squashed.has(commit)) ?? base;
+  });
+
+  const changes = Effect.fn("CollisionGuard.changes")(function* (
+    cwd: string,
+    mergeBase: string,
+    mainHead: string,
+  ) {
+    const base = yield* squashBase(cwd, mergeBase, mainHead);
     const [tracked, untracked] = yield* Effect.all(
       [
         run(cwd, ["diff", "--name-only", "--no-renames", "-z", base, "--"]),

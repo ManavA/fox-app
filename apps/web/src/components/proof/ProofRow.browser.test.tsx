@@ -20,10 +20,14 @@ it("shows a collapsed Proof row and expands to show the recorded command and exi
   const summary = screen.getByText("Type check failed", { exact: true });
   await expect.element(summary).toBeVisible();
   expect(run).not.toHaveBeenCalled();
-  await expect.element(screen.getByText("npm run typecheck", { exact: true })).not.toBeVisible();
+  await expect
+    .element(screen.getByText("npm run typecheck", { exact: true }))
+    .not.toBeInTheDocument();
   await summary.click();
   await expect.element(screen.getByText(/Exit code 2/)).toBeVisible();
   await expect.element(screen.getByText("src/view.tsx", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Run checks" }).click();
   expect(run).toHaveBeenCalledOnce();
+  await summary.click();
+  await expect.element(screen.getByText("src/view.tsx", { exact: true })).not.toBeInTheDocument();
 });

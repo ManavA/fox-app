@@ -1,3 +1,7 @@
+import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
+import { useEnvironmentQuery } from "../../state/query";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { CollisionRow } from "../fox/CollisionRows";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -804,6 +808,27 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const { data: swarm } = useEnvironmentQuery(
+    citationThreadRef === null
+      ? null
+      : orchestrationEnvironment.swarm.subscribe({
+          environmentId: citationThreadRef.environmentId,
+          input: { threadId: citationThreadRef.threadId },
+        }),
+  );
+  const groupClashes =
+    citationThreadRef === null ? [] : clashesForThread(swarm, citationThreadRef.threadId, true);
+  const clashesByRow =
+    groupClashes.length === 0
+      ? undefined
+      : clashRowsByAnchor(
+          groupClashes,
+          rows.flatMap((row) =>
+            row.kind === "event" && row.projectedItem.item.type === "subagent"
+              ? [{ id: row.id, items: row.subagents ?? [row.projectedItem] }]
+              : [],
+          ),
+        );
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -899,6 +924,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
+    clashesByRow?.has(null) !== true &&
     footer === null;
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !empty, listIdentityKey),
@@ -1513,6 +1539,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .map((approval) => [approval.requestId, approval]),
   );
   const sharedState: TimelineRowSharedState = {
+    ...(clashesByRow === undefined ? {} : { clashesByRow }),
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
     canOperateThread,
@@ -1863,6 +1890,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     >
       {gapControls(null)}
       {footer}
+      {citationThreadRef !== null &&
+        clashesByRow?.get(null)?.map((clash) => (
+          <div key={clash.id} className="messages-timeline-row-frame">
+            <div className="chat-content-lane">
+              <CollisionRow
+                environmentId={citationThreadRef.environmentId}
+                threadId={citationThreadRef.threadId}
+                clash={clash}
+              />
+            </div>
+          </div>
+        ))}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>
           <div className="messages-timeline-row-frame">

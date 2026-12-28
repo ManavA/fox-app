@@ -61,6 +61,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Project from "../project/ProjectService.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
+import { IdleMessageDelivery, isIdleMessageNotReady } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -259,6 +260,16 @@ const isEnded = (worker: SwarmWorker) =>
   worker.state === "done" || worker.state === "failed" || worker.state === "stopped";
 const isSettled = (worker: SwarmWorker) => isEnded(worker) || worker.state === "blocked";
 
+const clashEpisode = (clash: NonNullable<Swarm["clashes"]>[number]) =>
+  JSON.stringify([
+    clash.kind,
+    clash.path,
+    clash.symbol,
+    ...[clash.left, clash.right]
+      .map(({ path, threadIds }) => JSON.stringify([path, threadIds.toSorted()]))
+      .toSorted(),
+  ]);
+
 export function swarmClashText(clash: NonNullable<Swarm["clashes"]>[number]): string {
   return clash.kind === "both"
     ? `${clash.left.title} and ${clash.right.title} both changed ${clash.symbol} in ${clash.path}.`
@@ -296,6 +307,7 @@ const make = Effect.gen(function* () {
   const hereId = yield* environment.getEnvironmentId;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const changedIn = Effect.fn("Swarms.changedIn")(function* (cwd: string, baseCommit: string) {
     const [tracked, untracked] = yield* Effect.all(
@@ -894,6 +906,48 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const folderOf = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+    const cwd =
+      thread.worktreePath ??
+      Option.getOrUndefined(
+        yield* projects.getById(thread.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+      )?.workspaceRoot;
+    if (cwd === undefined) return undefined;
+    return yield* fs.realPath(cwd).pipe(Effect.orElseSucceed(() => path.resolve(cwd)));
+  });
+
+  const isPlainFolder = (cwd: string) =>
+    git
+      .execute({
+        operation: "swarm.checkFolder",
+        cwd,
+        args: ["rev-parse", "--is-inside-work-tree"],
+        allowNonZeroExit: true,
+      })
+      .pipe(
+        Effect.map(({ stderr }) => stderr.includes("not a git repository")),
+        Effect.orElseSucceed(() => false),
+      );
+
+  const sharedFolderBusy = Effect.fnUntraced(function* (
+    parent: OrchestrationV2ThreadShell,
+    open: ReadonlyArray<SwarmStore.WorkerRow>,
+  ) {
+    const sharedWorkers = open.filter(
+      (worker) =>
+        worker.environmentId === hereId && worker.state !== "queued" && worker.task.shared === true,
+    );
+    if (sharedWorkers.length === 0) return false;
+    const cwd = yield* folderOf(parent);
+    if (cwd === undefined || !(yield* isPlainFolder(cwd))) return false;
+    for (const worker of sharedWorkers) {
+      if (worker.threadId === parent.id && waitingInTurn.has(parent.id)) continue;
+      const owner = yield* shellOf(worker.parentThreadId);
+      if (owner !== null && (yield* folderOf(owner)) === cwd) return true;
+    }
+    return false;
+  });
+
   const fillPlaces = Effect.fn("Swarms.fillPlaces")(function* () {
     yield* reconcileStops();
     yield* reconcileResults();
@@ -947,6 +1001,8 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const { workers } = yield* limits;
               if ((yield* occupied(open)) >= workers) return "limit" as const;
+              if (row.task.shared === true && (yield* sharedFolderBusy(parent, open)))
+                return "limit" as const;
               if ((yield* host.readPressure).memory === "severe") return "memory" as const;
               return yield* startWorker(row, parent);
             }),
@@ -1116,12 +1172,44 @@ const make = Effect.gen(function* () {
 
   if (guard !== undefined) {
     const guardChanges = yield* guard.changes;
+    const episodes = new Map<
+      string,
+      {
+        id: string;
+        firstClashId: string;
+        delivered: Set<ThreadId>;
+      }
+    >();
+    const endedEpisodes = new Set<string>();
+    const leadFinished = threads.streamReactorEvents("withTurnItems").pipe(
+      Stream.filter((event) => event.type === "run.updated" && event.payload.completedAt !== null),
+      Stream.as(undefined),
+    );
     yield* forkParked(
-      Stream.succeed(undefined).pipe(
-        Stream.concat(guardChanges),
+      Stream.merge(guardChanges, leadFinished).pipe(
+        Stream.prepend([undefined]),
         Stream.runForEach(() =>
           Effect.gen(function* () {
-            for (const clash of yield* guard.list) {
+            const clashes = yield* guard.list;
+            const present = new Set(clashes.map(clashEpisode));
+            for (const [key, entry] of episodes) {
+              if (present.has(key)) continue;
+              episodes.delete(key);
+              if (entry.delivered.size === 0) continue;
+              endedEpisodes.add(entry.firstClashId);
+              if (endedEpisodes.size > 256)
+                endedEpisodes.delete(endedEpisodes.values().next().value!);
+            }
+            for (const clash of clashes) {
+              const episode = clashEpisode(clash);
+              const entry = episodes.get(episode) ?? {
+                id: endedEpisodes.has(clash.id)
+                  ? `${clash.id}:${yield* random.uuidV4()}`
+                  : clash.id,
+                firstClashId: clash.id,
+                delivered: new Set<ThreadId>(),
+              };
+              episodes.set(episode, entry);
               const owners = (ids: ReadonlyArray<ThreadId>) =>
                 Effect.forEach(ids, (id) => store.workerOnThread(hereId, id));
               const [left, right] = yield* Effect.all([
@@ -1135,9 +1223,22 @@ const make = Effect.gen(function* () {
                 if (group !== undefined) leads.add(group.leadThreadId);
               }
               for (const threadId of leads) {
-                const key = `server:swarm-clash:${threadId}:${clash.id}`;
+                if (entry.delivered.has(threadId)) continue;
+                const lead = yield* shellOf(threadId);
+                if (
+                  lead === null ||
+                  lead.deletedAt !== null ||
+                  lead.archivedAt !== null ||
+                  lead.activeRunId !== null ||
+                  lead.handoffBlocked
+                )
+                  continue;
+                const key = `server:swarm-clash:${threadId}:${entry.id}`;
                 const commandId = CommandId.make(key);
-                if (yield* threads.hasReceipt(commandId)) continue;
+                if (yield* threads.hasAcceptedReceipt(commandId)) {
+                  entry.delivered.add(threadId);
+                  continue;
+                }
                 const text = swarmClashText(clash);
                 yield* threads
                   .dispatch({
@@ -1157,8 +1258,27 @@ const make = Effect.gen(function* () {
                     creationSource: "server",
                   })
                   .pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("Could not send a clash to the lead", { threadId, cause }),
+                    Effect.provideService(IdleMessageDelivery, {
+                      commandId,
+                      current: guard.refresh.pipe(
+                        Effect.flatMap((fresh) =>
+                          fresh
+                            ? Effect.map(guard.list, (current) =>
+                                current.some(({ id }) => id === clash.id),
+                              )
+                            : Effect.succeed(false),
+                        ),
+                      ),
+                    }),
+                    Effect.tap(() => Effect.sync(() => void entry.delivered.add(threadId))),
+                    Effect.catch((error) =>
+                      error._tag === "OrchestratorDispatchError" &&
+                      isIdleMessageNotReady(error.cause)
+                        ? Effect.void
+                        : Effect.logWarning("Could not send a clash to the lead", {
+                            threadId,
+                            error,
+                          }),
                     ),
                   );
               }
@@ -1255,23 +1375,11 @@ const make = Effect.gen(function* () {
       ? yield* links.names.pipe(Effect.mapError((error) => invalid(error.message)))
       : [];
     const machine = yield* localMachine;
-    const project = yield* projects.getById(lead.projectId).pipe(Effect.option);
-    const root = Option.flatten(project).pipe(Option.map(({ workspaceRoot }) => workspaceRoot));
-    const cwd = lead.worktreePath ?? Option.getOrUndefined(root);
+    const cwd = yield* folderOf(lead);
     const plainFolder =
       cwd !== undefined &&
       input.tasks.some(({ shared }) => shared !== true) &&
-      (yield* git
-        .execute({
-          operation: "swarm.start.checkFolder",
-          cwd,
-          args: ["rev-parse", "--is-inside-work-tree"],
-          allowNonZeroExit: true,
-        })
-        .pipe(
-          Effect.map(({ stderr }) => stderr.includes("not a git repository")),
-          Effect.orElseSucceed(() => false),
-        )) &&
+      (yield* isPlainFolder(cwd)) &&
       (yield* taskFolders.plan({ projectId: lead.projectId }).pipe(
         Effect.map((plan) => plan === null),
         Effect.orElseSucceed(() => false),
@@ -1307,7 +1415,10 @@ const make = Effect.gen(function* () {
           parentThreadId: lead.id,
           depth,
           environmentId,
-          task: plainFolder ? { ...task, shared: true, machine: "local" as const } : task,
+          task:
+            plainFolder && task.shared === undefined
+              ? { ...task, shared: true, machine: "local" as const }
+              : task,
         };
       }),
     );

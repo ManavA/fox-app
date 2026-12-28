@@ -526,11 +526,11 @@ export const captureScreenshot = DesktopIpc.makeIpcMethod({
 
 const captureProofImage = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_CAPTURE_PROOF_IMAGE_CHANNEL,
-  payload: DesktopPreviewTabInputSchema,
+  payload: Schema.Struct({ tabId: Schema.String, origin: Schema.String }),
   result: Schema.NullOr(Schema.Uint8Array),
-  handler: Effect.fn("desktop.ipc.preview.captureProofImage")(function* ({ tabId }) {
+  handler: Effect.fn("desktop.ipc.preview.captureProofImage")(function* ({ tabId, origin }) {
     const manager = yield* PreviewManager.PreviewManager;
-    return yield* manager.captureProofImage(tabId).pipe(Effect.orElseSucceed(() => null));
+    return yield* manager.captureProofImage(tabId, origin).pipe(Effect.orElseSucceed(() => null));
   }),
 });
 

@@ -1,3 +1,4 @@
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -134,7 +135,7 @@ import {
   UserMessageMedia,
 } from "./MessageAttachments.tsx";
 import { SubagentProviderMark, useSubagentProvider, SubagentStatusDot } from "./SubagentMeta.tsx";
-import { CollisionRows } from "./CollisionRows.tsx";
+import { ClashButtons } from "./CollisionRows.tsx";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation.ts";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
 import { type WorktreeSetupCardProps, WorktreeSetupFoldChip } from "./WorktreeSetupCard.tsx";
@@ -179,6 +180,7 @@ function useCiteSelection(messageId: MessageId) {
 
 /** One feed entry as a list cell, with the screen state that changes how it draws. */
 export interface TimelineRow {
+  readonly clashes?: ReadonlyArray<CollisionClash>;
   readonly entry: ThreadFeedEntry & {
     readonly pendingRecordings?: ReadonlyArray<DraftAttachment>;
     readonly pendingMediaLabel?: string;
@@ -1952,7 +1954,9 @@ function AgentMark(props: {
 
 function Subagents({
   entry,
+  clashes,
 }: {
+  readonly clashes: ReadonlyArray<CollisionClash> | undefined;
   readonly entry: Extract<ThreadFeedEntry, { type: "activity-group" }>;
 }) {
   const theme = useTheme();
@@ -2033,14 +2037,7 @@ function Subagents({
           </Pressable>
         );
       })}
-      <CollisionRows
-        environmentId={threadRef.environmentId}
-        threadId={threadRef.threadId}
-        group
-        workerThreadIds={agents.flatMap((agent) =>
-          agent.childThreadId === null ? [] : [agent.childThreadId],
-        )}
-      />
+      <ClashButtons clashes={clashes ?? []} {...threadRef} group />
       {toggle ? (
         <Pressable
           onPress={() => toggleGroup(toggle.groupId)}
@@ -2120,7 +2117,7 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   if (item.type === "proposed_plan")
     return <ProposedPlan planId={item.id} markdown={item.markdown} />;
   if (item.type === "subagent") {
-    return <Subagents entry={entry} />;
+    return <Subagents entry={entry} clashes={props.row.clashes} />;
   }
   if (isContextCompactionActivityGroup(entry)) {
     const failure =

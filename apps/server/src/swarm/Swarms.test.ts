@@ -1115,12 +1115,19 @@ it.live("the tool gives agents short rows, and only a full-access client directs
   ),
 );
 
-it.live("delivers a clash discovered after both workers have finished", () =>
+it.live("delivers each current clash episode once when the lead can receive it", () =>
   Effect.gen(function* () {
     const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+    const observed = yield* Queue.unbounded<void>();
     yield* onMachine(
       (machine) =>
         Effect.gen(function* () {
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-clash-project"),
+            projectId: ProjectId.make("project:swarm"),
+            title: "Clash project",
+            workspaceRoot: machine.cwd,
+          });
           yield* openLead(machine);
           const service = yield* swarms;
           const group = yield* service.start(scopeOf(lead), {
@@ -1128,11 +1135,6 @@ it.live("delivers a clash discovered after both workers have finished", () =>
             tasks: [read("Worker A"), read("Worker B")],
           });
           const [a, b] = group.workers;
-          for (const worker of group.workers) {
-            yield* working(machine, worker.threadId!);
-            yield* machine.end(worker.threadId!, "completed", "Done.");
-          }
-          yield* eventually(statesOf(lead), (states) => states === "done done");
           const side = { path: "greet.ts", before: "return 0;", after: "return 1;" };
           const clash = {
             id: "greet-clash",
@@ -1142,14 +1144,38 @@ it.live("delivers a clash discovered after both workers have finished", () =>
             left: { ...side, threadIds: [a!.threadId!], title: "Worker A" },
             right: { ...side, threadIds: [b!.threadId!], title: "Worker B" },
           } as const;
-          yield* SubscriptionRef.set(detected, [clash]);
+          const edited = {
+            ...clash,
+            id: "edited-clash",
+            left: { ...clash.left, after: "return 2;" },
+          };
+          const merged = { ...clash, id: "merged-clash", symbol: "merged" };
+          yield* SubscriptionRef.set(detected, [merged]);
+          yield* Queue.take(observed);
+          yield* SubscriptionRef.set(detected, []);
+          yield* Queue.take(observed);
+          yield* machine.end(lead, "completed");
+
           const orch = yield* Orchestrator.OrchestratorV2;
-          yield* eventually(orch.getThreadRecords(lead, ["messages"]), ({ messages }) =>
+          const readNotices = orch.getThreadRecords(lead, ["messages"]);
+          const notice = "Worker A and Worker B both changed greet in greet.ts.";
+          yield* SubscriptionRef.set(detected, [clash]);
+          yield* eventually(readNotices, ({ messages }) =>
+            messages.some(({ text }) => text === notice),
+          );
+          yield* working(machine, lead, 2);
+          const other = { ...clash, id: "other-clash", symbol: "other" };
+          yield* SubscriptionRef.set(detected, [edited, other]);
+          yield* machine.end(lead, "completed");
+          const seen = yield* eventually(readNotices, ({ messages }) =>
             messages.some(
-              ({ text }) => text === "Worker A and Worker B both changed greet in greet.ts.",
+              ({ text }) => text === "Worker A and Worker B both changed other in greet.ts.",
             ),
           );
-          expect((yield* groupOf(lead)).clashes).toEqual([clash]);
+          expect(seen.messages.filter(({ text }) => text === notice)).toHaveLength(1);
+          expect(seen.messages.some(({ text }) => text.includes("both changed merged"))).toBe(
+            false,
+          );
           yield* SubscriptionRef.set(detected, []);
           expect((yield* groupOf(lead)).clashes).toBeUndefined();
         }),
@@ -1157,7 +1183,14 @@ it.live("delivers a clash discovered after both workers have finished", () =>
       undefined,
       {
         list: SubscriptionRef.get(detected),
-        changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
+        refresh: Effect.succeed(true),
+        changes: Effect.succeed(
+          SubscriptionRef.changes(detected).pipe(
+            Stream.drop(1),
+            Stream.tap(() => Queue.offer(observed, undefined)),
+            Stream.as(undefined),
+          ),
+        ),
         tell: () => Effect.void,
       },
     );
@@ -1186,6 +1219,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       let told: string | undefined;
       const collisionLayer = Layer.succeed(CollisionGuard.CollisionGuardService, {
         list: Effect.succeed([clash]),
+        refresh: Effect.succeed(true),
         changes: Effect.succeed(Stream.empty),
         tell: (id: string) =>
           Effect.sync(() => {
@@ -1242,7 +1276,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
   ),
 );
 
-it.live("starts local workers in the same folder when there is no Git repository", () =>
+it.live("preserves explicit isolation and serializes shared workers in a plain folder", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "swarm-plain-" });
@@ -1258,18 +1292,24 @@ it.live("starts local workers in the same folder when there is no Git repository
         const service = yield* swarms;
         const { workers } = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
-          tasks: [{ task: "Read the notes." }, { task: "Summarize the files." }],
+          tasks: [
+            { task: "Isolate this", shared: false },
+            { task: "First" },
+            { task: "Second", shared: true },
+          ],
         });
-        expect(workers.map(({ state }) => state)).toEqual(["working", "working"]);
-        const leadCwd = machine.turns.find(({ turn }) => turn.threadId === lead)?.turn.runtimePolicy
-          .cwd;
-        for (const worker of workers) {
-          yield* working(machine, worker.threadId!);
-          expect(
-            machine.turns.find(({ turn }) => turn.threadId === worker.threadId)?.turn.runtimePolicy
-              .cwd,
-          ).toBe(leadCwd);
+        expect(workers.slice(1).map(({ state }) => state)).toEqual(["working", "queued"]);
+        const isolated = workers[0]!.threadId;
+        if (isolated !== null) {
+          const orch = yield* Orchestrator.OrchestratorV2;
+          expect((yield* orch.getThreadShell(isolated))?.worktreePath).not.toBe(root);
         }
+        yield* service.stop(scopeOf(lead), { workerId: workers[1]!.workerId });
+        const next = yield* eventually(
+          groupOf(lead),
+          ({ workers }) => workers[2]?.state === "working" && workers[2].threadId !== null,
+        );
+        expect(next.workers[2]?.threadId).toBeTruthy();
       }),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
