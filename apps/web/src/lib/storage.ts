@@ -137,12 +137,15 @@ export function mergeTabRecord<V>(
 type RecordFields = Record<string, Record<string, unknown>>;
 
 /** Local storage for a store of keyed records that keeps the entries other tabs saved. */
-export function createTabMergedStorage(): PersistStorage<RecordFields> & {
+export function createTabMergedStorage(
+  storageOverride?: StateStorage,
+): PersistStorage<RecordFields> & {
   /** Also drops an entry that only another tab saved, with the next write. */
   forget: (key: string) => void;
 } {
   const memory = createMemoryStorage();
-  const storage = () => (typeof window === "undefined" ? memory : window.localStorage);
+  const storage = () =>
+    storageOverride ?? (typeof window === "undefined" ? memory : window.localStorage);
   const parse = (text: unknown) =>
     typeof text === "string" ? (JSON.parse(text) as StorageValue<RecordFields> | null) : null;
   /** This tab's own state as of its last read or write; entries it still matches were not edited here. */

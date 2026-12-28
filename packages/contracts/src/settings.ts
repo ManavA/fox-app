@@ -486,7 +486,23 @@ export const chosenTelemetryTier = (saved: {
 export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
 export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
 
+const WindowLayout = Schema.Literals(["classic", "tabs"]);
+export const PinnedWorkspacePane = Schema.Literals([
+  "none",
+  "terminal",
+  "changes",
+  "files",
+  "preview",
+  "ready",
+  "output",
+  "plan",
+]);
+
 export const ClientSettingsSchema = Schema.Struct({
+  windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("classic" as const))),
+  pinnedWorkspacePane: PinnedWorkspacePane.pipe(
+    Schema.withDecodingDefault(Effect.succeed("none" as const)),
+  ),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),

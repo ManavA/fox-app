@@ -22,7 +22,7 @@ import {
   type PaneLayout,
   type PaneNode,
 } from "./panes/paneTree";
-import { createTabMergedStorage } from "./lib/storage";
+import { createMemoryStorage, createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -1147,10 +1147,8 @@ function mergeSubagentsKeys(seenKey: string | undefined, nextKey: string): strin
   return [...merged].sort().join(",");
 }
 
-const rightPanelStorage = createTabMergedStorage();
-
-export const useRightPanelStore = create<RightPanelStoreState>()(
-  persist(
+const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedStorage>) =>
+  persist<RightPanelStoreState, [], [], Record<string, Record<string, unknown>>>(
     (set, get) => ({
       byThreadKey: {},
       pendingMaximizeThreadKey: null,
@@ -1954,8 +1952,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         }
       },
     },
-  ),
+  );
+
+export const useRightPanelStore = create<RightPanelStoreState>()(
+  rightPanelState(createTabMergedStorage()),
 );
+
+export function createWorkspaceRightPanelStore() {
+  return create<RightPanelStoreState>()(
+    rightPanelState(createTabMergedStorage(createMemoryStorage())),
+  );
+}
 
 useRightPanelStore.subscribe((next, previous) => {
   if (next.closeRevisionByThreadKey === previous.closeRevisionByThreadKey) return;

@@ -5,9 +5,14 @@ import { updateClientSettings, useClientSettings } from "../../hooks/useSettings
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 /** Goes between the list of agents by state and the person's own list: folders or one plain list. */
-export function SidebarListSwitch() {
+export function SidebarListSwitch({
+  workspace,
+}: {
+  readonly workspace?: { readonly agentsByState: boolean; readonly toggle: () => void };
+}) {
   const gt = useGT();
-  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const storedAgentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const agentsByState = workspace?.agentsByState ?? storedAgentsByState;
   const folders = useClientSettings((settings) => settings.boringSidebarEnabled);
   const label = !agentsByState
     ? gt`List agents by state`
@@ -18,7 +23,10 @@ export function SidebarListSwitch() {
   return (
     <SidebarHeaderIconButton
       label={label}
-      onClick={() => void updateClientSettings({ sidebarAgentsByState: !agentsByState })}
+      onClick={
+        workspace?.toggle ??
+        (() => void updateClientSettings({ sidebarAgentsByState: !agentsByState }))
+      }
     >
       <Icon className="size-4" />
     </SidebarHeaderIconButton>

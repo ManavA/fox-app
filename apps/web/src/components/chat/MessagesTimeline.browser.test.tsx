@@ -548,66 +548,130 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.text()).toContain("Done");
   });
 
-  it("follows a running command's output and folds it when the next step starts", async () => {
-    const runId = RunId.make("run-1");
-    const lines = (count: number) =>
-      Array.from({ length: count }, (_, index) => `test ${index + 1} passed`).join("\n");
-    const step = (id: string, input: string, running: boolean): Entry => {
-      const projectedItem = v2Item("command_execution", {
-        id,
-        input,
-        status: running ? "running" : "completed",
-        ...(running ? {} : { output: lines(40), exitCode: 0 }),
-      }) as { item: unknown };
-      return work(id, {
-        runId,
-        tone: "tool",
-        itemType: "command_execution",
-        toolLifecycleStatus: running ? "inProgress" : "completed",
-        command: input,
-        projectedItem,
-        structuredPayload: projectedItem.item,
-      });
-    };
-    environmentQuery.error = null;
-    environmentQuery.data = { output: { text: lines(40), truncated: false }, running: true };
-    const props = {
-      ...baseProps(),
-      isWorking: true,
-      runningRunId: runId,
-      latestRun: { runId, status: "running" as const, startedAt: CREATED_AT, completedAt: null },
-      turnItemSource: {
-        detail: () => Atom.make(AsyncResult.initial()),
-        commandOutput: () => Atom.make(AsyncResult.initial()),
-      },
-    };
-    const prompt = message("Run the tests", { runId }, "prompt");
+  it("shows what the chat is waiting for before any model activity arrives", async () => {
+    const runId = RunId.make("waiting-for-model");
     await using screen = await renderElement(
-      <MessagesTimeline {...props} timelineEntries={[prompt, step("tests", "pnpm test", true)]} />,
-    );
-    const output = () => screen.container.querySelector("[data-live-output]")?.textContent;
-    expect(output()).toMatch(/^30 earlier linestest 31 passed[^]*test 40 passed$/);
-
-    await screen.rerender(
-      <MessagesTimeline {...props} timelineEntries={[prompt, step("tests", "pnpm test", false)]} />,
-    );
-    expect(screen.text()).toContain("test 40 passed");
-
-    environmentQuery.data = { output: { text: "", truncated: false }, running: true };
-    await screen.rerender(
       <MessagesTimeline
-        {...props}
+        {...baseProps()}
+        isWorking
+        runningRunId={runId}
+        activeTurnStartedAt={CREATED_AT}
+        latestRun={{ runId, status: "running", startedAt: CREATED_AT, completedAt: null }}
+        timelineEntries={[message("Check the services", { runId }, "waiting-prompt")]}
+      />,
+    );
+    await expect.element(screen.getByText(/^Waiting for the model,/)).toBeVisible();
+  });
+
+  it("folds a finished thought to its first sentence and can open it again", async () => {
+    const text = "Check the project history first. Then compare the two migration paths.";
+    const runId = RunId.make("finished-thought");
+    const projectedItem = v2Item("reasoning", {
+      id: "finished-thought",
+      text,
+      status: "completed",
+    });
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        latestRun={{ runId, status: "completed", startedAt: CREATED_AT, completedAt: CREATED_AT }}
         timelineEntries={[
-          prompt,
-          step("tests", "pnpm test", false),
-          step("lint", "pnpm lint", true),
+          message("Check the services", { runId }, "thought-prompt"),
+          work("finished-thought", {
+            runId,
+            itemType: "reasoning",
+            toolLifecycleStatus: "completed",
+            detail: text,
+            projectedItem,
+          }),
         ]}
       />,
     );
-    expect(screen.text()).toContain("$pnpm test");
-    expect(screen.text()).toContain("$pnpm lint");
-    expect(screen.text()).not.toContain("test 40 passed");
+    const thought = screen.getByRole("button", {
+      name: /Thought.*Check the project history first/,
+    });
+    await expect.element(thought).toBeVisible();
+    expect(screen.text()).not.toContain("Then compare");
+    await thought.click();
+    await expect.element(screen.getByText(/Then compare the two migration paths/)).toBeVisible();
   });
+
+  it.each(["normal", "brief"] as const)(
+    "shows real command output while the command runs in %s",
+    async (detail) => {
+      using _settings = detail === "brief" ? briefChat() : { [Symbol.dispose]: () => {} };
+      const runId = RunId.make("run-1");
+      const lines = (count: number) =>
+        Array.from({ length: count }, (_, index) => `test ${index + 1} passed`).join("\n");
+      const step = (id: string, input: string, running: boolean): Entry => {
+        const projectedItem = v2Item("command_execution", {
+          id,
+          input,
+          status: running ? "running" : "completed",
+          ...(running ? {} : { output: lines(40), exitCode: 0 }),
+        }) as { item: unknown };
+        return work(id, {
+          runId,
+          tone: "tool",
+          itemType: "command_execution",
+          toolLifecycleStatus: running ? "inProgress" : "completed",
+          command: input,
+          projectedItem,
+          structuredPayload: projectedItem.item,
+        });
+      };
+      environmentQuery.error = null;
+      environmentQuery.data = { output: { text: lines(40), truncated: false }, running: true };
+      const props = {
+        ...baseProps(),
+        isWorking: true,
+        runningRunId: runId,
+        latestRun: { runId, status: "running" as const, startedAt: CREATED_AT, completedAt: null },
+        turnItemSource: {
+          detail: () => Atom.make(AsyncResult.initial()),
+          commandOutput: () => Atom.make(AsyncResult.initial()),
+        },
+      };
+      const prompt = message("Run the tests", { runId }, "prompt");
+      await using screen = await renderElement(
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[prompt, step("tests", "pnpm test", true)]}
+        />,
+      );
+      const output = () => screen.container.querySelector("[data-live-output]")?.textContent;
+      if (detail === "brief") {
+        expect(output()).toBe("test 40 passed");
+        return;
+      }
+      expect(output()).toMatch(/^30 earlier linestest 31 passed[^]*test 40 passed$/);
+
+      await screen.rerender(
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[prompt, step("tests", "pnpm test", false)]}
+        />,
+      );
+      expect(screen.text()).toContain("test 40 passed");
+
+      environmentQuery.data = { output: { text: "", truncated: false }, running: true };
+      await screen.rerender(
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[
+            prompt,
+            step("tests", "pnpm test", false),
+            step("lint", "pnpm lint", true),
+          ]}
+        />,
+      );
+      expect(screen.text()).toContain("$pnpm test");
+      expect(screen.text()).toContain("$pnpm lint");
+      expect(screen.text()).toContain("test 38 passed");
+      expect(screen.text()).toContain("test 40 passed");
+      expect(screen.text()).not.toContain("test 37 passed");
+    },
+  );
 
   it("draws one thread as a terminal transcript and leaves the others", async () => {
     const threadRef = scopeThreadRef(EnvironmentId.make("environment-local"), ThreadId.make("raw"));

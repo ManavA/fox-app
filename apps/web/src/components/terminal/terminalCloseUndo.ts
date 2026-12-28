@@ -33,16 +33,23 @@ export async function hideTerminalsWithUndo(
   threadRef: ScopedThreadRef,
   terminalIds: readonly string[],
   hide: () => void,
+  restore?: () => boolean,
 ): Promise<readonly string[]> {
   const before = placesOf(threadRef);
   hide();
   const ended = Promise.withResolvers<void>();
   const timer = setTimeout(ended.resolve, UNDO_MS);
+  let restored = false;
   const undo = () => {
-    // The drawer takes in every listed terminal the panel does not hold, so the panel goes first.
-    useRightPanelStore.getState().restoreTerminals(threadRef, before.panel, terminalIds);
-    for (const terminalId of terminalIds) {
-      useTerminalUiStateStore.getState().restoreTerminal(threadRef, before.drawer, terminalId);
+    if (restore) {
+      if (!restore()) return;
+      restored = true;
+    } else {
+      // The drawer takes in every listed terminal the panel does not hold.
+      useRightPanelStore.getState().restoreTerminals(threadRef, before.panel, terminalIds);
+      for (const terminalId of terminalIds) {
+        useTerminalUiStateStore.getState().restoreTerminal(threadRef, before.drawer, terminalId);
+      }
     }
     clearTimeout(timer);
     ended.resolve();
@@ -61,5 +68,6 @@ export async function hideTerminalsWithUndo(
   );
   await ended.promise;
   toastManager.close(toastId);
+  if (restored) return [];
   return terminalIds.filter((terminalId) => !isTerminalShown(threadRef, terminalId));
 }

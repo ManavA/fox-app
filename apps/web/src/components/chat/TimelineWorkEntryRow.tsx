@@ -1,3 +1,4 @@
+import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
@@ -298,6 +299,11 @@ function ReasoningTraceEntry({
   const fetchedItem = detail.data?.item;
   const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
   const text = fetchedReasoning !== null ? fetchedReasoning.text : (entry.detail ?? "");
+  const timing = fetchedReasoning ?? projected?.item;
+  const elapsedMs =
+    timing?.startedAt && timing.completedAt
+      ? DateTime.toEpochMillis(timing.completedAt) - DateTime.toEpochMillis(timing.startedAt)
+      : null;
   const pending = fetches && fetchedReasoning === null && detail.isPending;
   const unavailable = fetches && fetchedReasoning === null && detail.data?.item === null;
   const error = fetches && fetchedReasoning === null && !unavailable ? detail.error : null;
@@ -319,7 +325,11 @@ function ReasoningTraceEntry({
   return (
     <>
       {thought && chatDetail ? (
-        <StepThought text={text} open={isStreaming || chatDetail === "everything"}>
+        <StepThought
+          text={text}
+          open={isStreaming || chatDetail === "everything"}
+          elapsedMs={elapsedMs}
+        >
           {thought}
         </StepThought>
       ) : (
@@ -363,7 +373,6 @@ function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: Open
 }
 
 type WorkEntryRowProps = {
-  latest?: boolean | undefined;
   detail?: OpenChatDetail | undefined;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
@@ -454,8 +463,9 @@ export function ViewedImagesTimelineRow({
 }
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
-  const { workEntry, workspaceRoot, groupAnchorKey, detail, latest = false } = props;
+  const { workEntry, workspaceRoot, groupAnchorKey, detail } = props;
   const terminalLook = use(TerminalLookContext);
+  const workspacePanel = useWorkspaceRightPanel();
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
@@ -808,6 +818,23 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       onClick={
         canExpandProjectedItem
           ? (event) => {
+              const projected = workEntry.projectedItem;
+              if (
+                workspacePanel &&
+                projected?.item.type === "command_execution" &&
+                (event.metaKey || event.ctrlKey)
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                workspacePanel.showOutput(
+                  {
+                    environmentId: ctx.activeThreadEnvironmentId,
+                    threadId: projected.sourceThreadId,
+                  },
+                  projected.sourceItemId,
+                );
+                return;
+              }
               const selection = selectableLabel
                 ? event.currentTarget.ownerDocument.defaultView?.getSelection()
                 : null;
@@ -994,7 +1021,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     >
       {detail && (!expanded || item?.type === "file_change") ? (
-        <StepPreview entry={workEntry} detail={detail} latest={latest} onExpand={toggleExpanded} />
+        <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
       ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">

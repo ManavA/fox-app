@@ -1,0 +1,56 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { describe, expect, it } from "vite-plus/test";
+import { createMemoryStorage } from "./lib/storage";
+import { paneIds } from "./panes/paneTree";
+import { closeWorkspaceTab, reopenWorkspaceTab } from "./workspace/workspaceLayout";
+import { createWorkspaceLayoutStore, WORKSPACE_LAYOUT_STORAGE_KEY } from "./workspaceLayoutStore";
+
+const environmentId = EnvironmentId.make("local");
+const project = { environmentId, projectId: ProjectId.make("project") };
+const first = { environmentId, threadId: ThreadId.make("first") };
+const second = { environmentId, threadId: ThreadId.make("second") };
+
+describe("workspace layout storage", () => {
+  it("opens existing threads once, restores the selected pane and leaves classic data alone", () => {
+    const storage = createMemoryStorage();
+    const classicKey = "t3code:right-panel-state:v2";
+    storage.setItem(classicKey, '{"classic":true}');
+    const store = createWorkspaceLayoutStore(storage);
+    expect(storage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY)).toBeNull();
+    store.getState().initialize([
+      { project, thread: first },
+      { project, thread: second, secondPane: { kind: "files", thread: second } },
+    ]);
+    const read = store.getState().layout;
+    expect(read.spaces[0]!.tabs.map((tab) => paneIds(tab.root))).toEqual([
+      ["chat"],
+      ["chat", "beside"],
+    ]);
+    const reopened = createWorkspaceLayoutStore(storage);
+    reopened.getState().initialize([{ project, thread: first }]);
+    expect(reopened.getState().layout).toEqual(read);
+    expect(storage.getItem(classicKey)).toBe('{"classic":true}');
+  });
+
+  it("can open a chat when saved layout data is damaged", () => {
+    const storage = createMemoryStorage();
+    storage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, '{"version":1,"layout":{"spaces":[42]}}');
+    const store = createWorkspaceLayoutStore(storage);
+    store.getState().initialize([{ project, thread: first }]);
+    expect(paneIds(store.getState().layout.spaces[0]!.tabs[0]!.root)).toEqual(["chat"]);
+  });
+
+  it("keeps a deliberately empty layout and its undo after reload", () => {
+    const storage = createMemoryStorage();
+    const store = createWorkspaceLayoutStore(storage);
+    const seed = [{ project, thread: first }];
+    store.getState().initialize(seed);
+    const tab = store.getState().layout.spaces[0]!.tabs[0]!;
+    store.getState().updateLayout((layout) => closeWorkspaceTab(layout, project, tab.id));
+    const reopened = createWorkspaceLayoutStore(storage);
+    reopened.getState().initialize(seed);
+    expect(reopened.getState().layout.spaces[0]!.tabs).toEqual([]);
+    reopened.getState().updateLayout(reopenWorkspaceTab);
+    expect(reopened.getState().layout.spaces[0]!.tabs).toEqual([tab]);
+  });
+});

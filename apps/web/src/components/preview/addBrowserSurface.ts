@@ -1,3 +1,4 @@
+import type { ChatRightPanelStore } from "../chat/ChatRightPanelContext";
 import {
   mapAtomCommandResult,
   type AtomCommandResult,
@@ -12,11 +13,13 @@ import { openPreviewSession } from "./openPreviewSession";
 
 export async function addBrowserSurface<E>(input: {
   readonly threadRef: ScopedThreadRef;
+  readonly rightPanelStore?: ChatRightPanelStore;
   readonly openPreview: OpenPreviewMutation<E>;
   readonly profileId?: string | undefined;
   readonly duplicateFrom?: PreviewSessionSnapshot;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   const source = input.duplicateFrom;
+  const panels = input.rightPanelStore ?? useRightPanelStore;
   const openPanel = startPanelOpen();
   const result = await openPreviewSession({
     openPreview: input.openPreview,
@@ -34,10 +37,10 @@ export async function addBrowserSurface<E>(input: {
         }),
   });
   return mapAtomCommandResult(result, (snapshot) => {
-    openPanel(() => useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId));
+    openPanel(() => panels.getState().openBrowser(input.threadRef, snapshot.tabId));
     if (source) {
-      const panels = useRightPanelStore.getState();
-      const { surfaces } = selectThreadRightPanelState(panels.byThreadKey, input.threadRef);
+      const state = panels.getState();
+      const { surfaces } = selectThreadRightPanelState(state.byThreadKey, input.threadRef);
       const sourceIndex = surfaces.findIndex(
         (surface) => surface.kind === "preview" && surface.resourceId === source.tabId,
       );
@@ -45,7 +48,7 @@ export async function addBrowserSurface<E>(input: {
         (surface) => surface.kind === "preview" && surface.resourceId === snapshot.tabId,
       );
       if (sourceIndex >= 0 && duplicate) {
-        panels.moveSurface(input.threadRef, duplicate.id, sourceIndex + 1);
+        state.moveSurface(input.threadRef, duplicate.id, sourceIndex + 1);
       }
     }
   });

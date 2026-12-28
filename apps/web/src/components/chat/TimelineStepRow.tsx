@@ -4,7 +4,7 @@ import {
   turnItemOutputText,
   fileReadExcerpt,
 } from "@t3tools/client-runtime/work-log/item-detail";
-import { toolGroupAction } from "@t3tools/client-runtime/work-log/presentation";
+import { liveThoughtLine, toolGroupAction } from "@t3tools/client-runtime/work-log/presentation";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import {
   appendTerminalOutput,
@@ -36,8 +36,9 @@ import { TerminalLookContext, TimelineRowCtx, type TimelineWorkEntry } from "./t
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
 const OUTPUT_LINES = { head: 2, tail: 3 };
+const FAILED_OUTPUT_LINES = { head: 4, tail: 8 };
 const LIVE_OUTPUT_LINES = 10;
-const DIFF_LINES = { normal: 14, everything: 400 };
+const DIFF_LINES = { normal: 8, everything: 400 };
 const stepBodyClassName = "ms-7.5 mb-1 min-w-0";
 const outputClassName =
   "font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal whitespace-pre-wrap wrap-anywhere select-text text-secondary-label";
@@ -78,15 +79,13 @@ function TerminalText({ text }: { text: string }) {
   );
 }
 
-function CommandStepOutput({
+export function CommandStepOutput({
   entry,
-  latest,
   detail,
   onExpand,
 }: {
   entry: TimelineWorkEntry;
-  latest: boolean;
-  detail: OpenChatDetail;
+  detail: OpenChatDetail | "brief";
   onExpand: () => void;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -112,18 +111,24 @@ function CommandStepOutput({
   );
   const item = useStepItem(entry);
   const settled = item ? turnItemOutputText(item) : null;
-  const text = running
-    ? (live.data?.output.text ?? "")
-    : settled
-      ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text
-      : "";
-  const folds =
-    terminalLook &&
-    detail === "normal" &&
-    !running &&
-    !latest &&
-    entry.toolLifecycleStatus === "completed";
-  if (folds || !text.trim()) return null;
+  const text =
+    (running ? live.data?.output.text : undefined) ||
+    (settled ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text : "");
+  if (!text.trim()) return null;
+  if (detail === "brief") {
+    return (
+      <div className={cn(stepBodyClassName, outputClassName, "truncate")} data-live-output="">
+        <TerminalText text={outputTail(text, 1).tail} />
+      </div>
+    );
+  }
+  if (terminalLook && detail === "normal" && entry.toolLifecycleStatus === "completed") {
+    return (
+      <div className={cn(stepBodyClassName, outputClassName)}>
+        <TerminalText text={outputTail(text, OUTPUT_LINES.tail).tail} />
+      </div>
+    );
+  }
   if (terminalLook && running) {
     const { hidden, tail } = outputTail(text, LIVE_OUTPUT_LINES);
     return (
@@ -133,7 +138,10 @@ function CommandStepOutput({
       </div>
     );
   }
-  const { head, hidden, tail } = outputExcerpt(text, OUTPUT_LINES);
+  const { head, hidden, tail } = outputExcerpt(
+    text,
+    terminalLook && entry.toolLifecycleStatus === "failed" ? FAILED_OUTPUT_LINES : OUTPUT_LINES,
+  );
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
       <TerminalText text={head} />
@@ -211,8 +219,7 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
   const lines = patch ? stepDiffLines(patch) : null;
   if (!lines) return null;
   const limit = showsAll ? lines.length : DIFF_LINES[detail];
-  // Hiding a line or two costs the reader more than it saves.
-  const shown = lines.length > limit + 2 ? lines.slice(0, limit) : lines;
+  const shown = lines.length > limit ? lines.slice(0, limit) : lines;
   const toggle = () => {
     setShowsAll(!showsAll);
     syncLayout();
@@ -238,19 +245,15 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
 export function StepPreview({
   entry,
   detail,
-  latest,
   onExpand,
 }: {
   entry: TimelineWorkEntry;
   detail: OpenChatDetail;
-  latest: boolean;
   onExpand: () => void;
 }) {
   switch (entry.projectedItem?.item.type) {
     case "command_execution":
-      return (
-        <CommandStepOutput entry={entry} latest={latest} detail={detail} onExpand={onExpand} />
-      );
+      return <CommandStepOutput entry={entry} detail={detail} onExpand={onExpand} />;
     case "file_change":
       return <FileStepDiff entry={entry} detail={detail} />;
     default:
@@ -307,8 +310,8 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
           ) : null}
         </span>
       ) : null}
-      {item.type === "command_execution" && item.exitCode !== undefined && item.exitCode !== 0 ? (
-        <span className="font-mono text-destructive-foreground">
+      {item.type === "command_execution" && item.exitCode !== undefined ? (
+        <span className={cn("font-mono", item.exitCode !== 0 && "text-destructive-foreground")}>
           <T>
             exit <Var>{item.exitCode}</Var>
           </T>
@@ -328,33 +331,29 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
   );
 }
 
-// About how many characters of thinking fit on a line at the chat's full width.
-const THOUGHT_LINE_LENGTH = 95;
-const THOUGHT_LINES = 12;
-
-/** Long thinking shows its start and opens in place. */
+/** A finished thought folds to its first sentence. */
 export function StepThought({
   text,
   open,
+  elapsedMs,
   children,
 }: {
   text: string;
   open: boolean;
+  elapsedMs: number | null;
   children: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const syncLayout = useSyncLayout();
   const [expanded, setExpanded] = useState(false);
-  // Counted, because measuring each row as it mounts makes scrolling stutter.
-  const lineCount = text
-    .split("\n")
-    .reduce((count, line) => count + Math.max(1, Math.ceil(line.length / THOUGHT_LINE_LENGTH)), 0);
-  if (open || lineCount <= THOUGHT_LINES) return children;
+  if (open) return children;
+  const summary =
+    elapsedMs === null
+      ? gt`Thought`
+      : gt`Thought for ${{ duration: formatWholeSecondsDuration(elapsedMs, m) }}`;
   return (
     <>
-      <div className={cn(!expanded && "max-h-56 overflow-hidden mask-b-from-80% mask-b-to-100%")}>
-        {children}
-      </div>
       <MoreButton
         expanded={expanded}
         onToggle={() => {
@@ -362,8 +361,11 @@ export function StepThought({
           syncLayout();
         }}
       >
-        {expanded ? gt`Show less` : gt`Show more`}
+        <span className="truncate">
+          {summary} · {liveThoughtLine(text.slice(0, 2048))}
+        </span>
       </MoreButton>
+      {expanded ? children : null}
     </>
   );
 }

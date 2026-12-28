@@ -1,3 +1,4 @@
+import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import type { CloseTerminal } from "../ThreadTerminalDrawer";
 import { canCloseStopProgram } from "../../state/terminalSessions";
 import { useMessages, msg } from "gt-react";
@@ -30,7 +31,6 @@ import {
   selectThreadRightPanelState,
   type RightPanelSurface,
   startPanelOpen,
-  useRightPanelStore,
 } from "../../rightPanelStore";
 import { openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
@@ -100,6 +100,8 @@ interface ChatTerminalActionsInput {
  * code blocks, which run in a reused or new drawer terminal.
  */
 export function useChatTerminalActions(input: ChatTerminalActionsInput) {
+  const rightPanelStore = useChatRightPanelStore();
+  const workspace = useWorkspaceRightPanel();
   const m = useMessages();
   const view = useOwnerWindow();
   const {
@@ -359,14 +361,14 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const addTerminalSurface = () => {
     if (!activeThreadRef) return;
     const launched = terminalActions.launchTerminal({
-      place: (terminalId) =>
-        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+      place: (terminalId) => rightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
       startIn:
         activeRightPanelSurface?.kind === "terminal"
           ? activeRightPanelSurface.activeTerminalId
           : undefined,
     });
     if (!launched) return;
+    workspace?.rememberTerminal(launched.terminalId);
     focusTerminal(activeThreadRef, launched.terminalId);
     void launched.result;
   };
@@ -379,9 +381,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     const surfaceId = activeRightPanelSurface.id;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
-        useRightPanelStore
-          .getState()
-          .splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
+        rightPanelStore.getState().splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
       startIn: activeRightPanelSurface.activeTerminalId,
     });
     if (!launched) return;
@@ -391,7 +391,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const splitPanelTerminalStable = useStableCallback(splitPanelTerminal);
   const activatePanelTerminal = (terminalId: string) => {
     if (!activeThreadRef || activeRightPanelSurface?.kind !== "terminal") return;
-    useRightPanelStore
+    rightPanelStore
       .getState()
       .activateTerminal(activeThreadRef, activeRightPanelSurface.id, terminalId);
     focusTerminal(activeThreadRef, terminalId);
@@ -403,7 +403,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     options,
   ) => {
     if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
-    const store = useRightPanelStore.getState();
+    const store = rightPanelStore.getState();
     const surface = selectThreadRightPanelState(store.byThreadKey, target).surfaces.find(
       (entry) => entry.kind === "terminal" && entry.terminalIds.includes(terminalId),
     );
@@ -464,7 +464,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       panes: activeRightPanelSurface,
       terminalId: activeRightPanelSurface.activeTerminalId,
       setLayout: (layout: PaneLayout) =>
-        useRightPanelStore
+        rightPanelStore
           .getState()
           .setPaneLayout(activeThreadRef, activeRightPanelSurface.id, layout),
     };

@@ -660,6 +660,18 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "window-layout",
+    title: msg("Window layout"),
+    to: "/settings/chat",
+    searchTerms: [msg("Classic"), msg("Tabs")],
+  },
+  {
+    id: "pin-workspace-pane",
+    title: msg("Pin a pane"),
+    to: "/settings/chat",
+    searchTerms: [msg("Split"), msg("Open beside")],
+  },
+  {
     id: "chat-detail",
     title: msg("Chat detail"),
     to: "/settings/chat",

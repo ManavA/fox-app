@@ -4232,6 +4232,7 @@
   "7998b80e7bd5c098": [["host"], " wysłał aktualizację konfiguracji serwera, której ten klient nie potrafi odczytać."],
   "0c2ec130fcde3ee4": [["host"], " wysłał niezgodną konfigurację serwera."],
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
+  "cb099d20f71fcfaf": "Wymagane dane w terminalu",
   "72b24a3b837e5d07": "Subagent wymaga zatwierdzenia",
   "3fc8c515c2b7173c": ["Chce uruchomić ", ["command"]],
   "46c9e1aa01f68fb5": ["Wymaga zatwierdzenia: ", ["request"]],

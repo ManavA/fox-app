@@ -1,3 +1,4 @@
+import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
 import { type Msg, msg } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -13,7 +14,9 @@ export const AGENT_LIST_STATES = ["needs-you", "done", "working", "idle"] as con
 export type AgentListState = (typeof AGENT_LIST_STATES)[number];
 
 type AgentThreadInput = ThreadListRowStatusInput &
-  Partial<Pick<EnvironmentThreadShell, "limitRecovery">>;
+  Partial<Pick<EnvironmentThreadShell, "limitRecovery">> & {
+    readonly terminalProgram?: Pick<TerminalProgramStatus, "state" | "message"> | undefined;
+  };
 
 /**
  * The section a thread's agent belongs in. A lost connection keeps the last known state: the
@@ -23,6 +26,7 @@ export function resolveAgentListState(
   thread: AgentThreadInput,
   input: { readonly woke?: boolean } = {},
 ): AgentListState {
+  if (thread.terminalProgram?.state === "blocked") return "needs-you";
   const status = resolveThreadListRowStatus({ ...thread, connectionPhase: "connected" });
   switch (status) {
     case "approval":
@@ -45,6 +49,13 @@ export function resolveAgentListState(
 
 /** What the agent wants from the user, on one line. Null when it wants nothing. */
 export function describeAgentRequest(thread: AgentThreadInput): string | Msg | null {
+  const terminal = thread.terminalProgram;
+  const terminalRequest =
+    terminal?.state === "blocked"
+      ? terminal.message?.trim().split(/\r?\n/, 1)[0]?.slice(0, 240) ||
+        msg("Needs input in the terminal")
+      : null;
+
   const status = resolveThreadListStatus({ ...thread, connectionPhase: "connected" });
   const request = thread.source?.pendingRuntimeRequest;
   // A subagent asks through its parent, whose own request summary is then absent.
@@ -80,7 +91,7 @@ export function describeAgentRequest(thread: AgentThreadInput): string | Msg | n
         ? msg("Usage limit reached. Continues by itself")
         : msg("Usage limit reached");
     default:
-      return null;
+      return terminalRequest;
   }
 }
 

@@ -94,6 +94,19 @@ describe("resolveAgentListState", () => {
     expect(resolveAgentListState(thread(input))).toBe(state);
   });
 
+  it("uses a program's reported block and keeps its text plain", () => {
+    const terminalProgram = {
+      state: "blocked",
+      message: "Choose an account\nMore details",
+    } as const;
+    const input = thread({ terminalProgram });
+    expect(resolveAgentListState(input)).toBe("needs-you");
+    expect(describeAgentRequest(input)).toBe("Choose an account");
+    expect(
+      resolveAgentListState(thread({ terminalProgram: { ...terminalProgram, state: "working" } })),
+    ).toBe("idle");
+  });
+
   it("brings a thread back into view when its snooze ends", () => {
     expect(resolveAgentListState(thread(), { woke: true })).toBe("done");
   });

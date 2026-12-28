@@ -2683,6 +2683,12 @@ const emptySnapshotState = (): SnapshotMessageState => ({
 const ACP_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 const TOOL_UPDATE_PERSIST_EVERY = 10;
 
+function commandOutputDelta(previous: string, current: string, replacement = current) {
+  return current.startsWith(previous)
+    ? { chunk: current.slice(previous.length) }
+    : { chunk: replacement, replace: true as const };
+}
+
 // Agents can resend whole calls while streaming arguments.
 function shouldPersistToolUpdate(
   context: Pick<ActiveAcpTurn, "toolUpdatesSkipped">,
@@ -6699,6 +6705,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           incoming: AcpToolCallState,
           projectedStatus?: ProjectedToolStatus,
           rawPayload?: unknown,
+          liveCommandOutput?: ReturnType<typeof commandOutputDelta>,
         ) {
           const previous = context.tools.get(incoming.toolCallId);
           const merged = mergeToolCallState(previous, incoming);
@@ -7037,6 +7044,23 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             });
           }
           yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+          if (turnItem.type === "command_execution" && status === "running") {
+            const output =
+              liveCommandOutput ??
+              commandOutputDelta(
+                textFromUnknown(previous?.data.rawOutput ?? previous?.data.content) ?? "",
+                turnItem.output ?? "",
+              );
+            if (output.chunk.length > 0 || output.replace === true) {
+              yield* emitProviderEvent({
+                type: "command_output.delta",
+                driver,
+                threadId: turnItem.threadId,
+                itemId: turnItem.id,
+                ...output,
+              });
+            }
+          }
           if (
             projectedStatus === undefined &&
             flavor.subagentsOutlivingPrompt !== undefined &&
@@ -7628,7 +7652,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             return false;
           }
           const terminalKey = sessionScopedId(notification.sessionId, update.terminalId);
-          const next = applyAcpAgentTerminalUpdate(agentTerminalsById.get(terminalKey), update);
+          const previous = agentTerminalsById.get(terminalKey);
+          const next = applyAcpAgentTerminalUpdate(previous, update);
           agentTerminalsById.set(terminalKey, next);
           if (next.exitStatus !== undefined && agentBackgroundWork !== null) {
             yield* refreshSettledBackgroundRoster(notification.sessionId);
@@ -7646,6 +7671,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ? [...embeddedToolCallIds]
             : [`acp-agent-terminal:${update.terminalId}`];
           const output = next.output.slice(-MAX_AGENT_TERMINAL_OUTPUT_CHARS);
+          const previousOutput = previous?.output ?? "";
+          const previousTail = previousOutput.slice(-MAX_AGENT_TERMINAL_OUTPUT_CHARS);
+          const liveOutput = commandOutputDelta(previousOutput, next.output, output);
           for (const toolCallId of projectedToolCallIds) {
             const existing = context.tools.get(toolCallId);
             const seeded: AcpToolCallState =
@@ -7669,6 +7697,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 },
                 output,
               ),
+              undefined,
+              undefined,
+              (existing ? toolOutputText(existing) : "") === previousTail
+                ? liveOutput
+                : { chunk: output, replace: true },
             );
           }
           return true;

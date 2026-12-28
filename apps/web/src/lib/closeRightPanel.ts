@@ -1,3 +1,4 @@
+import type { ChatRightPanelStore } from "../components/chat/ChatRightPanelContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { closeThreadDevTools } from "../browser/desktopTabLifetime";
@@ -17,6 +18,7 @@ import { readLoadedDeviceState } from "../state/device";
 export function closeRightPanel(
   threadRef: ScopedThreadRef,
   activeSurface: RightPanelSurface | null,
+  panelStore: ChatRightPanelStore = useRightPanelStore,
 ): void {
   const source = panelSurfaceMiniPlayerSource(activeSurface);
   if (source) {
@@ -27,7 +29,7 @@ export function closeRightPanel(
     });
   }
   closeThreadDevTools(threadRef);
-  const panels = useRightPanelStore.getState();
+  const panels = panelStore.getState();
   panels.setMaximized(threadRef, false);
   panels.close(threadRef);
 }
