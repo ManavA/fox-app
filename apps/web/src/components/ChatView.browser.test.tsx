@@ -2306,7 +2306,7 @@ it("splits an empty chat without a scrollbar and closes the split with Escape", 
   const column = document.querySelector("[data-chat-column]")!;
   expect(getComputedStyle(column).overflowY).toBe("clip");
   await page.getByRole("button", { name: "Split", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
   await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
@@ -2616,7 +2616,7 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
   await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Split" }).click();
-  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
   await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
 
   await app.router.navigate({
@@ -2711,7 +2711,7 @@ it(
     );
     await page.viewport(700, 900);
     await page.getByRole("button", { name: "Split", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
     await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
     await vi.waitFor(() =>
       expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
@@ -3273,7 +3273,7 @@ it(
     const composer = page.getByTestId("composer-editor");
     const split = page.getByRole("button", { name: "Split", exact: true });
     await split.click();
-    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
     const files = page.getByRole("region", { name: "Files", exact: true });
     await expect.element(files).toBeVisible();
     await expect.element(files).toHaveFocus();
@@ -3298,13 +3298,13 @@ it(
     await page.viewport(640, 900);
     await expect.element(composer).toBeVisible();
     await split.click();
-    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Workspace panel" });
     await expect.element(sheet).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(workspacePane("beside")).toBeNull());
     await split.click();
-    await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
     await expect.element(sheet).toBeVisible();
     await page.elementLocator(sheet.element().parentElement!).click({ position: { x: 20, y: 80 } });
     await expect.element(composer).toBeVisible();
@@ -3406,7 +3406,7 @@ it(
     const split = page.getByRole("button", { name: "Split", exact: true });
     const choose = async (name: string) => {
       await split.click();
-      await page.getByRole("menuitem", { name, exact: true }).click();
+      await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
     };
     const files = page.getByRole("region", { name: "Files", exact: true });
     const chat = page.getByTestId("composer-editor");
@@ -3550,4 +3550,36 @@ it("keeps the terminal chat list choice separate from the standard chat list", a
   } finally {
     await act(async () => updateClientSettings({ look: "standard" }));
   }
+});
+
+it("places workspace terminal actions in the pane title bar", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-terminal-actions", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Terminal", exact: true }).click();
+  const pane = page.getByRole("region", { name: "Terminal", exact: true });
+  const action = pane.getByRole("button", { name: /^Split Terminal/ });
+  await expect.element(action).toBeVisible();
+  expect(action.element().closest("header")).not.toBeNull();
+  expect(pane.element().querySelector("[data-floating-terminal-toolbar]")).toBeNull();
+});
+
+it("checks open panes in Split and closes the selected pane", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-split-checked", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const split = page.getByRole("button", { name: "Split", exact: true });
+  const entry = page.getByRole("menuitemcheckbox", { name: "Files", exact: true });
+  const pane = page.getByRole("region", { name: "Files", exact: true });
+  await split.click();
+  await expect.element(entry).toHaveAttribute("aria-checked", "false");
+  await entry.click();
+  await expect.element(pane).toBeVisible();
+  await split.click();
+  await expect.element(entry).toHaveAttribute("aria-checked", "true");
+  await entry.click();
+  await expect.element(pane).not.toBeInTheDocument();
 });

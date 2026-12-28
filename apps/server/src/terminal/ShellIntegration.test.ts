@@ -1,5 +1,9 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- The browser package declares its WASM asset imports outside the server tsconfig.
+/// <reference path="../../../../packages/terminal-ghostty/src/assets.d.ts" />
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import { GhosttyTerminalCore } from "../../../../packages/terminal-ghostty/src/core.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -7,6 +11,44 @@ import * as Layer from "effect/Layer";
 
 import * as NodePtyAdapter from "./NodePtyAdapter.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Node loads the same bundled WASM from disk.
+vi.mock("../../../../packages/terminal-ghostty/src/vendor/ghostty-vt.wasm?url", async () => ({
+  default:
+    "data:application/wasm;base64," +
+    (
+      await (
+        await import("node:fs/promises")
+      ).readFile(
+        new URL(
+          "../../../../packages/terminal-ghostty/src/vendor/ghostty-vt.wasm",
+          import.meta.url,
+        ),
+      )
+    ).toString("base64"),
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Node loads the same bundled WASM from disk.
+vi.mock(
+  "../../../../packages/terminal-ghostty/src/vendor/ghostty-write-pty.wasm?url&no-inline",
+  async () => ({
+    default:
+      "data:application/wasm;base64," +
+      (
+        await (
+          await import("node:fs/promises")
+        ).readFile(
+          new URL(
+            "../../../../packages/terminal-ghostty/src/vendor/ghostty-write-pty.wasm",
+            import.meta.url,
+          ),
+        )
+      ).toString("base64"),
+  }),
+);
+
+const zsh = process.env.TEST_ZSH_PATH ?? "/bin/zsh";
+const zshBootstrap = process.env.TEST_ZSH_BOOTSTRAP;
+const zshStartup = zshBootstrap ? `source "${zshBootstrap}"\n` : "";
 
 const layer = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -232,11 +274,11 @@ it.live("fish takes out its own data folder and keeps what startup files added",
 it.live("zsh reports each command and gets its ZDOTDIR back", ({ skip }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const shell = "/bin/zsh";
+    const shell = zsh;
     if (!(yield* fs.exists(shell))) return skip("zsh is not installed");
     const output = yield* runShell({
       shell,
-      startup: { ".zshenv": "WHO=env", ".zshrc": "PS1='READY> '; WHO+=rc" },
+      startup: { ".zshenv": zshStartup + "WHO=env", ".zshrc": "PS1='READY> '; WHO+=rc" },
       lines: ["echo $WHO-${ZDOTDIR-none}", "(exit 3)"],
     });
     assert.include(output, "envrc-none");
@@ -249,16 +291,171 @@ it.live("zsh reports each command and gets its ZDOTDIR back", ({ skip }) =>
 it.live("zsh leaves input highlighting to an installed highlighter", ({ skip }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const shell = "/bin/zsh";
+    const shell = zsh;
     if (!(yield* fs.exists(shell))) return skip("zsh is not installed");
     const output = yield* runShell({
       shell,
-      startup: { ".zshrc": "PS1='READY> '; _zsh_highlight() { :; }" },
+      startup: { ".zshenv": zshStartup, ".zshrc": "PS1='READY> '; _zsh_highlight() { :; }" },
       lines: ["echo rendered"],
     });
     assert.include(output, "READY> \x1b]133;B\x07");
     assert.notInclude(output, "fox_plain_input=1");
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live.each(
+  (["off", "plain", "highlighted", "no-input-mark"] as const).flatMap((integration) => [
+    { prompt: "user@host repo % ", layout: "single-line", integration },
+    { prompt: "project\nuser@host repo % ", layout: "two-line", integration },
+  ]),
+)(
+  "zsh redraws a $layout prompt with integration $integration",
+  ({ prompt, integration }, { skip }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      if (!(yield* fs.exists(zsh))) return skip("zsh is not installed");
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "zsh-redraw-" });
+      yield* fs.writeFileString(`${home}/.zshenv`, zshStartup);
+      yield* fs.writeFileString(
+        `${home}/.zshrc`,
+        [
+          `PS1=$'${prompt.replace("%", "%%")}'`,
+          "RPROMPT='right'",
+          "bindkey -e",
+          "bindkey '^R' history-incremental-search-backward",
+          integration === "highlighted" ? "_zsh_highlight() { :; }" : "",
+        ].join("\n"),
+      );
+      const directory = `${home}/integration`;
+      yield* writeShellIntegration(directory);
+      if (integration === "no-input-mark") {
+        const file = `${directory}/zsh/fox.zsh`;
+        const contents = yield* fs.readFileString(file);
+        yield* fs.writeFileString(
+          file,
+          contents.replace("input_mark='133;B'", "input_mark='133;X'"),
+        );
+      }
+
+      const env = { HOME: home, PATH: "/usr/bin:/bin", TERM: "xterm-256color" };
+      const shell = { shell: zsh, args: ["-il"] };
+      const candidate =
+        integration === "off" ? { ...shell, env: {} } : withShellIntegration(shell, directory, env);
+      const adapter = yield* PtyAdapter.PtyAdapter;
+      const pty = yield* adapter.spawn({
+        shell: zsh,
+        args: candidate.args ?? [],
+        cwd: home,
+        cols: 58,
+        rows: 12,
+        env: { ...env, ...candidate.env },
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => pty.kill("SIGKILL")));
+      let output = "";
+      let changed = () => {};
+      let receive: ((data: string) => void) | undefined;
+      pty.onData((data) => {
+        output += data;
+        receive?.(data);
+        changed();
+      });
+      const color = { r: 255, g: 255, b: 255 };
+      const core = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          GhosttyTerminalCore.create(
+            58,
+            12,
+            8,
+            16,
+            {
+              foreground: color,
+              background: { r: 0, g: 0, b: 0 },
+              cursor: color,
+            },
+            (data) => pty.write(data),
+          ),
+        ),
+        (core) =>
+          Effect.sync(() => {
+            receive = undefined;
+            core.dispose();
+          }),
+      );
+      receive = (data) => core.write(data);
+      core.write(output);
+      const rendered = () => {
+        const snapshot = core.snapshot();
+        return snapshot.rowData
+          .map((row) => (row.wrapsToNext ? row.text.padEnd(snapshot.cols) : row.text + "\n"))
+          .join("");
+      };
+      const waitFor = (phase: string, predicate: () => boolean) =>
+        Effect.promise(async () => {
+          while (!predicate()) await new Promise<void>((resolve) => (changed = resolve));
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: "3 seconds",
+            orElse: () =>
+              Effect.die(
+                new Error(phase + ": " + JSON.stringify({ rendered: rendered(), output })),
+              ),
+          }),
+        );
+      yield* waitFor(
+        "prompt",
+        () => output.includes("\x1b[?2004h") && rendered().includes("right"),
+      );
+      output = "";
+      pty.write("true\r");
+      yield* waitFor(
+        "prompt",
+        () => output.includes("\x1b[?2004h") && rendered().includes("right"),
+      );
+      assert.isTrue(core.snapshot().cursorVisible);
+      if (integration === "plain") {
+        assert.strictEqual(core.commands.plainInputStart()?.x, "user@host repo % ".length);
+      } else {
+        assert.isNull(core.commands.plainInputStart());
+      }
+      const command = 'grep -rn "slug" . | sort -u > /tmp/x.txt && echo $HOME';
+      output = "";
+      pty.write(`\x1b[200~${command}\x1b[201~`);
+      yield* waitFor("paste", () => output.includes("echo $HOME"));
+      const check = () => {
+        assert.include(
+          rendered(),
+          "user@host repo % " + command,
+          JSON.stringify({ rendered: rendered(), output }),
+        );
+        assert.notInclude(rendered(), "user@host repo % user@host repo %");
+      };
+      check();
+      output = "";
+      core.resize(64, 12, 8, 16);
+      pty.resize(64, 12);
+      yield* waitFor(
+        "resize",
+        () => output.includes("user@host repo") && rendered().includes(command),
+      );
+      check();
+      output = "";
+      pty.write("\x0c");
+      yield* waitFor(
+        "clear",
+        () => output.includes("user@host repo") && rendered().includes(command),
+      );
+      check();
+      output = "";
+      pty.write("\x03");
+      yield* waitFor("interrupt", () => output.includes("\x1b[?2004h"));
+      output = "";
+      pty.write("\x12true");
+      yield* waitFor("search", () => rendered().includes("bck-i-search: true"));
+      output = "";
+      pty.write("\x07\x15printf 'redraw:'; print -Pn \"$PS1\"; printf 'end\\n'\r");
+      yield* waitFor("in-place redraw", () => output.includes("end\r\n"));
+      assert.include(rendered(), "redraw:" + prompt + "end");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it("starts other shells as given", () => {

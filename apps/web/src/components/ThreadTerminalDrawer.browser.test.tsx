@@ -1143,3 +1143,16 @@ it("renames the only terminal", async () => {
   expect(onRenameTerminal.mock.calls).toEqual([["term-1", "server"]]);
   expect(document.querySelector('input[aria-label="Terminal name"]')).toBeNull();
 });
+
+it("shows the drawer actions when the terminal receives keyboard focus", async () => {
+  await import("~/index.css");
+  const { other: threadRef } = setup();
+  await using screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  const toolbar = screen.container.querySelector<HTMLElement>("[data-floating-terminal-toolbar]")!;
+  expect(getComputedStyle(toolbar).opacity).toBe("0");
+  const split = screen.getByRole("button", { name: /^Split Terminal/ }).element() as HTMLElement;
+  split.focus();
+  await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("1");
+  split.blur();
+  await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("0");
+});

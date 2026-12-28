@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { Ref } from "react";
 import { Button } from "../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import type { WorkspacePaneKind } from "./workspaceLayout";
 
 export { workspacePaneShowsSurface } from "./workspaceLayout";
@@ -32,11 +32,13 @@ export const WORKSPACE_SPLIT_PANES = {
 
 export function SplitMenu({
   available,
+  isOpen,
   onSelect,
   triggerRef,
 }: {
   readonly triggerRef: Ref<HTMLButtonElement>;
   readonly available: readonly SplitPaneKind[];
+  readonly isOpen: (kind: SplitPaneKind) => boolean;
   readonly onSelect: (kind: SplitPaneKind) => void;
 }) {
   const m = useMessages();
@@ -52,10 +54,18 @@ export function SplitMenu({
         {available.map((kind) => {
           const { label, icon: Icon } = WORKSPACE_SPLIT_PANES[kind];
           return (
-            <MenuItem key={kind} onClick={() => onSelect(kind)}>
-              <Icon />
-              {m(label)}
-            </MenuItem>
+            <MenuCheckboxItem
+              key={kind}
+              checked={isOpen(kind)}
+              onCheckedChange={() => onSelect(kind)}
+              indicatorPlacement="end"
+              closeOnClick
+            >
+              <span className="flex items-center gap-2">
+                <Icon />
+                {m(label)}
+              </span>
+            </MenuCheckboxItem>
           );
         })}
       </MenuPopup>

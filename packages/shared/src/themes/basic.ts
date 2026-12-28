@@ -19,7 +19,7 @@ const LIGHT: ThemeSeed = {
   terminal: {
     cursor: "#171717",
     selection: "#d3dfee",
-    ansi: "#171717 #b92c27 #1f7a3f #8a5a00 #2f5f9e #8a3f86 #1b7280 #6b6b6b #595959 #d13a33 #2a8749 #9a6700 #3b72b8 #9d4d99 #21818f #8a8a8a",
+    ansi: "#171717 #b92c27 #1f7a3f #8a5a00 #2f5f9e #8a3f86 #1b7280 #6b6b6b #595959 #d13a33 #268346 #9a6700 #3b72b8 #9d4d99 #1d7f8c #8a8a8a",
   },
   code: {
     text: "#171717",
@@ -88,7 +88,6 @@ export const FOX_THEME = seedTheme(FOX_THEME_ID, "Fox", {
     sidebar: "#ededee",
     panel: "#ffffff",
     line: "#929295",
-    terminal: { ...LIGHT.terminal, background: "#ffffff" },
   },
   dark: {
     ...DARK,
@@ -98,6 +97,5 @@ export const FOX_THEME = seedTheme(FOX_THEME_ID, "Fox", {
     raised: "#34363b",
     line: "#666970",
     message: "#28292d",
-    terminal: { ...DARK.terminal, background: "#000000" },
   },
 });

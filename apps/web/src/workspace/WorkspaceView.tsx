@@ -169,6 +169,8 @@ export function WorkspaceView({
     false,
     Schema.Boolean,
   );
+  const [paneTitleMount, setPaneTitleMount] = useState<HTMLDivElement | null>(null);
+  const [paneActionsMount, setPaneActionsMount] = useState<HTMLDivElement | null>(null);
   const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
   const splitButton = useRef<HTMLButtonElement>(null);
@@ -876,7 +878,7 @@ export function WorkspaceView({
         <div className="flex min-h-(--workspace-tab-height) shrink-0 items-center gap-1 pe-2 pb-0.5">
           {pinned !== "none" &&
           available.includes(pinned) &&
-          !(pinned === "changes" && changedFiles > 0) &&
+          !(pinned === "changes" && (changedFiles > 0 || isPaneOpen("changes"))) &&
           !(pinned === "plan" && plan) ? (
             <button
               type="button"
@@ -887,7 +889,7 @@ export function WorkspaceView({
               {m(WORKSPACE_SPLIT_PANES[pinned].label)}
             </button>
           ) : null}
-          {canReadFiles && changedFiles > 0 ? (
+          {canReadFiles && changedFiles > 0 && !isPaneOpen("changes") ? (
             <button
               type="button"
               aria-pressed={isPaneOpen("changes")}
@@ -945,7 +947,12 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {available.length > 0 ? (
-            <SplitMenu available={available} onSelect={togglePane} triggerRef={splitButton} />
+            <SplitMenu
+              available={available}
+              isOpen={isPaneOpen}
+              onSelect={togglePane}
+              triggerRef={splitButton}
+            />
           ) : null}
           {draftId !== undefined ? (
             <div
@@ -980,6 +987,8 @@ export function WorkspaceView({
                   return true;
                 },
                 detailsMount,
+                paneActionsMount,
+                paneTitleMount,
                 terminalId: tabPane?.terminalId,
                 rememberTerminal,
                 showAgentTerminal,
@@ -1057,7 +1066,10 @@ export function WorkspaceView({
                     className="workspace-pane flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
                   >
                     <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
-                      {kind === "panel" ? null : m(WORKSPACE_SPLIT_PANES[kind].label)}
+                      {kind !== "panel" && (kind !== "changes" || !paneTitleMount)
+                        ? m(WORKSPACE_SPLIT_PANES[kind].label)
+                        : null}
+                      <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
                       {kind === "terminal" && nativeActionInput ? (
                         <Button
                           size="xs"
@@ -1082,7 +1094,11 @@ export function WorkspaceView({
                         </Button>
                       ) : null}
 
-                      <div className="ms-auto flex items-center gap-1">
+                      <div className="ms-auto flex shrink-0 items-center gap-1">
+                        <div
+                          ref={setPaneActionsMount}
+                          className="flex items-center gap-1 empty:hidden"
+                        />
                         {sheetPane !== pane ? (
                           <RightPanelMaximizeControl
                             maximized={zoomed}

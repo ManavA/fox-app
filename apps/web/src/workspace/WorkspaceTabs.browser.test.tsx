@@ -122,3 +122,30 @@ it("shows the native harness name before it reports a title or state", async () 
   );
   await expect.element(screen.getByRole("tab", { name: "Claude Code", exact: true })).toBeVisible();
 });
+
+it("removes the window controls inset when the desktop sidebar returns", async () => {
+  await page.viewport(1280, 720);
+  await using screen = await render(
+    <SidebarProvider style={{ "--workspace-controls-left": "90px" } as React.CSSProperties}>
+      <Sidebar />
+      <WorkspaceTabs
+        workspaceId="resize"
+        tabs={tabs}
+        active={tabs[0]!.id}
+        canReopen={false}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onReopen={vi.fn()}
+        onMove={vi.fn()}
+      />
+    </SidebarProvider>,
+  );
+  const strip = screen.getByRole("tablist").element();
+  const inset = () =>
+    strip.getBoundingClientRect().left - strip.parentElement!.getBoundingClientRect().left;
+  await expect.poll(inset).toBe(0);
+  await page.viewport(760, 720);
+  await expect.poll(inset).toBeGreaterThan(90);
+  await page.viewport(1280, 720);
+  await expect.poll(inset).toBe(0);
+});

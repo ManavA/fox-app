@@ -696,6 +696,13 @@ export interface GhosttyTerminalSurfaceOptions {
   readonly host?: Partial<GhosttyHost>;
 }
 
+interface SubmittedInputStyles {
+  readonly text: string;
+  readonly styles: readonly TerminalInputStyle[];
+  cols: number;
+  readonly offsets: Map<number, number>;
+}
+
 export class GhosttyTerminalSurface {
   readonly canvas: HTMLCanvasElement;
   readonly input: HTMLTextAreaElement;
@@ -744,6 +751,7 @@ export class GhosttyTerminalSurface {
   private showsCommandMarks = false;
   private inputHighlighter: TerminalInputHighlighter | null = null;
   private previousInputRows: readonly number[] = [];
+  private submittedInputStyles = new WeakMap<object, SubmittedInputStyles>();
   private styledInput: { text: string; styles: readonly TerminalInputStyle[] } | null = null;
   private optionAsAlt: OptionAsAlt = "off";
   /** Events name the side only when an Option key itself is pressed. */
@@ -1512,6 +1520,7 @@ export class GhosttyTerminalSurface {
     if (this.disposed || this.inputHighlighter === highlight) return;
     this.inputHighlighter = highlight;
     this.styledInput = null;
+    this.submittedInputStyles = new WeakMap();
     this.requestRender();
   }
 
@@ -1520,6 +1529,69 @@ export class GhosttyTerminalSurface {
     firstRow: number | undefined,
   ): GhosttySnapshot {
     const styledRows = new Map<number, GhosttyRow>();
+    if (this.inputHighlighter && firstRow !== undefined) {
+      for (const command of this.core.commands.submittedInputs(firstRow, snapshot.rows)) {
+        const { key, start, end } = command;
+        let cached = this.submittedInputStyles.get(key);
+        if (!cached) {
+          const gridText =
+            end.y - start.y > 1024
+              ? ""
+              : this.core.textBetween(start, end, snapshot.cols).trimEnd();
+          const text =
+            command.commandLine && gridText.startsWith(command.commandLine)
+              ? command.commandLine
+              : gridText;
+          cached = {
+            text,
+            styles:
+              this.styledInput?.text === text
+                ? this.styledInput.styles
+                : text.length > 0 && text.length <= 1024
+                  ? this.inputHighlighter(text)
+                  : [],
+            cols: snapshot.cols,
+            offsets: new Map(),
+          };
+          this.submittedInputStyles.set(key, cached);
+        }
+        if (!cached.styles.length) continue;
+        const first = Math.max(firstRow, start.y);
+        const last = Math.min(firstRow + snapshot.rows - 1, end.y);
+        if (cached.cols !== snapshot.cols) {
+          cached.cols = snapshot.cols;
+          cached.offsets.clear();
+        }
+        const rowOffset = first - start.y;
+        let offset = 0;
+        if (rowOffset > 0) {
+          offset =
+            cached.offsets.get(rowOffset) ??
+            this.core.textBetween(start, { x: 0, y: first }, snapshot.cols).length;
+          cached.offsets.set(rowOffset, offset);
+        }
+        const cells: { row: number; column: number; start: number; end: number }[] = [];
+        for (let y = first; y <= last && offset < cached.text.length; y++) {
+          const row = snapshot.rowData[y - firstRow]!;
+          const limit = y === end.y ? end.x : row.cells.length;
+          for (let column = y === start.y ? start.x : 0; column < limit; column++) {
+            const cell = row.cells[column]!;
+            const glyph = terminalCellText(cell);
+            if (!glyph || !cached.text.startsWith(glyph, offset)) continue;
+            if (
+              !cell.invisible &&
+              !cell.underline &&
+              ghosttyColorsEqual(cell.foreground, snapshot.foreground)
+            ) {
+              cells.push({ row: y - firstRow, column, start: offset, end: offset + glyph.length });
+            }
+            offset += glyph.length;
+          }
+          if (cached.text[offset] === "\n") offset++;
+        }
+        this.applyInputStyles(snapshot, styledRows, cells, cached.styles);
+      }
+    }
     const start =
       this.inputHighlighter &&
       this.focused &&
@@ -1584,19 +1656,26 @@ export class GhosttyTerminalSurface {
     if (this.styledInput?.text !== text) {
       this.styledInput = { text, styles: this.inputHighlighter?.(text) ?? [] };
     }
-    const { styles } = this.styledInput;
+    this.applyInputStyles(snapshot, styledRows, cells, this.styledInput.styles);
+  }
+
+  private applyInputStyles(
+    snapshot: GhosttySnapshot,
+    styledRows: Map<number, GhosttyRow>,
+    cells: readonly { row: number; column: number; start: number; end: number }[],
+    styles: readonly TerminalInputStyle[],
+  ): void {
     let index = 0;
     let current: GhosttyCell[] | undefined;
     let currentRow = -1;
     for (const cell of cells) {
-      if (cell.start >= text.length) break;
       while (styles[index] && styles[index]!.end <= cell.start) index++;
       const style = styles[index];
       if (!style) break;
       if (style.start >= cell.end) continue;
       const row = snapshot.rowData[cell.row]!;
       if (cell.row !== currentRow || !current) {
-        current = [...row.cells];
+        current = [...(styledRows.get(cell.row) ?? row).cells];
         currentRow = cell.row;
         styledRows.set(currentRow, { ...row, cells: current });
       }

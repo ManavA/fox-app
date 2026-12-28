@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { useWorkspaceRightPanel } from "./chat/ChatRightPanelContext";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -14,18 +16,12 @@ import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts/checkpointD
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ReviewBranchCommitsResult } from "@t3tools/contracts/review";
 import {
-  ArrowRightIcon,
   CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
-  FlaskConicalOffIcon,
-  FolderTreeIcon,
-  PilcrowIcon,
   Rows3Icon,
-  TextWrapIcon,
+  EllipsisIcon,
   ChevronRightIcon,
-  ChevronsDownUpIcon,
-  ChevronsUpDownIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { memo, type MouseEvent, useContext, useEffect, useRef, useState } from "react";
@@ -115,6 +111,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -123,7 +120,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -288,6 +284,7 @@ export default function DiffPanel({
   visible,
 }: DiffPanelProps) {
   const gt = useGT();
+  const workspace = useWorkspaceRightPanel();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -705,6 +702,8 @@ export default function DiffPanel({
     selectedGitSource?.headRef ??
     (gitRepository === null ? gitStatusData?.refName : null) ??
     "HEAD";
+  const titleBranch =
+    gitCwdStatusQuery.data?.refName ?? gitStatusData?.refName ?? comparisonHeadRef;
   const comparisonBaseRef =
     selectedGitSource?.baseRef ??
     selectedBaseRef ??
@@ -718,7 +717,7 @@ export default function DiffPanel({
       ? (selectedCommitSubject ?? gt`Commit ${{ sha: selectedCommitSha.slice(0, 7) }}`)
       : selectedGitScope === "unstaged"
         ? gt`Uncommitted`
-        : gt`Changes`;
+        : gt`Branch`;
   const selectedTurnLabel = gt`Turn ${{ count: selectedCheckpointTurnCount ?? "?" }}`;
   const selectedScopeLabel = toolCallSelection
     ? gt`Tool call`
@@ -869,6 +868,11 @@ export default function DiffPanel({
           { additions: 0, deletions: 0 },
         )
       : null;
+  const previewFiles = renderablePatch?.kind === "files" ? renderablePatch.files : [];
+  const diffLineStat = sourceLineStat ?? getDiffLineStat(previewFiles);
+  const fileCount = lazySource?.files?.length ?? previewFiles.length;
+  const smallDiff = fileCount <= 10 && diffLineStat.additions + diffLineStat.deletions <= 400;
+  const startsFolded = settings.diffFilesCollapsed && !smallDiff;
   const currentLoadDiffFiles =
     isGitSelection && activeThread && preview && selectedGitSource && canReadFiles
       ? createGitDiffFileContentsLoader(getDiffFileContents, {
@@ -956,7 +960,8 @@ export default function DiffPanel({
     theme: resolvedTheme,
     previewInput: branchDiffPreviewInput,
     preview: renderablePatch,
-    startsFolded: settings.diffFilesCollapsed,
+    startsFolded,
+    loadAll: smallDiff,
   });
   const refreshBranchDiffPreview = refreshPreviewQuery;
   const diffRefreshKey = `diff:${activeThreadRefreshKey ?? ""}`;
@@ -1017,9 +1022,7 @@ export default function DiffPanel({
   const shownFileEntries = renderableFileEntries.filter(({ fileDiff }) => isFileShown(fileDiff));
   const shownFileKeys = shownFileEntries.map((file) => file.fileKey);
   const defaultCollapsedDiffFileKeys =
-    !toolCallSelection && settings.diffFilesCollapsed
-      ? new Set(diffFileKeys)
-      : EMPTY_COLLAPSED_DIFF_FILE_KEYS;
+    !toolCallSelection && startsFolded ? new Set(diffFileKeys) : EMPTY_COLLAPSED_DIFF_FILE_KEYS;
   const storedCollapsedDiffFileKeys = useDiffPanelSessionStore((state) =>
     collapseScopeKey ? state.collapsedFileKeysByScopeKey[collapseScopeKey] : undefined,
   );
@@ -1060,7 +1063,6 @@ export default function DiffPanel({
     (file) => file.cacheKey?.endsWith(":pending") && isFileShown(file),
   );
   const allDiffFilesCollapsed = areAllDiffFilesCollapsed(shownFileKeys, collapsedDiffFileKeys);
-  const diffLineStat = sourceLineStat ?? getDiffLineStat(renderableFiles);
   const fileTreeEntries = fileTreeOpen
     ? diffFileTreeEntries(shownFileEntries.map((entry) => entry.fileDiff))
     : EMPTY_FILE_TREE_ENTRIES;
@@ -1337,12 +1339,9 @@ export default function DiffPanel({
     }
   };
 
-  // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
-  const narrowHeaderHidden =
-    repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
   const headerRow = (
     <>
-      <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
+      <div className="flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
         <DropdownMenu
           onOpenChange={(open) => {
             setScopeMenuOpen(open);
@@ -1392,7 +1391,7 @@ export default function DiffPanel({
                 <>
                   <DropdownMenuRadioItem value="branch" closeOnClick>
                     <span>
-                      <T>Changes</T>
+                      <T>Branch</T>
                     </span>
                   </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="unstaged" closeOnClick>
@@ -1552,251 +1551,79 @@ export default function DiffPanel({
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             )}
+            {isGitSelection && gitRepositories.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  {gt`Repository: ${{ name: gitRepository?.name ?? threadFolderName }}`}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={gitRepository?.repositoryPath ?? THREAD_FOLDER}
+                    onValueChange={selectGitRepository}
+                  >
+                    {threadFolderIsRepo ? (
+                      <DropdownMenuRadioItem value={THREAD_FOLDER} closeOnClick>
+                        <span dir="auto" className="min-w-0 truncate">
+                          {threadFolderName}
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ) : null}
+                    {gitRepositories.map((repository) => (
+                      <DropdownMenuRadioItem
+                        key={repository.repositoryPath}
+                        value={repository.repositoryPath}
+                        closeOnClick
+                      >
+                        <span dir="ltr" className="min-w-0 truncate">
+                          {repository.name}
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+            {repositorySections.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  {gt`Repository: ${{ name: selectedSection?.name ?? gt`All repositories` }}`}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={selectedSection?.key ?? ALL_REPOSITORIES}
+                    onValueChange={selectRepository}
+                  >
+                    <DropdownMenuRadioItem value={ALL_REPOSITORIES} closeOnClick>
+                      <span>
+                        <T>All repositories</T>
+                      </span>
+                    </DropdownMenuRadioItem>
+                    {repositorySections.map((section) => (
+                      <DropdownMenuRadioItem key={section.key} value={section.key} closeOnClick>
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span
+                            dir={section.repositoryPath === null ? "auto" : "ltr"}
+                            className="min-w-0 truncate"
+                          >
+                            {section.name}
+                          </span>
+                          {section.relativePath !== "" && section.relativePath !== section.name ? (
+                            <span
+                              dir="ltr"
+                              className="ml-auto min-w-0 truncate text-xs text-muted-foreground"
+                            >
+                              {section.relativePath}
+                            </span>
+                          ) : null}
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {isGitSelection && gitRepositories.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button size="xs" variant="ghost-muted" />}
-              className="min-w-14 max-w-48 shrink"
-              aria-label={gt`Repository: ${{ name: gitRepository?.name ?? threadFolderName }}`}
-            >
-              <span dir={gitRepository ? "ltr" : "auto"} className="truncate">
-                {gitRepository?.name ?? threadFolderName}
-              </span>
-              <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 max-w-72">
-              <DropdownMenuRadioGroup
-                value={gitRepository?.repositoryPath ?? THREAD_FOLDER}
-                onValueChange={selectGitRepository}
-              >
-                {threadFolderIsRepo ? (
-                  <DropdownMenuRadioItem value={THREAD_FOLDER} closeOnClick>
-                    <span dir="auto" className="min-w-0 truncate">
-                      {threadFolderName}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ) : null}
-                {gitRepositories.map((repository) => (
-                  <DropdownMenuRadioItem
-                    key={repository.repositoryPath}
-                    value={repository.repositoryPath}
-                    closeOnClick
-                  >
-                    <span dir="ltr" className="min-w-0 truncate">
-                      {repository.name}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {repositorySections.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button size="xs" variant="ghost-muted" />}
-              className="min-w-14 max-w-48 shrink"
-              aria-label={gt`Repository: ${{ name: selectedSection?.name ?? gt`All repositories` }}`}
-            >
-              <span
-                dir={selectedSection?.repositoryPath === null ? "auto" : "ltr"}
-                className="truncate"
-              >
-                {selectedSection?.name ?? gt`All repositories`}
-              </span>
-              <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 max-w-72">
-              <DropdownMenuRadioGroup
-                value={selectedSection?.key ?? ALL_REPOSITORIES}
-                onValueChange={selectRepository}
-              >
-                <DropdownMenuRadioItem value={ALL_REPOSITORIES} closeOnClick>
-                  <span>
-                    <T>All repositories</T>
-                  </span>
-                </DropdownMenuRadioItem>
-                {repositorySections.map((section) => (
-                  <DropdownMenuRadioItem key={section.key} value={section.key} closeOnClick>
-                    <span className="flex min-w-0 items-center gap-3">
-                      <span
-                        dir={section.repositoryPath === null ? "auto" : "ltr"}
-                        className="min-w-0 truncate"
-                      >
-                        {section.name}
-                      </span>
-                      {section.relativePath !== "" && section.relativePath !== section.name ? (
-                        <span
-                          dir="ltr"
-                          className="ml-auto min-w-0 truncate text-xs text-muted-foreground"
-                        >
-                          {section.relativePath}
-                        </span>
-                      ) : null}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {canSelectBranchBase && (
-          <div
-            className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden text-xs text-muted-foreground"
-            aria-label={gt`Comparing ${{ head: comparisonHeadRef }} against ${{ base: comparisonBaseRef }}`}
-          >
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  // Too narrow for both refs, keep the target readable and drop the head, which
-                  // is the thread's own branch.
-                  <span className="flex min-w-[min(3rem,calc(100%-2.75rem))] items-center gap-2 overflow-hidden @max-[20rem]/diff-refs:hidden" />
-                }
-              >
-                <span dir="ltr" className="min-w-0 max-w-48 truncate">
-                  {comparisonHeadRef}
-                </span>
-                <ArrowRightIcon className="size-3.5 shrink-0 opacity-70" />
-              </TooltipTrigger>
-              <TooltipPopup side="top" dir="ltr">
-                {`${comparisonHeadRef} → ${comparisonBaseRef}`}
-              </TooltipPopup>
-            </Tooltip>
-            <SharedTooltipTrigger
-              render={
-                <span
-                  aria-hidden
-                  className="hidden whitespace-nowrap @max-[20rem]/diff-refs:inline"
-                />
-              }
-              label={<bdi dir="ltr">{`${comparisonHeadRef} → ${comparisonBaseRef}`}</bdi>}
-            >
-              <T>vs</T>
-            </SharedTooltipTrigger>
-            <Combobox
-              items={baseRefItems}
-              filteredItems={filteredBaseRefItems}
-              value={selectedBaseRef ?? AUTOMATIC_BASE_REF}
-              onOpenChange={(open) => {
-                setBaseRefPickerOpen(open);
-                if (!open) setBaseRefQuery("");
-              }}
-              onValueChange={(value) => {
-                if (!value) return;
-                selectBranchBaseRef(value === AUTOMATIC_BASE_REF ? null : value);
-              }}
-              autoHighlight
-            >
-              <ComboboxTrigger
-                render={<Button variant="ghost-muted" size="xs" />}
-                className="min-w-9 max-w-48 @max-[20rem]/diff-refs:shrink"
-                aria-label={gt`Change comparison target. Currently ${{ base: comparisonBaseRef }}`}
-              >
-                <span dir="ltr" className="min-w-0 truncate">
-                  {comparisonBaseRef}
-                </span>
-                <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
-              </ComboboxTrigger>
-              <ComboboxPopup
-                align="start"
-                className="w-72 min-w-0 max-w-[calc(100vw-1rem)] overflow-hidden"
-              >
-                <ComboboxSearchInput
-                  dir="ltr"
-                  placeholder={gt`Search refs...`}
-                  value={baseRefQuery}
-                  onChange={(event) => setBaseRefQuery(event.target.value)}
-                />
-                <div className="grid shrink-0 grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 border-b border-border/70 ps-3 pe-6.5 pt-2 pb-1.5 font-medium text-3xs text-muted-foreground uppercase tracking-wide">
-                  <span aria-hidden="true" />
-                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] items-center">
-                    <span>
-                      <T context="git branch">Branch</T>
-                    </span>
-                    <span className="text-right">
-                      <T context="git remote">Remote</T>
-                    </span>
-                  </div>
-                </div>
-                <ComboboxEmpty>
-                  <T>No matching refs.</T>
-                </ComboboxEmpty>
-                <ComboboxList className="min-w-0 overflow-x-hidden" scrollAreaClassName="max-h-64">
-                  {(item: string) => {
-                    if (item === AUTOMATIC_BASE_REF) {
-                      return (
-                        <ComboboxItem
-                          key={AUTOMATIC_BASE_REF}
-                          className="w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
-                          value={AUTOMATIC_BASE_REF}
-                        >
-                          <span className="block min-w-0 truncate">
-                            <T context="compare against the default base ref">Automatic</T>
-                          </span>
-                        </ComboboxItem>
-                      );
-                    }
-                    const choice = baseRefChoiceByItem.get(item);
-                    if (!choice) return null;
-                    const hasBoth = choice.local !== null && choice.remote !== null;
-                    const useRemote = choice.remote?.name === item;
-                    return (
-                      <ComboboxItem
-                        key={choice.id}
-                        className="w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
-                        value={item}
-                      >
-                        <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_2rem] items-center overflow-hidden">
-                          <span dir="ltr" className="block min-w-0 truncate pe-2">
-                            {choice.label}
-                          </span>
-                          {hasBoth ? (
-                            <div
-                              className="flex justify-end"
-                              onClick={(event) => event.stopPropagation()}
-                              onPointerDown={(event) => event.stopPropagation()}
-                            >
-                              <Switch
-                                aria-label={gt`Use remote version of ${{ ref: choice.label }}`}
-                                checked={useRemote}
-                                className="[--thumb-size:--spacing(3)]"
-                                onCheckedChange={(checked) => {
-                                  const nextRef = checked
-                                    ? choice.remote?.name
-                                    : choice.local?.name;
-                                  if (nextRef) selectBranchBaseRef(nextRef);
-                                }}
-                              />
-                            </div>
-                          ) : choice.remote ? (
-                            <SharedTooltipTrigger
-                              render={
-                                <span className="flex justify-end text-muted-foreground">
-                                  <CheckIcon
-                                    role="img"
-                                    aria-label={gt`Remote only`}
-                                    className="size-3"
-                                  />
-                                </span>
-                              }
-                              label={
-                                <>
-                                  <T>Remote only</T>
-                                </>
-                              }
-                            />
-                          ) : null}
-                        </div>
-                      </ComboboxItem>
-                    );
-                  }}
-                </ComboboxList>
-              </ComboboxPopup>
-            </Combobox>
-          </div>
-        )}
       </div>
       <div
         className={cn(
@@ -1804,155 +1631,210 @@ export default function DiffPanel({
           headerCommitSha !== null && "gap-0",
         )}
       >
-        {codeViewFiles.length > 0 || (isGitSelection && selectedGitSource?.files?.length) ? (
-          <span className={cn("contents", narrowHeaderHidden)}>
-            <DiffStatLabel
-              additions={diffLineStat.additions}
-              deletions={diffLineStat.deletions}
-              className="mr-1 text-2xs"
-              layout="inline"
-            />
-          </span>
-        ) : null}
-        {canRefreshGitDiff && (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label={isRefreshingDiff ? gt`Refreshing diff` : gt`Refresh diff`}
-                onClick={refreshDiffFromUserAction}
-              />
+        <ToggleGroup
+          aria-label={gt`Diff layout`}
+          className="shrink-0"
+          variant="segmented"
+          value={[diffLayout]}
+          onValueChange={(value) => {
+            const next = value[0];
+            if (next === "stacked" || next === "split") {
+              updateClientSettings({ diffLayout: next });
             }
-            label={isRefreshingDiff ? gt`Refreshing diff…` : gt`Refresh diff`}
+          }}
+        >
+          <Toggle aria-label={gt`Stacked diff view`} value="stacked">
+            <Rows3Icon className="size-3.5" />
+          </Toggle>
+          <Toggle aria-label={gt`Split diff view`} value="split">
+            <Columns2Icon className="size-3.5" />
+          </Toggle>
+        </ToggleGroup>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button size="icon-sm" variant="ghost" />}
+            aria-label={gt`More diff options`}
           >
-            <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
-          </SharedTooltipTrigger>
-        )}
-        {shownFileKeys.length > 0 && (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label={allDiffFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
-                onClick={toggleDiffFileCollapse}
-              />
-            }
-            label={allDiffFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
-          >
-            {allDiffFilesCollapsed ? (
-              <ChevronsUpDownIcon className="size-3.5" />
-            ) : (
-              <ChevronsDownUpIcon className="size-3.5" />
+            <EllipsisIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canRefreshGitDiff && (
+              <DropdownMenuItem disabled={isRefreshingDiff} onClick={refreshDiffFromUserAction}>
+                <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
+                <T>Refresh diff</T>
+              </DropdownMenuItem>
             )}
-          </SharedTooltipTrigger>
-        )}
-        <span className={cn("contents", narrowHeaderHidden)}>
-          <ToggleGroup
-            aria-label={gt`Diff layout`}
-            className="shrink-0"
-            variant="segmented"
-            value={[diffLayout]}
-            onValueChange={(value) => {
-              const next = value[0];
-              if (next === "stacked" || next === "split") {
-                updateClientSettings({ diffLayout: next });
+            <DropdownMenuCheckboxItem checked={wordWrap} onCheckedChange={setWordWrapOverride}>
+              <T>Wrap lines</T>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={diffIgnoreWhitespace}
+              onCheckedChange={(checked) =>
+                useDiffPanelSessionStore.getState().setIgnoreWhitespace(checked)
               }
-            }}
-          >
-            <Toggle aria-label={gt`Stacked diff view`} value="stacked">
-              <Rows3Icon className="size-3.5" />
-            </Toggle>
-            <Toggle aria-label={gt`Split diff view`} value="split">
-              <Columns2Icon className="size-3.5" />
-            </Toggle>
-          </ToggleGroup>
-        </span>
-        <SharedTooltipTrigger
-          render={
-            <Toggle
-              aria-label={wordWrap ? gt`Disable diff line wrapping` : gt`Enable diff line wrapping`}
-              variant="ghost"
-              size="sm"
-              pressed={wordWrap}
-              onPressedChange={(pressed) => {
-                setWordWrapOverride(Boolean(pressed));
-              }}
-            />
-          }
-          label={wordWrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
-        >
-          <TextWrapIcon className="size-3.5" />
-        </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          render={
-            <Toggle
-              aria-label={
-                diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`
-              }
-              variant="ghost"
-              size="sm"
-              pressed={diffIgnoreWhitespace}
-              onPressedChange={(pressed) => {
-                useDiffPanelSessionStore.getState().setIgnoreWhitespace(Boolean(pressed));
-              }}
-            />
-          }
-          label={diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`}
-        >
-          <PilcrowIcon className="size-3.5" />
-        </SharedTooltipTrigger>
-        {testFileCount > 0 && (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={gt`Hide test files`}
-                variant="ghost"
-                size="sm"
-                pressed={hideTestFiles}
-                onPressedChange={(pressed) => setHideTestFiles(Boolean(pressed))}
-              />
-            }
-            label={
-              hideTestFiles
-                ? gt`${plural(
-                    { count: testFileCount },
-                    {
-                      one: part`Show ${{ count: testFileCount }} hidden test file`,
-                      other: part`Show ${{ count: testFileCount }} hidden test files`,
-                    },
-                  )}`
-                : gt`Hide test files`
-            }
-          >
-            <FlaskConicalOffIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        )}
-        {shownFileKeys.length > 0 && (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
-                variant="ghost"
-                size="sm"
-                pressed={fileTreeOpen}
-                onPressedChange={(pressed) => setFileTreeOpen(Boolean(pressed))}
-              />
-            }
-            label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
-          >
-            <FolderTreeIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        )}
+            >
+              <T>Hide whitespace changes</T>
+            </DropdownMenuCheckboxItem>
+            {testFileCount > 0 && (
+              <DropdownMenuCheckboxItem checked={hideTestFiles} onCheckedChange={setHideTestFiles}>
+                <T>Hide test files</T>
+              </DropdownMenuCheckboxItem>
+            )}
+            {shownFileKeys.length > 0 && (
+              <>
+                <DropdownMenuCheckboxItem checked={fileTreeOpen} onCheckedChange={setFileTreeOpen}>
+                  <T>Show file tree</T>
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuItem onClick={toggleDiffFileCollapse}>
+                  {allDiffFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </>
   );
 
+  const title = (
+    <div className="flex min-w-0 items-center gap-2 text-xs">
+      <h2 className="shrink-0 font-medium">
+        <T>Changes</T>
+      </h2>
+      {isGitRepo && (
+        <span dir="ltr" className="min-w-0 max-w-40 truncate text-muted-foreground">
+          {titleBranch}
+        </span>
+      )}
+      {fileCount > 0 && (
+        <DiffStatLabel {...diffLineStat} className="shrink-0 text-2xs" layout="inline" />
+      )}
+      {canSelectBranchBase && (
+        <Combobox
+          items={baseRefItems}
+          filteredItems={filteredBaseRefItems}
+          value={selectedBaseRef ?? AUTOMATIC_BASE_REF}
+          onOpenChange={(open) => {
+            setBaseRefPickerOpen(open);
+            if (!open) setBaseRefQuery("");
+          }}
+          onValueChange={(value) => {
+            if (!value) return;
+            selectBranchBaseRef(value === AUTOMATIC_BASE_REF ? null : value);
+          }}
+          autoHighlight
+        >
+          <ComboboxTrigger
+            render={<Button variant="ghost-muted" size="xs" />}
+            className="min-w-9 max-w-32 shrink"
+            aria-label={gt`Change comparison target. Currently ${{ base: comparisonBaseRef }}`}
+          >
+            <span dir="ltr" className="min-w-0 truncate">
+              {comparisonBaseRef}
+            </span>
+            <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
+          </ComboboxTrigger>
+          <ComboboxPopup
+            align="start"
+            className="w-72 min-w-0 max-w-[calc(100vw-1rem)] overflow-hidden"
+          >
+            <ComboboxSearchInput
+              dir="ltr"
+              placeholder={gt`Search refs...`}
+              value={baseRefQuery}
+              onChange={(event) => setBaseRefQuery(event.target.value)}
+            />
+            <div className="grid shrink-0 grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 border-b border-border/70 ps-3 pe-6.5 pt-2 pb-1.5 font-medium text-3xs text-muted-foreground uppercase tracking-wide">
+              <span aria-hidden="true" />
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] items-center">
+                <span>
+                  <T context="git branch">Branch</T>
+                </span>
+                <span className="text-right">
+                  <T context="git remote">Remote</T>
+                </span>
+              </div>
+            </div>
+            <ComboboxEmpty>
+              <T>No matching refs.</T>
+            </ComboboxEmpty>
+            <ComboboxList className="min-w-0 overflow-x-hidden" scrollAreaClassName="max-h-64">
+              {(item: string) => {
+                if (item === AUTOMATIC_BASE_REF) {
+                  return (
+                    <ComboboxItem
+                      key={AUTOMATIC_BASE_REF}
+                      className="w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
+                      value={AUTOMATIC_BASE_REF}
+                    >
+                      <span className="block min-w-0 truncate">
+                        <T context="compare against the default base ref">Automatic</T>
+                      </span>
+                    </ComboboxItem>
+                  );
+                }
+                const choice = baseRefChoiceByItem.get(item);
+                if (!choice) return null;
+                const hasBoth = choice.local !== null && choice.remote !== null;
+                const useRemote = choice.remote?.name === item;
+                return (
+                  <ComboboxItem
+                    key={choice.id}
+                    className="w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
+                    value={item}
+                  >
+                    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_2rem] items-center overflow-hidden">
+                      <span dir="ltr" className="block min-w-0 truncate pe-2">
+                        {choice.label}
+                      </span>
+                      {hasBoth ? (
+                        <div
+                          className="flex justify-end"
+                          onClick={(event) => event.stopPropagation()}
+                          onPointerDown={(event) => event.stopPropagation()}
+                        >
+                          <Switch
+                            aria-label={gt`Use remote version of ${{ ref: choice.label }}`}
+                            checked={useRemote}
+                            className="[--thumb-size:--spacing(3)]"
+                            onCheckedChange={(checked) => {
+                              const nextRef = checked ? choice.remote?.name : choice.local?.name;
+                              if (nextRef) selectBranchBaseRef(nextRef);
+                            }}
+                          />
+                        </div>
+                      ) : choice.remote ? (
+                        <SharedTooltipTrigger
+                          render={
+                            <span className="flex justify-end text-muted-foreground">
+                              <CheckIcon
+                                role="img"
+                                aria-label={gt`Remote only`}
+                                className="size-3"
+                              />
+                            </span>
+                          }
+                          label={
+                            <>
+                              <T>Remote only</T>
+                            </>
+                          }
+                        />
+                      ) : null}
+                    </div>
+                  </ComboboxItem>
+                );
+              }}
+            </ComboboxList>
+          </ComboboxPopup>
+        </Combobox>
+      )}
+    </div>
+  );
+  const titleMount = workspace?.kind === "changes" ? workspace.paneTitleMount : null;
   return (
-    <DiffPanelShell mode={mode} header={headerRow}>
+    <DiffPanelShell mode={mode} header={headerRow} title={titleMount ? null : title}>
+      {titleMount ? createPortal(title, titleMount) : null}
       {!activeThread ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Select a chat to inspect turn diffs.</T>

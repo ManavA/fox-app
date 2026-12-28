@@ -3282,11 +3282,9 @@ code {
   outline: none;
 }
 
-.workspace-tab-titlebar {
-  padding-left: max(
-    0px,
-    var(--workspace-titlebar-content-left, 0px) - var(--workspace-sidebar-gap-width, 0px)
-  );
+[data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]) .workspace-tab-titlebar,
+[data-sidebar-drag-state="collapsed"] .workspace-tab-titlebar {
+  padding-left: var(--workspace-titlebar-content-left, 0px);
 }
 
 [data-popout-window-buttons] .workspace-tab-titlebar {
@@ -3357,4 +3355,9 @@ code {
     [data-timeline-answer-icon] {
     display: none;
   }
+}
+
+/* Remove closed disclosure rows from layout, including their focus targets. */
+[data-thread-details-unit] > details:not([open]) > div {
+  display: none;
 }

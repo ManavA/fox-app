@@ -29,6 +29,7 @@ export function useReviewFilePatches({
   previewInput,
   preview,
   startsFolded,
+  loadAll = false,
 }: {
   enabled?: boolean;
   environmentId: EnvironmentId | undefined;
@@ -42,6 +43,7 @@ export function useReviewFilePatches({
   preview: RenderablePatch | null;
   /** Folded files leave the end of a short list in view, so one read loads all of it. */
   startsFolded: boolean;
+  loadAll?: boolean;
 }) {
   const registry = useContext(RegistryContext);
   const scope = JSON.stringify([
@@ -63,7 +65,7 @@ export function useReviewFilePatches({
     start + Math.max(FILE_BATCH_SIZE, readsGroups ? reviewFileGroupSize(files.slice(start)) : 0);
   const fitsOneRead = readsGroups && reviewFileGroupSize(files) === files.length;
   const automaticPaths = files
-    .slice(0, startsFolded && fitsOneRead ? files.length : FILE_BATCH_SIZE)
+    .slice(0, loadAll || (startsFolded && fitsOneRead) ? files.length : FILE_BATCH_SIZE)
     .map((file) => file.path);
   const [requested, setRequested] = useState(() => ({ scope, paths: automaticPaths }));
   const previousPaths = requested.scope === scope ? requested.paths : [];

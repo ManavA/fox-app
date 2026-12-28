@@ -1,3 +1,9 @@
+import "~/index.css";
+import { terminalThemeFromApp } from "./components/ThreadTerminalDrawer";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
+import { themeContrastRatio } from "@t3tools/shared/themeColors";
+import { BASIC_THEME_ID, FOX_THEME_ID } from "@t3tools/shared/themePalettes";
+import { getThemeModes, previewThemePalette } from "./themePalette";
 import { expect, it } from "vite-plus/test";
 
 import { applyThemeCss } from "./themeCss";
@@ -88,4 +94,41 @@ it("applies theme CSS and drops every rule that would load a remote file", () =>
 
   applyThemeCss(undefined);
   expect(getComputedStyle(probe).color).not.toBe("rgb(1, 2, 3)");
+});
+
+it("matches the Fox terminal to its pane and keeps OLED black with readable ANSI colors", () => {
+  const pane = document.createElement("div");
+  pane.dataset.threadTerminalDrawer = "";
+  pane.className = "bg-background";
+  document.body.append(pane);
+  using _pane = { [Symbol.dispose]: () => pane.remove() };
+  using _theme = { [Symbol.dispose]: () => previewThemePalette("system", "light") };
+  const cases = [
+    { id: "system", modes: ["light", "dark"] as const },
+    ...APP_THEMES.map((theme) => ({ id: theme.id, modes: getThemeModes(theme) })),
+  ];
+  for (const { id, modes } of cases) {
+    for (const mode of modes) {
+      previewThemePalette(id, mode);
+      const theme = terminalThemeFromApp(pane);
+      if (id === FOX_THEME_ID) {
+        const rgb = getComputedStyle(pane).backgroundColor;
+        const frame = document.createElement("canvas").getContext("2d")!;
+        frame.fillStyle = rgb;
+        frame.fillRect(0, 0, 1, 1);
+        const [r, g, b] = frame.getImageData(0, 0, 1, 1).data;
+        expect(theme.background, `${id} ${mode}`).toEqual({ r, g, b });
+      }
+      if (id === BASIC_THEME_ID && mode === "dark") {
+        expect(theme.background).toEqual({ r: 0, g: 0, b: 0 });
+      }
+      expect(theme.palette).toHaveLength(16);
+      for (const [index, color] of theme.palette!.entries()) {
+        expect(
+          themeContrastRatio(color, theme.background),
+          `${id} ${mode} ANSI ${index}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
 });

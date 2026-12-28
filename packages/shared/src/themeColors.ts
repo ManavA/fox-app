@@ -303,6 +303,10 @@ export function readableThemeColorOn(color: string, surface: string, minContrast
   return themeRgbToHexColor(themeOklchToRgb(solved));
 }
 
+export function readableTerminalPalette(palette: readonly string[], background: string): string[] {
+  return palette.map((color) => readableThemeColorOn(color, background, 4.5));
+}
+
 const STANDARD_STATUS_COLORS = {
   light: {
     error: "#fb2c36",

@@ -198,3 +198,33 @@ describe("terminal surface commands", () => {
     expect(surface.isAtBottom()).toBe(true);
   });
 });
+
+it("keeps shell input colors after submission and while inspecting history", async () => {
+  using surface = await createSurface();
+  const highlight = vi.fn(() => [{ start: 0, end: 4, color: { r: 255, g: 0, b: 0 } }]);
+  const hasRed = () => {
+    const canvas = surface.canvas;
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((red, index) => index % 4 === 0 && red > 180 && pixels[index + 1]! < 15);
+  };
+  surface.setInputHighlighter(highlight);
+  const plain = PROMPT.replace("133;B", "133;B;fox_plain_input=1");
+  surface.write(
+    plain +
+      "echo typed   right\r\n\x1b]133;C;cmdline_url=echo%20typed\x07" +
+      "output\r\n".repeat(30) +
+      "\x1b]133;D;0\x07" +
+      plain,
+  );
+  expect(surface.jumpToCommand("previous")).toBe(true);
+  await vi.waitFor(() => expect(hasRed()).toBe(true));
+  expect(highlight).toHaveBeenCalledExactlyOnceWith("echo typed");
+  surface.scrollToBottom();
+  await vi.waitFor(() => expect(hasRed()).toBe(false));
+  expect(surface.jumpToCommand("previous")).toBe(true);
+  await vi.waitFor(() => expect(hasRed()).toBe(true));
+  expect(surface.commandAt({ clientX: 20, clientY: 8 })?.text()).toContain("echo typed   right");
+  surface.write("\x1b[?1049h" + plain + "echo alternate");
+  await vi.waitFor(() => expect(hasRed()).toBe(false));
+  expect(highlight).toHaveBeenCalledTimes(1);
+});

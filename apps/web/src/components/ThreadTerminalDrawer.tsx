@@ -1,3 +1,7 @@
+import { createPortal } from "react-dom";
+import { useWorkspaceRightPanel } from "./chat/ChatRightPanelContext";
+import { readableTerminalPalette, themeRgbToHexColor } from "@t3tools/shared/themeColors";
+import { STOCK_TERMINAL_PALETTES } from "@t3tools/shared/themeCollection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -284,45 +288,6 @@ function hexToGhosttyColor(hex: string): GhosttyColor {
   return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
 }
 
-const TERMINAL_PALETTES = {
-  light: [
-    "#000000",
-    "#cd3131",
-    "#107c10",
-    "#949800",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#555555",
-    "#666666",
-    "#cd3131",
-    "#14ce14",
-    "#b5ba00",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#a5a5a5",
-  ].map(hexToGhosttyColor),
-  dark: [
-    "#000000",
-    "#cd3131",
-    "#0dbc79",
-    "#e5e510",
-    "#2472c8",
-    "#bc3fbc",
-    "#11a8cd",
-    "#e5e5e5",
-    "#666666",
-    "#f14c4c",
-    "#23d18b",
-    "#f5f543",
-    "#3b8eea",
-    "#d670d6",
-    "#29b8db",
-    "#e5e5e5",
-  ].map(hexToGhosttyColor),
-};
-
 // Read visibility when WASM finishes loading, not when setup starts.
 function withLiveVisibility(
   visibleRef: { readonly current: boolean },
@@ -413,15 +378,16 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
     "--terminal-selection-background",
     isDark ? "rgba(180, 203, 255, 0.25)" : "rgba(37, 63, 99, 0.2)",
   );
-  const themePalette = rootThemeStyles
-    .getPropertyValue(TERMINAL_PALETTE_VARIABLE)
-    .trim()
-    .split(/\s+/);
+  const themePalette = themeStyles.getPropertyValue(TERMINAL_PALETTE_VARIABLE).trim().split(/\s+/);
+  const resolvedBackground = parseTerminalColor(
+    terminalBackground,
+    isDark ? { r: 14, g: 18, b: 24 } : { r: 255, g: 255, b: 255 },
+  );
+  const backgroundHex = themeRgbToHexColor(resolvedBackground);
+  const palette =
+    themePalette.length === 16 ? themePalette : STOCK_TERMINAL_PALETTES[isDark ? "dark" : "light"];
   return {
-    background: parseTerminalColor(
-      terminalBackground,
-      isDark ? { r: 14, g: 18, b: 24 } : { r: 255, g: 255, b: 255 },
-    ),
+    background: resolvedBackground,
     foreground: parseTerminalColor(
       terminalForeground,
       isDark ? { r: 237, g: 241, b: 247 } : { r: 28, g: 33, b: 41 },
@@ -430,10 +396,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette:
-      themePalette.length === 16
-        ? themePalette.map(hexToGhosttyColor)
-        : TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette: readableTerminalPalette(palette, backgroundHex).map(hexToGhosttyColor),
     selectionBackground: terminalSelection,
   };
 }
@@ -1830,8 +1793,11 @@ interface ThreadTerminalDrawerProps {
 
 function FloatingTerminalToolbar({ children }: { children: ReactNode }) {
   return (
-    <div className="pointer-events-none absolute right-2 top-2 z-20">
-      <div className="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs">
+    <div
+      data-floating-terminal-toolbar=""
+      className="pointer-events-none absolute right-2 top-2 z-20 opacity-0 group-hover/terminal-drawer:opacity-100 group-focus-within/terminal-drawer:opacity-100"
+    >
+      <div className="inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs group-hover/terminal-drawer:pointer-events-auto group-focus-within/terminal-drawer:pointer-events-auto">
         {children}
       </div>
     </div>
@@ -2134,6 +2100,8 @@ export default function ThreadTerminalDrawer({
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
+  const workspace = useWorkspaceRightPanel();
+  const workspaceToolbar = isPanel && workspace !== null;
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
     false,
@@ -2369,7 +2337,7 @@ export default function ThreadTerminalDrawer({
   );
 
   const drawerClassName = cn(
-    "relative flex min-w-0 flex-col overflow-hidden bg-background",
+    "group/terminal-drawer relative flex min-w-0 flex-col overflow-hidden bg-background",
     isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
   );
 
@@ -2404,6 +2372,52 @@ export default function ThreadTerminalDrawer({
     );
   }
 
+  const toolbar = (
+    <>
+      {!hasTerminalSidebar && isRenamingOnlyTerminal ? (
+        <TabNameInput
+          label={gt`Terminal name`}
+          name={onlyTerminalLabel}
+          className="mx-1 w-40 text-xs"
+          onFinish={(name) => {
+            endTerminalRename();
+            if (name !== onlyTerminalLabel) onRenameTerminal?.(resolvedActiveTerminalId, name);
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) {
+                focusTerminal(threadRef, resolvedActiveTerminalId);
+              }
+            });
+          }}
+        />
+      ) : null}
+      <TerminalActionButton
+        disabled={!canOperateTerminal}
+        className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+        onClick={onSplitTerminalAction}
+        label={splitTerminalActionLabel}
+      >
+        <SquareSplitHorizontal className="size-3.25" />
+      </TerminalActionButton>
+      <TerminalActionButton
+        disabled={!canOperateTerminal}
+        className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+        onClick={onNewTerminalAction}
+        label={newTerminalActionLabel}
+      >
+        <Plus className="size-3.25" />
+      </TerminalActionButton>
+      <TerminalActionButton
+        disabled={!canOperateTerminal}
+        className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+        onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
+        label={closeTerminalActionLabel}
+      >
+        <Trash2 className="size-3.25" />
+      </TerminalActionButton>
+      {hideTerminalButton}
+    </>
+  );
+
   return (
     <aside
       ref={drawerRef}
@@ -2415,54 +2429,9 @@ export default function ThreadTerminalDrawer({
     >
       {resizeHandle}
 
-      {!hasTerminalSidebar && (
-        <FloatingTerminalToolbar>
-          {isRenamingOnlyTerminal ? (
-            <TabNameInput
-              label={gt`Terminal name`}
-              name={onlyTerminalLabel}
-              className="mx-1 w-40 text-xs"
-              onFinish={(name) => {
-                endTerminalRename();
-                if (name !== onlyTerminalLabel) onRenameTerminal?.(resolvedActiveTerminalId, name);
-                requestAnimationFrame(() => {
-                  if (document.activeElement === document.body) {
-                    focusTerminal(threadRef, resolvedActiveTerminalId);
-                  }
-                });
-              }}
-            />
-          ) : null}
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={onSplitTerminalAction}
-            label={splitTerminalActionLabel}
-          >
-            <SquareSplitHorizontal className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={onNewTerminalAction}
-            label={newTerminalActionLabel}
-          >
-            <Plus className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
-            label={closeTerminalActionLabel}
-          >
-            <Trash2 className="size-3.25" />
-          </TerminalActionButton>
-          {hideTerminalButton && <div className="h-4 w-px bg-border/80" />}
-          {hideTerminalButton}
-        </FloatingTerminalToolbar>
-      )}
+      {workspaceToolbar
+        ? visible && workspace.paneActionsMount && createPortal(toolbar, workspace.paneActionsMount)
+        : !hasTerminalSidebar && <FloatingTerminalToolbar>{toolbar}</FloatingTerminalToolbar>}
 
       <div className="min-h-0 w-full flex-1">
         <div
@@ -2493,36 +2462,13 @@ export default function ThreadTerminalDrawer({
 
           {hasTerminalSidebar && (
             <aside className="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10">
-              <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
-                {/* Sits above the taller touch resize handle so its buttons keep their taps. */}
-                <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-                    onClick={onSplitTerminalAction}
-                    label={splitTerminalActionLabel}
-                  >
-                    <SquareSplitHorizontal className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-                    onClick={onNewTerminalAction}
-                    label={newTerminalActionLabel}
-                  >
-                    <Plus className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-                    onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
-                    label={closeTerminalActionLabel}
-                  >
-                    <Trash2 className="size-3.25" />
-                  </TerminalActionButton>
-                  {hideTerminalButton}
+              {!workspaceToolbar && (
+                <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
+                  <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
+                    {toolbar}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
                 {resolvedTerminalGroups.map((terminalGroup) => (
