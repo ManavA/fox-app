@@ -527,6 +527,9 @@ export const DEFAULT_ALERT_MODES: AlertModes = {
   failedAlert: "quiet",
 };
 
+export const AppLook = Schema.Literals(["standard", "monospace", "terminal"]);
+export type AppLook = typeof AppLook.Type;
+
 const ClientSettingsFields = Schema.Struct({
   windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("tabs" as const))),
   pinnedWorkspacePane: PinnedWorkspacePane.pipe(
@@ -716,7 +719,8 @@ const ClientSettingsFields = Schema.Struct({
   ),
   /** Draws the agent's activity in chats like a terminal: code type, tight rows, prompt marks. */
   terminalLook: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Sets messages and thinking in the code font too. */
+  look: AppLook.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
+  /** Kept on disk for older clients. */
   monospaceChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
@@ -826,12 +830,16 @@ export const ClientSettingsSchema = Schema.toEncoded(ClientSettingsFields).pipe(
               : "sound";
       return {
         ...saved,
+        look: saved.look ?? (saved.monospaceChat ? "monospace" : "standard"),
         needsYouAlert: saved.needsYouAlert ?? legacyAlert,
         doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),
         failedAlert: saved.failedAlert ?? legacyAlert,
       };
     }),
-    encode: SchemaGetter.passthrough(),
+    encode: SchemaGetter.transform((settings) => ({
+      ...settings,
+      monospaceChat: settings.look !== "standard",
+    })),
   }),
 );
 export type ClientSettings = typeof ClientSettingsSchema.Type;

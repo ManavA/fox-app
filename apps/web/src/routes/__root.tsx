@@ -16,7 +16,7 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
@@ -167,6 +167,15 @@ function RootRouteNotFoundView() {
 
 function RootRouteView() {
   useBroadcastMode(window);
+  const look = useClientSettings((settings) => settings.look);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- styles the document, including portaled dialogs
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.appLook = look;
+    return () => {
+      delete root.dataset.appLook;
+    };
+  }, [look]);
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
   // must not unmount when the root switches branches (for example /welcome to the app shell).
   return (

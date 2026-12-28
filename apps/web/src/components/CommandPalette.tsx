@@ -151,6 +151,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { AppLook } from "@t3tools/contracts/settings";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -1927,6 +1928,22 @@ function OpenCommandPaletteDialog(props: {
       icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.cycleDetail",
       run: async () => cycleChatDetail(),
+    });
+  }
+
+  const lookTitles = {
+    standard: gt`Look: Standard`,
+    monospace: gt`Look: Monospace`,
+    terminal: gt`Look: Terminal`,
+  };
+  for (const look of AppLook.literals) {
+    actionItems.push({
+      kind: "action",
+      value: `app-look-${look}`,
+      title: lookTitles[look],
+      searchTerms: ["appearance"],
+      icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+      run: () => updateClientSettings({ look }),
     });
   }
 

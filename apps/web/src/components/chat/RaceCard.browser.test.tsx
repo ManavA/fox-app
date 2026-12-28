@@ -75,6 +75,14 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   await expect.element(screen.getByText("Checks failed: unit")).toBeVisible();
   await expect.element(screen.getByText("Finished checking the fix.").first()).toBeVisible();
   await expect.element(screen.getByText("Usage limit reached.")).toBeVisible();
+  const recommendation = screen.getByText("Passed checks", { exact: true }).element();
+  const workerState = screen.getByText("Done", { exact: true }).first().element();
+  const recommendationText = document.createRange();
+  recommendationText.selectNode(recommendation.lastChild!);
+  expect(recommendationText.getBoundingClientRect().top).toBeCloseTo(
+    workerState.getBoundingClientRect().top,
+    0,
+  );
   await screen.getByRole("button", { name: "See changes" }).first().click();
   await screen.getByRole("button", { name: "Keep this one" }).first().click();
   expect(onSeeChanges).toHaveBeenCalledWith(group.workers[0]);

@@ -117,6 +117,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   open?: boolean;
   popupAlign?: "start" | "end";
   triggerClassName?: string;
+  terminalLook?: boolean;
   triggerLabel?: string;
   triggerAriaLabel?: string;
   onOpenChange?: (open: boolean) => void;
@@ -303,7 +304,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .filter(Boolean)
     .join(" · ");
 
-  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText =
+    props.triggerLabel ?? multipleLabel ?? (props.terminalLook ? triggerLabel : triggerTitle);
   const triggerTextProps = {
     className: cn(
       "min-w-0 flex-1 overflow-hidden truncate",
@@ -383,7 +385,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <ComposerControl
             ref={triggerRef}
             aria-label={[
-              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+              props.triggerAriaLabel ??
+                (props.terminalLook
+                  ? gt`Model: ${{ model: allModelNames ?? triggerLabel }}`
+                  : (props.triggerLabel ?? allModelNames ?? triggerLabel)),
               props.triggerDetail,
             ]
               .filter(Boolean)

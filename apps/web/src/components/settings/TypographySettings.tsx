@@ -398,33 +398,20 @@ function CodeThemeRow() {
 function TerminalLookRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const { terminalLook, monospaceChat } = useScopedSettings();
+  const { terminalLook } = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   return (
-    <>
-      <SettingsRow
-        {...searchableSetting("terminal-look")}
-        description={gt`Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.`}
-        control={
-          <Switch
-            aria-label={gt`Terminal look`}
-            checked={terminalLook}
-            onCheckedChange={(checked) => updateSettings({ terminalLook: Boolean(checked) })}
-          />
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("monospace-chat")}
-        description={gt`Set messages and thinking in the code font too.`}
-        control={
-          <Switch
-            aria-label={gt`Monospace messages`}
-            checked={monospaceChat}
-            onCheckedChange={(checked) => updateSettings({ monospaceChat: Boolean(checked) })}
-          />
-        }
-      />
-    </>
+    <SettingsRow
+      {...searchableSetting("terminal-look")}
+      description={gt`Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.`}
+      control={
+        <Switch
+          aria-label={gt`Compact tool steps`}
+          checked={terminalLook}
+          onCheckedChange={(checked) => updateSettings({ terminalLook: Boolean(checked) })}
+        />
+      }
+    />
   );
 }
 

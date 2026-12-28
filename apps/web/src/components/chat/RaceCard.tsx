@@ -36,6 +36,7 @@ export function RaceCard({
   };
   return (
     <section
+      data-race-card=""
       aria-label={gt`Race results`}
       className="overflow-hidden rounded-lg border bg-background text-sm"
     >
@@ -70,8 +71,11 @@ export function RaceCard({
                     <T>Kept</T>
                   </span>
                 ) : reason && race.kept === null && !race.undone ? (
-                  <span className="inline-flex items-center gap-1">
-                    <CheckIcon className="size-3.5" />
+                  <span data-race-recommendation="">
+                    <CheckIcon
+                      aria-hidden
+                      className="me-1 inline-block size-3.5 align-text-bottom"
+                    />
                     {reasons[reason]}
                   </span>
                 ) : null}

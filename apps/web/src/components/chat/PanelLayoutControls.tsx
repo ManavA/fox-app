@@ -73,7 +73,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       variant="ghost"
       size="sm"
     >
-      <SquareMenuIcon className="size-4" />
+      <SquareMenuIcon className="size-4 app-terminal-look:hidden" />
+      <span aria-hidden className="hidden app-terminal-look:inline">{gt`Info`}</span>
     </Toggle>
   );
   const threadPanelControl = (
@@ -123,7 +124,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             size="sm"
             disabled={!terminalAvailable}
           >
-            <PanelBottomIcon className="size-4" />
+            <PanelBottomIcon className="size-4 app-terminal-look:hidden" />
+            <span aria-hidden className="hidden app-terminal-look:inline">{gt`Shell`}</span>
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -163,7 +165,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             size="sm"
             disabled={!rightPanelAvailable}
           >
-            <PanelRightIcon className="size-4" />
+            <PanelRightIcon className="size-4 app-terminal-look:hidden" />
+            <span aria-hidden className="hidden app-terminal-look:inline">{gt`Panel`}</span>
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}

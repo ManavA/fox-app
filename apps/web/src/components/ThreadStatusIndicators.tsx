@@ -1243,6 +1243,7 @@ function ThreadStatusLabel({ status }: { status: ThreadStatusPill }) {
           role="img"
           aria-label={label}
           data-thread-status-mark={status.mark}
+          data-look-state=""
           className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
         />
       }

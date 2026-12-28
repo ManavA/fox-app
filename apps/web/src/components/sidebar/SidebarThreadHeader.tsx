@@ -67,7 +67,7 @@ export function SidebarThreadHeader({
     : gt`New thread`;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div data-sidebar-thread-header="" className="flex flex-col gap-1">
       <div className="isolate flex items-center gap-1">
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
           <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
@@ -125,6 +125,7 @@ export function SidebarThreadHeader({
               type="button"
               variant="ghost"
               size="sm"
+              data-look-list-action=""
               className="w-full justify-start pointer-coarse:h-11"
               disabled={newThreadDisabled}
               onClick={onNewThread}
@@ -133,6 +134,11 @@ export function SidebarThreadHeader({
         >
           <SquarePenIcon className="size-4" />
           <span className="truncate">{gt`New thread`}</span>
+          {newThreadShortcutLabel ? (
+            <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
+              {newThreadShortcutLabel}
+            </kbd>
+          ) : null}
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
           label={gt`Create a project, open a folder or clone a repository`}
@@ -141,6 +147,7 @@ export function SidebarThreadHeader({
               type="button"
               variant="ghost"
               size="sm"
+              data-look-list-action=""
               className="w-full justify-start pointer-coarse:h-11"
               onClick={onNewProject}
             />
@@ -148,6 +155,9 @@ export function SidebarThreadHeader({
         >
           <FolderPlusIcon className="size-4" />
           <span className="truncate">{gt`New project`}</span>
+          <kbd aria-hidden className="ms-auto hidden app-terminal-look:inline">
+            ↵
+          </kbd>
         </SharedTooltipTrigger>
       </div>
     </div>

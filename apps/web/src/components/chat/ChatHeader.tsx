@@ -65,6 +65,7 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
+  terminalPath?: string | null;
   /** Where the thread came from: its parent, the thread it was forked from or that launched it. */
   originTitle: string | null;
   /** How it came from there, for the link's tooltip and accessible name. */
@@ -97,6 +98,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
+  terminalPath,
   originTitle,
   originDescription,
   onOpenOrigin,
@@ -310,21 +312,34 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const projectLabel = activeProject ? (
     <>
-      <ProjectFavicon
-        project={activeProject}
-        fallbackProjects={iconFallbacks}
-        className="size-3.5"
-      />
+      <span className="contents app-terminal-look:hidden">
+        <ProjectFavicon
+          project={activeProject}
+          fallbackProjects={iconFallbacks}
+          className="size-3.5"
+        />
+      </span>
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
-        value={activeProjectName ?? ""}
+        className={terminalPath ? "max-sm:hidden" : undefined}
+        value={terminalPath ?? activeProjectName ?? ""}
         showTitle={false}
         variant="cap-aligned"
       />
+      {terminalPath ? (
+        <MiddleTruncate
+          className="sm:hidden"
+          value={activeProjectName ?? terminalPath}
+          showTitle={false}
+          variant="cap-aligned"
+        />
+      ) : null}
     </>
   ) : null;
   return (
     <div
+      data-chat-title=""
+      data-chat-title-panel-open={rightPanelOpen ? "" : undefined}
       ref={breadcrumbContainerRef}
       className={cn(
         "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
@@ -338,7 +353,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className="shrink max-sm:app-terminal-look:max-w-[38%]">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -505,7 +520,7 @@ export const ChatHeader = memo(function ChatHeader({
           label={gt`Check this branch, search its code and read its memory`}
         >
           <RadarIcon />
-          <span aria-hidden className="@max-lg/chat-header:hidden">
+          <span aria-hidden className="@max-lg/chat-header:hidden app-terminal-look:inline">
             {APP_BASE_NAME}
           </span>
         </SharedTooltipTrigger>

@@ -291,6 +291,7 @@ function SubagentAvatar({
   return (
     <span
       aria-hidden
+      data-look-avatar={plain ? undefined : ""}
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center",
         // The inset keeps the logo where a centered 16px icon sits in the 24px timeline column.

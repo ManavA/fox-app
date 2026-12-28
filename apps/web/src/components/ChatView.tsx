@@ -4045,7 +4045,7 @@ export default function ChatView(props: ChatViewProps) {
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const runningStatusLine =
-    isWorking && activeThread ? (
+    settings.look !== "terminal" && isWorking && activeThread ? (
       <div className="chat-content-lane">
         <RunningThreadStatusLine
           startedAt={activeWorkStartedAt}
@@ -4336,6 +4336,71 @@ export default function ChatView(props: ChatViewProps) {
 
   const timelineShellAction = parentPanel ? parentPanel.runShellCommand : runShellCommandStable;
   const timelineDiffAction = parentPanel ? parentPanel.openToolDiff : onOpenToolDiffStable;
+  const terminalLook = settings.look === "terminal";
+  const composerContextToolbar =
+    showComposerContextStrip || (terminalLook && activeProject !== null) ? (
+      <BranchToolbar
+        layout={terminalLook ? "terminal" : "composer"}
+        forceNewWorktree={multipleModelSelections !== null}
+        ref={branchToolbarRef}
+        environmentId={activeThread.environmentId}
+        threadId={activeThread.id}
+        projectId={activeThread.projectId}
+        worktreePath={activeThread.worktreePath}
+        isServerThread={isServerThread}
+        showGitControls={workspaceModesOffered}
+        showBranchControls={isGitRepo}
+        {...(routeKind === "draft" && draftId ? { draftId } : {})}
+        onEnvModeChange={onEnvModeChangeStable}
+        startFromOrigin={startFromOrigin}
+        onStartFromOriginChange={onStartFromOriginChange}
+        envMode={envMode}
+        {...(canOverrideServerThreadEnvMode
+          ? {
+              activeThreadBranchOverride: activeThreadBranch,
+              onActiveThreadBranchOverrideChange: setPendingServerThreadBranch,
+            }
+          : {})}
+        envLocked={workspaceLocked}
+        machineLocked={machineLocked}
+        onComposerFocusRequest={scheduleComposerFocusStable}
+        {...(canCheckoutPullRequestIntoThread
+          ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
+          : {})}
+        {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
+        autoEnvironmentLabel={autoEnvironmentLabel}
+        onAutoEnvironment={
+          draftId &&
+          !machineLocked &&
+          canAutoBalanceEnvironments &&
+          loadBalancingSettings.loadBalancingEnabled
+            ? onAutoEnvironmentStable
+            : undefined
+        }
+        availableEnvironments={logicalProjectEnvironments}
+        {...(isServerThread || terminalLook
+          ? {}
+          : {
+              trailing: (
+                <ComposerContextPermissions
+                  environmentId={environmentId}
+                  runtimeMode={runtimeMode}
+                  supportedRuntimeModes={draftSupportedRuntimeModes(
+                    activeProviderStatus?.supportedRuntimeModes,
+                    multipleModelSelections,
+                    providerStatuses,
+                  )}
+                  instanceId={draftRuntimeModeLimitsInstance(
+                    activeProviderStatus?.instanceId,
+                    multipleModelSelections,
+                  )}
+                  cwd={gitCwd}
+                  onRuntimeModeChange={handleRuntimeModeChangeStable}
+                />
+              ),
+            })}
+      />
+    ) : null;
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4407,6 +4472,7 @@ export default function ChatView(props: ChatViewProps) {
                   : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
+              terminalPath={terminalLook ? gitCwd : null}
               originTitle={originLink?.title ?? null}
               originDescription={originLink?.description ?? null}
               onOpenOrigin={openOriginStable}
@@ -4689,7 +4755,7 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell contextRow={showComposerContextStrip && !terminalLook}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -4836,6 +4902,13 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
+                                terminalContext={terminalLook ? composerContextToolbar : null}
+                                terminalStatus={{
+                                  startedAt: isWorking ? activeWorkStartedAt : null,
+                                  usedTokens: isWorking
+                                    ? activeThreadLiveTokenUsage?.usedTokens
+                                    : undefined,
+                                }}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
                                 }
@@ -4909,73 +4982,9 @@ export default function ChatView(props: ChatViewProps) {
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
-                            {showComposerContextStrip && (
-                              <div className="pointer-events-auto">
-                                <BranchToolbar
-                                  forceNewWorktree={multipleModelSelections !== null}
-                                  ref={branchToolbarRef}
-                                  environmentId={activeThread.environmentId}
-                                  threadId={activeThread.id}
-                                  projectId={activeThread.projectId}
-                                  worktreePath={activeThread.worktreePath}
-                                  isServerThread={isServerThread}
-                                  showGitControls={workspaceModesOffered}
-                                  showBranchControls={isGitRepo}
-                                  {...(routeKind === "draft" && draftId ? { draftId } : {})}
-                                  onEnvModeChange={onEnvModeChangeStable}
-                                  startFromOrigin={startFromOrigin}
-                                  onStartFromOriginChange={onStartFromOriginChange}
-                                  envMode={envMode}
-                                  {...(canOverrideServerThreadEnvMode
-                                    ? {
-                                        activeThreadBranchOverride: activeThreadBranch,
-                                        onActiveThreadBranchOverrideChange:
-                                          setPendingServerThreadBranch,
-                                      }
-                                    : {})}
-                                  envLocked={workspaceLocked}
-                                  machineLocked={machineLocked}
-                                  onComposerFocusRequest={scheduleComposerFocusStable}
-                                  {...(canCheckoutPullRequestIntoThread
-                                    ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
-                                    : {})}
-                                  {...(canChangeEnvironment
-                                    ? { onEnvironmentChange: onEnvironmentChangeStable }
-                                    : {})}
-                                  autoEnvironmentLabel={autoEnvironmentLabel}
-                                  onAutoEnvironment={
-                                    draftId &&
-                                    !machineLocked &&
-                                    canAutoBalanceEnvironments &&
-                                    loadBalancingSettings.loadBalancingEnabled
-                                      ? onAutoEnvironmentStable
-                                      : undefined
-                                  }
-                                  availableEnvironments={logicalProjectEnvironments}
-                                  {...(isServerThread
-                                    ? {}
-                                    : {
-                                        trailing: (
-                                          <ComposerContextPermissions
-                                            environmentId={environmentId}
-                                            runtimeMode={runtimeMode}
-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
-                                              activeProviderStatus?.supportedRuntimeModes,
-                                              multipleModelSelections,
-                                              providerStatuses,
-                                            )}
-                                            instanceId={draftRuntimeModeLimitsInstance(
-                                              activeProviderStatus?.instanceId,
-                                              multipleModelSelections,
-                                            )}
-                                            cwd={gitCwd}
-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                          />
-                                        ),
-                                      })}
-                                />
-                              </div>
-                            )}
+                            {showComposerContextStrip && !terminalLook ? (
+                              <div className="pointer-events-auto">{composerContextToolbar}</div>
+                            ) : null}
                           </div>
                         </div>
                       </ComposerSurface.Shell>

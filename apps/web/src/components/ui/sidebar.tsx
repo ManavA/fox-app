@@ -471,7 +471,12 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       variant="ghost"
       {...props}
     >
-      {isOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftIcon className="size-4" />}
+      <span className="contents app-terminal-look:hidden">
+        {isOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftIcon className="size-4" />}
+      </span>
+      <span aria-hidden className="hidden app-terminal-look:inline">
+        ≡
+      </span>
       <span className="sr-only">
         <T>Toggle Sidebar</T>
       </span>

@@ -211,10 +211,12 @@ function SidebarBrandMark() {
 function SidebarUtilityItem({
   icon,
   label,
+  mark,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
+  mark: string;
   onClick: () => void;
 }) {
   return (
@@ -223,7 +225,10 @@ function SidebarUtilityItem({
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
-            {icon}
+            <span className="contents app-terminal-look:hidden">{icon}</span>
+            <span aria-hidden className="hidden app-terminal-look:inline">
+              {mark}
+            </span>
           </SidebarMenuButton>
         }
         label={label}
@@ -310,12 +315,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               </>
             }
             label={gt`Settings`}
+            mark="≡"
             onClick={handleSettingsClick}
           />
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
+              mark="↗"
               onClick={handlePullRequestsClick}
             />
           ) : null}
@@ -323,6 +330,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+              mark="!"
               onClick={handleIssuesClick}
             />
           ) : null}
@@ -330,6 +338,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
+              mark="%"
               onClick={handleUsageClick}
             />
           ) : null}
@@ -347,6 +356,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                 </>
               }
               label={gt`Wrapped 2026`}
+              mark="*"
               onClick={handleWrappedClick}
             />
           ) : null}

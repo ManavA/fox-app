@@ -1,6 +1,7 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "./terminalLook.css";
 /* The terminal surface builds its DOM with utility classes from the shared package. */
 @source "../../../packages/terminal-ghostty/src";
 
@@ -37,6 +38,7 @@
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
+@custom-variant app-terminal-look (&:is(html[data-app-look="terminal"] *));
 @custom-variant terminal-look (&:is([data-terminal-look], [data-terminal-look] *));
 /* One thread drawn as a full terminal transcript. */
 @custom-variant terminal-view (&:is([data-terminal-view], [data-terminal-view] *));

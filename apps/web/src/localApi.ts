@@ -4,6 +4,8 @@ import type {
   ContextMenuSource,
   LocalApi,
 } from "@t3tools/contracts/ipc";
+import { ClientSettingsSchema } from "@t3tools/contracts/settings";
+import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 
 import { isWebUrl } from "@t3tools/shared/url";
@@ -11,6 +13,7 @@ import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
 
+const decodeClientSettings = Schema.decodeSync(ClientSettingsSchema);
 let cachedApi: LocalApi | undefined;
 
 export function createLocalApi(): LocalApi {
@@ -78,13 +81,17 @@ export function createLocalApi(): LocalApi {
     persistence: {
       getClientSettings: async () => {
         if (window.desktopBridge) {
-          return window.desktopBridge.getClientSettings();
+          const settings = await window.desktopBridge.getClientSettings();
+          return settings === null ? null : decodeClientSettings(settings);
         }
         return readBrowserClientSettings();
       },
       setClientSettings: async (settings) => {
         if (window.desktopBridge) {
-          return window.desktopBridge.setClientSettings(settings);
+          return window.desktopBridge.setClientSettings({
+            ...settings,
+            monospaceChat: settings.look !== "standard",
+          });
         }
         writeBrowserClientSettings(settings);
       },

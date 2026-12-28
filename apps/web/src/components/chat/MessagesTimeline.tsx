@@ -607,9 +607,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
-  const terminalView = useTerminalViewStore(({ threadKeys }) => threadKeys.has(routeThreadKey));
+  const threadTerminalView = useTerminalViewStore(({ threadKeys }) =>
+    threadKeys.has(routeThreadKey),
+  );
+  const look = useClientSettings((settings) => settings.look);
+  const terminalView = threadTerminalView || look === "terminal";
   const terminalLook = useClientSettings((settings) => settings.terminalLook) || terminalView;
-  const monospaceChat = useClientSettings((settings) => settings.monospaceChat) || terminalView;
+  const monospaceChat = look === "monospace" || terminalView;
   const chosenDetail = useClientSettings((settings) => settings.chatDetail);
   const chatDetail = terminalView ? "everything" : chosenDetail;
   const [collapsedRunIds, setCollapsedRunIds] = useState<ReadonlySet<RunId>>(new Set());

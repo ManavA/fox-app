@@ -135,7 +135,7 @@ export interface BranchToolbarHandle {
 }
 
 interface BranchToolbarProps {
-  layout?: "composer" | "panel";
+  layout?: "composer" | "panel" | "terminal";
   panelSection?: "all" | "machine" | "workspace" | "branch";
   /** Marks the machine row's icon with local checkout or worktree, for when no workspace row shows. */
   badgeWorkspaceMode?: boolean;
@@ -185,29 +185,34 @@ function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string,
     )
     .then((action) => {
       if (action !== "copy-path") return;
-      const clipboardPath = formatFilePathForClipboard(workspacePath);
-      void writeTextToClipboard(clipboardPath, {
-        target: "workspace path",
-        unavailableMessage: msg("Clipboard API is unavailable while copying workspace path."),
-        failureMessage: msg("Failed to copy workspace path to the clipboard."),
-      }).then(undefined, (error: unknown) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: m(msg("Failed to copy path")),
-            description: isClipboardApiUnavailableError(error)
-              ? m(msg("Clipboard API is unavailable while copying workspace path."))
-              : isClipboardWriteError(error)
-                ? m(msg("Failed to copy workspace path to the clipboard."))
-                : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
-          }),
-        );
-      });
+      copyWorkspacePath(workspacePath, m);
     });
+}
+
+function copyWorkspacePath(workspacePath: string, m: M) {
+  const clipboardPath = formatFilePathForClipboard(workspacePath);
+  void writeTextToClipboard(clipboardPath, {
+    target: "workspace path",
+    unavailableMessage: msg("Clipboard API is unavailable while copying workspace path."),
+    failureMessage: msg("Failed to copy workspace path to the clipboard."),
+  }).then(undefined, (error: unknown) => {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("Failed to copy path")),
+        description: isClipboardApiUnavailableError(error)
+          ? m(msg("Clipboard API is unavailable while copying workspace path."))
+          : isClipboardWriteError(error)
+            ? m(msg("Failed to copy workspace path to the clipboard."))
+            : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
+      }),
+    );
+  });
 }
 
 interface RunContextSelectorProps {
   mode?: "toolbar" | "machine" | "workspace";
+  terminalLook?: boolean;
   badgeWorkspaceMode?: boolean;
   workspaceRoot?: string;
   forceNewWorktree: boolean;
@@ -234,6 +239,7 @@ interface RunContextSelectorProps {
 
 const RunContextSelector = memo(function RunContextSelector({
   mode = "toolbar",
+  terminalLook = false,
   badgeWorkspaceMode = false,
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
@@ -290,8 +296,11 @@ const RunContextSelector = memo(function RunContextSelector({
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
     mode !== "machine" && offersWorkspaceModes && (mode === "toolbar" || !forceNewWorktree);
-  const isLocked =
-    envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
+  const canShowMachineMenu = showMachineMenu && (!terminalLook || !envLocked);
+  const canShowWorkspaceMenu = showWorkspaceMenu && (!terminalLook || !envModeLocked);
+  const isLocked = terminalLook
+    ? !canShowMachineMenu && !canShowWorkspaceMenu
+    : envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
   const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
@@ -354,7 +363,12 @@ const RunContextSelector = memo(function RunContextSelector({
     </SharedTooltipTrigger>
   );
   const icon = showEnvironmentIndicator ? environmentIcon : workspaceIcon;
-  const triggerContent = (
+  const terminalFolder = workspacePath ?? workspaceLabel;
+  const triggerContent = terminalLook ? (
+    <bdi dir="ltr" className="min-w-0 truncate">
+      <MiddleTruncate value={terminalFolder} />
+    </bdi>
+  ) : (
     <>
       {icon}
       <ComposerContextLabel displayMode={isPanel ? "panel" : "toolbar"}>
@@ -370,7 +384,7 @@ const RunContextSelector = memo(function RunContextSelector({
     </>
   );
 
-  if (isLocked) {
+  if (isLocked && (!terminalLook || !workspacePath)) {
     return (
       <span
         className={cn(
@@ -400,11 +414,12 @@ const RunContextSelector = memo(function RunContextSelector({
               }
             : undefined
         }
-        aria-label={panelLabel}
+        aria-label={terminalLook ? gt`Folder: ${{ path: terminalFolder }}` : panelLabel}
+        data-look-folder={terminalLook ? "" : undefined}
         data-composer-context-control
         data-composer-shortcut={[
-          showMachineMenu && showEnvironmentPicker ? "composer.host" : "",
-          showWorkspaceMenu && !envModeLocked ? "composer.workspace" : "",
+          canShowMachineMenu && showEnvironmentPicker ? "composer.host" : "",
+          canShowWorkspaceMenu && !envModeLocked ? "composer.workspace" : "",
         ].join(" ")}
       >
         {triggerContent}
@@ -430,7 +445,12 @@ const RunContextSelector = memo(function RunContextSelector({
         }
         {...(!isPanel ? composerFloatingLayerProps : {})}
       >
-        {showMachineMenu ? (
+        {terminalLook && workspacePath ? (
+          <MenuItem onClick={() => copyWorkspacePath(workspacePath, m)}>
+            <T>Copy full path</T>
+          </MenuItem>
+        ) : null}
+        {canShowMachineMenu ? (
           <>
             <MenuGroup>
               <MenuGroupLabel>
@@ -523,10 +543,10 @@ const RunContextSelector = memo(function RunContextSelector({
                 </MenuSub>
               ) : null}
             </MenuGroup>
-            {showWorkspaceMenu ? <MenuSeparator /> : null}
+            {canShowWorkspaceMenu ? <MenuSeparator /> : null}
           </>
         ) : null}
-        {showWorkspaceMenu ? (
+        {canShowWorkspaceMenu ? (
           <MenuGroup>
             <MenuGroupLabel>
               <T>Workspace</T>
@@ -916,6 +936,43 @@ export const BranchToolbar = memo(function BranchToolbar({
     );
   }
 
+  const branchSelector = (
+    <BranchToolbarBranchSelector
+      forceNewWorktree={forceNewWorktree}
+      ref={branchSelectorRef}
+      className={cn(
+        "min-w-0 flex-initial justify-end",
+        layout !== "terminal" && "@xl/composer-surface:ml-auto",
+      )}
+      environmentId={environmentId}
+      threadId={threadId}
+      {...(draftId ? { draftId } : {})}
+      envLocked={envLocked}
+      effectiveEnvModeOverride={effectiveEnvMode}
+      {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
+      {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
+      startFromOrigin={startFromOrigin}
+      onStartFromOriginChange={onStartFromOriginChange}
+      {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
+      {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
+    />
+  );
+  if (layout === "terminal") {
+    return (
+      <>
+        <RunContextSelector {...runContextProps} terminalLook />
+        {offersRepositoryChoice ? (
+          <WorktreeRepositoriesControl
+            project={activeProject}
+            draftTarget={draftId ?? threadRef}
+            offersBaseBranch={!showBranchControls}
+          />
+        ) : null}
+        {showBranchControls ? branchSelector : null}
+      </>
+    );
+  }
+
   return (
     <ComposerSurface.ContextStrip
       ref={attachStrip}
@@ -991,22 +1048,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           </span>
         ) : null
       ) : (
-        <BranchToolbarBranchSelector
-          forceNewWorktree={forceNewWorktree}
-          ref={branchSelectorRef}
-          className="min-w-0 flex-initial justify-end @xl/composer-surface:ml-auto"
-          environmentId={environmentId}
-          threadId={threadId}
-          {...(draftId ? { draftId } : {})}
-          envLocked={envLocked}
-          effectiveEnvModeOverride={effectiveEnvMode}
-          {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
-          {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
-          startFromOrigin={startFromOrigin}
-          onStartFromOriginChange={onStartFromOriginChange}
-          {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
-          {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
-        />
+        branchSelector
       )}
       {trailing}
     </ComposerSurface.ContextStrip>

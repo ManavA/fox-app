@@ -114,6 +114,7 @@ import {
   lazy,
   memo,
   Suspense,
+  type ReactNode,
   use,
   useEffect,
   useEffectEvent,
@@ -419,6 +420,7 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { RacePicker, raceAgentKey } from "./RacePicker";
+import { RunningThreadStatusLine } from "./ThreadStatusLine";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -601,6 +603,11 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
+  terminalContext?: ReactNode;
+  terminalStatus?: {
+    readonly startedAt: string | null;
+    readonly usedTokens: number | undefined;
+  };
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
@@ -1519,7 +1526,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
+  const terminalLook = settings.look === "terminal";
   const isComposerCollapsedMobile =
+    !terminalLook &&
     isMobileViewport &&
     keys.length === 0 &&
     !forceExpandedOnMobile &&
@@ -3567,6 +3576,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
+  const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
   const composerControls = (
     <SuperAgentEnvironmentContext value={environmentId}>
       {racePickerOpen && activeThreadId !== null ? (
@@ -3591,11 +3601,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ) : null}
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar
-          onRace={
-            canRace && canWriteRace && activeThreadId !== null
-              ? () => setRacePickerOpen(true)
-              : undefined
-          }
+          terminalLook={terminalLook}
+          onRace={canChooseRace ? () => setRacePickerOpen(true) : undefined}
           raceCount={raceAgents.length}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
@@ -5312,6 +5319,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <button
                   type="button"
                   data-chat-composer-transition-prompt="true"
+                  data-look-prompt=""
                   className={cn(
                     "min-w-0 flex-1 truncate bg-transparent p-0 text-left text-sm focus:outline-none",
                     prompt.trim() ? "text-foreground" : "text-placeholder",
@@ -5472,6 +5480,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
 
               <div
+                data-look-prompt=""
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
@@ -5639,6 +5648,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {terminalLook && canChooseRace ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setRacePickerOpen(true)}
+                  >
+                    <T>Race</T>
+                  </Button>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"
@@ -5665,7 +5684,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-footer-controls="true"
                     className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
                   >
-                    {composerControls}
+                    {terminalLook ? null : composerControls}
                   </div>
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
@@ -5744,6 +5763,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </div>
       </div>
+      {terminalLook ? (
+        <div data-look-status="" data-testid="terminal-status">
+          {composerControls}
+          {props.terminalContext}
+          <RunningThreadStatusLine
+            startedAt={props.terminalStatus?.startedAt ?? null}
+            environmentId={environmentId}
+            model=""
+            usedTokens={props.terminalStatus?.usedTokens}
+            stopShortcut={null}
+            inline
+          />
+        </div>
+      ) : null}
     </form>
   );
   return (

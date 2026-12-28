@@ -10,6 +10,9 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 import { InlineButton } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { composerFloatingLayerProps } from "./composerEventScope";
+import { ComposerControl } from "./ComposerControl";
 
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
@@ -100,17 +103,53 @@ export function RunningThreadStatusLine({
   model,
   usedTokens,
   stopShortcut,
+  inline = false,
 }: {
   readonly startedAt: string | null;
   readonly environmentId: EnvironmentId;
   readonly model: string;
   readonly usedTokens: number | undefined;
   readonly stopShortcut: string | null;
+  readonly inline?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const tokens = usedTokens === undefined ? null : formatContextWindowTokens(usedTokens, locale);
+  if (inline) {
+    return (
+      <>
+        {startedAt ? (
+          <Popover>
+            <PopoverTrigger render={<ComposerControl size="xs" aria-label={gt`Elapsed time`} />}>
+              <span
+                ref={tickTextContent(
+                  () => formatWorkingTimerNow(startedAt, environmentId, m),
+                  true,
+                )}
+              />
+            </PopoverTrigger>
+            <PopoverPopup side="top" {...composerFloatingLayerProps}>
+              <PopoverTitle>{gt`Elapsed time`}</PopoverTitle>
+              {gt`Started at ${{ time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }).format(new Date(startedAt)) }}`}
+            </PopoverPopup>
+          </Popover>
+        ) : null}
+        {usedTokens === undefined || tokens === null ? null : (
+          <Popover>
+            <PopoverTrigger render={<ComposerControl size="xs" />}>
+              {gt`${{ tokens }} tokens`}
+            </PopoverTrigger>
+            <PopoverPopup side="top" {...composerFloatingLayerProps}>
+              <PopoverTitle>{gt`Context usage`}</PopoverTitle>
+              {gt`${{ tokens: new Intl.NumberFormat(locale).format(usedTokens) }} tokens`}
+            </PopoverPopup>
+          </Popover>
+        )}
+      </>
+    );
+  }
+  if (!startedAt && !model && tokens === null && !stopShortcut) return null;
   return (
     <div className="flex min-w-0 flex-wrap gap-x-2 px-1 pb-2 font-mono text-xs text-muted-foreground tabular-nums">
       {startedAt ? (
