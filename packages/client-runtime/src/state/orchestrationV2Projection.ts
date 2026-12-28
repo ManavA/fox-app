@@ -424,6 +424,16 @@ export function restoreCachedProjectionVisibility(
     : { ...projection, visibleTurnItems };
 }
 
+export function repairsImportedHistory(event: OrchestrationV2DomainEvent): boolean {
+  return (
+    event.type === "imported-message.removed" ||
+    (event.type === "message.updated" &&
+      event.cleanup === true &&
+      event.payload.role === "user" &&
+      event.payload.runId === null)
+  );
+}
+
 export function applyOrchestrationV2ProjectionEvent(
   projection: OrchestrationV2ThreadProjection | null,
   event: OrchestrationV2DomainEvent,
@@ -559,6 +569,13 @@ export function applyOrchestrationV2ProjectionEvent(
       };
     case "runtime-request.updated":
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
+    case "imported-message.removed":
+      return {
+        ...base,
+        messages: base.messages.filter(({ id }) => id !== event.payload.messageId),
+        turnItems: base.turnItems.filter(({ id }) => id !== event.payload.turnItemId),
+        visibleTurnItems: removeVisibleItem(base.visibleTurnItems, event.payload.turnItemId),
+      };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };
     case "plan.updated":

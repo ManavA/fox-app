@@ -48,6 +48,7 @@ import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
+import { ProjectionStoreThreadNotFoundError } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
@@ -58,6 +59,7 @@ import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const IMPORT_EVENT_PREFIX = "agent-session-import:v2";
+const isProjectionThreadNotFound = Schema.is(ProjectionStoreThreadNotFoundError);
 // Keeps each IN (?) query below SQLite's 32,766 bound-parameter limit.
 const THREAD_METADATA_BATCH_SIZE = 10_000;
 const CLAUDE_SESSION_ID_PATTERN =
@@ -294,6 +296,28 @@ const make = Effect.gen(function* () {
       Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({ ...event, id })),
     );
 
+  const repairNativeContext = Effect.fn("AgentSessionImporter.repairNativeContext")(function* (
+    threadId: ThreadId,
+    source: string,
+  ) {
+    if (source !== "codex" && source !== "claudeAgent") return;
+    const records = yield* orchestrator
+      .getThreadRecords(
+        threadId,
+        ["messages", "turnItems"],
+        ImportedHistory.importedUserHistoryFilter,
+      )
+      .pipe(
+        Effect.catchTags({
+          OrchestratorProjectionError: (error) =>
+            isProjectionThreadNotFound(error.cause) ? Effect.succeed(null) : Effect.fail(error),
+        }),
+      );
+    if (records === null || records.thread.deletedAt !== null) return;
+    const events = ImportedHistory.repairImportedUserMessages(source, records);
+    if (events.length > 0) yield* eventSink.write({ events });
+  });
+
   /**
    * The original can change after the import. A thread without runs holds only imported history,
    * so it takes the changed messages. `onCurrent` runs once the thread holds exactly `messages`.
@@ -303,6 +327,7 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>;
     readonly newestAt?: DateTime.Utc;
+    readonly nativeSource?: AgentSessionScanner.AgentSessionThread["source"];
     readonly notice: (at: DateTime.Utc) => OrchestrationV2DomainEvent;
     readonly onCurrent: Effect.Effect<void, E>;
   }) =>
@@ -310,6 +335,9 @@ const make = Effect.gen(function* () {
       input.threadId,
       Effect.gen(function* () {
         const { threadId, messages } = input;
+        if (input.nativeSource !== undefined) {
+          yield* repairNativeContext(threadId, input.nativeSource);
+        }
         const {
           thread,
           messages: stored,
@@ -318,10 +346,19 @@ const make = Effect.gen(function* () {
         if (thread.deletedAt !== null || thread.historyOrigin !== "v1_import") {
           return "thread-diverged" as const;
         }
+        const usedSlots = stored.map(({ id }) => Number(id.slice(threadId.length + 1)));
+        let nextSlot = usedSlots.reduce(
+          (next, slot) => (Number.isSafeInteger(slot) ? Math.max(next, slot + 1) : next),
+          0,
+        );
         const changed = messages.flatMap((message, index) =>
           stored[index]?.role === message.role && stored[index]?.text === message.text
             ? []
-            : messageEvents({ threadId, index, message }),
+            : messageEvents({
+                threadId,
+                index: Number.isSafeInteger(usedSlots[index]) ? usedSlots[index]! : nextSlot++,
+                message,
+              }),
         );
         if (changed.length === 0 && stored.length === messages.length) {
           yield* input.onCurrent;
@@ -506,6 +543,19 @@ const make = Effect.gen(function* () {
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );
         if (outcome._tag === "AlreadyImported") {
+          if (source.provider === "codex" || source.provider === "claudeAgent") {
+            yield* threadCommands
+              .withLock(threadId, repairNativeContext(threadId, source.provider))
+              .pipe(
+                Effect.catch((cause) => {
+                  skip("failed");
+                  return Effect.logWarning("Could not repair imported history", {
+                    threadId,
+                    cause,
+                  });
+                }),
+              );
+          }
           importedThreadIds.add(threadId);
           return;
         }
@@ -567,6 +617,7 @@ const make = Effect.gen(function* () {
             const current = yield* refreshThread({
               threadId,
               messages: thread.messages,
+              nativeSource: thread.source,
               notice: (at) =>
                 originNoticeEvent({
                   threadId,
@@ -863,16 +914,31 @@ const make = Effect.gen(function* () {
     return isNewerVersion ? ("newerCount" as const) : ("importedCount" as const);
   });
 
+  const readRecordedSession = (
+    input: Parameters<AgentSessionScanner.AgentSessionScanner["Service"]["readNativeSession"]>[0],
+  ) =>
+    scanner.readNativeSession(input).pipe(
+      Effect.timeoutOption(NATIVE_HISTORY_READ_TIMEOUT),
+      Effect.map(Option.getOrNull),
+      Effect.orElseSucceed(() => null),
+      Effect.map((record) =>
+        record?.runtimeMode === undefined
+          ? record
+          : { ...record, runtimeMode: withinCeiling(record.runtimeMode) },
+      ),
+    );
+
   /**
    * Loading a native session replays its history only into the adapter's own
    * snapshot, so copy that snapshot into the thread as run-less history. The
    * `v1_import` origin keeps it in forks and marks the import done, so a call
-   * after a failed read repairs the thread and any later call does nothing.
+   * after a failed read can retry without importing the conversation twice.
    */
   const importNativeHistory = Effect.fn("importNativeHistoryV2")(function* (input: {
     readonly threadId: ThreadId;
     readonly workspaceRoot: string;
     readonly preferRecord?: boolean;
+    readonly recorded?: AgentSessionScanner.RecordedNativeSession | null;
   }) {
     const pendingThread = Effect.map(
       orchestrator.getThreadRecords(input.threadId, ["providerThreads", "runs"]),
@@ -916,12 +982,26 @@ const make = Effect.gen(function* () {
           return messages.length;
         }),
       );
-    const records = yield* pendingThread;
-    if (records === null) return 0;
-    const { thread, providerThreads } = records;
+    const { thread, providerThreads, runs } = yield* orchestrator.getThreadRecords(input.threadId, [
+      "providerThreads",
+      "runs",
+    ]);
     const providerThread = providerThreads.find(
       (candidate) => candidate.appThreadId === input.threadId && candidate.nativeThreadRef !== null,
     );
+    if (thread.deletedAt !== null) return 0;
+    if (!isNativeHistoryPending({ historyOrigin: thread.historyOrigin, hasRun: runs.length > 0 })) {
+      if (
+        providerThread !== undefined &&
+        (input.preferRecord || thread.historyOrigin === "v1_import")
+      ) {
+        yield* threadCommands.withLock(
+          input.threadId,
+          repairNativeContext(input.threadId, providerThread.driver),
+        );
+      }
+      return 0;
+    }
     const nativeThreadId = providerThread?.nativeThreadRef?.nativeId;
     if (providerThread === undefined || nativeThreadId == null) {
       if (input.preferRecord)
@@ -929,19 +1009,22 @@ const make = Effect.gen(function* () {
       return 0;
     }
     if (input.preferRecord) {
-      const recorded = yield* scanner
-        .readNativeHistory({
-          source: providerThread.driver,
-          providerInstanceId: providerThread.providerInstanceId,
-          sessionId: nativeThreadId,
-          cwd: thread.worktreePath ?? input.workspaceRoot,
-          since: Number.NEGATIVE_INFINITY,
-        })
-        .pipe(
-          Effect.timeoutOption(NATIVE_HISTORY_READ_TIMEOUT),
-          Effect.map(Option.getOrNull),
-          Effect.orElseSucceed(() => null),
-        );
+      const recorded =
+        input.recorded === undefined
+          ? yield* scanner
+              .readNativeHistory({
+                source: providerThread.driver,
+                providerInstanceId: providerThread.providerInstanceId,
+                sessionId: nativeThreadId,
+                cwd: thread.worktreePath ?? input.workspaceRoot,
+                since: Number.NEGATIVE_INFINITY,
+              })
+              .pipe(
+                Effect.timeoutOption(NATIVE_HISTORY_READ_TIMEOUT),
+                Effect.map(Option.getOrNull),
+                Effect.orElseSucceed(() => null),
+              )
+          : (input.recorded?.entries ?? null);
       if (recorded !== null) return yield* commit(recorded);
     }
     const providerSessionId = yield* idAllocator.allocate.providerSession({
@@ -982,17 +1065,22 @@ const make = Effect.gen(function* () {
         Effect.scoped,
       );
     const reasoningIds = new Set(snapshot.reasoningMessageIds);
-    const messages = snapshot.messages.flatMap((message) =>
-      (message.role === "user" || message.role === "assistant") && message.text.trim() !== ""
-        ? [
+    const messages = snapshot.messages.flatMap((message) => {
+      if (message.role !== "user" && message.role !== "assistant") return [];
+      const text =
+        message.role === "user"
+          ? AgentSessionScanner.nativeImportedUserText(providerThread.driver, message.text)
+          : message.text;
+      return text.trim() === ""
+        ? []
+        : [
             {
               role: reasoningIds.has(message.id) ? ("reasoning" as const) : message.role,
-              text: message.text,
+              text,
               createdAt: DateTime.formatIso(message.createdAt),
             },
-          ]
-        : [],
-    );
+          ];
+    });
     return yield* commit(messages);
   });
 
@@ -1113,6 +1201,7 @@ const make = Effect.gen(function* () {
     importWebChats,
     findWebChats,
     importNativeHistory,
+    readRecordedSession,
     repairNativeExec,
   };
 });
@@ -1127,10 +1216,13 @@ export class AgentSessionImporter extends Context.Service<
 /** The one part of the importer that provider sessions use. */
 export class NativeHistoryImporter extends Context.Service<
   NativeHistoryImporter,
-  Pick<AgentSessionImporterShape, "importNativeHistory">
+  Pick<AgentSessionImporterShape, "importNativeHistory" | "readRecordedSession">
 >()("t3/project/AgentSessionImporter/NativeHistoryImporter") {}
 
 export const layer = Layer.effect(
   NativeHistoryImporter,
-  Effect.map(AgentSessionImporter, ({ importNativeHistory }) => ({ importNativeHistory })),
+  Effect.map(AgentSessionImporter, ({ importNativeHistory, readRecordedSession }) => ({
+    importNativeHistory,
+    readRecordedSession,
+  })),
 ).pipe(Layer.provideMerge(Layer.effect(AgentSessionImporter, make)));

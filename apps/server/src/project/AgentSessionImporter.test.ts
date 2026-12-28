@@ -398,6 +398,7 @@ const makeImporter = Effect.fn(function* (
               scan: Effect.succeed({ candidates: [], scannedAt: timestamp }),
               scanPeriod: () => Effect.succeed({ candidates: [], scannedAt: timestamp }),
               readNativeHistory,
+              readNativeSession: () => Effect.succeed(null),
               recentThreads: (_root, _completed, options) =>
                 Stream.unwrap(
                   (options?.onTotal(candidates.length) ?? Effect.void).pipe(
@@ -1000,6 +1001,39 @@ it.effect(
         ["assistant_message", null, "Fixed it"],
       ]);
     }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("repairs imported Codex context without replacing the surrounding messages", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* seedOwner(candidate(CODEX_MODEL_SELECTION, "native-context"));
+    const importer = yield* makeImporter([]);
+    const setup = "# AGENTS.md instructions\n<INSTRUCTIONS>Run project setup</INSTRUCTIONS>";
+    const request = "Explain AGENTS.md instructions.";
+    const input = { threadId, workspaceRoot: "/workspace/project", preferRecord: true };
+    yield* importer.importNativeHistory({
+      ...input,
+      recorded: {
+        entries: [
+          { role: "user", text: setup, createdAt: timestamp },
+          { role: "user", text: setup + "\n" + request, createdAt: timestamp },
+          { role: "assistant", text: "Here is the explanation.", createdAt: timestamp },
+        ],
+      },
+    });
+    const before = yield* projections.getThreadRecords(threadId, ["messages"]);
+    yield* importer.importNativeHistory(input);
+    yield* importer.importNativeHistory(input);
+    const after = yield* projections.getThreadRecords(threadId, ["messages", "turnItems"]);
+    expect(after.messages.map(({ id, text }) => [id, text])).toEqual([
+      [before.messages[1]?.id, request],
+      [before.messages[2]?.id, "Here is the explanation."],
+    ]);
+    expect(after.turnItems.flatMap((item) => ("text" in item ? [item.text] : []))).toEqual([
+      request,
+      "Here is the explanation.",
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect("only marks empty native history as imported when the agent can replay it", () =>

@@ -677,6 +677,7 @@ export interface ProjectionRecordFilter {
   /** Limits loaded attempts to superseded attempts, through their partial index. */
   readonly supersededAttemptsOnly?: boolean;
   readonly checkpointIds?: ReadonlyArray<CheckpointId>;
+  readonly runlessMessagesOnly?: true;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
   readonly recentMessageLimit?: number;
   readonly monitorNotificationsOnly?: boolean;
@@ -1811,6 +1812,12 @@ export function applyToProjection(
         ...base,
         messages: upsertById(base.messages, event.payload),
       };
+    case "imported-message.removed":
+      return withLocalVisibleTurnItems({
+        ...base,
+        messages: base.messages.filter(({ id }) => id !== event.payload.messageId),
+        turnItems: base.turnItems.filter(({ id }) => id !== event.payload.turnItemId),
+      });
     case "turn-item.updated":
       return withLocalVisibleTurnItems({
         ...base,
@@ -4250,6 +4257,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 resolved_at = excluded.resolved_at,
                 payload_json = excluded.payload_json
             `);
+              break;
+            }
+            case "imported-message.removed": {
+              writes.push(
+                sql`DELETE FROM orchestration_v2_projection_messages
+                    WHERE thread_id = ${event.threadId} AND message_id = ${event.payload.messageId}
+                      AND run_id IS NULL`,
+                sql`DELETE FROM orchestration_v2_projection_turn_items
+                    WHERE thread_id = ${event.threadId} AND turn_item_id = ${event.payload.turnItemId}
+                      AND run_id IS NULL`,
+              );
               break;
             }
             case "message.updated": {
@@ -6971,6 +6989,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${filter?.messageRunIds === undefined ? recentRunIndex("messages_run_idx") : sql`INDEXED BY orchestration_v2_projection_messages_run_idx`}
                 WHERE ${recentRunIds === null ? threadColumn(filter?.messageIds) : sql.literal("thread_id")} = ${threadId}
                   ${inRecentRuns("run_id")}
+                  ${filter?.runlessMessagesOnly === true ? sql`AND run_id IS NULL` : sql``}
                   ${filter?.messageIds === undefined ? sql`` : sql`AND message_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageIds)}))`}
                   ${filter?.messageRoles === undefined ? sql`` : sql`AND role IN (SELECT value FROM json_each(${encodeIdList(filter.messageRoles)}))`}
                   ${filter?.monitorNotificationsOnly === true ? sql`AND json_extract(payload_json, '$.notification.source.kind') = 'monitor'` : sql``}

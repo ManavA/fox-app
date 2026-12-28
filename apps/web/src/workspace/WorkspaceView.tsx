@@ -115,7 +115,6 @@ import {
   findWorkspaceTab,
   moveWorkspaceTab,
   openWorkspaceTab,
-  retargetWorkspaceDraft,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
   workspacePaneForSurface,
@@ -522,11 +521,9 @@ export function WorkspaceView({
         });
         if (adopted._tag !== "Success") return;
         const next = { environmentId, threadId: adopted.value.threadId };
-        workspaceLayoutStore
-          .getState()
-          .updateLayout((layout) => retargetWorkspaceDraft(layout, draftId, next, project));
-        useComposerDraftStore.getState().clearDraftThread(thread);
-        await navigate({ to: "/$environmentId/$threadId", params: next, replace: true });
+        const drafts = useComposerDraftStore.getState();
+        drafts.markDraftThreadPromoting(draftId, next);
+        drafts.finalizePromotedDraftThread(draftId);
       }
     } finally {
       setReturningToFox(false);

@@ -8,6 +8,7 @@ import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2Bounde
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
+  repairsImportedHistory,
 } from "./orchestrationV2Projection.ts";
 import {
   mergeOlderHistoryIntoProjection,
@@ -24,6 +25,7 @@ export interface ThreadStreamState {
   /** The thread as the owner's client holds it, built with the same reducer. */
   readonly projection: OrchestrationV2ThreadProjection | null;
   readonly sequence: number;
+  readonly latestHistoryRepair?: number;
   /** Set while the snapshot is a window of a longer history, as the owner's client tracks it. */
   readonly partial: { readonly latestLocalTurnOrdinal: number | null } | null;
   /** Where "Load earlier turns" continues, or null once the whole thread is loaded. */
@@ -87,6 +89,7 @@ export function applyThreadStreamItem(
     ...state,
     projection,
     sequence: item.sequence,
+    ...(repairsImportedHistory(item.event) ? { latestHistoryRepair: item.sequence } : {}),
     partial:
       state.partial !== null &&
       turnItem !== null &&
@@ -103,7 +106,8 @@ export function applyThreadHistoryPage(
   page: OrchestrationV2ThreadHistoryPage,
 ): ThreadStreamState {
   // A snapshot since the request replaced the thread and its cursor.
-  if (state.historyCursor !== cursor) return state;
+  if (state.historyCursor !== cursor || page.snapshotSequence < (state.latestHistoryRepair ?? 0))
+    return state;
   return prependThreadHistory(state, page, page.hasMoreHistory ? page.nextCursor : null);
 }
 

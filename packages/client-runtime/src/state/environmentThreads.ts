@@ -66,6 +66,7 @@ import {
   getProjectionArrayReplacementIndex,
   recordProjectionArrayReplacement,
   restoreCachedProjectionVisibility,
+  repairsImportedHistory,
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
@@ -982,6 +983,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }
           if (step._tag === "applied") {
             applied = true;
+            if (repairsImportedHistory(item.event)) {
+              snapshotGeneration += 1;
+              if (current.history.loading) {
+                current = { ...current, history: { ...current.history, loading: false } };
+              }
+            }
           }
         }
         if (initialProjection !== null && Option.isSome(current.data)) {

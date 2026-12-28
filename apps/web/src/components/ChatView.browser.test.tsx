@@ -2695,6 +2695,100 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   ]);
 });
 
+it("adopts a native tab in place with the composer focused and shared storage updated", async () => {
+  const siblings = ["first-tab", "second-tab", "third-tab"].map((id) => threadWithHistory(id, 1));
+  const adopted = threadWithHistory("adopted-codex", 1);
+  using _environment = installFakeEnvironment([...siblings, adopted], {
+    nativeTerminalAgents: ["codex"],
+    providers: [{ ...CODEX_PROVIDER, adoptsNativeTab: true }],
+    acceptCommands: true,
+  });
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  workspaceLayoutStore
+    .getState()
+    .initialize(
+      siblings.map(({ id }) => ({ project, thread: scopeThreadRef(ENVIRONMENT_ID, id) })),
+    );
+  let terminal: TerminalSessionSnapshot | undefined;
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    terminal = {
+      threadId: input.threadId,
+      terminalId: input.terminalId,
+      cwd: input.cwd,
+      worktreePath: null,
+      status: "running",
+      pid: 42,
+      history: "4 tests passed\r\n",
+      exitCode: null,
+      exitSignal: null,
+      label: "Codex",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    return Effect.succeed(terminal);
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
+    terminal === undefined
+      ? Stream.empty
+      : Stream.make({ type: "snapshot" as const, snapshot: terminal }),
+  );
+  using _adopt = answerRpc(WS_METHODS.terminalAdoptNative, () =>
+    Effect.succeed({ threadId: adopted.id }),
+  );
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${siblings[0]!.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Codex", exact: true }).click();
+  await expect.element(strip.getByRole("tab", { name: "Codex", selected: true })).toBeVisible();
+  await vi.waitFor(() => {
+    expect(terminal).toBeDefined();
+    expect(
+      pushTerminalMetadata({
+        type: "upsert",
+        terminal: {
+          ...terminal!,
+          hasRunningSubprocess: true,
+          nativeSessionAvailable: true,
+          programStatus: { state: "idle", kind: null, progress: null, message: null },
+        },
+      }),
+    ).toBe(true);
+  });
+  const peer = window.open("about:blank");
+  if (peer === null) throw new Error("Could not open a second window");
+  try {
+    const other = createWorkspaceLayoutStore(peer.localStorage);
+    other.getState().restore();
+    peer.addEventListener("storage", (event) => {
+      if (event.key === WORKSPACE_LAYOUT_STORAGE_KEY) other.getState().refreshFromStorage();
+    });
+    await page.getByRole("button", { name: "Continue in Fox view", exact: true }).click();
+    await expect
+      .element(strip.getByRole("tab", { name: adopted.title, selected: true }))
+      .toBeVisible();
+    await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${adopted.id}`);
+    expect(
+      strip
+        .getByRole("tab")
+        .elements()
+        .map((tab) => tab.textContent?.trim()),
+    ).toEqual([...siblings, adopted].map(({ title }) => title));
+    await vi.waitFor(() =>
+      expect(other.getState().layout.spaces[0]?.tabs.map(({ thread }) => thread.threadId)).toEqual(
+        [...siblings, adopted].map(({ id }) => id),
+      ),
+    );
+    await userEvent.keyboard("How many tests passed?{Enter}");
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "message.dispatch", threadId: adopted.id }),
+      ),
+    );
+  } finally {
+    peer.close();
+  }
+});
+
 it("keeps an exited native terminal visible with recovery actions", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native-exit", 1);

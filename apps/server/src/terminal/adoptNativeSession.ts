@@ -1,5 +1,6 @@
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  NATIVE_TERMINAL_AGENTS,
   nativeAgentMatchesProvider,
   readNativeTerminalId,
   ThreadTerminalUnavailableError,
@@ -10,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
+import { nativeImportedUserText } from "../project/AgentSessionScanner.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
@@ -56,6 +58,16 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
             .findOwner({ driver, instanceId, sessionId: session.id })
             .pipe(failed);
           const threadId = owner ?? ThreadId.make(`import:${instanceId}:${session.id}`);
+          const recorded =
+            owner === null
+              ? yield* history.readRecordedSession({
+                  source: driver,
+                  providerInstanceId: instanceId,
+                  sessionId: session.id,
+                  cwd: session.cwd,
+                  since: Number.NEGATIVE_INFINITY,
+                })
+              : undefined;
           if (owner === null) {
             const selection = session.modelSelection;
             const model =
@@ -63,15 +75,17 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
                 ? findDefaultChatModel(provider.models, ({ slug }) => ({ driver, slug }))
                 : provider.models.find(({ slug }) => slug === selection.model);
             if (model === undefined) return yield* unavailable("unsupported");
+            const nativeTitle = nativeImportedUserText(driver, session.title).trim();
             yield* startup
               .enqueueCommand(
                 threadLaunch.launch({
                   commandId: CommandId.make(`terminal-adopt:${threadId}`),
                   threadId,
                   projectId: input.projectId,
-                  title: session.title,
+                  title:
+                    nativeTitle || recorded?.title || NATIVE_TERMINAL_AGENTS[native.agent].label,
                   modelSelection: selection ?? { instanceId, model: model.slug },
-                  runtimeMode: "approval-required",
+                  runtimeMode: recorded?.runtimeMode ?? "approval-required",
                   interactionMode: "default",
                   workspaceStrategy:
                     session.worktreePath === null
@@ -87,7 +101,12 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
               .pipe(failed);
           }
           yield* history
-            .importNativeHistory({ threadId, workspaceRoot: session.cwd, preferRecord: true })
+            .importNativeHistory({
+              threadId,
+              workspaceRoot: session.cwd,
+              preferRecord: true,
+              ...(recorded === undefined ? {} : { recorded }),
+            })
             .pipe(Effect.mapError((cause) => unavailable("history-unavailable", cause)));
           return { threadId };
         }),
