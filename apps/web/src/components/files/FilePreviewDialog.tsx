@@ -22,6 +22,7 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { hasWorkspacePanel } from "../../workspaceLayoutStore";
 import {
   closeThreadOverlay,
   makeThreadOverlayAtom,
@@ -99,6 +100,7 @@ export function openFileLinkFromChat(
 ): void {
   const panels = useRightPanelStore.getState();
   if (
+    hasWorkspacePanel(threadRef) ||
     getClientSettings().fileLinkOpenTarget === "panel" ||
     relativePath === "." ||
     /[\\/]$/.test(relativePath)

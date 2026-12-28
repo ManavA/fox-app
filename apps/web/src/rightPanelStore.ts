@@ -22,7 +22,7 @@ import {
   type PaneLayout,
   type PaneNode,
 } from "./panes/paneTree";
-import { createMemoryStorage, createTabMergedStorage } from "./lib/storage";
+import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -33,7 +33,7 @@ import {
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
-const RIGHT_PANEL_KINDS = [
+export const RIGHT_PANEL_KINDS = [
   "diff",
   "files",
   "file",
@@ -331,7 +331,7 @@ interface RightPanelStoreState {
     serverIds: readonly string[],
     snapshotId: string | symbol,
   ) => void;
-  show: (ref: ScopedThreadRef) => void;
+  show: (ref: ScopedThreadRef, requestReveal?: boolean) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
   toggleVisibility: (ref: ScopedThreadRef, inPopout?: boolean) => void;
@@ -1823,10 +1823,10 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
               : { ...otherObservations, [threadKey]: { ids: observedIds, snapshotId } },
         });
       },
-      show: (ref) =>
+      show: (ref, requestReveal = false) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>
-            current.isOpen ? current : { ...current, isOpen: true },
+            current.isOpen && !requestReveal ? current : { ...current, isOpen: true },
           ),
         ),
       close: (ref) =>
@@ -1957,12 +1957,6 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
 export const useRightPanelStore = create<RightPanelStoreState>()(
   rightPanelState(createTabMergedStorage()),
 );
-
-export function createWorkspaceRightPanelStore() {
-  return create<RightPanelStoreState>()(
-    rightPanelState(createTabMergedStorage(createMemoryStorage())),
-  );
-}
 
 useRightPanelStore.subscribe((next, previous) => {
   if (next.closeRevisionByThreadKey === previous.closeRevisionByThreadKey) return;

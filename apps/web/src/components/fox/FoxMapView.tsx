@@ -55,14 +55,11 @@ export default function FoxMapView({ workspace }: { readonly workspace: FoxWorks
             failure={query.failure}
             error={query.error}
             onRetry={query.refresh}
+            onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
           />
         ) : (
           <FoxNotice>
-            <p>
-              {map === null
-                ? gt`Fox is drawing the map of this project.`
-                : gt`Fox found no code in this project. The map appears once a source file is indexed.`}
-            </p>
+            <p>{map === null ? gt`Loading…` : gt`No indexed code.`}</p>
           </FoxNotice>
         )}
         {refreshButton}

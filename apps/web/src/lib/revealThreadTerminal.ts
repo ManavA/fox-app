@@ -7,6 +7,7 @@ import {
 } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
+import { hasWorkspacePanel } from "../workspaceLayoutStore";
 import { closeRightPanel } from "./closeRightPanel";
 import { focusTerminalOnNavigation } from "./terminalFocus";
 
@@ -24,6 +25,11 @@ export function revealThreadTerminal(
   if (surface) {
     panels.activateTerminal(threadRef, surface.id, terminalId);
     panels.activateSurface(threadRef, surface.id);
+    focusTerminalOnNavigation(threadRef, terminalId);
+    return;
+  }
+  if (hasWorkspacePanel(threadRef)) {
+    panels.openTerminal(threadRef, terminalId);
     focusTerminalOnNavigation(threadRef, terminalId);
     return;
   }

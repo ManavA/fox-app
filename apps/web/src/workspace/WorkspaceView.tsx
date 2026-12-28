@@ -44,16 +44,23 @@ import { XIcon } from "lucide-react";
 import { PaneSplit } from "../panes/PaneSplit";
 import { useEnvironmentScope } from "../state/session";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
-import { SplitMenu, WORKSPACE_SPLIT_PANES, type SplitPaneKind } from "./SplitMenu";
+import {
+  SplitMenu,
+  WORKSPACE_SPLIT_PANES,
+  workspacePaneShowsSurface,
+  type SplitPaneKind,
+} from "./SplitMenu";
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext";
+import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
 import { readThreadShell } from "../state/entities";
 import { useThreadPopoutStore } from "../threadPopoutStore";
-import { readClassicWorkspaceSeed, workspaceLayoutStore } from "../workspaceLayoutStore";
+import { restoreRequestedWorkspacePanel, workspaceLayoutStore } from "../workspaceLayoutStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import {
   closeWorkspaceTab,
   findWorkspaceTab,
@@ -102,6 +109,8 @@ export function WorkspaceView({
   const gt = useGT();
   const [titlebar, setTitlebar] = useState<HTMLDivElement | null>(null);
   const [mount, setMount] = useState<HTMLElement | null>(null);
+  const paneRegion = useRef<HTMLElement>(null);
+  const chatRegion = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const splitButton = useRef<HTMLButtonElement>(null);
   const measure = useStableCallback((node: HTMLDivElement | null) => {
@@ -122,6 +131,19 @@ export function WorkspaceView({
   const paneKey = tab ? workspaceTabFocus(tab).paneId : "chat";
   const singlePane = compact || tab?.zoomed === true;
   const kind = tabPane?.kind === "chat" ? null : (tabPane?.kind ?? null);
+  const selectedSurface = useRightPanelStore((state) =>
+    selectActiveRightPanelSurface(state.byThreadKey, thread),
+  );
+  const isPaneOpen = (pane: SplitPaneKind) =>
+    kind === pane || (kind === "panel" && workspacePaneShowsSurface(pane, selectedSurface));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves keyboard focus to the opened pane
+  useLayoutEffect(() => {
+    if (background || kind === null || paneKey !== "beside") return;
+    const pane = paneRegion.current;
+    if (pane && !pane.contains(view.document.activeElement)) {
+      pane.focus({ preventScroll: true });
+    }
+  }, [background, kind, paneKey, view]);
   const streamsOutput = useCommandOutputStreaming(environmentId);
   const commandId = useQuietThreadVisibleTurnItemsValue(
     streamsOutput ? thread : null,
@@ -212,8 +234,11 @@ export function WorkspaceView({
       }),
     );
   const zoom = useStableCallback(() => {
-    if (!tabPane) return false;
-    changeTab((value) => ({ ...value, zoomed: !value.zoomed }));
+    if (draftId !== undefined) return false;
+    if (!tabPane) useRightPanelStore.getState().show(thread, true);
+    changeTab((value) =>
+      value.panes.beside ? { ...value, focusedPane: "beside", zoomed: !value.zoomed } : value,
+    );
     return true;
   });
   const closeExtraPane = (paneId: string) => {
@@ -231,7 +256,11 @@ export function WorkspaceView({
     });
   };
   const closeSplit = () => {
-    if (tabPane && kind !== null) changeTab((value) => setWorkspaceSecondPane(value, tabPane));
+    if (!tabPane || kind === null) return;
+    const restoreFocus = paneRegion.current?.contains(view.document.activeElement);
+    changeTab((value) => setWorkspaceSecondPane(value, tabPane));
+    if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
+    if (restoreFocus) queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
   };
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
@@ -276,6 +305,32 @@ export function WorkspaceView({
     void closePane();
     return true;
   });
+  const togglePane = (pane: SplitPaneKind) => {
+    if (isPaneOpen(pane)) void closePane();
+    else openSplit(pane);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles Escape after widgets in the pane, including portal content
+  useLayoutEffect(() => {
+    if (background) return;
+    return registerCommands(
+      {},
+      {
+        view,
+        onKeyDown: (event) => {
+          if (
+            event.key !== "Escape" ||
+            event.isComposing ||
+            event.repeat ||
+            !(event.target instanceof Node)
+          )
+            return false;
+          if (!paneRegion.current?.contains(event.target) || isCommandPaletteOpen()) return false;
+          if (!toggleCloseSplit()) return false;
+          event.preventDefault();
+        },
+      },
+    );
+  }, [background, toggleCloseSplit, view]);
   const rememberTerminal = (terminalId: string) =>
     changeTab((value) => {
       const beside = value.panes.beside;
@@ -301,29 +356,31 @@ export function WorkspaceView({
         const shell = readThreadShell(threadRef);
         return shell
           ? [
-              readClassicWorkspaceSeed(
-                {
-                  environmentId: threadRef.environmentId,
-                  projectId: shell.projectId,
-                },
-                threadRef,
-              ),
+              {
+                project: { environmentId: threadRef.environmentId, projectId: shell.projectId },
+                thread: threadRef,
+              },
             ]
           : [];
       });
       initialize([
         ...open,
-        draftId === undefined
-          ? readClassicWorkspaceSeed(spaceRef, ref)
-          : { project: spaceRef, thread: ref, draftId },
+        { project: spaceRef, thread: ref, ...(draftId === undefined ? {} : { draftId }) },
       ]);
     }
     updateLayout((current) => {
-      const opened = openWorkspaceTab(current, spaceRef, ref, draftId);
+      const opened = updateWorkspaceTab(
+        openWorkspaceTab(current, spaceRef, ref, draftId),
+        spaceRef,
+        scopedThreadKey(ref),
+        restoreRequestedWorkspacePanel,
+      );
       return preservePaneFocus
         ? opened
         : updateWorkspaceTab(opened, spaceRef, scopedThreadKey(ref), (value) =>
-            value.focusedPane === "chat" ? value : { ...value, focusedPane: "chat" },
+            value.focusedPane === "chat" || value.focusedPane === "beside"
+              ? value
+              : { ...value, focusedPane: "chat" },
           );
     });
   }, [environmentId, projectId, threadId, draftId, preservePaneFocus]);
@@ -448,7 +505,8 @@ export function WorkspaceView({
         !(pinned === "plan" && plan) ? (
           <button
             type="button"
-            onClick={() => openSplit(pinned)}
+            aria-pressed={isPaneOpen(pinned)}
+            onClick={() => togglePane(pinned)}
             className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
           >
             {m(WORKSPACE_SPLIT_PANES[pinned].label)}
@@ -457,7 +515,8 @@ export function WorkspaceView({
         {canReadFiles && changedFiles > 0 ? (
           <button
             type="button"
-            onClick={() => openSplit("changes")}
+            aria-pressed={isPaneOpen("changes")}
+            onClick={() => togglePane("changes")}
             className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
           >
             {gt`Changes ${{ count: changedFiles }}`}
@@ -466,7 +525,8 @@ export function WorkspaceView({
         {hasPreview && pinned !== "preview" ? (
           <button
             type="button"
-            onClick={() => openSplit("preview")}
+            aria-pressed={isPaneOpen("preview")}
+            onClick={() => togglePane("preview")}
             className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
           >
             {m(WORKSPACE_SPLIT_PANES.preview.label)}
@@ -475,7 +535,8 @@ export function WorkspaceView({
         {plan ? (
           <button
             type="button"
-            onClick={() => openSplit("plan")}
+            aria-pressed={isPaneOpen("plan")}
+            onClick={() => togglePane("plan")}
             className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
           >
             {m(WORKSPACE_SPLIT_PANES.plan.label)}
@@ -504,7 +565,7 @@ export function WorkspaceView({
           </Menu>
         ) : null}
         {available.length > 0 ? (
-          <SplitMenu available={available} onSelect={openSplit} triggerRef={splitButton} />
+          <SplitMenu available={available} onSelect={togglePane} triggerRef={splitButton} />
         ) : null}
         {draftId !== undefined ? (
           <div
@@ -530,12 +591,6 @@ export function WorkspaceView({
                 rememberTerminal,
                 showAgentTerminal,
                 focus: () => focusPane("beside"),
-                showFiles: () =>
-                  changeTab((value) =>
-                    value.panes.beside?.kind === "files"
-                      ? { ...value, focusedPane: "beside" }
-                      : setWorkspaceSecondPane(value, { kind: "files", thread }),
-                  ),
                 showOutput: (target, itemId) =>
                   changeTab((value) =>
                     setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
@@ -566,6 +621,8 @@ export function WorkspaceView({
             renderPane={(pane) =>
               pane === "chat" ? (
                 <div
+                  ref={chatRegion}
+                  tabIndex={-1}
                   role="region"
                   aria-label={m(msg("Chat"))}
                   className="flex h-full min-h-0 min-w-0 flex-col"
@@ -588,6 +645,8 @@ export function WorkspaceView({
                 </WorkspaceChatPane>
               ) : kind !== null ? (
                 <section
+                  ref={paneRegion}
+                  tabIndex={-1}
                   aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
                   onPointerDownCapture={() => focusPane(pane)}
                   onFocusCapture={() => focusPane(pane)}
@@ -595,14 +654,23 @@ export function WorkspaceView({
                 >
                   <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border px-2 font-mono text-xs">
                     {m(WORKSPACE_SPLIT_PANES[kind].label)}
-                    <button
-                      type="button"
-                      onClick={() => void closePane()}
-                      aria-label={m(msg("Close pane"))}
-                      className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-                    >
-                      <XIcon aria-hidden className="size-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {!compact ? (
+                        <RightPanelMaximizeControl
+                          maximized={tab?.zoomed === true}
+                          onToggle={zoom}
+                          shortcutLabel={null}
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void closePane()}
+                        aria-label={m(msg("Close pane"))}
+                        className="p-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+                      >
+                        <XIcon aria-hidden className="size-3.5" />
+                      </button>
+                    </div>
                   </header>
                   {kind === "output" && tabPane?.itemId ? (
                     <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
@@ -613,7 +681,7 @@ export function WorkspaceView({
                         resizable="full"
                       />
                     </div>
-                  ) : !available.includes(kind) ? (
+                  ) : kind !== "panel" && !available.includes(kind) ? (
                     <p role="status" className="p-3 text-sm text-muted-foreground">
                       {m(msg("Pane unavailable"))}
                     </p>

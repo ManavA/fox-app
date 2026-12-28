@@ -1,18 +1,28 @@
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { readThreadShell } from "./state/entities";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedProjectKey,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { createStore } from "zustand";
 import { resolveStorage, type StateStorage } from "./lib/storage";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "./rightPanelStore";
+import { rightPanelHostRef, useRightPanelStore } from "./rightPanelStore";
+import { getClientSettings } from "./hooks/useSettings";
+import { getMessages, msg } from "gt-react";
+import { toastManager } from "./components/ui/toast";
+import { isThreadPoppedOut } from "./threadPopoutStore";
 import { decodePaneTree, MAX_PANES_PER_TAB, paneIds } from "./panes/paneTree";
 import {
   EMPTY_WORKSPACE_LAYOUT,
   openWorkspaceTab,
   retargetWorkspaceDraft,
   setWorkspaceSecondPane,
+  updateWorkspaceTab,
+  workspacePaneShowsSurface,
   type WorkspaceLayout,
   type WorkspacePane,
   type WorkspaceTab,
@@ -36,6 +46,7 @@ const SavedPane = Schema.Struct({
     "files",
     "preview",
     "ready",
+    "panel",
     "output",
     "plan",
   ]),
@@ -188,7 +199,7 @@ export function createWorkspaceLayoutStore(storage?: StateStorage) {
     let seen: string | null = null;
     const read = () => {
       const raw = persistent.getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
-      if (typeof raw !== "string" || raw === seen) return null;
+      if (typeof raw !== "string" || (get().initialized && raw === seen)) return null;
       seen = raw;
       return restoreLayout(raw);
     };
@@ -223,37 +234,107 @@ export function createWorkspaceLayoutStore(storage?: StateStorage) {
   });
 }
 
-export function readClassicWorkspaceSeed(
-  project: ScopedProjectRef,
-  thread: ScopedThreadRef,
-): WorkspaceSeedTab {
-  const surface = selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, thread);
-  const panel = surface?.kind;
-  const kind =
-    panel === "diff"
-      ? "changes"
-      : panel === "file" || panel === "files"
-        ? "files"
-        : panel === "preview" || panel === "terminal"
-          ? panel
-          : null;
-  return kind === null
-    ? { project, thread }
-    : {
-        project,
-        thread,
-        secondPane: {
-          kind,
-          thread,
-          ...(surface?.kind === "terminal" ? { terminalId: surface.activeTerminalId } : {}),
-        },
-      };
-}
-
 export const workspaceLayoutStore = createWorkspaceLayoutStore({
   getItem: (key) => window.localStorage.getItem(key),
   setItem: (key, value) => window.localStorage.setItem(key, value),
   removeItem: (key) => window.localStorage.removeItem(key),
+});
+
+function workspacePanelsEnabled(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    getClientSettings().windowLayout === "tabs" &&
+    window.matchMedia("(min-width: 640px)").matches
+  );
+}
+
+export function hasWorkspacePanel(thread: ScopedThreadRef): boolean {
+  if (!workspacePanelsEnabled()) return false;
+  const host = rightPanelHostRef(thread);
+  if (isThreadPoppedOut(host)) return false;
+  const key = scopedThreadKey(host);
+  return workspaceLayoutStore
+    .getState()
+    .layout.spaces.some((space) =>
+      space.tabs.some((tab) => tab.id === key && tab.draftId === undefined),
+    );
+}
+
+const pendingPanelOpens = new Set<string>();
+
+export function restoreRequestedWorkspacePanel(tab: WorkspaceTab): WorkspaceTab {
+  if (!pendingPanelOpens.delete(tab.id) || tab.panes.beside || tab.draftId !== undefined)
+    return tab;
+  if (!useRightPanelStore.getState().byThreadKey[tab.id]?.isOpen) return tab;
+  return setWorkspaceSecondPane(tab, { kind: "panel", thread: tab.thread });
+}
+
+useRightPanelStore.subscribe((next, previous) => {
+  if (next.byThreadKey === previous.byThreadKey || !workspacePanelsEnabled()) return;
+  if (next.userActionRevisionByThreadKey !== previous.userActionRevisionByThreadKey) {
+    for (const [key, revision] of Object.entries(next.userActionRevisionByThreadKey)) {
+      if (revision === previous.userActionRevisionByThreadKey[key]) continue;
+      const state = next.byThreadKey[key];
+      if (!state?.isOpen) pendingPanelOpens.delete(key);
+      else if (
+        state !== previous.byThreadKey[key] &&
+        next.closeRevisionByThreadKey[key] === previous.closeRevisionByThreadKey[key]
+      ) {
+        const ref = parseScopedThreadKey(key);
+        if (ref && !isThreadPoppedOut(ref) && readThreadShell(ref)) pendingPanelOpens.add(key);
+      }
+    }
+  }
+  let blocked = false;
+  workspaceLayoutStore.getState().updateLayout((layout) => {
+    for (const space of layout.spaces) {
+      for (const tab of space.tabs) {
+        if (tab.draftId !== undefined || isThreadPoppedOut(tab.thread)) continue;
+        const key = tab.id;
+        pendingPanelOpens.delete(key);
+        const state = next.byThreadKey[key];
+        const before = previous.byThreadKey[key];
+        if (state === before) continue;
+        const beside = tab.panes.beside;
+        if (!state?.isOpen) {
+          if (before?.isOpen && beside && beside.kind !== "output" && beside.kind !== "plan") {
+            layout = updateWorkspaceTab(layout, space.project, key, (current) =>
+              setWorkspaceSecondPane(current, beside),
+            );
+          }
+          continue;
+        }
+        if (next.userActionRevisionByThreadKey[key] === previous.userActionRevisionByThreadKey[key])
+          continue;
+        const surface = state.surfaces.find((entry) => entry.id === state.activeSurfaceId);
+        const closingSurface =
+          next.closeRevisionByThreadKey[key] !== previous.closeRevisionByThreadKey[key];
+        if (closingSurface && !beside) continue;
+        layout = updateWorkspaceTab(layout, space.project, key, (current) => {
+          if (
+            beside?.kind === "panel" ||
+            (beside && workspacePaneShowsSurface(beside.kind, surface))
+          ) {
+            return closingSurface || current.focusedPane === "beside"
+              ? current
+              : { ...current, focusedPane: "beside" };
+          }
+          const opened = setWorkspaceSecondPane(current, { kind: "panel", thread: current.thread });
+          if (opened === current) blocked = true;
+          return opened;
+        });
+      }
+    }
+    return layout;
+  });
+  if (blocked) {
+    void getMessages().then((m) =>
+      toastManager.add({
+        type: "error",
+        title: m(msg("Close a pane to make room for the panel.")),
+      }),
+    );
+  }
 });
 
 useComposerDraftStore.subscribe((state, previous) => {

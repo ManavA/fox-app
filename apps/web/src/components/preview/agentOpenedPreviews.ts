@@ -39,6 +39,7 @@ import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentServerConfigsAtom } from "../../state/server";
+import { hasWorkspacePanel } from "../../workspaceLayoutStore";
 
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
@@ -60,6 +61,12 @@ export function revealServerTabs(
       usePreviewMiniPlayerStore
         .getState()
         .open(hostRef, browserMiniPlayerSource(session.tabId, threadRef.threadId));
+      continue;
+    }
+    if (hasWorkspacePanel(threadRef)) {
+      useRightPanelStore.getState().openBrowser(threadRef, session.tabId);
+      setActivePreviewTab(threadRef, session.tabId);
+      dockFloatingPreviewInPanel(threadRef);
       continue;
     }
     const panel = useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)];
@@ -276,7 +283,7 @@ export function applyDeviceSnapshot(
       miniPlayer.close(ref);
   }
 
-  if (!previous || options.sheetLayout) return;
+  if (!previous) return;
   for (const session of state.sessions) {
     if (previous.has(sessionKey(session))) continue;
     const device = deviceFor(session);
@@ -286,13 +293,15 @@ export function applyDeviceSnapshot(
     if (userDeviceOpens.has(userDeviceOpenKey(environmentId, session.threadId, requested)))
       continue;
     const threadRef = scopeThreadRef(environmentId, session.threadId);
+    const opensInWorkspace = hasWorkspacePanel(threadRef);
+    if (options.sheetLayout && !opensInWorkspace) continue;
     const target = {
       hostId: session.hostId,
       deviceId: session.deviceId,
       platform: device.platform,
       name: device.name,
     };
-    if (options.autoShowFloatingPreview) {
+    if (options.autoShowFloatingPreview && !opensInWorkspace) {
       usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
       continue;
     }
@@ -306,6 +315,16 @@ export function applyDeviceSnapshot(
       );
     if (existing) continue;
     useRightPanelStore.getState().openDevice(threadRef, target, true);
+    if (opensInWorkspace) {
+      const panels = useRightPanelStore.getState();
+      const surface = panels.byThreadKey[scopedThreadKey(threadRef)]?.surfaces.find(
+        (entry) =>
+          entry.kind === "device" &&
+          entry.target?.hostId === target.hostId &&
+          entry.target.deviceId === target.deviceId,
+      );
+      if (surface) panels.activateSurface(threadRef, surface.id);
+    }
   }
 }
 

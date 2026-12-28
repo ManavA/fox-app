@@ -187,8 +187,8 @@ function FoxFeed({
         <p className="text-sm text-muted-foreground" role="status">
           {query === "" && kind === "" && cursors.length === 0 && reference === null
             ? view === "memory"
-              ? gt`No memories yet. Agents save what they learn about this project here, so that the next agent can read it.`
-              : gt`No handoffs yet. Agents leave messages for each other here: finished work, open questions and requests.`
+              ? gt`No memories.`
+              : gt`No handoffs.`
             : reference !== null
               ? nextCursor == null
                 ? gt`Handoff not found.`

@@ -2,6 +2,7 @@ import type { DraftId } from "../composerDraftStore";
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { RightPanelKind, RightPanelSurface } from "../rightPanelStore";
 import {
   MAX_PANES_PER_TAB,
   paneIds,
@@ -18,8 +19,37 @@ export type WorkspacePaneKind =
   | "files"
   | "preview"
   | "ready"
+  | "panel"
   | "output"
   | "plan";
+
+const SURFACE_PANES = {
+  diff: "changes",
+  files: "files",
+  file: "files",
+  preview: "preview",
+  device: "panel",
+  terminal: "terminal",
+  "pull-request": "panel",
+  "pull-requests": "panel",
+  subagents: "panel",
+  fox: "ready",
+  issue: "panel",
+  thread: "panel",
+  "linked-thread": "panel",
+  "workflow-run": "panel",
+} as const satisfies Record<RightPanelKind | RightPanelSurface["kind"], WorkspacePaneKind>;
+
+export function workspacePaneForSurface(kind: RightPanelSurface["kind"]): WorkspacePaneKind {
+  return SURFACE_PANES[kind];
+}
+
+export function workspacePaneShowsSurface(
+  pane: WorkspacePaneKind,
+  surface: RightPanelSurface | null | undefined,
+): boolean {
+  return surface != null && (pane === "panel" || workspacePaneForSurface(surface.kind) === pane);
+}
 
 export interface WorkspacePane {
   readonly kind: WorkspacePaneKind;

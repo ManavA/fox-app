@@ -30,7 +30,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
-import type { FoxMapResult } from "@t3tools/contracts/fox";
+import { FoxError, type FoxMapResult, type FoxReadyResult } from "@t3tools/contracts/fox";
 import type { CodeGraphInput, CodeGraphResult } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -1839,6 +1839,185 @@ function openTabsApp(path: string) {
     });
   });
 }
+
+it("opens Check & search beside chat from the workspace header", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-check-search", 1);
+  using _environment = installFakeEnvironment([thread]);
+  let indexed = false;
+  using _index = answerRpc(WS_METHODS.foxdbIndexProject, () => {
+    indexed = true;
+    return Effect.void;
+  });
+  const result: FoxReadyResult = {
+    version: 1,
+    state: "blocked",
+    branch: "update-checkout",
+    head: "b".repeat(40),
+    tree: null,
+    dirty: true,
+    base: "a".repeat(40),
+    baseRef: "main",
+    callers: {
+      status: "failed",
+      changed: 1,
+      untouched: 1,
+      guessed: 0,
+      rows: [
+        {
+          path: "src/cart.ts",
+          file: "src/cart.ts",
+          line: 8,
+          caller: "checkout",
+          targets: ["total"],
+        },
+      ],
+    },
+    radar: { status: "passed", checkouts: 0, conflicts: 0, risks: 0, rows: [] },
+    tests: { status: "passed", selected: 1, certain: 1, complete: true, at: null },
+    notes: { status: "passed", stale: 0, rows: [] },
+    next: [],
+    coverage: { complete: true, notes: [] },
+  };
+  using _ready = answerRpc(WS_METHODS.foxReady, () =>
+    indexed ? Effect.succeed(result) : Effect.fail(new FoxError({ reason: "unindexed" })),
+  );
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const headerButton = page.getByRole("button", { name: "Check & search", exact: true });
+  const pane = page.getByRole("region", { name: "Panel", exact: true });
+  await expect.element(headerButton, { timeout: 8_000 }).toBeVisible();
+  await headerButton.click();
+  await expect.element(pane).toBeVisible();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await expect.element(headerButton).toHaveAttribute("aria-pressed", "true");
+  await expect.element(pane.getByText("Not indexed.", { exact: true })).toBeVisible();
+  await pane.getByRole("button", { name: "Index", exact: true }).click();
+  await expect.element(pane.getByText("checkout calls total", { exact: true })).toBeVisible();
+  await pane.getByRole("button", { name: "Maximize panel" }).click();
+  await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
+  await pane.getByRole("button", { name: "Restore panel size" }).click();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(pane).not.toBeInTheDocument();
+  await headerButton.click();
+  await headerButton.click();
+  await expect.element(headerButton).toHaveAttribute("aria-pressed", "false");
+  await expect.element(pane).not.toBeInTheDocument();
+});
+
+it("reopens a closed panel tab and can switch to chat in a narrow workspace", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-reopen-panel", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const header = page.getByRole("button", { name: "Check & search", exact: true });
+  const pane = page.getByRole("region", { name: "Panel", exact: true });
+  await header.click();
+  await pane.getByRole("button", { name: "Close Fox", exact: true }).click();
+  await expect.element(pane).not.toBeInTheDocument();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}t{/Shift}{/ControlOrMeta}");
+  await expect.element(pane).toBeVisible();
+
+  await page.viewport(700, 850);
+  await expect.element(pane).toBeVisible();
+  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
+  await page.getByRole("menuitem", { name: thread.title }).click();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Panel", exact: true }).click();
+  await expect.element(pane).toBeVisible();
+});
+
+it("reuses one workspace pane for shared panel requests", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-shared-panel", 1);
+  const side = { ...threadWithHistory("workspace-shared-side", 1), sideChatOf: thread.id };
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread, side]);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const pane = page.getByRole("region", { name: "Panel", exact: true });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await expect.element(pane).not.toBeInTheDocument();
+  const actions = useRightPanelStore.getState();
+  const opens = {
+    changes: () => actions.open(ref, "diff"),
+    files: () => actions.open(ref, "files"),
+    file: () => actions.openFile(ref, "README.md", 1),
+    browser: () => actions.openBrowser(ref, null),
+    device: () => actions.open(ref, "device"),
+    terminal: () => actions.openTerminal(ref, "test-terminal"),
+    pullRequests: () => actions.open(ref, "pull-requests"),
+    pullRequest: () =>
+      actions.openPullRequest(ref, { projectId: "project", repository: "team/repo", number: 1 }),
+    issue: () =>
+      actions.openIssue(ref, {
+        projectId: "project",
+        tracker: "github",
+        scope: "team/repo",
+        key: "1",
+      }),
+    helpers: () => actions.open(ref, "subagents"),
+    sideChat: () => actions.openThread(ref, side.id),
+    linkedThread: () =>
+      actions.openLinkedThread(ref, {
+        viaEnvironmentId: ENVIRONMENT_ID,
+        environmentId: EnvironmentId.make("linked"),
+        threadId: side.id,
+        label: "Linked workspace",
+        title: "Linked thread",
+      }),
+    fox: () => actions.open(ref, "fox"),
+  };
+  for (const [opener, open] of Object.entries(opens)) {
+    await act(open);
+    expect.soft(pane.all(), opener).toHaveLength(1);
+  }
+  await expect.element(page.getByTestId("composer-editor").first()).toBeVisible();
+  await pane.getByRole("button", { name: "Close pane" }).click();
+  await expect.element(pane).not.toBeInTheDocument();
+});
+
+it("opens an answer file link and a palette command in the same workspace pane", async () => {
+  await page.viewport(1400, 900);
+  const history = threadWithHistory("workspace-panel-links", 1);
+  const thread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: "[Open cart file](/workspace/render/src/cart.ts#L8)" }
+        : item,
+    ),
+  };
+  using _environment = installFakeEnvironment([thread]);
+  const pane = page.getByRole("region", { name: "Panel", exact: true });
+  const path = `/${ENVIRONMENT_ID}/${thread.id}`;
+  {
+    await using _app = await openTabsApp(path);
+    await page.getByText("Open cart file", { exact: true }).click();
+    await expect.element(pane, { timeout: 2_000 }).toBeVisible();
+    await expect.element(pane.getByRole("button", { name: "cart.ts", exact: true })).toBeVisible();
+    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    await page.getByRole("dialog").getByRole("combobox").fill("Open Fox");
+    await page.getByRole("option", { name: /^Open Fox/ }).click();
+    await expect
+      .element(pane.getByRole("button", { name: "Fox", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(pane.all()).toHaveLength(1);
+  }
+
+  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+  await useRightPanelStore.persist.rehydrate();
+  await using _restored = await openApp(path, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
+  await expect
+    .element(pane.getByRole("button", { name: "Fox", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+});
 
 it("keeps a new thread beside chats and restores it after Settings", async () => {
   await page.viewport(1400, 900);

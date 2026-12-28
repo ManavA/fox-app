@@ -207,8 +207,8 @@ it("keeps chat controls as labelled icons in a narrow pane", async () => {
       />
     </div>,
   );
-  await expect.element(screen.getByRole("button", { name: "Open Fox" })).toBeVisible();
-  await expect.element(screen.getByText("Fox", { exact: true })).not.toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Check & search" })).toBeVisible();
+  await expect.element(screen.getByText("Check & search", { exact: true })).not.toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Chat detail: Normal" })).toBeVisible();
   await expect.element(screen.getByText("Normal", { exact: true })).not.toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Fix login redirects" })).toBeVisible();

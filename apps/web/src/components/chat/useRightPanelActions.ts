@@ -179,7 +179,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addFilesSurface = () => {
     if (!activeThreadRef || !activeProject) return;
     rightPanelStore.getState().open(activeThreadRef, "files");
-    workspacePanel?.showFiles();
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
   const addPullRequestsSurface = () => {
@@ -209,7 +208,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
     if (!activeThreadRef || !activeProject) return;
     rightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
-    workspacePanel?.showFiles();
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
   const keepFileSurface = (relativePath: string) => {
@@ -288,7 +286,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       closePreviewPanel();
       return;
     }
-    rightPanelStore.getState().toggleVisibility(activeThreadRef, view !== window);
+    const panel = rightPanelStore.getState();
+    if (workspacePanel) panel.show(activeThreadRef, true);
+    else panel.toggleVisibility(activeThreadRef, view !== window);
     dockFloatingPreviewInPanel(activeThreadRef);
     focusActivePanelTerminal(activeThreadRef);
   };

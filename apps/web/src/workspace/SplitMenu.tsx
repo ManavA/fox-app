@@ -6,14 +6,16 @@ import {
   GitCompareIcon,
   GlobeIcon,
   ListChecksIcon,
+  PanelRightIcon,
   TerminalIcon,
   SquareTerminalIcon,
 } from "lucide-react";
 import type { Ref } from "react";
-import type { RightPanelSurface } from "../rightPanelStore";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import type { WorkspacePaneKind } from "./workspaceLayout";
+
+export { workspacePaneShowsSurface } from "./workspaceLayout";
 
 export type SplitPaneKind = Exclude<WorkspacePaneKind, "chat">;
 
@@ -23,20 +25,10 @@ export const WORKSPACE_SPLIT_PANES = {
   files: { label: msg("Files"), icon: FolderIcon, surface: "files" },
   preview: { label: msg("Preview"), icon: GlobeIcon, surface: "preview" },
   ready: { label: msg("Ready check"), icon: ListChecksIcon, surface: "fox" },
+  panel: { label: msg("Panel"), icon: PanelRightIcon, surface: null },
   output: { label: msg("Live output"), icon: SquareTerminalIcon, surface: null },
   plan: { label: msg("Plan and tasks"), icon: FileTextIcon, surface: null },
 } as const;
-
-export function workspacePaneShowsSurface(
-  pane: SplitPaneKind,
-  surface: RightPanelSurface | null | undefined,
-): boolean {
-  return (
-    surface != null &&
-    (surface.kind === WORKSPACE_SPLIT_PANES[pane].surface ||
-      (pane === "files" && surface.kind === "file"))
-  );
-}
 
 export function SplitMenu({
   available,

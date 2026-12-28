@@ -1,9 +1,9 @@
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SplitPaneKind } from "../../workspace/SplitMenu";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import { useStore, type StoreApi } from "zustand";
-import { createWorkspaceRightPanelStore, useRightPanelStore } from "../../rightPanelStore";
+import { useRightPanelStore } from "../../rightPanelStore";
 
 type RightPanelState = ReturnType<typeof useRightPanelStore.getState>;
 export type ChatRightPanelStore = StoreApi<RightPanelState>;
@@ -21,7 +21,6 @@ interface WorkspacePanel {
   readonly terminalId: string | undefined;
   readonly rememberTerminal: (terminalId: string) => void;
   readonly focus: () => void;
-  readonly showFiles: () => void;
   readonly showAgentTerminal: (terminalId: string) => void;
   readonly showOutput: (thread: ScopedThreadRef, itemId: TurnItemId) => void;
 }
@@ -47,11 +46,8 @@ export function TabsRightPanelProvider({
   readonly workspace: WorkspacePanel | null;
   readonly titlebar: HTMLElement | null;
 }) {
-  const [store] = useState(createWorkspaceRightPanelStore);
   return (
-    <RightPanelContext
-      value={{ store: workspace === null ? classicPanels : store, workspace, titlebar }}
-    >
+    <RightPanelContext value={{ store: classicPanels, workspace, titlebar }}>
       {children}
     </RightPanelContext>
   );
