@@ -528,7 +528,7 @@ export const DEFAULT_ALERT_MODES: AlertModes = {
 };
 
 const ClientSettingsFields = Schema.Struct({
-  windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("classic" as const))),
+  windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("tabs" as const))),
   pinnedWorkspacePane: PinnedWorkspacePane.pipe(
     Schema.withDecodingDefault(Effect.succeed("none" as const)),
   ),

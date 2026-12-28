@@ -1,3 +1,4 @@
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -122,7 +123,8 @@ export function createNewThreadHandler(router: AnyRouter) {
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
-    const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
+    const clientSettings = getClientSettings();
+    const projectGroupingSettings = selectProjectGroupingSettings(clientSettings);
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
     const environmentServerConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     const targetServerSettings =
@@ -139,6 +141,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       setPrompt,
     } = useComposerDraftStore.getState();
     const hasContent = (id: DraftId) =>
+      useComposerDraftStore.getState().sendingDraftsByThreadKey[id] !== undefined ||
       hasPendingKeys(id) ||
       countPreparingComposerImages(id) > 0 ||
       composerDraftHasUserContent(getComposerDraft(id));
@@ -292,10 +295,29 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
     }
+    const openEmptyDraft = () => {
+      if (clientSettings.windowLayout !== "tabs") return null;
+      for (const space of workspaceLayoutStore.getState().layout.spaces) {
+        for (const { draftId } of space.tabs) {
+          if (draftId === undefined || hasContent(draftId)) continue;
+          const draft = getDraftSession(draftId);
+          if (
+            draft?.logicalProjectKey === logicalProjectKey &&
+            draft.group?.id === group?.id &&
+            draft.promotedTo == null &&
+            readThreadShell(scopeThreadRef(draft.environmentId, draft.threadId)) === null
+          ) {
+            return { ...draft, draftId };
+          }
+        }
+      }
+      return null;
+    };
     const emptyStoredDraftThread =
-      reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)
+      openEmptyDraft() ??
+      (reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)
         ? reusableStoredDraftThread
-        : null;
+        : null);
     const latestActiveDraftThread: DraftThreadState | null = currentRouteTarget
       ? currentRouteTarget.kind === "server"
         ? getDraftThread(currentRouteTarget.threadRef)

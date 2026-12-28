@@ -446,6 +446,22 @@ const publishSnapshots = () => {
     Effect.runSync(Queue.offerAll(shellSubscriber, [shellSnapshot(), { kind: "synchronized" }]));
   }
 };
+export function publishLaunchedThread(thread: FakeThread) {
+  threads = [...threads.filter((item) => item.id !== thread.id), thread];
+  if (shellSubscriber !== null) {
+    sequence += 1;
+    Effect.runSync(
+      Queue.offer(shellSubscriber, {
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: shellOf(thread),
+      }),
+    );
+  }
+  return { threadId: thread.id, projection: projectionOf(thread), resumed: false, sequence };
+}
+
 const configSubscribers = new Set<Queue.Queue<ReturnType<typeof configSnapshot>>>();
 const subscribeConfig = () =>
   subscribe([configSnapshot()], (queue) => {

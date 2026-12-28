@@ -222,10 +222,18 @@ export function resolveShortcutCommand(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutResolveOptions,
 ): KeybindingCommand | null {
+  return resolveShortcutBinding(event, keybindings, options)?.command ?? null;
+}
+
+export function resolveShortcutBinding(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): ResolvedKeybindingRule | null {
   const isDottedI = event.key.toLowerCase() === "i\u0307";
   // An exact match the caller does not handle must still block the dotted-I fallback.
   const match = (fallback: boolean, filter: boolean) =>
-    matchShortcutCommand(event, keybindings, options, fallback, filter);
+    matchShortcutBinding(event, keybindings, options, fallback, filter);
   return match(false, !isDottedI) ?? (isDottedI ? match(true, true) : null);
 }
 
@@ -252,13 +260,13 @@ function bindingIndexesByKey(
 
 const SHORTCUT_SYMBOL_KEYS: ReadonlySet<string> = new Set(Object.values(EVENT_CODE_SHORTCUT_KEYS));
 
-function matchShortcutCommand(
+function matchShortcutBinding(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
   options: ShortcutResolveOptions | undefined,
   allowDottedIFallback: boolean,
   filterCommands: boolean,
-): KeybindingCommand | null {
+): ResolvedKeybindingRule | null {
   const { keys, matches: matchesEvent } = createKeybindingShortcutMatcher(
     event,
     resolvePlatform(options),
@@ -325,7 +333,7 @@ function matchShortcutCommand(
     const contextDependent = resolveShortcutForComposerModifier(binding, true) !== binding.shortcut;
     if (contextDependent && !matchesEvent(shortcutForContext(binding, bindingContext))) continue;
     if (!matchesWhenClause(binding.whenAst, bindingContext)) continue;
-    return binding.command;
+    return binding;
   }
   return null;
 }

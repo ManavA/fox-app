@@ -42,10 +42,14 @@ export function TabsRightPanelProvider({
   workspace,
 }: {
   readonly children: ReactNode;
-  readonly workspace: WorkspacePanel;
+  readonly workspace: WorkspacePanel | null;
 }) {
   const [store] = useState(createWorkspaceRightPanelStore);
-  return <RightPanelContext value={{ store, workspace }}>{children}</RightPanelContext>;
+  return (
+    <RightPanelContext value={workspace === null ? classicContext : { store, workspace }}>
+      {children}
+    </RightPanelContext>
+  );
 }
 
 export function useChatRightPanelStore(): ChatRightPanelStore {

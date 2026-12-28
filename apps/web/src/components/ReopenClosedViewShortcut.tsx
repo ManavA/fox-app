@@ -1,3 +1,4 @@
+import { workspaceTabRoute } from "../workspace/workspaceTabRoute";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -373,9 +374,9 @@ export function ReopenClosedViewShortcut() {
   const enqueueReopen = useEffectEvent(() => {
     const workspace = workspaceLayoutStore.getState();
     if (getClientSettings().windowLayout === "tabs" && workspace.layout.closedTab !== null) {
-      const thread = workspace.layout.closedTab.tab.thread;
+      const { tab } = workspace.layout.closedTab;
       workspace.updateLayout(reopenWorkspaceTab);
-      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
+      void navigate(workspaceTabRoute(tab));
       return;
     }
     const location = router.history.location;

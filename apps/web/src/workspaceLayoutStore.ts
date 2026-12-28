@@ -1,3 +1,5 @@
+import { DraftId, useComposerDraftStore } from "./composerDraftStore";
+import { readThreadShell } from "./state/entities";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -9,6 +11,7 @@ import { decodePaneTree, MAX_PANES_PER_TAB, paneIds } from "./panes/paneTree";
 import {
   EMPTY_WORKSPACE_LAYOUT,
   openWorkspaceTab,
+  retargetWorkspaceDraft,
   setWorkspaceSecondPane,
   type WorkspaceLayout,
   type WorkspacePane,
@@ -22,6 +25,7 @@ interface WorkspaceSeedTab {
   readonly project: ScopedProjectRef;
   readonly thread: ScopedThreadRef;
   readonly secondPane?: WorkspacePane;
+  readonly draftId?: DraftId;
 }
 
 const SavedPane = Schema.Struct({
@@ -41,6 +45,7 @@ const SavedPane = Schema.Struct({
 });
 
 const SavedTab = Schema.Struct({
+  draftId: Schema.optionalKey(DraftId),
   thread: ScopedThreadRef,
   root: Schema.Unknown,
   panes: Schema.Record(Schema.String, SavedPane),
@@ -87,6 +92,7 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
   const restoredIds = paneIds(root);
   return {
     id: scopedThreadKey(tab.thread),
+    ...(tab.draftId === undefined ? {} : { draftId: tab.draftId }),
     thread: tab.thread,
     root,
     panes: Object.fromEntries(restoredIds.map((id) => [id, id === "chat" ? chat : tab.panes[id]!])),
@@ -147,7 +153,7 @@ export function readWorkspaceStartupTab(storage?: StateStorage): WorkspaceTab | 
 
 function seedLayout(tabs: readonly WorkspaceSeedTab[]): WorkspaceLayout {
   return tabs.reduce<WorkspaceLayout>((layout, seed) => {
-    const opened = openWorkspaceTab(layout, seed.project, seed.thread);
+    const opened = openWorkspaceTab(layout, seed.project, seed.thread, seed.draftId);
     if (!seed.secondPane) return opened;
     const pane = seed.secondPane;
     const spaceKey = scopedProjectKey(seed.project);
@@ -248,4 +254,20 @@ export const workspaceLayoutStore = createWorkspaceLayoutStore({
   getItem: (key) => window.localStorage.getItem(key),
   setItem: (key, value) => window.localStorage.setItem(key, value),
   removeItem: (key) => window.localStorage.removeItem(key),
+});
+
+useComposerDraftStore.subscribe((state, previous) => {
+  if (state.promotedDraftRedirects === previous.promotedDraftRedirects) return;
+  const workspace = workspaceLayoutStore.getState();
+  workspace.updateLayout((layout) => {
+    for (const [draftId, thread] of Object.entries(state.promotedDraftRedirects)) {
+      if (thread === previous.promotedDraftRedirects[draftId]) continue;
+      const shell = readThreadShell(thread);
+      const project = shell
+        ? { environmentId: thread.environmentId, projectId: shell.projectId }
+        : null;
+      layout = retargetWorkspaceDraft(layout, DraftId.make(draftId), thread, project);
+    }
+    return layout;
+  });
 });

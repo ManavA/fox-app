@@ -1,3 +1,5 @@
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { getAppModalReturnWorkspacePrimary } from "./sidebar/mainAppLocation";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -6,7 +8,7 @@ import {
   type ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
@@ -25,7 +27,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundT
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
-import { useComposerDraftStore } from "../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
@@ -98,11 +100,16 @@ export function ThreadRouteView({
 }) {
   const navigate = useNavigate();
   const windowLayout = useClientSettings((settings) => settings.windowLayout);
-  const workspacePrimary = useRouterState({
+  const phone = useMediaQuery("max-sm");
+  const workspaceEnabled = windowLayout === "tabs" && !phone;
+  const historyWorkspacePrimary = useRouterState({
     select: (state) => state.location.state.workspacePrimary,
   });
+  const workspacePrimary = background
+    ? getAppModalReturnWorkspacePrimary()
+    : historyWorkspacePrimary;
   const target =
-    windowLayout === "tabs" && routeTarget.kind === "server" && workspacePrimary
+    workspaceEnabled && routeTarget.kind === "server" && workspacePrimary
       ? { kind: "server" as const, threadRef: workspacePrimary }
       : routeTarget;
 
@@ -211,6 +218,9 @@ export function ThreadRouteView({
   }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
 
   let view: React.ReactNode = null;
+  let workspaceThread: ScopedThreadRef | null = null;
+  let workspaceProject: ScopedProjectRef | null = null;
+  let workspaceDraft: DraftId | undefined;
   let redirect: React.ReactNode = null;
   if (target.kind === "draft") {
     if (
@@ -222,6 +232,10 @@ export function ThreadRouteView({
       // A draft whose thread is already live and hidden (mid-promotion): never mount it.
       redirect = <Navigate to="/" replace />;
     } else if (draftSession) {
+      const { environmentId, projectId, threadId } = draftSession;
+      workspaceThread = { environmentId, threadId };
+      workspaceProject = { environmentId, projectId };
+      workspaceDraft = target.draftId;
       view = (
         <ChatView
           key={target.draftId}
@@ -245,6 +259,13 @@ export function ThreadRouteView({
         />
       );
     } else if (draftRedirect) {
+      workspaceThread = draftRedirect;
+      if (draftRedirectShell) {
+        workspaceProject = {
+          environmentId: draftRedirect.environmentId,
+          projectId: draftRedirectShell.projectId,
+        };
+      }
       // Same slot and key as the server route renders, so the swap keeps this instance.
       view = (
         <ChatView
@@ -289,34 +310,38 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
-    if (windowLayout === "tabs" && serverThreadShell) {
-      view = (
-        <WorkspaceView
-          thread={target.threadRef}
-          background={background}
-          preservePaneFocus={workspacePrimary !== undefined}
-          addressThread={routeTarget.kind === "server" ? routeTarget.threadRef : target.threadRef}
-          project={{
-            environmentId: target.threadRef.environmentId,
-            projectId: serverThreadShell.projectId,
-          }}
-          renderChat={(thread, host) => (
-            <WorkspaceSideChatPanelProvider>
-              <ChatView
-                environmentId={thread.environmentId}
-                threadId={thread.threadId}
-                routeKind="server"
-                embedded={{ hostRef: host }}
-              />
-            </WorkspaceSideChatPanelProvider>
-          )}
-        >
-          {view}
-        </WorkspaceView>
-      );
+    if (serverThreadShell) {
+      workspaceThread = target.threadRef;
+      workspaceProject = {
+        environmentId: target.threadRef.environmentId,
+        projectId: serverThreadShell.projectId,
+      };
     }
   }
-
+  if (workspaceEnabled && workspaceThread && workspaceProject) {
+    view = (
+      <WorkspaceView
+        thread={workspaceThread}
+        draftId={workspaceDraft}
+        background={background}
+        preservePaneFocus={workspacePrimary !== undefined}
+        addressThread={routeTarget.kind === "server" ? routeTarget.threadRef : workspaceThread}
+        project={workspaceProject}
+        renderChat={(thread, host) => (
+          <WorkspaceSideChatPanelProvider>
+            <ChatView
+              environmentId={thread.environmentId}
+              threadId={thread.threadId}
+              routeKind="server"
+              embedded={{ hostRef: host }}
+            />
+          </WorkspaceSideChatPanelProvider>
+        )}
+      >
+        {view}
+      </WorkspaceView>
+    );
+  }
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"

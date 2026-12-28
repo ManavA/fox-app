@@ -1,3 +1,5 @@
+import { workspaceTabRoute } from "../workspace/workspaceTabRoute";
+import { useComposerDraftStore } from "../composerDraftStore";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../hooks/useSettings";
@@ -10,7 +12,7 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useRouter, useRouterState } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -87,8 +89,14 @@ function IndexDraftLanding() {
   const [savedTab] = useState(() => (isElectron ? readWorkspaceStartupTab() : null));
   const windowLayout = useClientSettings((settings) => settings.windowLayout);
   const hydration = useClientSettingsHydrationStatus();
-  const workspace = windowLayout === "tabs" ? savedTab : null;
-  const host = workspace?.thread ?? null;
+  const workspaceEmpty = useRouterState({
+    select: (state) => state.location.state.workspaceEmpty === true,
+  });
+  const workspace = windowLayout === "tabs" && !workspaceEmpty ? savedTab : null;
+  const startupDraft = useComposerDraftStore((store) =>
+    workspace?.draftId === undefined ? null : store.getDraftSession(workspace.draftId),
+  );
+  const host = workspace?.draftId === undefined ? (workspace?.thread ?? null) : null;
   const address = workspace ? workspaceTabFocus(workspace).address : null;
   const split =
     host && address && scopedThreadKey(host) !== scopedThreadKey(address) ? address : null;
@@ -139,6 +147,11 @@ function IndexDraftLanding() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores a thread or opens a draft while still on the index
   useEffect(() => {
+    if (workspaceEmpty && windowLayout === "tabs") return;
+    if (startupDraft && workspace && !waitingForLayout && isStillOnIndex()) {
+      void router.navigate({ ...workspaceTabRoute(workspace), replace: true });
+      return;
+    }
     if (restoreThread !== null && isStillOnIndex()) {
       void router.navigate({
         to: "/$environmentId/$threadId",
@@ -166,8 +179,43 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject, restoreHost, restoreThread, router]);
-  if (restoreThread !== null) return null;
+  }, [
+    attempt,
+    handleNewThread,
+    mostRecentProject,
+    restoreHost,
+    restoreThread,
+    router,
+    startupDraft,
+    waitingForLayout,
+    windowLayout,
+    workspace,
+    workspaceEmpty,
+  ]);
+  if (workspaceEmpty && windowLayout === "tabs") {
+    return (
+      <SidebarInset className="h-dvh min-h-0">
+        {isElectron ? <WorkspacePageHeader electron /> : null}
+        {mostRecentProject ? (
+          <div className="grid flex-1 place-items-center">
+            <Button
+              variant="outline"
+              onClick={() =>
+                void handleNewThread(
+                  readNewThreadProjectRef(
+                    scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id),
+                  ),
+                )
+              }
+            >
+              <T>New thread</T>
+            </Button>
+          </div>
+        ) : null}
+      </SidebarInset>
+    );
+  }
+  if (restoreThread !== null || (startupDraft && !timedOut)) return null;
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

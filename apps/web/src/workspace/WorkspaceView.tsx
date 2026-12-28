@@ -1,3 +1,6 @@
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import type { DraftId } from "../composerDraftStore";
+import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
@@ -22,7 +25,15 @@ import { useWorkspaceMutationId } from "../hooks/useWorkspaceRevision";
 import { useChangesFileCount } from "../components/diffs/useChangesFileCount";
 import { observeResize } from "../lib/observeResize";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { registerCommands } from "../shortcuts/dispatcher";
+import {
+  blockConfirmationShortcut,
+  readFocusContext,
+  registerCommands,
+} from "../shortcuts/dispatcher";
+import { resolveWorkspaceShortcut } from "./workspaceShortcuts";
+import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
@@ -42,7 +53,6 @@ import { useStore } from "zustand";
 import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext";
 import { readThreadShell } from "../state/entities";
 import { useThreadPopoutStore } from "../threadPopoutStore";
-import { buildThreadRouteParams } from "../threadRoutes";
 import { readClassicWorkspaceSeed, workspaceLayoutStore } from "../workspaceLayoutStore";
 import {
   closeWorkspaceTab,
@@ -60,11 +70,13 @@ import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./Workspace
 declare module "@tanstack/react-router" {
   interface HistoryState {
     workspacePrimary?: ScopedThreadRef;
+    workspaceEmpty?: true;
   }
 }
 
 export function WorkspaceView({
   thread,
+  draftId,
   addressThread,
   preservePaneFocus,
   background,
@@ -73,6 +85,7 @@ export function WorkspaceView({
   renderChat,
 }: {
   readonly thread: ScopedThreadRef;
+  readonly draftId: DraftId | undefined;
   readonly addressThread: ScopedThreadRef;
   readonly preservePaneFocus: boolean;
   readonly background: boolean;
@@ -143,18 +156,19 @@ export function WorkspaceView({
     worktreePath: threadWorkspace?.worktreePath ?? null,
     workspaceRevision,
   });
-  const available: SplitPaneKind[] = [
-    ...(canOperateTerminal ? ["terminal" as const] : []),
-    ...(canReadFiles ? ["changes" as const, "files" as const, "ready" as const] : []),
-    ...(previewAvailable ? ["preview" as const] : []),
-    ...(commandId ? ["output" as const] : []),
-    ...(plan ? ["plan" as const] : []),
-  ];
+  const available: SplitPaneKind[] =
+    draftId !== undefined
+      ? []
+      : [
+          ...(canOperateTerminal ? ["terminal" as const] : []),
+          ...(canReadFiles ? ["changes" as const, "files" as const, "ready" as const] : []),
+          ...(previewAvailable ? ["preview" as const] : []),
+          ...(commandId ? ["output" as const] : []),
+          ...(plan ? ["plan" as const] : []),
+        ];
   const navigateToTab = (nextTab: WorkspaceTab, replace = false) => {
     void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(workspaceTabFocus(nextTab).address),
-      state: { workspacePrimary: nextTab.thread },
+      ...workspaceTabRoute(nextTab),
       replace,
     });
   };
@@ -261,34 +275,6 @@ export function WorkspaceView({
     void closePane();
     return true;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scopes these commands to the mounted workspace
-  useLayoutEffect(
-    () =>
-      background
-        ? undefined
-        : registerCommands(
-            {
-              "workspace.split": (event) => {
-                if (!splitButton.current) return false;
-                event.preventDefault();
-                event.stopPropagation();
-                if (!event.repeat) splitButton.current.click();
-              },
-              "rightPanel.close": (event) => {
-                if (event.repeat || !toggleCloseSplit()) return false;
-                event.preventDefault();
-                event.stopPropagation();
-              },
-              "rightPanel.toggleMaximized": (event) => {
-                if (event.repeat || !zoom()) return false;
-                event.preventDefault();
-                event.stopPropagation();
-              },
-            },
-            { capture: true },
-          ),
-    [background, toggleCloseSplit, zoom],
-  );
   const rememberTerminal = (terminalId: string) =>
     changeTab((value) => {
       const beside = value.panes.beside;
@@ -324,17 +310,22 @@ export function WorkspaceView({
             ]
           : [];
       });
-      initialize([...open, readClassicWorkspaceSeed(spaceRef, ref)]);
+      initialize([
+        ...open,
+        draftId === undefined
+          ? readClassicWorkspaceSeed(spaceRef, ref)
+          : { project: spaceRef, thread: ref, draftId },
+      ]);
     }
     updateLayout((current) => {
-      const opened = openWorkspaceTab(current, spaceRef, ref);
+      const opened = openWorkspaceTab(current, spaceRef, ref, draftId);
       return preservePaneFocus
         ? opened
         : updateWorkspaceTab(opened, spaceRef, scopedThreadKey(ref), (value) =>
             value.focusedPane === "chat" ? value : { ...value, focusedPane: "chat" },
           );
     });
-  }, [environmentId, projectId, threadId, preservePaneFocus]);
+  }, [environmentId, projectId, threadId, draftId, preservePaneFocus]);
 
   const select = (nextTab: WorkspaceTab) => {
     if (nextTab.id === active) {
@@ -352,7 +343,14 @@ export function WorkspaceView({
       .layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
     const nextTab = nextSpace?.tabs.find((candidate) => candidate.id === nextSpace.activeTab);
     if (nextTab) select(nextTab);
-    else void navigate({ to: "/" });
+    else {
+      const next = workspaceLayoutStore
+        .getState()
+        .layout.spaces.flatMap((space) => space.tabs.filter((tab) => tab.id === space.activeTab))
+        .at(-1);
+      if (next) select(next);
+      else void navigate({ to: "/", state: { workspaceEmpty: true } });
+    }
   };
   const reopen = () => {
     const store = workspaceLayoutStore.getState();
@@ -361,6 +359,71 @@ export function WorkspaceView({
     store.updateLayout(reopenWorkspaceTab);
     select(closed.tab);
   };
+  const handleTabShortcut = useStableCallback((event: KeyboardEvent) => {
+    if (!space || !tab || isCommandPaletteOpen()) return false;
+    const action = resolveWorkspaceShortcut(
+      event,
+      appAtomRegistry.get(primaryServerKeybindingsAtom),
+      {
+        ...readFocusContext(event),
+        previewOpen: kind === "preview",
+        rightPanelOpen: kind !== null,
+        draftThreadRoute: draftId !== undefined,
+        terminalOpen:
+          kind === "terminal" ||
+          selectThreadTerminalUiState(
+            useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+            thread,
+          ).terminalOpen,
+      },
+    );
+    if (action === null || action.kind === "new") return false;
+    const index = space.tabs.indexOf(tab);
+    const next =
+      action.kind === "jump"
+        ? space.tabs[action.index]
+        : action.kind === "cycle"
+          ? space.tabs[(index + action.step + space.tabs.length) % space.tabs.length]
+          : tab;
+    if (!next) return false;
+    if (blockConfirmationShortcut(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (action.kind === "close") {
+      if (!event.repeat) close(tab);
+    } else if (next !== tab) {
+      select(next);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scopes these commands to the mounted workspace
+  useLayoutEffect(
+    () =>
+      background
+        ? undefined
+        : registerCommands(
+            {
+              "workspace.split": (event) => {
+                if (!splitButton.current) return false;
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat) splitButton.current.click();
+              },
+              "rightPanel.close": (event) => {
+                if (event.repeat || !toggleCloseSplit()) return false;
+                event.preventDefault();
+                event.stopPropagation();
+              },
+              "rightPanel.toggleMaximized": (event) => {
+                if (event.repeat || !zoom()) return false;
+                event.preventDefault();
+                event.stopPropagation();
+              },
+            },
+            { capture: true, onKeyDown: handleTabShortcut },
+          ),
+    [background, handleTabShortcut, toggleCloseSplit, zoom],
+  );
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background">
@@ -449,24 +512,28 @@ export function WorkspaceView({
           <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
         ))}
       <TabsRightPanelProvider
-        workspace={{
-          kind,
-          mount,
-          terminalId: tabPane?.terminalId,
-          rememberTerminal,
-          showAgentTerminal,
-          focus: () => focusPane("beside"),
-          showFiles: () =>
-            changeTab((value) =>
-              value.panes.beside?.kind === "files"
-                ? { ...value, focusedPane: "beside" }
-                : setWorkspaceSecondPane(value, { kind: "files", thread }),
-            ),
-          showOutput: (target, itemId) =>
-            changeTab((value) =>
-              setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
-            ),
-        }}
+        workspace={
+          draftId !== undefined
+            ? null
+            : {
+                kind,
+                mount,
+                terminalId: tabPane?.terminalId,
+                rememberTerminal,
+                showAgentTerminal,
+                focus: () => focusPane("beside"),
+                showFiles: () =>
+                  changeTab((value) =>
+                    value.panes.beside?.kind === "files"
+                      ? { ...value, focusedPane: "beside" }
+                      : setWorkspaceSecondPane(value, { kind: "files", thread }),
+                  ),
+                showOutput: (target, itemId) =>
+                  changeTab((value) =>
+                    setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
+                  ),
+              }
+        }
       >
         <WorkspaceTabPanel
           key={active}

@@ -46,7 +46,15 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
-import { type CommandHandler, registerCommands } from "./dispatcher";
+import {
+  blockConfirmationShortcut,
+  type CommandHandler,
+  readFocusContext,
+  registerCommands,
+  runMainWindowCommand,
+} from "./dispatcher";
+import { resolveWorkspaceShortcut } from "../workspace/workspaceShortcuts";
+import { primaryServerKeybindingsAtom } from "../state/server";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -156,7 +164,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       if (environmentId && canOperatePreview(environmentId)) dispatchPreviewAction(action);
     };
 
-  return registerCommands(
+  const chatRouteVisible = () =>
+    router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
+    !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
+    !isCommandPaletteOpen();
+  const stopChatShortcuts = registerCommands(
     {
       "chat.newLocal": startNewLocal,
       "agent.nextNeedsYou": (event) => {
@@ -257,10 +269,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       },
     },
     {
-      when: () =>
-        router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
-        !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
-        !isCommandPaletteOpen(),
+      when: chatRouteVisible,
       context: () => {
         const threadRef = readRouteThreadRef();
         return {
@@ -286,4 +295,47 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       },
     },
   );
+  const stopWorkspaceShortcuts = registerCommands(
+    {},
+    {
+      capture: true,
+      when: () =>
+        chatRouteVisible() &&
+        getClientSettings().windowLayout === "tabs" &&
+        window.matchMedia("(min-width: 640px)").matches,
+      onKeyDown: (event) => {
+        const target = readRouteTarget();
+        if (!target && router.state.location.pathname !== "/") return false;
+        const threadRef = readRouteThreadRef();
+        const action = resolveWorkspaceShortcut(
+          event,
+          appAtomRegistry.get(primaryServerKeybindingsAtom),
+          {
+            ...readFocusContext(event),
+            previewOpen: readPreviewOpen(),
+            rightPanelOpen: isRightPanelOpen(threadRef),
+            terminalOpen:
+              threadRef !== null &&
+              selectThreadTerminalUiState(
+                useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+                threadRef,
+              ).terminalOpen,
+            draftThreadRoute: target?.kind === "draft",
+          },
+        );
+        if (action?.kind !== "new") return false;
+        if (blockConfirmationShortcut(event)) return;
+        if (event.repeat) {
+          event.preventDefault();
+        } else if (!runMainWindowCommand("chat.new", event)) {
+          return false;
+        }
+        event.stopImmediatePropagation();
+      },
+    },
+  );
+  return () => {
+    stopWorkspaceShortcuts();
+    stopChatShortcuts();
+  };
 }

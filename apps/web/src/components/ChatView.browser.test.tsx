@@ -1,3 +1,4 @@
+import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
@@ -54,11 +55,12 @@ import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import {
   composerFileNeedsReattach,
   DraftId,
   readComposerDraftPrompt,
+  subscribeDraftThreadPromotion,
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { buildMessageContext } from "~/lib/composerContextRecords";
@@ -85,6 +87,7 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   pushThreadEvent,
+  publishLaunchedThread,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -359,6 +362,7 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     loadBalancingEnabled: true,
+    windowLayout: "classic",
   });
   const connectionId = "bearer:other";
   await runAtomCommand(
@@ -1771,18 +1775,124 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
+function openTabsApp(path: string) {
+  localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+  return openApp(path, () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+}
+
+it("keeps a new thread beside chats and restores it after Settings", async () => {
+  await page.viewport(1400, 900);
+  const first = threadWithHistory("workspace-draft-first", 1);
+  using _environment = installFakeEnvironment([first], { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  const firstTab = strip.getByRole("tab", { name: first.title });
+  const draft = strip.getByRole("tab", { name: "New thread", exact: true });
+  await expect.element(firstTab).toBeVisible();
+
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await expect.element(draft).toHaveAttribute("aria-selected", "true");
+  const emptyDraftPath = app.router.state.location.pathname;
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  expect(app.router.state.location.pathname).toBe(emptyDraftPath);
+  expect(strip.getByRole("tab").all()).toHaveLength(2);
+
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await insertText("Keep this draft");
+  await app.router.navigate({ to: "/settings/general" });
+  await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(draft).toHaveAttribute("aria-selected", "true");
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await vi.waitFor(() => expect(draft.all()).toHaveLength(2));
+  await userEvent.keyboard("{ControlOrMeta>}w{/ControlOrMeta}");
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+  expect(app.router.state.location.pathname).toBe(emptyDraftPath);
+  await firstTab.click();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await draft.click();
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+
+  await page.viewport(390, 800);
+  await expect.element(strip).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+});
+
+it("turns a sent draft into a chat in the same tab", async () => {
+  await page.viewport(1400, 900);
+  const first = threadWithHistory("workspace-promote-first", 1);
+  using _environment = installFakeEnvironment([first], {
+    acceptCommands: true,
+    settings: { defaultThreadEnvMode: "local" },
+  });
+  const launch = vi.fn((input: OrchestrationV2ThreadLaunchInput) =>
+    Effect.succeed(
+      publishLaunchedThread({
+        ...threadWithHistory(input.threadId!, 1),
+        title: "Started chat",
+      }),
+    ),
+  );
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
+  using _promotion = {
+    [Symbol.dispose]: subscribeDraftThreadPromotion({
+      registry: appAtomRegistry,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+    }),
+  };
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await expect.element(strip.getByRole("tab", { name: first.title })).toBeVisible();
+  const draftId = DraftId.make("workspace-promote-draft");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("workspace-promoted"),
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  await app.router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  const draft = strip.getByRole("tab", { name: "New thread", exact: true });
+  await expect.element(draft).toHaveAttribute("aria-selected", "true");
+  const tabId = draft.element().id;
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await insertText("Start this chat");
+  await expect.element(editor).toHaveTextContent("Start this chat");
+  await page.getByRole("button", { name: "Submit message", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(launch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialMessage: expect.objectContaining({ text: "Start this chat" }),
+      }),
+      ENVIRONMENT_ID,
+    ),
+  );
+  const chat = strip.getByRole("tab", { name: "Started chat" });
+  await expect.element(chat).toHaveAttribute("aria-selected", "true");
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toMatch(new RegExp(`^/${ENVIRONMENT_ID}/`)),
+  );
+  expect(chat.element().id).toBe(tabId);
+  expect(strip.getByRole("tab").all()).toHaveLength(2);
+});
+
 it("keeps workspace tabs in the project and closes and reopens them without changing threads", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("workspace-first", 1);
   const second = threadWithHistory("workspace-second", 1);
   using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
-  await using app = await openApp(`/${ENVIRONMENT_ID}/${first.id}`, () => {
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      windowLayout: "tabs",
-    });
-  });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
   await expect.element(page.getByRole("list", { name: "Spaces" })).toBeVisible();
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   const firstTab = strip.getByRole("tab", { name: first.title });
@@ -1832,13 +1942,7 @@ it("keeps the main composer usable while two workspace chats receive large updat
   const second = running("workspace-busy-second");
   using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
   await page.viewport(1400, 900);
-  await using app = await openApp(`/${ENVIRONMENT_ID}/${first.id}`, () => {
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      windowLayout: "tabs",
-    });
-  });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
   await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
   await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
   const palette = page.getByRole("dialog");

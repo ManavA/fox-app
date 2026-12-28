@@ -50,12 +50,13 @@ const globalScopes: CommandScope[] = [];
 const captureScopes: CommandScope[] = [];
 const observerScopes: CommandScope[] = [];
 
-function readFocusContext(event: KeyboardEvent): Partial<ShortcutMatchContext> {
+export function readFocusContext(event: KeyboardEvent): Partial<ShortcutMatchContext> {
   const doc = eventDocument(event);
   return {
     terminalFocus: isTerminalFocused(doc),
     previewFocus: isPreviewFocused(doc),
     editableFocus: isEditableFocused(event.target),
+    composerFocus: doc.activeElement?.getAttribute("data-testid") === "composer-editor",
     modelPickerOpen: isModelPickerOpen(doc),
   };
 }

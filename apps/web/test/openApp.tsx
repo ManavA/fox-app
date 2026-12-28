@@ -15,6 +15,7 @@ type AppRouter = ReturnType<typeof getRouter>;
 export async function openApp(path: string, beforeRender?: (router: AppRouter) => void) {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    windowLayout: "classic",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(createMemoryHistory({ initialEntries: [path] }));

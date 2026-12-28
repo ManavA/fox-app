@@ -19,8 +19,8 @@ const first = { environmentId: env, threadId: ThreadId.make("first") };
 const second = { environmentId: env, threadId: ThreadId.make("second") };
 
 describe("workspace layout", () => {
-  it("defaults to the classic window", () => {
-    expect(DEFAULT_CLIENT_SETTINGS.windowLayout).toBe("classic");
+  it("defaults to the tabbed window", () => {
+    expect(DEFAULT_CLIENT_SETTINGS.windowLayout).toBe("tabs");
   });
 
   it("creates one chat per tab and keeps spaces separate by environment", () => {

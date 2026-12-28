@@ -513,7 +513,10 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} workspaceTabs={workspaceTabs} />
+              <ThreadSidebar
+                routeReveal={sidebarRouteReveal}
+                workspaceTabs={workspaceTabs && viewportWidth >= 640}
+              />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

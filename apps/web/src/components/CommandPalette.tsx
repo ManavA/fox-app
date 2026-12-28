@@ -1,3 +1,4 @@
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
   addWorkspacePalettePane,
   findWorkspaceTab,
@@ -583,7 +584,9 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
-  const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
+  const phone = useMediaQuery("max-sm");
+  const workspaceEnabled =
+    useClientSettings((settings) => settings.windowLayout === "tabs") && !phone;
   const workspaceLayout = useStore(workspaceLayoutStore, (state) => state.layout);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);

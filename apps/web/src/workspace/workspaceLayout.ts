@@ -1,3 +1,4 @@
+import type { DraftId } from "../composerDraftStore";
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { scopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -29,6 +30,7 @@ export interface WorkspacePane {
 
 export interface WorkspaceTab {
   readonly id: string;
+  readonly draftId?: DraftId;
   readonly thread: ScopedThreadRef;
   readonly root: PaneNode;
   readonly panes: Readonly<Record<string, WorkspacePane>>;
@@ -75,22 +77,18 @@ export function openWorkspaceTab(
   layout: WorkspaceLayout,
   project: ScopedProjectRef,
   thread: ScopedThreadRef,
+  draftId?: DraftId,
 ): WorkspaceLayout {
+  if (draftId !== undefined) {
+    layout = retargetWorkspaceDraft(layout, draftId, thread, project, draftId);
+  }
   const spaceKey = scopedProjectKey(project);
   const tabId = scopedThreadKey(thread);
   const space = layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === spaceKey);
   const existing = space?.tabs.find((candidate) => candidate.id === tabId);
   if (existing && space?.activeTab === tabId && layout.activeSpace === spaceKey) return layout;
 
-  const tab =
-    existing ??
-    ({
-      id: tabId,
-      thread,
-      root: CHAT_PANE,
-      panes: { [CHAT_PANE]: { kind: "chat", thread } },
-      focusedPane: CHAT_PANE,
-    } satisfies WorkspaceTab);
+  const tab = existing ?? createChatTab(thread, draftId);
   const nextSpace = {
     project,
     tabs: existing && space ? space.tabs : [...(space?.tabs ?? []), tab],
@@ -102,6 +100,69 @@ export function openWorkspaceTab(
     spaces: space
       ? layout.spaces.map((candidate) => (candidate === space ? nextSpace : candidate))
       : [...layout.spaces, nextSpace],
+  };
+}
+
+export function retargetWorkspaceDraft(
+  layout: WorkspaceLayout,
+  draftId: DraftId,
+  thread: ScopedThreadRef,
+  project: ScopedProjectRef | null,
+  keepDraftId?: DraftId,
+): WorkspaceLayout {
+  const id = scopedThreadKey(thread);
+  const replacement = createChatTab(thread, keepDraftId);
+  let next = layout;
+  const space = layout.spaces.find((space) => space.tabs.some((tab) => tab.draftId === draftId));
+  const draft = space?.tabs.find((tab) => tab.draftId === draftId);
+  if (space && draft) {
+    const spaceKey = scopedProjectKey(space.project);
+    const destination = project ?? { ...space.project, environmentId: thread.environmentId };
+    const destinationKey = scopedProjectKey(destination);
+    if (destinationKey !== spaceKey) {
+      const moved = closeWorkspaceTab(layout, space.project, draft.id);
+      const opened = openWorkspaceTab(moved, destination, thread);
+      const active = layout.activeSpace === spaceKey && space.activeTab === draft.id;
+      next = {
+        ...updateWorkspaceTab(opened, destination, id, () => replacement),
+        activeSpace: active ? destinationKey : layout.activeSpace,
+        closedTab: layout.closedTab,
+      };
+    } else if (keepDraftId === undefined || draft.id !== id) {
+      const tabs = space.tabs.flatMap((tab) =>
+        tab === draft ? [replacement] : tab.id === id ? [] : [tab],
+      );
+      next = {
+        ...layout,
+        spaces: layout.spaces.map((entry) =>
+          entry === space
+            ? { ...space, tabs, activeTab: space.activeTab === draft.id ? id : space.activeTab }
+            : entry,
+        ),
+      };
+    }
+  }
+  if (keepDraftId === undefined && next.closedTab?.tab.draftId === draftId) {
+    next = {
+      ...next,
+      closedTab: {
+        ...next.closedTab,
+        project: project ?? { ...next.closedTab.project, environmentId: thread.environmentId },
+        tab: replacement,
+      },
+    };
+  }
+  return next;
+}
+
+function createChatTab(thread: ScopedThreadRef, draftId?: DraftId): WorkspaceTab {
+  return {
+    id: scopedThreadKey(thread),
+    ...(draftId === undefined ? {} : { draftId }),
+    thread,
+    root: CHAT_PANE,
+    panes: { [CHAT_PANE]: { kind: "chat", thread } },
+    focusedPane: CHAT_PANE,
   };
 }
 
@@ -202,6 +263,9 @@ export function reopenWorkspaceTab(layout: WorkspaceLayout): WorkspaceLayout {
   if (!closed) return layout;
   const { project, index, tab } = closed;
   const activeSpace = scopedProjectKey(project);
+  if (!layout.spaces.some((space) => scopedProjectKey(space.project) === activeSpace)) {
+    return openWorkspaceTab({ ...layout, closedTab: null }, project, tab.thread, tab.draftId);
+  }
   return {
     activeSpace,
     closedTab: null,

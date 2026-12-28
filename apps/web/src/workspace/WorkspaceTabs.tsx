@@ -76,7 +76,8 @@ function WorkspaceTabItem({
 }) {
   const gt = useGT();
   const ids = tabIds(workspaceId, tab.id);
-  const title = useQuietThreadShell(tab.thread)?.title ?? gt`Chat`;
+  const shell = useQuietThreadShell(tab.draftId === undefined ? tab.thread : null);
+  const title = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New thread`;
   return (
     <div
       role="presentation"
