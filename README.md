@@ -2,7 +2,18 @@
 
 # Fox
 
-Fox is a Mac app for running coding agents. Codex, Claude Code and others work side by side in tabs, terminal panes and groups. They share one long-term memory and one map of your code, and they can use your Mac.
+Fox is a terminal multiplexer plus a GUI for coding agents. It runs the native Claude Code, Codex and OpenCode harnesses on the subscriptions you already have.
+
+It does cross-agent swarms, with Claude and Codex workers under one lead, each in its own Git worktree. It does computer control through the Mac accessibility API instead of only screenshots. You get split panes, live previews and notebooks next to the chat, and sessions that keep running when you quit.
+
+It comes with two projects that also work without the app:
+
+- [fox-db](https://github.com/ManavA/fox-db): a local code graph plus long-term memory that all your agents share. They can look up callers, see what a change breaks and remember past decisions.
+- [fox-dev](https://github.com/ManavA/fox-dev): a skill pack for planning, TDD, debugging and code review.
+
+Recursive self-improvement lands in the next update. It writes rules from failed checks, replays them on past work and keeps only what helps.
+
+Fox is free and open source. The app is for Apple silicon only for now, and fox-db also runs on Linux. It is a beta, so things will break. [Tell us what does](https://github.com/ManavA/fox-app/issues).
 
 ![A lead agent with Codex and Claude workers in a large repository, with a terminal and the Codex program in other tabs](./docs/images/fox-swarm.webp)
 
@@ -93,11 +104,18 @@ _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 - **Shared terminals:** an agent with full access can start a server in your terminal, read its output and wait for a result.
 - **Colors while you type:** commands, options, strings and paths are easy to tell apart.
 
+### Leave, and come back to it
+
+- **Work goes on without the window.** Quit Fox, and agents and terminals keep running. Open it again, and you are back in the same tabs and panes.
+- **After a restart,** Fox restores the layout and resumes the agent programs that saved their session.
+- **Several computers, one window.** Agents on your laptop, a server and another Mac are in one list. You can start work on any of them.
+- **Agents can run agents.** Codex or Claude in a plain terminal can start a group, send it messages and wait for the result.
+
 ### Always know who needs you
 
 The sidebar sorts agents from all projects into **Needs you**, **Done**, **Working** and **Idle**. Each working agent shows its newest line. One shortcut opens the next agent that needs you, and you can answer it without leaving your page. The menu bar icon counts them while you use other apps, and you choose separate alerts for needs you, done and failed.
 
-Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both. Agents and terminals can go on working after you quit Fox.
+Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both.
 
 ### See the result beside the chat
 
