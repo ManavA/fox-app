@@ -181,19 +181,20 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
-  const triggerLeft = trigger.element().getBoundingClientRect().left;
-  await vi.waitFor(() =>
-    expect(popup.getBoundingClientRect().left).toBeCloseTo(
-      trigger.element().getBoundingClientRect().right,
-      0,
-    ),
-  );
+  const badge = trigger.element();
+  const row = badge.parentElement!;
+  await vi.waitFor(() => {
+    expect(badge.matches(":hover")).toBe(true);
+    expect(popup.parentElement!.getAnimations({ subtree: true })).toEqual([]);
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(badge.getBoundingClientRect().right, 0);
+  });
+  const triggerLeft = badge.getBoundingClientRect().left;
   const popupLeft = popup.getBoundingClientRect().left;
 
-  await userEvent.hover(popup);
-  await vi.waitFor(() =>
-    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
-  );
+  const position = { x: popup.clientWidth - 8, y: popup.clientHeight / 2 };
+  expect(popupLeft + position.x).toBeGreaterThan(row.getBoundingClientRect().right);
+  await userEvent.hover(popup, { position });
+  await vi.waitFor(() => expect(badge.getBoundingClientRect().left).toBeGreaterThan(triggerLeft));
   await expect.element(label).toBeVisible();
   await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
   expect(popup.getBoundingClientRect().left).toBeCloseTo(popupLeft, 0);

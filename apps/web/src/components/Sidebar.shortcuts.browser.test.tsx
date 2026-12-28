@@ -9,6 +9,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ATTENTION_PANEL_MENU_ACTION, type DesktopBridge } from "@t3tools/contracts/ipc";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -16,7 +17,10 @@ import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { setLocale } from "gt-react";
-import { act } from "../../test/render";
+import { Profiler } from "react";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { useAttentionItem } from "../state/attention";
+import { act, render } from "../../test/render";
 import { layoutIssues } from "../../test/layoutIssues";
 import {
   resolveThreadSidebarMaximumWidth,
@@ -152,6 +156,36 @@ const rowsOf = () =>
   [...document.querySelectorAll("[data-testid^=sidebar-agents-], [data-testid=sidebar-row-agent]")]
     .map((row) => row.getAttribute("data-testid")!.replace("sidebar-agents-", "# "))
     .join();
+
+function AttentionName({ thread }: { thread: ScopedThreadRef }) {
+  return <span>{useAttentionItem(thread)?.name}</span>;
+}
+
+it("updates a chat's attention badge without rerendering another chat's badge", async () => {
+  const question = AGENTS[0]!;
+  const approval = AGENTS[1]!;
+  using _environment = installFakeEnvironment(AGENTS);
+  await using _app = await openAgents("Old question");
+  const onQuestionRender = vi.fn();
+  await using badges = await render(
+    <AppAtomRegistryProvider>
+      <Profiler id="question" onRender={onQuestionRender}>
+        <AttentionName thread={{ environmentId: ENVIRONMENT_ID, threadId: question.id }} />
+      </Profiler>
+      <AttentionName thread={{ environmentId: ENVIRONMENT_ID, threadId: approval.id }} />
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(badges.getByText(question.title)).toBeVisible();
+  await expect.element(badges.getByText(approval.title)).toBeVisible();
+  onQuestionRender.mockClear();
+
+  await act(async () => {
+    publishLaunchedThread({ ...approval, title: "Move sessions now" });
+  });
+
+  await expect.element(badges.getByText("Move sessions now")).toBeVisible();
+  expect(onQuestionRender).not.toHaveBeenCalled();
+});
 
 it("lists agents by state, says what each one asks, and goes through them with one key", async () => {
   using _environment = installFakeEnvironment(AGENTS);
