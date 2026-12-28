@@ -5,6 +5,21 @@ import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSc
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 import { OrchestrationV2PendingRuntimeRequestSummary } from "./orchestrationV2.ts";
 
+export const SwarmMachine = Schema.Struct({
+  label: Schema.String,
+  os: ExecutionEnvironmentPlatformOs,
+});
+export const SwarmCapacity = Schema.Struct({ free: Schema.Int, machine: SwarmMachine });
+export type SwarmCapacity = typeof SwarmCapacity.Type;
+export const SwarmGitCommit = Schema.String.check(
+  Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
+);
+export const SwarmCommitBundle = Schema.Struct({
+  commit: SwarmGitCommit,
+  relativeUrl: Schema.NullOr(Schema.String),
+});
+export type SwarmCommitBundle = typeof SwarmCommitBundle.Type;
+
 export const SwarmWorkerState = Schema.Literals([
   "queued",
   "working",
@@ -31,9 +46,8 @@ export const SwarmWorker = Schema.Struct({
   parentThreadId: ThreadId,
   /** The machine it runs on. `threadId` is only unique together with it. */
   environmentId: EnvironmentId,
-  machine: Schema.NullOr(
-    Schema.Struct({ label: Schema.String, os: ExecutionEnvironmentPlatformOs }),
-  ),
+  machine: Schema.NullOr(SwarmMachine),
+  disconnected: Schema.optional(Schema.Literal(true)),
   pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Null until it starts. */
   threadId: Schema.NullOr(ThreadId),
@@ -92,6 +106,10 @@ export const SwarmTask = Schema.Struct({
     }),
   ),
   model: Schema.optional(TrimmedNonEmptyString),
+  machine: Schema.optional(
+    TrimmedNonEmptyString.annotate({ description: 'Paired machine name or id, or "any".' }),
+  ),
+  system: Schema.optional(ExecutionEnvironmentPlatformOs),
   shared: Schema.optional(
     Schema.Boolean.annotate({
       description: "Work in your folder. Only for tasks that change no files.",

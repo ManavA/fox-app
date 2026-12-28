@@ -29,6 +29,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
@@ -137,6 +138,12 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       outcome: { readonly error: string | null },
     ) => Effect.Effect<void>;
+    readonly reachabilityChanges: Effect.Effect<PubSub.PubSub<EnvironmentId>>;
+    readonly markReachability: (
+      environmentId: EnvironmentId,
+      reachable: boolean,
+    ) => Effect.Effect<void>;
+    readonly lastReachable: (environmentId: EnvironmentId) => Effect.Effect<boolean | undefined>;
     /** Records a later end the peer gives the link's session: using a link renews it there. */
     readonly recordExpiry: (
       environmentId: EnvironmentId,
@@ -258,6 +265,15 @@ const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const reachabilityChanges = yield* PubSub.sliding<EnvironmentId>(64);
+  const reached = new Map<EnvironmentId, boolean>();
+  const markReachability: PeerLinks["Service"]["markReachability"] = Effect.fnUntraced(
+    function* (environmentId, reachable) {
+      const previous = reached.get(environmentId);
+      reached.set(environmentId, reachable);
+      if (previous !== reachable) yield* PubSub.publish(reachabilityChanges, environmentId);
+    },
+  );
   const isOwnLoopback = yield* LoopbackHost;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
@@ -749,6 +765,10 @@ const make = Effect.gen(function* () {
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
         RETURNING secret_name, urls_json
       `.pipe(Effect.catch(failStorage));
+      if (deleted.length > 0) {
+        reached.delete(environmentId);
+        yield* PubSub.publish(reachabilityChanges, environmentId);
+      }
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
@@ -868,7 +888,7 @@ const make = Effect.gen(function* () {
               WHERE environment_id = ${environmentId}
             `,
       ),
-      Effect.asVoid,
+      Effect.andThen(markReachability(environmentId, outcome.error === null)),
       Effect.ignoreCause({ log: true }),
     );
 
@@ -888,6 +908,11 @@ const make = Effect.gen(function* () {
     unlink,
     resolve,
     recordOutcome,
+    reachabilityChanges: Effect.succeed(reachabilityChanges),
+    markReachability,
+    lastReachable: Effect.fn("PeerLinks.lastReachable")((environmentId) =>
+      Effect.sync(() => reached.get(environmentId)),
+    ),
     recordExpiry,
   });
 });

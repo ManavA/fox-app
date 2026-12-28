@@ -386,7 +386,7 @@ const make = Effect.gen(function* () {
           error._tag === "PeerSessionNotStarted" ||
           error._tag === "PeerGatewayError" ||
           (error._tag === "PeerLinkError" && error.reason === "unreachable")
-            ? Effect.void
+            ? links.markReachability(input.environmentId, false)
             : links.recordOutcome(input.environmentId, { error: error.message }),
         ),
         // A refusal is still an answer: the link works, so only this call fails.

@@ -902,6 +902,7 @@
   "10d51e27c7200d31": "Pop into separate window",
   "10da7d087cc8511f": "Close",
   "10daa080e8af2b4c": "Could not approve the worktree layout command.",
+  "10efdfa06b9ba082": "Accept workers from paired machines",
   "10f12314e3757c24": "Close video preview",
   "10f133661b6c6ca9": "Copy Link: Right Panel or Thread",
   "10f20fe7ed18a8e2": "Cancel reply",
@@ -12171,6 +12172,7 @@
   "e2a2d76adfa84f8d": [
     ["status", "select", { "completed": "Scrolled the preview browser", "declined": "Declined to scroll the preview browser", "failed": "Failed to scroll the preview browser", "inProgress": "Scrolling the preview browser", "other": "Scrolling the preview browser", "stopped": "Stopped scrolling the preview browser" }]
   ],
+  "e2a4cba610b65154": "Let paired machines start group workers here.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tried to list queued messages ", ["count"], " time"], "other": ["Tried to list queued messages ", ["count"], " times"] }]],
   "e2ac02a6e1c73828": ["Failed to send ", ["signal"], "."],
   "e2b3e1ffabd297cf": "speech voice stt advanced gpu cpu acceleration memory unload idle",

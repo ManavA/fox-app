@@ -921,6 +921,7 @@
   "10d51e27c7200d31": "Détacher dans une fenêtre séparée",
   "10da7d087cc8511f": "Fermer",
   "10daa080e8af2b4c": "Impossible d’approuver la commande de disposition des worktrees.",
+  "10efdfa06b9ba082": "Accepter les agents des machines associées",
   "10f12314e3757c24": "Fermer l’aperçu vidéo",
   "10f133661b6c6ca9": "Copier le lien : Panneau droit ou fil",
   "10f20fe7ed18a8e2": "Annuler la réponse",
@@ -12666,6 +12667,7 @@
       }
     ]
   ],
+  "e2a4cba610b65154": "Autorise les machines associées à démarrer ici des agents de groupe.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tentative de lister les messages en file d’attente ", ["count"], " fois"], "other": ["Tentative de lister les messages en file d’attente ", ["count"], " fois"] }]],
   "e2ac02a6e1c73828": ["Échec de l’envoi de ", ["signal"], "."],
   "e2b3e1ffabd297cf": "parole voix stt avancé gpu cpu accélération mémoire décharger inactif",

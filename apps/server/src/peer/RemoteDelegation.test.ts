@@ -1410,6 +1410,84 @@ it.effect("preserves remote observation guards with no active parent run", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("starts a queued remote worker once after its lead turn ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a } = yield* setupDelegation();
+      const { runs } = yield* a.projections.getThreadRecords(parentThreadId, ["runs"]);
+      const run = runs.find((candidate) => candidate.id === parentRunId)!;
+      const now = yield* DateTime.now;
+      yield* a.sink.write({
+        commandId: CommandId.make("command:queued-worker-lead-ended"),
+        events: [
+          {
+            id: EventId.make("event:queued-worker-lead-ended"),
+            type: "run.updated",
+            threadId: parentThreadId,
+            runId: parentRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: { ...run, status: "completed", completedAt: now },
+          },
+        ],
+      });
+
+      const scope = { ...parentScope, thread: parentScope.thread! };
+      const request = {
+        task: "Run the queued suite.",
+        target: { environmentId: box.environmentId },
+        mode: "async",
+        clientRequestId: "queued-suite",
+      } as const;
+      const ordinary = yield* Effect.result(a.remote.delegate(scope, request));
+      expect(ordinary).toMatchObject({ _tag: "Failure", failure: { code: "parent_not_active" } });
+
+      const queued = { ...request, afterParentRun: true } as const;
+      const launched = yield* a.remote.delegate(scope, queued);
+      const replayed = yield* a.remote.delegate(scope, queued);
+      expect(replayed).toEqual(launched);
+      const projection = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      expect(projection.subagents).toHaveLength(1);
+      expect(projection.subagents[0]).toMatchObject({
+        id: launched.taskId,
+        runId: parentRunId,
+        remoteChild: { environmentId: box.environmentId },
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("the receiving owner can turn off new swarm workers", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, thread } = yield* setupDelegation();
+      yield* b.settings.updateSettings({ acceptRemoteSwarmWorkers: false });
+
+      const scope = { ...parentScope, thread: parentScope.thread! };
+      const worker = yield* Effect.result(
+        a.remote.delegate(scope, {
+          task: "Run the group's tests.",
+          target: { environmentId: box.environmentId },
+          mode: "async",
+          clientRequestId: "incoming-swarm",
+          swarmWorker: true,
+        } as const),
+      );
+      expect(worker).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          code: "capability_denied",
+          message: "This machine is not accepting swarm workers.",
+        },
+      });
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+
+      const ordinary = yield* delegateToBox(a);
+      expect(ordinary.remoteChild.environmentId).toBe(box.environmentId);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("a task named only by environment inherits the parent's model, within the link", () =>
   Effect.scoped(
     Effect.gen(function* () {

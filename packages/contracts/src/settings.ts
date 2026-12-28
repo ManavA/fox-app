@@ -1843,6 +1843,7 @@ export const ServerSettings = Schema.Struct({
   swarmWorkerModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  acceptRemoteSwarmWorkers: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Swarm workers that may run at one time on this machine. More tasks wait. */
   swarmWorkerLimit: SwarmWorkerLimit.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_WORKERS)),
@@ -2641,6 +2642,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   swarmTellClashes: Schema.optionalKey(Schema.Boolean),
   swarmWorkerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  acceptRemoteSwarmWorkers: Schema.optionalKey(Schema.Boolean),
   swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),

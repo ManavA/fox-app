@@ -8,6 +8,7 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -163,6 +164,18 @@ export class HandoffGit extends Context.Service<
   {
     /** Whether `cwd` is a git checkout with a commit, which `pack` needs. */
     readonly canPack: (cwd: string) => Effect.Effect<boolean>;
+    readonly packCommit: (input: {
+      readonly cwd: string;
+      readonly commit: string;
+      readonly outDir: string;
+      readonly base?: string;
+    }) => Effect.Effect<Pick<HandoffPackage, "bundlePath" | "bundleBytes">, HandoffGitError>;
+    readonly importCommit: (input: {
+      readonly cwd: string;
+      readonly commit: string;
+      readonly bundlePath?: string;
+      readonly branch?: string;
+    }) => Effect.Effect<void, HandoffGitError>;
     /**
      * Packages `cwd`'s branch and working tree into a bundle in `outDir`. Refuses when a
      * separate repository among `trackedFolders` has uncommitted changes the bundle leaves behind.
@@ -382,6 +395,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const hostPlatform = yield* HostProcess.Platform;
+  const random = yield* SecureRandom.SecureRandom;
   // Per-repository claim lock: serializes branch updates and worktree creation per repo,
   // while network submodule clones run outside it on the already-claimed worktree. Each
   // repository's `worktree remove` acts only on its own worktrees, so separate repos never race.
@@ -1387,6 +1401,121 @@ const make = Effect.gen(function* () {
   const canPack: HandoffGit["Service"]["canPack"] = (cwd) =>
     ok(cwd, ["rev-parse", "--verify", "HEAD"]).pipe(Effect.orElseSucceed(() => false));
 
+  const verifyCommitBundle = Effect.fn("HandoffGit.verifyCommitBundle")(function* (
+    cwd: string,
+    bundlePath: string,
+    env: NodeJS.ProcessEnv,
+    branch: string | null,
+  ) {
+    if (yield* ok(cwd, ["bundle", "verify", bundlePath])) return;
+    const remotes = (yield* out(cwd, ["remote"])).split(/\r?\n/u).filter(Boolean);
+    const preferred = yield* readConfiguredRemote(cwd, branch);
+    const candidates = [...new Set([preferred ?? "origin", "origin", ...remotes])].filter(
+      (name) => remotes.includes(name) && !name.startsWith("-"),
+    );
+    for (const name of candidates) {
+      yield* git(cwd, [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", name], {
+        allowNonZeroExit: true,
+        env,
+      }).pipe(
+        Effect.catchIf(
+          (error) => isTimeoutError(error.cause),
+          () => Effect.void,
+        ),
+      );
+      if (yield* ok(cwd, ["bundle", "verify", bundlePath])) return;
+    }
+    return yield* new HandoffMissingBaseError();
+  });
+
+  const packCommit: HandoffGit["Service"]["packCommit"] = Effect.fn("HandoffGit.packCommit")(
+    function* ({ cwd, commit, outDir, base }) {
+      const ref = handoffRef(yield* random.uuidV4(), "commit");
+      const bundlePath = path.join(outDir, "commit.bundle");
+      const env = yield* noHooksEnvFor(cwd);
+      const remotes =
+        base === undefined
+          ? yield* out(cwd, ["for-each-ref", "--contains", commit, "refs/remotes"])
+          : "";
+      const exclusions =
+        base === undefined
+          ? remotes === ""
+            ? ["--not", "--remotes"]
+            : []
+          : base === commit
+            ? []
+            : [`^${base}`];
+      yield* git(cwd, [...NO_HOOKS_ARGS, "update-ref", ref, commit], { env }).pipe(
+        Effect.andThen(
+          git(cwd, [...NO_HOOKS_ARGS, "bundle", "create", bundlePath, ref, ...exclusions], { env }),
+        ),
+        Effect.ensuring(
+          git(cwd, [...NO_HOOKS_ARGS, "update-ref", "-d", ref], { env }).pipe(Effect.ignore),
+        ),
+      );
+      const bundleBytes = yield* commitBundleBytes(bundlePath);
+      return { bundlePath, bundleBytes };
+    },
+  );
+  const commitBundleBytes = Effect.fn("HandoffGit.commitBundleBytes")(function* (
+    bundlePath: string,
+  ) {
+    const info = yield* fileSystem
+      .stat(bundlePath)
+      .pipe(Effect.mapError((cause) => new HandoffGitStepError({ step: "bundle", cause })));
+    const bundleBytes = Number(info.size);
+    if (bundleBytes > MAX_HANDOFF_BUNDLE_BYTES) {
+      return yield* new HandoffTooLargeError({ bundleBytes });
+    }
+    return bundleBytes;
+  });
+  const importCommit: HandoffGit["Service"]["importCommit"] = Effect.fn("HandoffGit.importCommit")(
+    function* ({ cwd, commit, bundlePath, branch }) {
+      const env = yield* noHooksEnvFor(cwd);
+      if (bundlePath !== undefined) {
+        yield* commitBundleBytes(bundlePath);
+        const heads = yield* out(cwd, ["bundle", "list-heads", bundlePath]);
+        const [tip, ref] = heads.split(" ");
+        if (
+          tip !== commit ||
+          ref === undefined ||
+          !/^refs\/t3code\/handoff\/[a-f0-9-]+\/commit$/u.test(ref) ||
+          heads.includes("\n")
+        ) {
+          return yield* new HandoffGitStepError({
+            step: "bundle",
+            detail: "The bundle does not hold the requested commit.",
+          });
+        }
+        yield* verifyCommitBundle(cwd, bundlePath, env, branch ?? null);
+        yield* git(
+          cwd,
+          [
+            ...NO_HOOKS_ARGS,
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "--",
+            bundlePath,
+            ref,
+          ],
+          { env },
+        );
+      }
+      if (branch !== undefined) {
+        const ref = `refs/heads/${branch}`;
+        const previous = yield* git(cwd, ["rev-parse", "--verify", "--quiet", ref], {
+          allowNonZeroExit: true,
+        });
+        if (previous.exitCode === 0) {
+          if (previous.stdout.trim() === commit) return;
+          return yield* new HandoffBranchDivergedError({ branch });
+        }
+        yield* git(cwd, [...NO_HOOKS_ARGS, "update-ref", ref, commit, ""], { env });
+      }
+    },
+  );
   const pack: HandoffGit["Service"]["pack"] = Effect.fn("HandoffGit.pack")(function* (input) {
     if (!(yield* canPack(input.cwd))) {
       return yield* new HandoffNotARepositoryError({ cwd: input.cwd });
@@ -1991,36 +2120,7 @@ const make = Effect.gen(function* () {
         ],
         hostPlatform,
       );
-      // The bundle builds on commits the sender's base remote has; fetch them if missing.
-      // This checkout may not track the branch yet, so try its other remotes after that one.
-      if (!(yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]))) {
-        const remotes = (yield* out(repoRoot, ["remote"]))
-          .split(/\r?\n/)
-          .filter((name) => name !== "");
-        const preferred = [yield* readConfiguredRemote(repoRoot, input.branch), "origin"];
-        const candidates = [
-          ...new Set([...preferred.filter((name) => name !== null), ...remotes]),
-        ].filter((name) => remotes.includes(name));
-        let verified = false;
-        for (const name of candidates) {
-          yield* git(
-            repoRoot,
-            [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", name],
-            { allowNonZeroExit: true, env: noHooksEnv },
-          ).pipe(
-            // A remote that stops answering should not keep the others from being tried.
-            Effect.catchIf(
-              (error) => isTimeoutError(error.cause),
-              () => Effect.void,
-            ),
-          );
-          verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
-          if (verified) break;
-        }
-        if (!verified) {
-          return yield* new HandoffMissingBaseError();
-        }
-      }
+      yield* verifyCommitBundle(repoRoot, input.bundlePath, noHooksEnv, input.branch);
       // Older senders bundle no index; their moves reset the index to the tip as before.
       const hasStaged =
         (yield* git(repoRoot, ["bundle", "list-heads", input.bundlePath, fetchedStaged], {
@@ -2413,7 +2513,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return HandoffGit.of({ canPack, pack, apply });
+  return HandoffGit.of({ canPack, packCommit, importCommit, pack, apply });
 });
 
 export const layer = Layer.effect(HandoffGit, make);

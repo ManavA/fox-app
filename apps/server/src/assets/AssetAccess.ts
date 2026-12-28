@@ -622,6 +622,26 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
+export const issueBundleAssetUrl = Effect.fn("AssetAccess.issueBundleAssetUrl")(function* (
+  attachmentId: string,
+) {
+  const expiresAt = (yield* Clock.currentTimeMillis) + 5 * 60 * 1_000;
+  const encodedPayload = base64UrlEncode(
+    encodeAssetClaims({
+      version: 1,
+      kind: "attachment",
+      attachmentId,
+      download: true,
+      mimeType: "application/x-git-bundle",
+      fileName: "worker.bundle",
+      expiresAt,
+    }),
+  );
+  const signer = yield* AssetSigner.AssetSigner;
+  const signature = yield* signer.sign(encodedPayload);
+  return `${ASSET_ROUTE_PREFIX}/${encodedPayload}.${signature}/worker.bundle`;
+});
+
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;

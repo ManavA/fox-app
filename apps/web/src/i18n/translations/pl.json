@@ -969,6 +969,7 @@
   "10d51e27c7200d31": "Przenieś do osobnego okna",
   "10da7d087cc8511f": "Zamknij",
   "10daa080e8af2b4c": "Nie udało się zatwierdzić polecenia układu worktree.",
+  "10efdfa06b9ba082": "Przyjmuj agentów ze sparowanych komputerów",
   "10f12314e3757c24": "Zamknij podgląd wideo",
   "10f133661b6c6ca9": "Kopiuj link: Prawy panel lub wątek",
   "10f20fe7ed18a8e2": "Anuluj odpowiedź",
@@ -13393,6 +13394,7 @@
       }
     ]
   ],
+  "e2a4cba610b65154": "Zezwala sparowanym komputerom na uruchamianie tutaj agentów grupowych.",
   "e2a5ea3bb6e884e5": [
     [
       "count",

@@ -44,7 +44,11 @@ const printGroup = Effect.fn("cli.swarm.printGroup")(function* (swarm: Swarm) {
     yield* Console.log(
       `${"  ".repeat(worker.depth)}${worker.state.padEnd(7)}  ${worker.workerId}  ${worker.title}${
         worker.provider === null ? "" : `  (${worker.provider})`
-      }${worker.reason === null ? "" : `  ${worker.reason}`}`,
+      }${
+        worker.environmentId === swarm.environmentId
+          ? ""
+          : `  on ${worker.machine?.label ?? worker.environmentId}`
+      }${worker.disconnected === true ? " (not connected)" : ""}${worker.reason === null ? "" : `  ${worker.reason}`}`,
     );
     if (worker.lastLine !== null) {
       yield* Console.log(`${"  ".repeat(worker.depth + 1)}${worker.lastLine}`);
@@ -80,6 +84,12 @@ const startCommand = Command.make("start", {
     ),
     Flag.optional,
   ),
+  machine: Flag.String("machine").pipe(
+    Flag.withDescription(
+      'Paired machine name or id, or "any". A comma-separated list takes turns.',
+    ),
+    Flag.optional,
+  ),
   shared: Flag.Boolean("shared").pipe(
     Flag.withDescription("Work in the chat's own folder. Only for tasks that change no files."),
     Flag.withDefault(false),
@@ -95,11 +105,24 @@ const startCommand = Command.make("start", {
       if (Option.isSome(flags.provider) && providers.length === 0) {
         return yield* new ThreadUsageError({ detail: "--provider cannot be blank." });
       }
+      const machines = Option.match(flags.machine, {
+        onNone: () => [],
+        onSome: (list) =>
+          list
+            .split(",")
+            .map((name) => name.trim())
+            .filter(Boolean),
+      });
+      if (Option.isSome(flags.machine) && machines.length === 0) {
+        return yield* new ThreadUsageError({ detail: "--machine cannot be blank." });
+      }
       const tasks = flags.tasks.map((task, index): SwarmTask => {
         const provider = providers[index % Math.max(1, providers.length)];
+        const machine = machines[index % Math.max(1, machines.length)];
         return {
           task,
           ...(provider === undefined ? {} : { provider }),
+          ...(machine === undefined ? {} : { machine }),
           ...(flags.shared ? { shared: true } : {}),
         };
       });

@@ -39,6 +39,8 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import { PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -50,6 +52,7 @@ import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
+  withoutAgentModePicks,
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
@@ -60,6 +63,7 @@ import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
+  assertTargetWithinLimits,
   launchCommandId,
   loadCaller,
   newCommandId,
@@ -384,6 +388,69 @@ const launchesThread = McpToolAccess.startsThreads(
           ? yield* newCommandId()
           : yield* launchCommandId(scope.requestNamespace, input.clientRequestId);
       const threadId = ThreadId.make(commandId);
+      const swarmWorker = input.delegatedFrom?.swarmWorker === true;
+      if (swarmWorker || input.swarmCancel === true) {
+        const sender = scope.client?.senderThread;
+        if (
+          !swarmWorker ||
+          linkOrigin === undefined ||
+          sender?.environmentId !== input.delegatedFrom?.environmentId ||
+          sender?.threadId !== input.delegatedFrom?.threadId
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the paired machine that owns a swarm worker can launch or stop it.",
+          });
+        }
+      }
+      if (input.swarmCancel === true) {
+        if (input.clientRequestId === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "A swarm stop needs the original launch key.",
+          });
+        }
+        return yield* (yield* PeerSwarmAdmission).cancelPeer(
+          threadId,
+          Effect.gen(function* () {
+            const thread = yield* context.threads
+              .getThreadShell(threadId)
+              .pipe(Effect.mapError(unavailable));
+            if (thread === null || thread.deletedAt !== null) {
+              return yield* new OrchestratorMcpFailure({
+                code: "thread_not_found",
+                message: "The worker had not started here.",
+              });
+            }
+            if (
+              thread.linkOrigin?.sessionId !== linkOrigin?.sessionId ||
+              thread.delegatedFrom?.swarmWorker !== true ||
+              thread.delegatedFrom.environmentId !== input.delegatedFrom?.environmentId ||
+              thread.delegatedFrom.threadId !== input.delegatedFrom?.threadId
+            ) {
+              return yield* new OrchestratorMcpFailure({
+                code: "capability_denied",
+                message: "This launch key belongs to a different chat.",
+              });
+            }
+            yield* assertTargetWithinLimits(context.limits, thread, scope.client);
+            yield* context.threads
+              .dispatch({
+                type: "thread.stop",
+                commandId: CommandId.make(`${commandId}:swarm-stop`),
+                threadId,
+              })
+              .pipe(Effect.mapError(unavailable));
+            return {
+              threadId,
+              projectId: thread.projectId,
+              modelSelection: thread.modelSelection,
+              runId: null,
+              status: null,
+            };
+          }),
+        );
+      }
       const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
@@ -410,7 +477,9 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       if (
         input.scratch === true &&
-        (input.projectId !== undefined || input.workspaceStrategy !== undefined)
+        (input.projectId !== undefined ||
+          input.workspaceStrategy !== undefined ||
+          input.delegatedFrom?.swarmWorker === true)
       )
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -440,6 +509,31 @@ const launchesThread = McpToolAccess.startsThreads(
       const launchedModel =
         launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
       const replaying = launchedModel !== undefined;
+      if (swarmWorker) {
+        if (!replaying) {
+          if (input.swarmSystem !== undefined) {
+            const {
+              platform: { os: system },
+            } = yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
+            if (input.swarmSystem !== system) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: `This machine runs ${system}, but the worker needs ${input.swarmSystem}.`,
+              });
+            }
+          }
+          const settings = yield* ServerSettings.ServerSettingsService.pipe(
+            Effect.flatMap((service) => service.getSettings),
+            Effect.mapError(unavailable),
+          );
+          if (!settings.acceptRemoteSwarmWorkers) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This machine is not accepting swarm workers.",
+            });
+          }
+        }
+      }
       if (launched !== null && replaying && launched.projectId !== projectId)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -512,6 +606,38 @@ const launchesThread = McpToolAccess.startsThreads(
         }
       } else {
         workspaceStrategy = input.workspaceStrategy;
+      }
+      if (input.delegatedFrom?.swarmWorker === true && project !== undefined && !replaying) {
+        if (
+          workspaceStrategy?.type !== "worktree" ||
+          !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(workspaceStrategy.baseRef) ||
+          workspaceStrategy.startFromOrigin !== false
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "A swarm worker needs a worktree at the lead checkout's commit.",
+          });
+        }
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const present = yield* git
+          .resolveCommit({
+            cwd: project.workspaceRoot,
+            revision: workspaceStrategy.baseRef,
+          })
+          .pipe(Effect.isSuccess);
+        if (!present && input.swarmBundle !== undefined) {
+          yield* (yield* HandoffImport.HandoffImport).importCommit({
+            repoRoot: project.workspaceRoot,
+            uploadOwner: McpInvocationContext.pendingUploadOwner(scope),
+            attachmentId: input.swarmBundle,
+            commit: workspaceStrategy.baseRef,
+          });
+        } else if (!present) {
+          return yield* new OrchestratorMcpFailure({
+            code: "swarm_base_missing",
+            message: "The lead checkout's commit is missing here.",
+          });
+        }
       }
       const projectSettings =
         replaying || project === undefined
@@ -634,9 +760,34 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
+      const automaticSwarmWorker =
+        !replaying &&
+        input.delegatedFrom?.swarmWorker === true &&
+        validatedModelSelection === undefined
+          ? yield* (yield* PeerSwarmAdmission).selectPeerWorker(projectId, input.swarmTarget)
+          : undefined;
+      const peerOptions =
+        automaticSwarmWorker?.options === undefined
+          ? undefined
+          : withoutAgentModePicks(
+              automaticSwarmWorker.options,
+              providerOptionDescriptors(
+                (yield* (yield* ProviderRegistry.ProviderRegistry).getProviders).find(
+                  (provider) => provider.instanceId === automaticSwarmWorker.providerInstanceId,
+                ),
+              ),
+            );
       const modelSelection =
         launchedModel ??
         validatedModelSelection ??
+        (automaticSwarmWorker?.providerInstanceId !== undefined &&
+        automaticSwarmWorker.model !== undefined
+          ? {
+              instanceId: automaticSwarmWorker.providerInstanceId,
+              model: automaticSwarmWorker.model,
+              ...(peerOptions === undefined ? {} : { options: peerOptions }),
+            }
+          : undefined) ??
         caller?.modelSelection ??
         (projectDefaults
           ? resolveNewThreadModelSelection({
@@ -673,7 +824,7 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
-      const result = yield* ThreadMessageIntake.launchThread({
+      const launch = ThreadMessageIntake.launchThread({
         commandId,
         threadId,
         projectId,
@@ -737,6 +888,9 @@ const launchesThread = McpToolAccess.startsThreads(
           return unavailable();
         }),
       );
+      const result = yield* input.delegatedFrom?.swarmWorker === true && !replaying
+        ? (yield* PeerSwarmAdmission).acceptPeer(launch, threadId)
+        : launch;
       const thread = result.projection.thread;
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only

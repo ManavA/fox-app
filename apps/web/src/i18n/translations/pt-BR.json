@@ -923,6 +923,7 @@
   "10d51e27c7200d31": "Destacar em uma janela separada",
   "10da7d087cc8511f": "Fechar",
   "10daa080e8af2b4c": "Não foi possível aprovar o comando de layout de worktree.",
+  "10efdfa06b9ba082": "Aceitar agentes de máquinas pareadas",
   "10f12314e3757c24": "Fechar a pré-visualização do vídeo",
   "10f133661b6c6ca9": "Copiar link: Painel direito ou conversa",
   "10f20fe7ed18a8e2": "Cancelar resposta",
@@ -12588,6 +12589,7 @@
       }
     ]
   ],
+  "e2a4cba610b65154": "Permite que máquinas pareadas iniciem agentes de grupo aqui.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tentou listar as mensagens na fila ", ["count"], " vez"], "other": ["Tentou listar as mensagens na fila ", ["count"], " vezes"] }]],
   "e2ac02a6e1c73828": ["Falha ao enviar ", ["signal"], "."],
   "e2b3e1ffabd297cf": "fala voz stt avançado gpu cpu aceleração memória descarregar ocioso",

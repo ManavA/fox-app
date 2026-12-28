@@ -902,6 +902,7 @@
   "10d51e27c7200d31": "Bryt ut till separat fönster",
   "10da7d087cc8511f": "Stäng",
   "10daa080e8af2b4c": "Det gick inte att godkänna layoutkommandot för worktrees.",
+  "10efdfa06b9ba082": "Ta emot agenter från parkopplade datorer",
   "10f12314e3757c24": "Stäng videoförhandsvisningen",
   "10f133661b6c6ca9": "Kopiera länk: Högerpanel eller tråd",
   "10f20fe7ed18a8e2": "Avbryt svar",
@@ -12399,6 +12400,7 @@
       }
     ]
   ],
+  "e2a4cba610b65154": "Låter parkopplade datorer starta gruppagenter här.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Försökte lista köade meddelanden ", ["count"], " gång"], "other": ["Försökte lista köade meddelanden ", ["count"], " gånger"] }]],
   "e2ac02a6e1c73828": ["Kunde inte skicka ", ["signal"], "."],
   "e2b3e1ffabd297cf": "tal röst stt avancerat gpu cpu acceleration minne avlasta inaktiv",

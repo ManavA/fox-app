@@ -13,6 +13,7 @@ import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environmen
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -167,6 +168,7 @@ export function SwarmLimitSettings() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["acceptRemoteSwarmWorkers"]);
   return (
     <>
       <WorkerModelRow />
@@ -180,6 +182,21 @@ export function SwarmLimitSettings() {
             settingKeys={["swarmTellClashes"]}
             checked={settings.swarmTellClashes}
             onCheckedChange={(checked) => updateSettings({ swarmTellClashes: checked })}
+          />
+        }
+      />
+      <SettingsRow
+        serverScoped
+        {...setting("remote-swarm-workers")}
+        settingKeys={["acceptRemoteSwarmWorkers"]}
+        mixed={mixed}
+        description={gt`Let paired machines start group workers here.`}
+        control={
+          <Switch
+            aria-label={gt`Accept workers from paired machines`}
+            mixed={mixed}
+            checked={!mixed && settings.acceptRemoteSwarmWorkers}
+            onCheckedChange={(enabled) => updateSettings({ acceptRemoteSwarmWorkers: enabled })}
           />
         }
       />

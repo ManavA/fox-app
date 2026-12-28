@@ -68,6 +68,7 @@ export const TaskFolderRepository = Schema.Struct({
   repositoryPath: NonBlankString,
   worktreePath: NonBlankString,
   name: TrimmedNonEmptyString,
+  baseCommit: Schema.optional(TrimmedNonEmptyString),
 });
 export type TaskFolderRepository = typeof TaskFolderRepository.Type;
 

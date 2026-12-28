@@ -923,6 +923,7 @@
   "10d51e27c7200d31": "Separar en otra ventana",
   "10da7d087cc8511f": "Cerrar",
   "10daa080e8af2b4c": "No se pudo aprobar el comando de diseño de worktrees.",
+  "10efdfa06b9ba082": "Aceptar agentes de equipos vinculados",
   "10f12314e3757c24": "Cerrar la vista previa del vídeo",
   "10f133661b6c6ca9": "Copiar enlace: Panel derecho o hilo",
   "10f20fe7ed18a8e2": "Cancelar respuesta",
@@ -12612,6 +12613,7 @@
       }
     ]
   ],
+  "e2a4cba610b65154": "Permite que los equipos vinculados inicien agentes de grupo aquí.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Intentó listar mensajes en cola ", ["count"], " vez"], "other": ["Intentó listar mensajes en cola ", ["count"], " veces"] }]],
   "e2ac02a6e1c73828": ["No se pudo enviar ", ["signal"], "."],
   "e2b3e1ffabd297cf": "voz habla stt avanzado gpu cpu aceleración memoria descargar inactivo",
