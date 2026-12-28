@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { createPortal } from "react-dom";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
@@ -16,6 +17,8 @@ type ChatRightPanelProps = Omit<
   | "widthStorageKey"
 > & {
   readonly threadRef: ScopedThreadRef;
+  readonly mount?: HTMLElement | null | undefined;
+  readonly onFocusPane?: (() => void) | undefined;
   readonly sheet: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
@@ -32,6 +35,8 @@ type ChatRightPanelProps = Omit<
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     threadRef,
+    mount,
+    onFocusPane,
     sheet,
     workspaceLayoutElement,
     widthStorageKey,
@@ -48,6 +53,20 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
     previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
+  if (mount) {
+    return createPortal(
+      <div className="contents" onFocusCapture={onFocusPane} onPointerDownCapture={onFocusPane}>
+        <RightPanelTabs
+          {...tabs}
+          mode="embedded"
+          previewSessions={previewState.sessions}
+          desktopByTabId={previewState.desktopByTabId}
+          previewRuntimeTabId={resolvePreviewRuntimeTabId}
+        />
+      </div>,
+      mount,
+    );
+  }
   if (!sheet) {
     return (
       <RightPanelTabs

@@ -26,50 +26,52 @@ function FoxUnindexed({
   projectId,
   worktreePath,
   onRetry,
-}: Pick<FoxProblemProps, "environmentId" | "projectId" | "worktreePath" | "onRetry">) {
+  onIndexWorktree,
+}: Pick<
+  FoxProblemProps,
+  "environmentId" | "projectId" | "worktreePath" | "onRetry" | "onIndexWorktree"
+>) {
   const gt = useGT();
   const canIndex = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const indexProject = useAtomCommand(projectEnvironment.foxdbIndex, { reportFailure: false });
   const [indexing, setIndexing] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // The button indexes the project's own folder, which does not cover a worktree.
-  if (worktreePath !== null) {
-    return (
-      <p>
-        {gt`This worktree is not indexed. Run ${{ command: "fox index ." }} in its folder, then refresh.`}
-      </p>
-    );
-  }
   if (!canIndex) {
-    return (
-      <p>
-        {gt`This project is not indexed, and this device may not run commands on its host. Run ${{ command: "fox index ." }} there, then refresh.`}
-      </p>
-    );
+    return <p>{gt`Indexing requires terminal access.`}</p>;
   }
+  const index = async () => {
+    if (worktreePath !== null) return (await onIndexWorktree?.()) != null;
+    const result = await indexProject({ environmentId, input: { projectId } });
+    if (result._tag !== "Success") return false;
+    onRetry();
+    return true;
+  };
   return (
     <>
-      <p>{gt`This project is not indexed. Index it to see callers, tests and other work.`}</p>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={indexing}
-        onClick={() => {
-          setFailed(false);
-          setIndexing(true);
-          void indexProject({ environmentId, input: { projectId } }).then((result) => {
-            setIndexing(false);
-            if (result._tag === "Success") onRetry();
-            else setFailed(true);
-          });
-        }}
-      >
-        {indexing ? <T>Indexing…</T> : <T>Index this project</T>}
-      </Button>
+      <p>{gt`Not indexed.`}</p>
+      {worktreePath !== null && !onIndexWorktree ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={indexing}
+          onClick={() => {
+            setFailed(false);
+            setIndexing(true);
+            void index()
+              .then(
+                (ok) => setFailed(!ok),
+                () => setFailed(true),
+              )
+              .finally(() => setIndexing(false));
+          }}
+        >
+          {indexing ? <T>Indexing…</T> : <T>Index</T>}
+        </Button>
+      )}
       {failed ? (
         <p role="alert" className="text-destructive-foreground">
-          <T>Could not index this project. Check FoxDB on the project host and try again.</T>
+          <T>Indexing failed.</T>
         </p>
       ) : null}
     </>
@@ -82,6 +84,7 @@ interface FoxProblemProps {
   readonly worktreePath: string | null;
   readonly reason: FoxError["reason"];
   readonly onRetry: () => void;
+  readonly onIndexWorktree?: () => Promise<string | null>;
 }
 
 /** Why fox has no answer, and the one thing to do next. */
@@ -113,31 +116,31 @@ export function FoxProblem(props: FoxProblemProps) {
     case "no-commit":
       return (
         <FoxNotice>
-          <p>{gt`This checkout has no commit yet. Fox compares your work with the last commit, so make a first commit, then refresh.`}</p>
+          <p>{gt`This checkout has no commits.`}</p>
         </FoxNotice>
       );
     case "no-git":
       return (
         <FoxNotice>
-          <p>{gt`This folder is not a Git repository. Fox compares your work with the last commit, so it needs one. Run ${{ command: "git init" }} there and make a first commit, then refresh. Map, Code and Memory work without Git.`}</p>
+          <p>{gt`This folder is not a Git repository.`}</p>
         </FoxNotice>
       );
     case "not-found":
       return (
         <FoxNotice>
-          <p>{gt`This project or thread is no longer available. Open another one.`}</p>
+          <p>{gt`This project or thread is unavailable.`}</p>
         </FoxNotice>
       );
     case "timed-out":
       return (
         <FoxNotice>
-          <p>{gt`Fox took too long to answer. Wait for indexing to finish, then refresh.`}</p>
+          <p>{gt`The check timed out.`}</p>
         </FoxNotice>
       );
     case "failed":
       return (
         <FoxNotice>
-          <p>{gt`Fox could not answer. Refresh, and read the server log if it fails again.`}</p>
+          <p>{gt`The check failed.`}</p>
         </FoxNotice>
       );
   }

@@ -28,7 +28,7 @@ describe("workspace layout storage", () => {
     expect(storage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY)).toBeNull();
     store.getState().initialize([
       { project, thread: first },
-      { project, thread: second, secondPane: { kind: "files", thread: second } },
+      { project, thread: second, secondPane: { kind: "panel", thread: second } },
     ]);
     const read = store.getState().layout;
     expect(read.spaces[0]!.tabs.map((tab) => paneIds(tab.root))).toEqual([

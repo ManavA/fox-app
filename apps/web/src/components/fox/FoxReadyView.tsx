@@ -35,24 +35,20 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
   const refreshButton = <FoxRefreshButton isPending={query.isPending} onRefresh={refresh} />;
 
   if (query.failure !== null || query.error !== null || ready === null) {
-    return (
-      <div className="flex items-start justify-between gap-2">
-        {query.error !== null ? (
-          <FoxQueryProblem
-            environmentId={threadRef.environmentId}
-            projectId={project.id}
-            worktreePath={worktreePath}
-            failure={query.failure}
-            error={query.error}
-            onRetry={query.refresh}
-          />
-        ) : (
-          <FoxNotice>
-            <p>{gt`Fox is checking this branch. The first check of a checkout also indexes it.`}</p>
-          </FoxNotice>
-        )}
-        {refreshButton}
-      </div>
+    return query.error !== null ? (
+      <FoxQueryProblem
+        environmentId={threadRef.environmentId}
+        projectId={project.id}
+        worktreePath={worktreePath}
+        failure={query.failure}
+        error={query.error}
+        onRetry={query.refresh}
+        onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
+      />
+    ) : (
+      <FoxNotice>
+        <p>{gt`Checking…`}</p>
+      </FoxNotice>
     );
   }
 
@@ -108,36 +104,6 @@ function Verdict({
         : ready.state === "blocked"
           ? { label: gt({ context: "work that cannot land" })`Blocked`, variant: "error" as const }
           : { label: gt`Not proven`, variant: "warning" as const };
-  const sentence = () => {
-    switch (reason) {
-      case "no-changes":
-        return gt`This branch has no changes yet. Fox answers once an agent edits a file.`;
-      case "callers":
-        return gt`${plural(
-          { count: ready.callers.untouched ?? 0 },
-          {
-            one: part`${{ count: ready.callers.untouched ?? 0 }} caller still uses the old form of code that changed.`,
-            other: part`${{ count: ready.callers.untouched ?? 0 }} callers still use the old form of code that changed.`,
-          },
-        )}`;
-      case "conflict":
-        return gt`Work in another checkout conflicts with this branch.`;
-      case "tests-failed":
-        return gt`Tests failed on this exact code.`;
-      case "unread":
-        return gt`Fox could not check every part. The limits below say why.`;
-      case "no-tests":
-        return gt`Fox found no test that reaches this change.`;
-      case "tests-not-run":
-        return gt`Not every test that reaches this change has passed on this exact code.`;
-      case "ready":
-        return ready.tests.status === "not_needed"
-          ? gt`Fox found no certain problem, and no code changed.`
-          : gt`Fox found no certain problem, and the tests passed on this exact code.`;
-      case "unknown":
-        return ready.next[0]?.why ?? gt`Evidence is missing. The limits below say what.`;
-    }
-  };
   return (
     <section aria-label={gt`Verdict`} className="flex flex-col gap-1.5">
       <div className="flex items-start justify-between gap-2">
@@ -151,12 +117,6 @@ function Verdict({
         </div>
         {refreshButton}
       </div>
-      <p className="text-sm">{sentence()}</p>
-      {ready.state === "ready" && reason !== "no-changes" ? (
-        <p className="text-xs text-muted-foreground">
-          <T>Covers callers, other checkouts, tests and notes. It does not cover reviews or CI.</T>
-        </p>
-      ) : null}
       <p className="text-xs text-muted-foreground">
         <T>
           Checked{" "}
@@ -183,7 +143,7 @@ function CallersSection({
   return (
     <FoxSection title={gt`Callers`} status={callers.status}>
       {callers.status === "passed" ? (
-        <p>{gt`No certain caller was missed.`}</p>
+        <p>{gt`No unchanged callers.`}</p>
       ) : callers.status === "not_needed" ? (
         <p>{gt`No code changed.`}</p>
       ) : callers.status === "unknown" ? (
@@ -260,13 +220,13 @@ function TestsSection({
     <FoxSection title={gt`Tests`} status={tests.status}>
       <p>
         {tests.status === "not_needed"
-          ? gt`No code changed, so no test has to run.`
+          ? gt`No code changed.`
           : tests.status === "unknown"
             ? gt`Fox could not tell which tests reach this change.`
             : selected === 0
               ? tests.status === "passed"
-                ? gt`No test reaches this change, but the project's full tests passed on this exact code.`
-                : gt`No test reaches this change. Run ${{ command: "fox tests --all --run" }} in a terminal to check it with the full tests.`
+                ? gt`Full test suite passed.`
+                : gt`No related tests.`
               : gt`${plural(
                   { count: selected },
                   {
@@ -275,7 +235,7 @@ function TestsSection({
                   },
                 )}`}
       </p>
-      {selected > 0 && !tests.complete ? <p>{gt`The list can miss some tests.`}</p> : null}
+      {selected > 0 && !tests.complete ? <p>{gt`Incomplete test list.`}</p> : null}
       {tests.at !== null ? (
         <p>
           <T>
@@ -306,8 +266,8 @@ function TestsSection({
           {isRunning
             ? gt`The tests are running in the terminal.`
             : runState === "waiting"
-              ? gt`Sent to the terminal. Fox shows the result here when the run leaves one.`
-              : gt`No result for this exact code yet. The terminal says why. When files changed during the run, the tests wrote files that Git does not ignore, such as ${{ folder: "__pycache__" }}: add them to ${{ file: ".gitignore" }}, then run the tests again.`}
+              ? gt`Test command sent.`
+              : gt`No result for this revision.`}
         </p>
       )}
     </FoxSection>
@@ -331,7 +291,7 @@ function NotesSection({
           ? gt`Fox could not check the notes.`
           : notes.rows.length === 0
             ? gt`No note cites code that this change removed.`
-            : gt`These notes cite code that this change removed or renamed. Update or delete them.`}
+            : gt`Notes citing removed or renamed code.`}
       </p>
       {notes.rows.length > 0 ? (
         <ul className="flex flex-col gap-2">

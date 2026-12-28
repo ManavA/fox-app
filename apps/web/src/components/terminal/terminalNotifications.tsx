@@ -28,6 +28,7 @@ import { terminalEnvironment } from "../../state/terminal";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { playNotificationSound } from "../../threadNotifications";
 import { revealThreadPopout } from "../../threadPopoutStore";
+import { hasWorkspacePanel } from "../../workspaceLayoutStore";
 import { toastManager } from "../ui/toast";
 import { closingTerminalIds } from "./closingTerminals";
 import {
@@ -134,8 +135,12 @@ export function startTerminalNotifications(
       ).surfaces.find(
         (surface) => surface.kind === "terminal" && surface.terminalIds.includes(terminalId),
       );
+      const panels = useRightPanelStore.getState();
       if (panel) {
-        useRightPanelStore.getState().activateTerminal(threadRef, panel.id, terminalId);
+        panels.activateTerminal(threadRef, panel.id, terminalId);
+        if (hasWorkspacePanel(threadRef)) panels.activateSurface(threadRef, panel.id);
+      } else if (hasWorkspacePanel(threadRef)) {
+        panels.openTerminal(threadRef, terminalId);
       } else {
         useTerminalUiStateStore
           .getState()

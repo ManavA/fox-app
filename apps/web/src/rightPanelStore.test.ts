@@ -1,4 +1,5 @@
-import { workspacePaneShowsSurface } from "./workspace/SplitMenu";
+import { WORKSPACE_SPLIT_PANES } from "./workspace/SplitMenu";
+import { workspacePaneForSurface, workspacePaneShowsSurface } from "./workspace/workspaceLayout";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +13,7 @@ import {
   openPanelInPlace,
   pullRequestSurface,
   pullRequestSurfaceId,
+  RIGHT_PANEL_KINDS,
   withPullRequestUrlHost,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
@@ -47,6 +49,10 @@ async function reloadRightPanelStore() {
 }
 
 describe("rightPanelStore", () => {
+  it.each(RIGHT_PANEL_KINDS)("has a workspace pane for %s", (kind) => {
+    expect(WORKSPACE_SPLIT_PANES).toHaveProperty(workspacePaneForSurface(kind));
+  });
+
   it("keeps the explorer, files, and attachments in the Files split", () => {
     const store = useRightPanelStore.getState();
     const active = () =>

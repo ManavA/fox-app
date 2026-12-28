@@ -1369,10 +1369,16 @@ export default function ChatView(props: ChatViewProps) {
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
-  const activeRightPanelSurface = rightPanelState.isOpen
-    ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
-      null)
-    : null;
+  const selectedRightPanelSurface =
+    rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
+    null;
+  const rightPanelOpen =
+    rightPanelState.isOpen &&
+    (workspacePanel === null ||
+      workspacePanelKind === "panel" ||
+      (workspacePanelKind !== null &&
+        workspacePaneShowsSurface(workspacePanelKind, selectedRightPanelSurface)));
+  const activeRightPanelSurface = rightPanelOpen ? selectedRightPanelSurface : null;
   const diffOpen = activeRightPanelSurface?.kind === "diff";
   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
@@ -1384,8 +1390,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen =
-    rightPanelState.isOpen && (workspacePanel === null || workspacePanelKind !== null);
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -1415,7 +1419,7 @@ export default function ChatView(props: ChatViewProps) {
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
   );
-  const canMaximizeRightPanel = rightPanelOpen;
+  const canMaximizeRightPanel = workspacePanel === null && rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
     !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
@@ -1968,7 +1972,6 @@ export default function ChatView(props: ChatViewProps) {
   const openFileAttachment = (attachment: ChatFileAttachment) => {
     if (activeThreadRef) {
       rightPanelStore.getState().openAttachment(activeThreadRef, attachment);
-      workspacePanel?.showFiles();
       return;
     }
   };
@@ -2558,7 +2561,11 @@ export default function ChatView(props: ChatViewProps) {
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
-    enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
+    enabled:
+      settings.proactivePanelsEnabled &&
+      workspacePanel === null &&
+      !shouldUsePlanSidebarSheet &&
+      !embedded,
     poppedOut,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
@@ -5167,6 +5174,7 @@ export default function ChatView(props: ChatViewProps) {
 
       {workspacePanel?.mount &&
       workspacePanelKind !== null &&
+      workspacePanelKind !== "panel" &&
       workspacePaneShowsSurface(workspacePanelKind, renderedRightPanelSurface)
         ? createPortal(
             <div
@@ -5180,10 +5188,15 @@ export default function ChatView(props: ChatViewProps) {
           )
         : null}
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {(rightPanelPresent ||
+        (workspacePanelKind === "panel" && workspacePanel?.mount && rightPanelOpen)) &&
+      activeThreadRef &&
+      !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           threadRef={activeThreadRef}
+          mount={workspacePanelKind === "panel" ? workspacePanel?.mount : undefined}
+          onFocusPane={workspacePanel?.focus}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
           // `undefined` selects the hook's single app-wide key.
@@ -5197,7 +5210,7 @@ export default function ChatView(props: ChatViewProps) {
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
           layoutControls={
-            rightPanelOpen ? (
+            rightPanelOpen && workspacePanel === null ? (
               <div className="mr-px flex items-center gap-1">
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}

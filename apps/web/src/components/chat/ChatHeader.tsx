@@ -51,12 +51,12 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { APP_BASE_NAME } from "../../branding";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Button } from "../ui/button";
+import { Toggle } from "../ui/toggle-group";
 import { ChatDetailMenu } from "./ChatDetailMenu";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -123,6 +123,14 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const workspacePanel = useWorkspaceRightPanel();
+  const foxOpen = useRightPanelStore(
+    (state) =>
+      (workspacePanel === null ||
+        workspacePanel.kind === "panel" ||
+        workspacePanel.kind === "ready") &&
+      selectActiveRightPanelSurface(state.byThreadKey, activeThreadRef)?.kind === "fox",
+  );
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -509,19 +517,24 @@ export const ChatHeader = memo(function ChatHeader({
       {activeProject && !activeProject.isScratch && canReadFiles ? (
         <SharedTooltipTrigger
           render={
-            <Button
+            <Toggle
               type="button"
               variant="ghost"
               size="sm"
-              aria-label={gt`Open Fox`}
-              onClick={() => useRightPanelStore.getState().open(activeThreadRef, "fox")}
+              aria-label={gt`Check & search`}
+              pressed={foxOpen}
+              onPressedChange={(pressed) => {
+                const panel = useRightPanelStore.getState();
+                if (pressed) panel.open(activeThreadRef, "fox");
+                else panel.close(activeThreadRef);
+              }}
             />
           }
-          label={gt`Check this branch, search its code and read its memory`}
+          label={gt`Check & search`}
         >
           <RadarIcon />
           <span aria-hidden className="@max-lg/chat-header:hidden app-terminal-look:inline">
-            {APP_BASE_NAME}
+            {gt`Check & search`}
           </span>
         </SharedTooltipTrigger>
       ) : null}
