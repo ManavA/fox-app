@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { readEnvironmentScope } from "../state/session";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { orchestrationEnvironment } from "../state/orchestration";
 import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -307,6 +309,7 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
     m: MessageResolver,
     group: readonly AlertDelivery[],
+    clash = false,
   ) => {
     const { thread, status } = state;
     if (
@@ -317,11 +320,13 @@ export function startThreadNotifications(
     )
       return;
     const { inAppNotificationsEnabled } = getClientSettings();
-    const alertKind = kind === "completion" ? "done" : status === "failed" ? "failed" : "needs-you";
+    const alertKind =
+      kind === "completion" ? "done" : status === "failed" && !clash ? "failed" : "needs-you";
     const mode = alertMode(getClientSettings(), alertKind);
     if (mode === "off") return;
-    const title =
-      kind === "completion"
+    const title = clash
+      ? m(msg("Code clash"))
+      : kind === "completion"
         ? m(msg("Thread completed"))
         : status === "approval"
           ? m(msg("Approval needed"))
@@ -362,6 +367,7 @@ export function startThreadNotifications(
         );
     };
     if (
+      !clash &&
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
@@ -827,10 +833,43 @@ export function startThreadNotifications(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
     );
+    let seenClashes: ReadonlySet<string> | undefined;
+    const clashAtom = orchestrationEnvironment.swarm.subscribe({
+      environmentId,
+      input: { clashesOnly: true },
+    });
+    const unsubscribeClashes = registry.subscribe(
+      clashAtom,
+      (result) => {
+        if (!AsyncResult.isSuccess(result)) return;
+        const previous = seenClashes;
+        const clashes = result.value.clashes ?? [];
+        seenClashes = new Set(clashes.map(({ id }) => id));
+        if (previous === undefined || getClientSettings().notificationMode === "off") return;
+        for (const clash of clashes) {
+          if (previous.has(clash.id)) continue;
+          const state = [...clash.left.threadIds, ...clash.right.threadIds]
+            .map((threadId) => entry.previous.get(threadId))
+            .find((state) => state !== undefined);
+          if (state === undefined) continue;
+          void getMessages().then((m) => {
+            if (
+              watched.get(environmentId) === entry &&
+              seenClashes?.has(clash.id) &&
+              getClientSettings().notificationMode !== "off"
+            ) {
+              present(environmentId, state, "input", m, [], true);
+            }
+          });
+        }
+      },
+      { immediate: true },
+    );
     entry.unsubscribe = () => {
       unsubscribeShell();
       unsubscribeRequests();
       unsubscribeDelegated();
+      unsubscribeClashes();
       entry.gate.clear();
     };
     return entry;

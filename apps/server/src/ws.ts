@@ -1,3 +1,4 @@
+import type { SwarmListResult } from "@t3tools/contracts/swarm";
 import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
   AcpRegistryOperationError,
@@ -21,6 +22,7 @@ import {
   AuthSettingsWriteScope,
   EnvironmentAuthorizationError,
   type AuthAccessStreamEvent,
+  AuthFilesystemReadScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import {
@@ -151,6 +153,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
+import * as CollisionGuard from "./fox/CollisionGuardService.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -1339,6 +1342,7 @@ const SWARM_WS_RPC_TAGS = [
   WS_METHODS.swarmSubscribe,
   WS_METHODS.swarmStart,
   WS_METHODS.swarmSend,
+  WS_METHODS.swarmTellClash,
   WS_METHODS.swarmStop,
 ] as const;
 export const SwarmWsRpcGroup = pickServerWsRpcGroup(SWARM_WS_RPC_TAGS);
@@ -3474,10 +3478,16 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
-export const layerSwarmWsRpc = (environmentId: EnvironmentId, sessionId: AuthSessionId) =>
+export const layerSwarmWsRpc = (
+  environmentId: EnvironmentId,
+  sessionId: AuthSessionId,
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) =>
   SwarmWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const swarms = yield* Swarms.Swarms;
+      const guard = yield* CollisionGuard.CollisionGuardService;
+      const canReadClashes = scopes.includes(AuthFilesystemReadScope);
       const scope: McpInvocationScope = {
         environmentId,
         capabilities: new Set(["orchestration"]),
@@ -3487,14 +3497,60 @@ export const layerSwarmWsRpc = (environmentId: EnvironmentId, sessionId: AuthSes
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId }) =>
+        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly }) =>
           Stream.unwrap(
-            Effect.map(swarms.subscribeChanges, (changes) =>
-              Stream.fromEffect(swarms.list(scope, threadId)).pipe(
-                Stream.concat(changes.pipe(Stream.mapEffect(() => swarms.list(scope, threadId)))),
-              ),
-            ),
+            Effect.gen(function* () {
+              if (!canReadClashes) {
+                if (clashesOnly === true)
+                  return Stream.succeed({ swarms: [], running: 0, limit: 0 });
+                const groupChanges = yield* swarms.subscribeChanges;
+                const list = swarms.list(scope, threadId).pipe(
+                  Effect.map((groups): typeof SwarmListResult.Type => ({
+                    ...groups,
+                    swarms: groups.swarms.map(({ clashes: _clashes, ...group }) => group),
+                  })),
+                );
+                return Stream.fromEffect(list).pipe(
+                  Stream.concat(groupChanges.pipe(Stream.mapEffect(() => list))),
+                );
+              }
+              const clashChanges = yield* guard.changes;
+              const current = guard.list.pipe(
+                Effect.map((clashes) =>
+                  threadId === undefined
+                    ? clashes
+                    : clashes.filter(
+                        ({ left, right }) =>
+                          left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
+                      ),
+                ),
+              );
+              if (clashesOnly === true) {
+                const list = current.pipe(
+                  Effect.map((clashes) => ({ clashes, swarms: [], running: 0, limit: 0 })),
+                );
+                return Stream.fromEffect(list).pipe(
+                  Stream.concat(clashChanges.pipe(Stream.mapEffect(() => list))),
+                );
+              }
+              const groupChanges = yield* swarms.subscribeChanges;
+              const list = Effect.all({
+                groups: swarms.list(scope, threadId),
+                clashes: current,
+              }).pipe(
+                Effect.map(({ groups, clashes }) => ({
+                  ...groups,
+                  ...(clashes.length === 0 ? {} : { clashes }),
+                })),
+              );
+              return Stream.fromEffect(list).pipe(
+                Stream.concat(
+                  Stream.merge(groupChanges, clashChanges).pipe(Stream.mapEffect(() => list)),
+                ),
+              );
+            }),
           ),
+
         [WS_METHODS.swarmStart]: (input) => swarms.start(scope, input),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
           workerId === undefined
@@ -3502,6 +3558,8 @@ export const layerSwarmWsRpc = (environmentId: EnvironmentId, sessionId: AuthSes
             : swarms
                 .send(scope, { workerId, message })
                 .pipe(Effect.map((worker) => ({ workers: [worker], failures: [] }))),
+        [WS_METHODS.swarmTellClash]: ({ id }) => guard.tell(id),
+
         [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input),
       });
     }),
@@ -3525,7 +3583,7 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
-    layerSwarmWsRpc(environmentId, currentSession.sessionId),
+    layerSwarmWsRpc(environmentId, currentSession.sessionId, currentSession.scopes),
     layerOrchestrationReadWsRpc,
     layerOrchestrationDispatchWsRpc({
       currentSession,

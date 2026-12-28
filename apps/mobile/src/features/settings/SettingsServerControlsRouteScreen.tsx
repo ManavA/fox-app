@@ -429,6 +429,17 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </SettingsSection>
                 )}
+                {!projectSelected ? (
+                  <SettingsSection title={gt`Agent groups`}>
+                    <SettingsSwitchRow
+                      icon="exclamationmark.circle"
+                      label={gt`Tell both agents about clashes automatically`}
+                      value={uniform("swarmTellClashes")}
+                      disabled={disabledFor("swarmTellClashes")}
+                      onValueChange={(value) => write({ swarmTellClashes: value })}
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"

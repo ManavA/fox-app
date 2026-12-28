@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { CollisionClashes } from "./collisionGuard.ts";
 
 import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
@@ -77,6 +78,7 @@ export const Swarm = Schema.Struct({
   /** Null while nothing is queued. */
   waitingFor: Schema.NullOr(SwarmWaitReason),
   workers: Schema.Array(SwarmWorker),
+  clashes: Schema.optionalKey(CollisionClashes),
 });
 export type Swarm = typeof Swarm.Type;
 
@@ -100,6 +102,7 @@ export type SwarmTask = typeof SwarmTask.Type;
 
 export const SwarmListResult = Schema.Struct({
   swarms: Schema.Array(Swarm),
+  clashes: Schema.optionalKey(CollisionClashes),
   running: Schema.Int,
   limit: Schema.Int,
 });

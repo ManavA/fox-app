@@ -1,3 +1,4 @@
+import { CollisionRows } from "./CollisionRows";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { LegendList } from "@legendapp/list/react-native";
@@ -491,6 +492,9 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   );
 
   const count = overview.liveCount;
+  const clashes = (
+    <CollisionRows environmentId={target.environmentId} threadId={target.threadId} group />
+  );
   const subtitle = hasLiveAgent
     ? gt`${plural({ count }, { one: part`${{ count }} running`, other: part`${{ count }} running` })}`
     : undefined;
@@ -499,7 +503,10 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     return (
       <SheetPane surface="screen">
         <AppBar title={gt`Agents`} subtitle={subtitle} />
-        <ScreenContent insetHorizontal>{content}</ScreenContent>
+        <ScreenContent insetHorizontal>
+          {clashes}
+          {content}
+        </ScreenContent>
       </SheetPane>
     );
   }
@@ -507,7 +514,10 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader title={gt`Agents`} subtitle={subtitle} onClose={() => navigation.goBack()} />
-      <ScreenContent>{content}</ScreenContent>
+      <ScreenContent>
+        {clashes}
+        {content}
+      </ScreenContent>
     </View>
   );
 }

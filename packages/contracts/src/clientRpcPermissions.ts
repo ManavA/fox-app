@@ -21,6 +21,7 @@ import { WS_METHODS } from "./rpc.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.swarmStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmSend]: AuthOrchestrationOperateScope,
+  [WS_METHODS.swarmTellClash]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.

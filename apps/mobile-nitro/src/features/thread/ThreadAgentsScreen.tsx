@@ -1,3 +1,4 @@
+import { CollisionRows } from "./CollisionRows.tsx";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -594,6 +595,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
       {/* A thread keeps every agent it ever started. Each top-level agent is a List cell of its
         own, so only the ones on screen are mounted; a card's cells join into one card. */}
       <ScrollPage lazy paddingHorizontal={20} paddingTop={8} paddingBottom={24}>
+        <CollisionRows key="clashes" environmentId={environmentId} threadId={threadId} group />
         {sections.length === 0 ? (
           <Text
             key="empty"

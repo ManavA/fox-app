@@ -1,3 +1,4 @@
+import { ScopedSwitch } from "./ScopedSwitch";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_SWARM_DEPTH,
@@ -163,9 +164,25 @@ function WorkerModelRow() {
 
 export function SwarmLimitSettings() {
   const gt = useGT();
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
   return (
     <>
       <WorkerModelRow />
+      <SettingsRow
+        serverScoped
+        {...setting("swarm-tell-clashes")}
+        settingKeys={["swarmTellClashes"]}
+        title={gt`Tell both agents about clashes automatically`}
+        control={
+          <ScopedSwitch
+            settingKeys={["swarmTellClashes"]}
+            checked={settings.swarmTellClashes}
+            onCheckedChange={(checked) => updateSettings({ swarmTellClashes: checked })}
+          />
+        }
+      />
 
       <LimitRow
         id="swarm-worker-limit"

@@ -1,3 +1,4 @@
+import { CollisionRows } from "../fox/CollisionRows";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
 import { agentWorkingSince } from "../../state/agentList";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -2246,6 +2247,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             metaLine
           ) : null}
         </ThreadHoverCardTrigger>
+        {props.preview || thread.worktreePath === null ? null : (
+          <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
+        )}
       </li>
     );
   }
