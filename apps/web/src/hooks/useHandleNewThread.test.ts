@@ -43,6 +43,7 @@ const testState = vi.hoisted(() => {
     }),
   };
   const draftStore = {
+    sendingDraftsByThreadKey: {},
     getComposerDraft: vi.fn((draftId: string) => ({ draftId })),
     getDraftSessionByLogicalProjectKey: vi.fn(() => storedDraft),
     getDraftSession: vi.fn(() =>
@@ -209,12 +210,16 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => testState.router,
 }));
 vi.mock("react-dom", () => ({ flushSync: (update: () => void) => update() }));
-vi.mock("react", () => ({
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
   useCallback: <T>(callback: T) => callback,
   useMemo: <T>(factory: () => T) => factory(),
 }));
 vi.mock("../components/Sidebar.logic", () => ({
   orderItemsByPreferredIds: ({ items }: { items: unknown[] }) => items,
+}));
+vi.mock("../workspaceLayoutStore", () => ({
+  workspaceLayoutStore: { getState: () => ({ layout: { spaces: [] } }) },
 }));
 vi.mock("../composerDraftStore", () => {
   const useComposerDraftStore = Object.assign(() => null, {

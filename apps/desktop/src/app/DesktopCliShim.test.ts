@@ -149,10 +149,12 @@ describe("renderCliShim", () => {
     });
     expect(run(shim, []).stdout).toContain(`home=${root}/home`);
     expect(run(shim, [], { T3CODE_HOME: "/elsewhere" }).stdout).toContain("home=/elsewhere");
-    const relative = NodeChildProcess.spawnSync("./bin/fox-app", [], {
+    const relative = NodeChildProcess.spawnSync(`./${NodePath.relative(root, shim)}`, [], {
       cwd: root,
       encoding: "utf8",
     });
+    expect(relative.error).toBeUndefined();
+    expect(relative.status).toBe(3);
     expect(relative.stdout).toContain(`cli=${shim}`);
   });
 

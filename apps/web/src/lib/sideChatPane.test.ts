@@ -12,25 +12,30 @@ const environmentId = EnvironmentId.make("environment:test");
 const mainRef = scopeThreadRef(environmentId, ThreadId.make("main"));
 const sideChatRef = scopeThreadRef(environmentId, ThreadId.make("side-chat"));
 
-it("routes a side chat to its parent with the side chat tab active", () => {
+it("routes a side chat to its parent with the side chat tab active in classic layout", () => {
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
-  const route = resolveThreadOpenRoute(
-    sideChatRef,
-    { lineage: { sideChat: true, parentThreadId: mainRef.threadId } as never },
-    false,
-  );
-
-  expect(route).toEqual(mainRef);
-  expect(
-    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, mainRef)?.id,
-  ).toBe("thread:side-chat");
-  expect(
-    resolveThreadOpenRoute(
-      mainRef,
-      { lineage: { sideChat: false, parentThreadId: null } as never },
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, windowLayout: "classic" });
+  try {
+    const route = resolveThreadOpenRoute(
+      sideChatRef,
+      { lineage: { sideChat: true, parentThreadId: mainRef.threadId } as never },
       false,
-    ),
-  ).toBe(mainRef);
+    );
+
+    expect(route).toEqual(mainRef);
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, mainRef)?.id,
+    ).toBe("thread:side-chat");
+    expect(
+      resolveThreadOpenRoute(
+        mainRef,
+        { lineage: { sideChat: false, parentThreadId: null } as never },
+        false,
+      ),
+    ).toBe(mainRef);
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
 });
 
 it("opens a side thread beside the thread the click was in, or in its place", () => {
