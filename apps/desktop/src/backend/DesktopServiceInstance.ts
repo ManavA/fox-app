@@ -48,45 +48,49 @@ export const makeServiceInstance = Effect.fn("desktop.serviceInstance.make")(fun
   const state = yield* SubscriptionRef.make(DISCONNECTED);
   const connection = yield* Ref.make(Option.none<Fiber.Fiber<void>>());
 
-  const connect = Effect.gen(function* () {
-    if (Option.isNone(yield* service.running)) {
-      yield* spec.onPreparing;
-      yield* service.reconcile({ check: false });
-    }
-    const { pid, port } = yield* service.awaitRunning;
-    yield* configuration.useBootstrapSecret(yield* service.secret);
-    const resolved = yield* configuration.resolvePrimary.pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopBackgroundService.DesktopBackgroundServiceError({
-            detail: cause.message,
-            cause,
-          }),
+  const connect = Effect.suspend(() => {
+    let installed = false;
+    return Effect.gen(function* () {
+      if (Option.isNone(yield* service.running)) {
+        yield* spec.onPreparing;
+        installed = (yield* service.reconcile({ check: false })) === "installed";
+      }
+      const { pid, port } = yield* service.awaitRunning;
+      yield* configuration.useBootstrapSecret(yield* service.secret);
+      const resolved = yield* configuration.resolvePrimary.pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopBackgroundService.DesktopBackgroundServiceError({
+              detail: cause.message,
+              cause,
+            }),
+        ),
+      );
+      const httpBaseUrl = new URL(resolved.httpBaseUrl);
+      httpBaseUrl.port = String(port);
+      yield* SubscriptionRef.update(state, (current) => ({
+        ...current,
+        pid: Option.some(pid),
+        config: Option.some({ ...resolved, httpBaseUrl }),
+      }));
+      yield* fetchRemoteEnvironmentDescriptor({ httpBaseUrl: httpBaseUrl.href }).pipe(
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+        // oxlint-disable-next-line t3code/no-unbounded-retry -- the service owns the data folder, so it answers or stop interrupts this
+        Effect.retry(Schedule.spaced("250 millis")),
+        Effect.orDie,
+      );
+      yield* SubscriptionRef.update(state, (current) => ({ ...current, ready: true }));
+      yield* spec.onReady?.(httpBaseUrl, pid) ?? Effect.void;
+    }).pipe(
+      Effect.catch((error) =>
+        (installed ? service.remove.pipe(Effect.ignore) : Effect.void).pipe(
+          Effect.andThen(SubscriptionRef.set(state, DISCONNECTED)),
+          Effect.andThen(Ref.set(service.joined, false)),
+          Effect.andThen(spec.onFailed(error)),
+        ),
       ),
     );
-    const httpBaseUrl = new URL(resolved.httpBaseUrl);
-    httpBaseUrl.port = String(port);
-    yield* SubscriptionRef.update(state, (current) => ({
-      ...current,
-      pid: Option.some(pid),
-      config: Option.some({ ...resolved, httpBaseUrl }),
-    }));
-    yield* fetchRemoteEnvironmentDescriptor({ httpBaseUrl: httpBaseUrl.href }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-      // oxlint-disable-next-line t3code/no-unbounded-retry -- the service owns the data folder, so it answers or stop interrupts this
-      Effect.retry(Schedule.spaced("250 millis")),
-      Effect.orDie,
-    );
-    yield* SubscriptionRef.update(state, (current) => ({ ...current, ready: true }));
-    yield* spec.onReady?.(httpBaseUrl, pid) ?? Effect.void;
-  }).pipe(
-    Effect.catch((error) =>
-      SubscriptionRef.set(state, DISCONNECTED).pipe(
-        Effect.andThen(Ref.set(service.joined, false)),
-        Effect.andThen(spec.onFailed(error)),
-      ),
-    ),
-  );
+  });
 
   const start = Effect.gen(function* () {
     if ((yield* SubscriptionRef.get(state)).wanted) return;

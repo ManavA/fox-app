@@ -617,9 +617,8 @@ const make = Effect.gen(function* () {
     });
     const counts = countsOf(workers);
     const threadIds = new Set([swarm.leadThreadId, ...workers.map((worker) => worker.threadId)]);
-    const clashes = (yield* (
-      (includeClashes ? guard?.list : undefined) ?? Effect.succeed([])
-    )).filter(({ left, right }) =>
+    const snapshot = yield* (includeClashes ? guard?.snapshot : undefined) ?? Effect.undefined;
+    const clashes = (snapshot?.clashes ?? []).filter(({ left, right }) =>
       [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
     );
     const { race: state, ...group } = swarm;
@@ -1219,7 +1218,7 @@ const make = Effect.gen(function* () {
         Stream.concat(guardChanges),
         Stream.runForEach(() =>
           Effect.gen(function* () {
-            for (const clash of yield* guard.list) {
+            for (const clash of yield* guard.snapshot.pipe(Effect.map(({ clashes }) => clashes))) {
               const owners = (ids: ReadonlyArray<ThreadId>) =>
                 Effect.forEach(ids, (id) => store.workerOnThread(hereId, id));
               const [left, right] = yield* Effect.all([

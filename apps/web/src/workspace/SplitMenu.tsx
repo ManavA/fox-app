@@ -10,6 +10,7 @@ import {
   SquareTerminalIcon,
 } from "lucide-react";
 import type { Ref } from "react";
+import type { RightPanelSurface } from "../rightPanelStore";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import type { WorkspacePaneKind } from "./workspaceLayout";
@@ -25,6 +26,17 @@ export const WORKSPACE_SPLIT_PANES = {
   output: { label: msg("Live output"), icon: SquareTerminalIcon, surface: null },
   plan: { label: msg("Plan and tasks"), icon: FileTextIcon, surface: null },
 } as const;
+
+export function workspacePaneShowsSurface(
+  pane: SplitPaneKind,
+  surface: RightPanelSurface | null | undefined,
+): boolean {
+  return (
+    surface != null &&
+    (surface.kind === WORKSPACE_SPLIT_PANES[pane].surface ||
+      (pane === "files" && surface.kind === "file"))
+  );
+}
 
 export function SplitMenu({
   available,

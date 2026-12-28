@@ -3,6 +3,7 @@ import {
   findWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
+  workspaceTabFocus,
   type WorkspaceTab,
 } from "../workspace/workspaceLayout";
 import { WORKSPACE_SPLIT_PANES, type SplitPaneKind } from "../workspace/SplitMenu";
@@ -1687,15 +1688,29 @@ function OpenCommandPaletteDialog(props: {
 
   if (workspaceEnabled && activeThread) {
     const { environmentId, projectId } = activeThread;
-    const project = scopeProjectRef(environmentId, projectId);
-    const thread = scopeThreadRef(environmentId, activeThread.id);
+    const thread =
+      router.state.location.state.workspacePrimary ??
+      scopeThreadRef(environmentId, activeThread.id);
+    const project = scopeProjectRef(thread.environmentId, projectId);
     const tabId = scopedThreadKey(thread);
     const workspaceTab = findWorkspaceTab(workspaceLayout, project, tabId);
     if (workspaceTab) {
-      const updateTab = (update: (tab: WorkspaceTab) => WorkspaceTab) =>
-        workspaceLayoutStore
-          .getState()
-          .updateLayout((layout) => updateWorkspaceTab(layout, project, tabId, update));
+      const updateTab = async (update: (tab: WorkspaceTab) => WorkspaceTab) => {
+        const store = workspaceLayoutStore.getState();
+        const previous = findWorkspaceTab(store.layout, project, tabId);
+        store.updateLayout((layout) => updateWorkspaceTab(layout, project, tabId, update));
+        const next = findWorkspaceTab(workspaceLayoutStore.getState().layout, project, tabId);
+        if (!previous || !next || previous.focusedPane === next.focusedPane) return;
+        const address = workspaceTabFocus(next).address;
+        if (scopedThreadKey(address) === scopedThreadKey(workspaceTabFocus(previous).address))
+          return;
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(address),
+          state: { workspacePrimary: thread },
+          replace: true,
+        });
+      };
       const available: SplitPaneKind[] = [
         ...(readEnvironmentScope(environmentId, AuthTerminalOperateScope)
           ? ["terminal" as const]
@@ -1723,7 +1738,7 @@ function OpenCommandPaletteDialog(props: {
       const nearbyThreads = readVisibleThreadShells()
         .filter(
           (candidate) =>
-            candidate.id !== activeThread.id &&
+            candidate.id !== thread.threadId &&
             candidate.environmentId === environmentId &&
             candidate.projectId === projectId &&
             candidate.deletedAt === null,
@@ -1741,17 +1756,10 @@ function OpenCommandPaletteDialog(props: {
             title,
             searchTerms: [title, candidate.title, "chat", "agent", "split"],
             icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-            run: async () => {
+            run: async () =>
               updateTab((tab) =>
                 addWorkspacePalettePane(tab, paneId, { kind: "chat", thread: ref }, "horizontal"),
-              );
-              await navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(ref),
-                state: { workspacePrimary: thread },
-                replace: true,
-              });
-            },
+              ),
           });
         }
       }

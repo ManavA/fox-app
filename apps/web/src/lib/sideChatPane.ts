@@ -35,10 +35,8 @@ export interface SideChatParentPanel {
 }
 
 /**
- * Where opening `threadRef` should route. A side chat opens as a tab of its parent and returns the
- * parent; any other thread returns `threadRef`. So does the side chat of a parent in a thread
- * pop-out, which shows no such tab, and for a click in a pop-out (`fromPopout`) a side chat in
- * its own window, which the pop-out's router raises. The main window keeps the parent.
+ * The classic layout opens a side chat beside its parent when the parent can host it.
+ * Workspace tabs open the requested chat's own route.
  */
 export function resolveThreadOpenRoute(
   threadRef: ScopedThreadRef,
@@ -46,7 +44,9 @@ export function resolveThreadOpenRoute(
   fromPopout: boolean,
 ): ScopedThreadRef {
   const parentThreadId = thread?.lineage.sideChat === true ? thread.lineage.parentThreadId : null;
-  if (parentThreadId === null) return threadRef;
+  if (parentThreadId === null || (!fromPopout && getClientSettings().windowLayout === "tabs")) {
+    return threadRef;
+  }
   const parentRef = scopeThreadRef(threadRef.environmentId, parentThreadId);
   if (isThreadPoppedOut(parentRef) || (fromPopout && isThreadPoppedOut(threadRef))) {
     return threadRef;

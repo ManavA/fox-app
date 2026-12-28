@@ -325,7 +325,6 @@ export const layer = Layer.effect(
           `${error.message}\n\n${m(msg("Fox runs agents itself this time, so they stop when you quit. It asks again when you quit."))}`,
         );
         yield* appSettings.setQuitAction("ask").pipe(Effect.ignore);
-        yield* backgroundService.remove.pipe(Effect.ignore);
         yield* DesktopHomeOwner.awaitHomeOwnershipRelease().pipe(
           Effect.provideContext(homeOwnerContext),
         );

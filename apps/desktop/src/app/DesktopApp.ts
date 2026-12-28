@@ -39,6 +39,7 @@ import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import {
   readServiceActivity,
+  withIdleServer,
   replaceOutdatedService,
 } from "../backend/DesktopServiceReplacement.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
@@ -217,6 +218,7 @@ const serviceActivityContext = Effect.context<
   | DesktopBackendPool.DesktopBackendPool
   | DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth
   | HttpClient.HttpClient
+  | SecureRandom.SecureRandom
 >();
 
 const startLocalBackend = Effect.gen(function* () {
@@ -334,11 +336,16 @@ const startLocalBackend = Effect.gen(function* () {
   );
   if (backgroundService.supported && !(yield* Ref.get(backgroundService.joined))) {
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
-    const activity = readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext));
+    const activityContext = yield* serviceActivityContext;
+    const activity = readServiceActivity.pipe(Effect.provideContext(activityContext));
+    const handoff = withIdleServer(pool.handoffPrimary).pipe(
+      Effect.provideContext(activityContext),
+      Effect.asVoid,
+    );
     yield* Effect.forkScoped(
       Effect.gen(function* () {
         while (!(yield* Ref.get(state.quitting)) && !(yield* Ref.get(backgroundService.joined))) {
-          yield* backgroundService.handoffWhenIdle(activity, pool.handoffPrimary);
+          yield* backgroundService.handoffWhenIdle(activity, handoff);
           yield* Effect.sleep("2 seconds");
         }
       }),

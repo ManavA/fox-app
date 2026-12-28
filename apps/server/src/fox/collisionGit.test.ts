@@ -8,10 +8,12 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { makeCollisionGit } from "./collisionGit.ts";
 import { findClashes } from "./collisionGuard.ts";
 
 const testLayer = GitVcsDriver.layer.pipe(
+  Layer.provideMerge(VcsProcess.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "collision-git-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -63,7 +65,7 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
         const leftCode = yield* git.changes(left, base, base);
         const rightCode = yield* git.changes(right, base, base);
         assert.deepEqual(
-          findClashes(leftCode, rightCode).map(({ kind, target }) => [
+          findClashes(leftCode.changes, rightCode.changes).map(({ kind, target }) => [
             kind,
             target.path,
             target.symbol,
@@ -76,8 +78,61 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
 
         yield* run(main, "merge", "--ff-only", "left");
         const merged = (yield* run(main, "rev-parse", "HEAD")).stdout.trim();
-        assert.deepEqual(yield* git.changes(left, merged, merged), []);
+        assert.deepEqual(yield* git.changes(left, merged, merged), { changes: [], partial: false });
+
+        const large = paths.join(main, "large.txt");
+        yield* fs.writeFileString(large, "a".repeat(60_000));
+        yield* run(main, "add", "large.txt");
+        yield* run(main, "commit", "-m", "Add large file");
+        const largeBase = (yield* run(main, "rev-parse", "HEAD")).stdout.trim();
+        yield* fs.writeFileString(large, "b".repeat(60_000));
+        yield* fs.writeFileString(paths.join(main, "other.txt"), "another edit");
+        const incomplete = yield* git.changes(main, largeBase, largeBase);
+        assert.isTrue(incomplete.partial);
+        assert.isTrue(incomplete.changes.some(({ path }) => path === "other.txt"));
+        yield* fs.writeFileString(large, "a".repeat(60_000));
+        assert.isFalse((yield* git.changes(main, largeBase, largeBase)).partial);
       }),
     ),
+  );
+  it.effect("continues through a path list larger than the Git output cap", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const git = yield* makeCollisionGit;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const run = (...args: string[]) =>
+        driver.execute({ cwd, args, operation: "test.collisionGit" });
+      yield* run("init", "-b", "main");
+      yield* run(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Base",
+      );
+      const base = (yield* run("rev-parse", "HEAD")).stdout.trim();
+      const prefix = Array.from({ length: 4 }, () => "a".repeat(235)).join("/");
+      yield* fs.makeDirectory(paths.join(cwd, prefix), { recursive: true });
+      yield* Effect.forEach(
+        Array.from({ length: 120 }, (_, i) => i),
+        (i) => fs.writeFileString(paths.join(cwd, prefix, `file-${i}.txt`), "changed\n"),
+        { concurrency: 8, discard: true },
+      );
+      yield* fs.writeFileString(paths.join(cwd, "z-last.ts"), "export const last = true;\n");
+      let page = yield* git.changes(cwd, base, base);
+      assert.isTrue(page.partial);
+      assert.isFalse(page.changes.some(({ path }) => path === "z-last.ts"));
+      for (let pass = 0; pass < 20 && page.partial; pass++) {
+        page = yield* git.changes(cwd, base, base);
+      }
+      assert.isFalse(page.partial);
+      assert.isTrue(page.changes.some(({ path }) => path === "z-last.ts"));
+      assert.lengthOf(new Set(page.changes.map(({ path }) => path)), 121);
+    }),
   );
 });

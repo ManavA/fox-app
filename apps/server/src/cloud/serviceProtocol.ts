@@ -65,7 +65,12 @@ export const disabledServiceTask = (taskXml: string): string =>
 
 export function serviceUnitEnvironmentValueOf(
   contents: string,
-  name: "T3CODE_HOME" | "T3CODE_INSTALL_BIN_DIR" | "FOXDB_HOME" | "T3CODE_TELEMETRY_ENABLED",
+  name:
+    | "T3CODE_HOME"
+    | "T3CODE_INSTALL_BIN_DIR"
+    | "FOXDB_HOME"
+    | "T3CODE_TELEMETRY_ENABLED"
+    | "DO_NOT_TRACK",
 ): string | undefined {
   const assignment = new RegExp(`^Environment=("${name}=.*")$`, "m").exec(contents)?.[1];
   if (assignment !== undefined) return unquoteSystemdValue(assignment).slice(name.length + 1);

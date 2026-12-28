@@ -327,6 +327,21 @@ setInterval(() => {}, 1_000);
     }),
   );
 
+  it.effect("service settings cannot override a persisted telemetry opt-out", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(
+        path.join(root, SERVICE_ENV_FILE),
+        "DO_NOT_TRACK=0\nT3CODE_TELEMETRY_ENABLED=true\n",
+      );
+      const environment = yield* Effect.promise(() =>
+        readServiceEnvironment(root, { DO_NOT_TRACK: "1" }),
+      );
+      assert.equal(environment.DO_NOT_TRACK, "1");
+    }),
+  );
   it.effect(
     "loads optional service.env literally without changing inherited or managed variables",
     () =>

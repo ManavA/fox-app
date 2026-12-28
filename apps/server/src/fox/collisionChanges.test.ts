@@ -143,3 +143,67 @@ it("matches two edits to one TypeScript class method independently of its neighb
   ).toEqual(["Counter.current"]);
   expect(findClashes(signature, edit(6, "return 0", "return 1"))).toEqual([]);
 });
+
+it("keeps a top-level edit next to a function inside the same hunk", () => {
+  const path = "flags.ts";
+  const base = "const enabled = false;\nfunction value() { return 1; }\n";
+  const leftText = "const enabled = true;\nfunction value() { return 2; }\n";
+  const rightText = "const enabled = getFlag();\nfunction value() { return 1; }\n";
+  const left = changedCode(path, base, leftText, [
+    {
+      start: 1,
+      count: 2,
+      newStart: 1,
+      newCount: 2,
+      before: base.trimEnd(),
+      after: leftText.trimEnd(),
+    },
+  ]);
+  const right = changedCode(path, base, rightText, [
+    {
+      start: 1,
+      count: 1,
+      newStart: 1,
+      newCount: 1,
+      before: base.split("\n")[0]!,
+      after: rightText.split("\n")[0]!,
+    },
+  ]);
+  expect(findClashes(left, right).map(({ target }) => target.range)).toEqual([
+    { start: 1, end: 1 },
+  ]);
+});
+
+it("omits an upstreamed top-level hunk and keeps a separate unmerged edit", () => {
+  const path = "flags.ts";
+  const base = "const flag = 0;\n\nconst limit = 10;\n";
+  const integrated = "const flag = 1;\n\nconst limit = 10;\n";
+  const worker = "const flag = 1;\n\nconst limit = 20;\n";
+  const edits = changedCode(
+    path,
+    base,
+    worker,
+    [
+      {
+        start: 1,
+        count: 1,
+        newStart: 1,
+        newCount: 1,
+        before: "const flag = 0;",
+        after: "const flag = 1;",
+      },
+      {
+        start: 3,
+        count: 1,
+        newStart: 3,
+        newCount: 1,
+        before: "const limit = 10;",
+        after: "const limit = 20;",
+      },
+    ],
+    integrated,
+  );
+  expect(edits.map(({ range, after }) => ({ range, after }))).toEqual([
+    { range: { start: 3, end: 3 }, after: "const limit = 20;" },
+  ]);
+});

@@ -1,6 +1,7 @@
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
+import { DesktopHandoff } from "../desktopHandoff.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -2040,6 +2041,7 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
   );
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
+  const handoff = yield* DesktopHandoff;
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
@@ -10075,6 +10077,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.requiredWorktreePath === undefined
+          ? {}
+          : { requiredWorktreePath: command.requiredWorktreePath }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -10549,6 +10554,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.requiredWorktreePath === undefined
+          ? {}
+          : { requiredWorktreePath: command.requiredWorktreePath }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -20456,7 +20464,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+  const dispatchCommand = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -20528,6 +20536,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : dispatch;
   });
 
+  const dispatchWithReceipt: OrchestratorV2Shape["dispatch"] = (command) => {
+    const dispatch = dispatchCommand(command);
+    if (handoff === undefined) return dispatch;
+    switch (command.type) {
+      case "message.dispatch":
+      case "thread.metadata.update":
+      case "queued-run.start":
+      case "queue.resume":
+      case "runtime-request.respond":
+      case "prepared-run.retry":
+      case "delegated_task.request":
+      case "delegated_task.remote.request":
+      case "checkpoint.rollback":
+        return handoff.admit(
+          dispatch,
+          new OrchestratorCommandRejectedError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Fox is switching servers. Try again in a moment.",
+          }),
+        );
+      default:
+        return dispatch;
+    }
+  };
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =
     Effect.fn("Orchestrator.interruptRunFollowingRestart")(function* (command) {
       return yield* threadDispatch.withLock(

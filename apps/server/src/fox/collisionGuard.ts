@@ -32,22 +32,105 @@ export function codeTokens(text: string): ReadonlyArray<string> {
   );
 }
 
+const javascriptToken =
+  /\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60|[\p{L}\p{N}_$]+|[+][+]|--|=>|\S/gu;
+const lineTerminator = /[\r\n\u2028\u2029]/u;
+const restrictedBeforeBreak = new Set(["return", "throw", "break", "continue", "yield", "async"]);
+const continuesAfter = new Set([
+  "(",
+  "[",
+  "{",
+  ",",
+  ";",
+  ".",
+  ":",
+  "?",
+  "=",
+  "+",
+  "-",
+  "*",
+  "/",
+  "%",
+  "&",
+  "|",
+  "^",
+  "!",
+  "~",
+  "<",
+  ">",
+  "=>",
+]);
+const continuesBefore = new Set([
+  ")",
+  "]",
+  "}",
+  ",",
+  ";",
+  ".",
+  ":",
+  "?",
+  "+",
+  "-",
+  "*",
+  "%",
+  "&",
+  "|",
+  "^",
+]);
+
+function keepLineTerminator(previous: string, next: string): boolean {
+  if (next === "}" || next === ";") return false;
+  if (restrictedBeforeBreak.has(previous) || next === "=>" || next === "++" || next === "--") {
+    return true;
+  }
+  return !continuesAfter.has(previous) && !continuesBefore.has(next);
+}
+
 export function normalizedCode(path: string, text: string): string {
-  const tokens = codeTokens(text);
-  if (!/\.[cm]?[jt]sx?$/u.test(path)) return JSON.stringify(tokens);
+  if (!/\.[cm]?[jt]sx?$/u.test(path)) return JSON.stringify(codeTokens(text));
+  const tokens = [...text.matchAll(javascriptToken)];
+  const normalized: string[] = [];
+  let previous: { token: string; end: number } | undefined;
+  for (const [index, match] of tokens.entries()) {
+    const token = match[0];
+    if (token.startsWith("//") || token.startsWith("/*")) {
+      normalized.push(...codeTokens(token));
+      continue;
+    }
+    if (
+      previous &&
+      keepLineTerminator(previous.token, token) &&
+      lineTerminator.test(text.slice(previous.end, match.index))
+    ) {
+      normalized.push("\n");
+    }
+    previous = { token, end: match.index + token.length };
+    const next = tokens[index + 1]?.[0];
+    if (token === ";" && (next === undefined || next === "}")) continue;
+    if (
+      token === "," &&
+      [")", "]", "}"].includes(next ?? "") &&
+      ![",", "["].includes(tokens[index - 1]?.[0] ?? "")
+    )
+      continue;
+    normalized.push(
+      /^["'][^"'\\\n]*["']$/u.test(token) ? JSON.stringify(token.slice(1, -1)) : token,
+    );
+  }
+  return JSON.stringify(normalized);
+}
+
+export function clashIdentity(clash: CodeClash, leftRoot: string, rightRoot: string): string {
+  const identity = (root: string, edit: ChangedCode) => [
+    root,
+    edit.path,
+    edit.symbol ?? edit.range,
+    normalizedCode(edit.path, edit.before),
+    normalizedCode(edit.path, edit.after),
+  ];
+  const sides = [clash.kind, identity(leftRoot, clash.left), identity(rightRoot, clash.right)];
   return JSON.stringify(
-    tokens.flatMap((token, index) => {
-      const next = tokens[index + 1];
-      if (token === ";" && (next === undefined || next === "}")) return [];
-      if (
-        token === "," &&
-        [")", "]", "}"].includes(next ?? "") &&
-        ![",", "["].includes(tokens[index - 1] ?? "")
-      )
-        return [];
-      if (/^["'][^"'\\\n]*["']$/u.test(token)) return [JSON.stringify(token.slice(1, -1))];
-      return [token];
-    }),
+    clash.kind === "caller" ? [...sides, clash.target === clash.left ? "left" : "right"] : sides,
   );
 }
 
@@ -82,9 +165,33 @@ export function findClashes(
       return before === after ? [] : [{ entry, before, after }];
     });
   const clashes: CodeClash[] = [];
-  const rightChanges = changes(right);
+  const rightChanges = changes(right).map((change, index) => ({ ...change, index }));
+  const byPath = Map.groupBy(rightChanges, ({ entry }) => entry.path);
+  const symbolKey = (path: string, symbol: string) => path + "\0" + symbol;
+  const callees = Map.groupBy(
+    rightChanges.filter(({ entry }) => entry.breaksCallers === true && entry.symbol !== undefined),
+    ({ entry }) => symbolKey(entry.path, entry.symbol!),
+  );
+  const callers = new Map<string, (typeof rightChanges)[number][]>();
+  for (const change of rightChanges) {
+    for (const call of change.entry.calls ?? []) {
+      const key = symbolKey(call.path, call.symbol);
+      const list = callers.get(key);
+      if (list) list.push(change);
+      else callers.set(key, [change]);
+    }
+  }
   for (const a of changes(left)) {
-    for (const b of rightChanges) {
+    const candidates = new Set(byPath.get(a.entry.path));
+    for (const call of a.entry.calls ?? []) {
+      for (const callee of callees.get(symbolKey(call.path, call.symbol)) ?? [])
+        candidates.add(callee);
+    }
+    if (a.entry.breaksCallers === true && a.entry.symbol !== undefined) {
+      for (const caller of callers.get(symbolKey(a.entry.path, a.entry.symbol)) ?? [])
+        candidates.add(caller);
+    }
+    for (const b of [...candidates].sort((left, right) => left.index - right.index)) {
       if (overlaps(a.entry, b.entry)) {
         if (a.before !== b.before || a.after !== b.after) {
           clashes.push({ kind: "both", left: a.entry, right: b.entry, target: a.entry });

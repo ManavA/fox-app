@@ -926,6 +926,7 @@
   "10f133661b6c6ca9": "Copier le lien : Panneau droit ou fil",
   "10f20fe7ed18a8e2": "Annuler la réponse",
   "11014986a41f26d1": "Prévenir les deux",
+  "dad73498912f9b93": "Vérification des conflits incomplète",
   "1101a5eddb2993e3": "machine glyphe barre latérale mac mini studio portable bureau serveur cloud vm",
   "1108860eb12b1a2c": "Ouvrir proactivement les panneaux des sous-agents, des pull requests et des modifications",
   "111753b9d199c017": [["count", "plural", { "one": ["Tentative d’association de ", ["count"], " pull request"], "other": ["Tentative d’association de ", ["count"], " pull requests"] }]],
@@ -9402,7 +9403,6 @@
   "a7cc5ea7388fc0bd": "Vérifier le proxy et le pare-feu",
   "a7d020df664e8641": "Fox n’est pas dans la liste",
   "a7d90441942c4c42": ["Lire les cookies de ", ["browser"], " pour cet import."],
-  "a7df0dc79062be3f": "Autre chat",
   "a7e2554c47b04d38": "Supprimer la vue",
   "a7e28cc09bb85621": "Supprimer le checkout",
   "a7e53d815b06c809": [
@@ -12438,6 +12438,7 @@
   "dd64ea6549b72a54": ["Fermé ", ["unit", "select", { "hours": ["il y a ", ["count"], " h"], "minutes": ["il y a ", ["count"], " min"], "now": "à l’instant", "other": ["il y a ", ["count"], " j"] }]],
   "dd67785d7253cec3": "Renvoyer à la ligne le code, les diffs et les aperçus de fichiers par défaut",
   "dd6d43651830c9a3": "Rouvrir l’onglet",
+  "b2acdbcb93def76c": "Changer de volet",
   "dd6d9503934ab707": "Mettre à jour l’existant",
   "dd7535564926eee7": "Installez l’assistant de capture pour continuer",
   "dd7a0e610bf902ea": ["Arrêté · ", ["label"]],

@@ -388,6 +388,8 @@ export async function readServiceEnvironment(
       environment[name] = value;
     }
   }
+  // The unit records the opt-out in effect when the service was installed.
+  if (inherited.DO_NOT_TRACK === "1") environment.DO_NOT_TRACK = "1";
   return environment;
 }
 

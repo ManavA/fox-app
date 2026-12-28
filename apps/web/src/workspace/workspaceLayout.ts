@@ -63,6 +63,14 @@ export const EMPTY_WORKSPACE_LAYOUT: WorkspaceLayout = {
 const CHAT_PANE = "chat";
 const SECOND_PANE = "beside";
 
+export function workspaceTabFocus(tab: WorkspaceTab) {
+  const pane = tab.panes[tab.focusedPane];
+  return {
+    paneId: pane ? tab.focusedPane : CHAT_PANE,
+    address: pane?.kind === "chat" ? pane.thread : tab.thread,
+  };
+}
+
 export function openWorkspaceTab(
   layout: WorkspaceLayout,
   project: ScopedProjectRef,

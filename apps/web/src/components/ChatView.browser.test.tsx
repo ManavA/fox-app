@@ -1801,6 +1801,13 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
     },
   });
   await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByRole("tabpanel", { name: second.title })).toBeVisible();
+  for (const locator of [firstTab, secondTab]) {
+    const tab = locator.element();
+    const panel = document.getElementById(tab.getAttribute("aria-controls") ?? "");
+    expect(panel?.getAttribute("aria-labelledby")).toBe(tab.id);
+  }
+
   app.router.history.back();
   await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
   app.router.history.forward();
@@ -1837,13 +1844,35 @@ it("keeps the main composer usable while two workspace chats receive large updat
   const palette = page.getByRole("dialog");
   await palette.getByRole("combobox").fill(second.title);
   await palette.getByRole("option", { name: new RegExp(`^Open ${second.title} beside`) }).click();
-  const side = page.getByRole("region", { name: "Another chat" });
+  const side = page.getByRole("region", { name: second.title });
+  await expect.element(side.getByRole("button", { name: "Close " + second.title })).toBeVisible();
   const sideComposer = side.getByTestId("composer-editor");
   await expect.element(sideComposer).toBeVisible();
   await sideComposer.click();
   await vi.waitFor(() =>
     expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
   );
+  await page.viewport(700, 900);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
+  );
+  await page.getByRole("button", { name: "Switch pane", exact: true }).click();
+  await page.getByRole("menuitem", { name: second.title, exact: true }).click();
+  await expect.element(sideComposer).toBeVisible();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + second.id),
+  );
+  await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+  await palette.getByRole("combobox").fill("Open Changes beside");
+  await palette.getByRole("option", { name: "Open Changes beside", exact: true }).click();
+  await expect.element(page.getByRole("region", { name: "Changes" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
+  );
+  await page.viewport(1400, 900);
   const main = page
     .getByRole("region", { name: "Chat", exact: true })
     .getByTestId("composer-editor");

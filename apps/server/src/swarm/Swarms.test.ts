@@ -1181,7 +1181,9 @@ it.live("delivers a clash discovered after both workers have finished", () =>
       undefined,
       undefined,
       {
-        list: SubscriptionRef.get(detected),
+        snapshot: SubscriptionRef.get(detected).pipe(
+          Effect.map((clashes) => ({ clashes, pendingThreadIds: [] })),
+        ),
         changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
         tell: () => Effect.void,
       },
@@ -1210,7 +1212,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       } as const;
       let told: string | undefined;
       const collisionLayer = Layer.succeed(CollisionGuard.CollisionGuardService, {
-        list: Effect.succeed([clash]),
+        snapshot: Effect.succeed({ clashes: [clash], pendingThreadIds: [] }),
         changes: Effect.succeed(Stream.empty),
         tell: (id: string) =>
           Effect.sync(() => {

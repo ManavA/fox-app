@@ -3,10 +3,22 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
+import type { ChangedCode } from "./collisionGuard.ts";
 import { changedCode, type ChangeHunk } from "./collisionChanges.ts";
 
 const MAX_FILE_BYTES = 96_000;
-const MAX_FILES = 100;
+const MAX_FILES = 16;
+const CONCURRENT_FILES = 4;
+
+interface ScanProgress {
+  readonly base: string;
+  readonly head: string;
+  after: string | null;
+  previous: Map<string, ReadonlyArray<ChangedCode>>;
+  current: Map<string, ReadonlyArray<ChangedCode>>;
+  readonly failedPaths: Set<string>;
+}
 
 function permittedPath(path: string): boolean {
   return (
@@ -52,19 +64,23 @@ export function patchHunks(patch: string): ReadonlyArray<ChangeHunk> {
 
 export const makeCollisionGit = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const vcsProcess = yield* VcsProcess.VcsProcess;
+  const progress = new Map<string, ScanProgress>();
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
-  const run = Effect.fn("CollisionGuard.git")(function* (
+  const execute = Effect.fn("CollisionGuard.git")(function* (
     cwd: string,
     args: ReadonlyArray<string>,
     limit = MAX_FILE_BYTES,
+    allowNonZeroExit = false,
   ) {
     const result = yield* git
       .execute({
         operation: "collisionGuard.read",
         cwd,
         args: ["--literal-pathspecs", ...args],
-        env: { GIT_OPTIONAL_LOCKS: "0" },
+        env: { GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+        allowNonZeroExit,
         timeoutMs: 2_000,
         maxOutputBytes: limit,
         appendTruncationMarker: true,
@@ -72,9 +88,24 @@ export const makeCollisionGit = Effect.gen(function* () {
         raisesOomScore: true,
       })
       .pipe(Effect.option);
-    return result._tag === "Some" && !result.value.stdoutTruncated
-      ? result.value.stdout
-      : undefined;
+    return result._tag === "Some" && !result.value.stdoutTruncated ? result.value : undefined;
+  });
+  const run = (cwd: string, args: ReadonlyArray<string>, limit?: number) =>
+    execute(cwd, args, limit).pipe(Effect.map((result) => result?.stdout));
+  const readBlob = Effect.fn("CollisionGuard.readBlob")(function* (
+    cwd: string,
+    ref: string,
+    path: string,
+  ) {
+    const result = yield* execute(cwd, ["show", ref + ":" + path], MAX_FILE_BYTES, true);
+    if (result?.exitCode === 0) return { text: result.stdout };
+    if (
+      result &&
+      /^fatal: path .* (?:does not exist in|exists on disk, but not in) /u.test(result.stderr)
+    ) {
+      return { text: undefined };
+    }
+    return undefined;
   });
 
   const identify = Effect.fn("CollisionGuard.identify")(function* (cwd: string) {
@@ -92,80 +123,174 @@ export const makeCollisionGit = Effect.gen(function* () {
     function* (cwd: string, path: string) {
       const file = paths.join(cwd, path);
       const real = yield* fs.realPath(file);
-      if (real !== file) return undefined;
+      if (real !== file) return null;
       const { size, type } = yield* fs.stat(file);
-      if (type !== "File" || size > BigInt(MAX_FILE_BYTES)) return undefined;
+      if (type !== "File" || size > BigInt(MAX_FILE_BYTES)) return null;
       const text = yield* fs.readFileString(real);
-      return text.includes("\0") ? undefined : text;
+      return text.includes("\0") ? null : text;
     },
-    Effect.orElseSucceed(() => undefined),
+    Effect.catch((error) =>
+      error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.undefined,
+    ),
   );
+
+  const listPathPage = Effect.fn("CollisionGuard.listPathPage")(function* (
+    cwd: string,
+    args: ReadonlyArray<string>,
+    after: string | null,
+  ) {
+    const decoder = new TextDecoder();
+    let remainder = "";
+    let page: string[] = [];
+    const result = yield* vcsProcess
+      .run({
+        operation: "collisionGuard.listPaths",
+        command: "git",
+        cwd,
+        args: ["--literal-pathspecs", ...args],
+        env: { GIT_OPTIONAL_LOCKS: "0" },
+        timeoutMs: 2_000,
+        maxOutputBytes: 1,
+        outputMode: "truncate",
+        onStdoutChunk: (chunk) => {
+          const entries = (remainder + decoder.decode(chunk, { stream: true })).split("\0");
+          remainder = entries.pop() ?? "";
+          page = [
+            ...new Set([
+              ...page,
+              ...entries.filter((path) => (after === null || path > after) && permittedPath(path)),
+            ]),
+          ]
+            .sort()
+            .slice(0, MAX_FILES + 1);
+        },
+      })
+      .pipe(Effect.option);
+    return result._tag === "Some" && remainder === "" ? page : undefined;
+  });
+
+  const readChanges = Effect.fn("CollisionGuard.readChanges")(function* (
+    cwd: string,
+    base: string,
+    mainHead: string,
+    path: string,
+    added: boolean,
+  ) {
+    const current = yield* readFile(cwd, path);
+    if (current === undefined) return undefined;
+    if (added) {
+      if (current === null) return [];
+      if (base !== mainHead) {
+        const integrated = yield* readBlob(cwd, mainHead, path);
+        if (!integrated) return undefined;
+        if (current === integrated.text) return [];
+      }
+      return changedCode(path, "", current, [
+        {
+          start: 0,
+          count: 0,
+          newStart: 1,
+          newCount: current.split("\n").length,
+          before: "",
+          after: current,
+        },
+      ]);
+    }
+    const patch = yield* run(cwd, [
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--no-color",
+      "--unified=0",
+      base,
+      "--",
+      path,
+    ]);
+    if (patch === undefined) return undefined;
+    const hunks = patchHunks(patch);
+    if (hunks.length === 0 || (current === null && !patch.includes("\ndeleted file mode "))) {
+      return [];
+    }
+    const baseBlob = yield* readBlob(cwd, base, path);
+    if (!baseBlob || (baseBlob.text === undefined && !patch.includes("\nnew file mode "))) {
+      return undefined;
+    }
+    const old = baseBlob.text ?? "";
+    const integrated = base === mainHead ? baseBlob : yield* readBlob(cwd, mainHead, path);
+    if (!integrated) return undefined;
+    if ((current ?? "") === (integrated.text ?? "")) return [];
+    return changedCode(path, old, current ?? "", hunks, integrated.text ?? "");
+  });
 
   const changes = Effect.fn("CollisionGuard.changes")(function* (
     cwd: string,
     base: string,
     mainHead: string,
   ) {
+    const existing = progress.get(cwd);
+    const scan: ScanProgress =
+      existing?.base === base && existing.head === mainHead
+        ? existing
+        : {
+            base,
+            head: mainHead,
+            after: null,
+            previous: new Map(),
+            current: new Map(),
+            failedPaths: new Set(),
+          };
+    progress.set(cwd, scan);
+    const snapshot = (partial: boolean) => {
+      const visible = new Map(scan.previous);
+      for (const [path, edits] of scan.current) visible.set(path, edits);
+      return { partial, changes: [...visible.values()].flat() };
+    };
     const [tracked, untracked] = yield* Effect.all(
       [
-        run(cwd, ["diff", "--name-only", "--no-renames", "-z", base, "--"]),
-        run(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]),
+        listPathPage(cwd, ["diff", "--name-only", "--no-renames", "-z", base, "--"], scan.after),
+        listPathPage(cwd, ["ls-files", "--others", "--exclude-standard", "-z"], scan.after),
       ],
       { concurrency: 2 },
     );
-    if (tracked === undefined || untracked === undefined) return [];
-    const added = new Set(untracked.split("\0"));
-    const paths = [...new Set([...tracked.split("\0"), ...added])].filter(permittedPath);
-    return (yield* Effect.forEach(
-      paths.slice(0, MAX_FILES),
-      (path) =>
-        Effect.gen(function* () {
-          const current = yield* readFile(cwd, path);
-          if (added.has(path)) {
-            if (current === undefined) return [];
-            const integrated =
-              base === mainHead ? undefined : yield* run(cwd, ["show", `${mainHead}:${path}`]);
-            if (current === integrated) return [];
-            return changedCode(path, "", current, [
-              {
-                start: 0,
-                count: 0,
-                newStart: 1,
-                newCount: current.split("\n").length,
-                before: "",
-                after: current,
-              },
-            ]);
-          }
-          const patch = yield* run(cwd, [
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--no-color",
-            "--unified=0",
-            base,
-            "--",
-            path,
-          ]);
-          if (patch === undefined) return [];
-          const hunks = patchHunks(patch);
-          if (
-            hunks.length === 0 ||
-            (current === undefined && !patch.includes("\ndeleted file mode "))
-          )
-            return [];
-          const blob = yield* run(cwd, ["show", `${base}:${path}`]);
-          if (blob === undefined && !patch.includes("\nnew file mode ")) return [];
-          const old = blob ?? "";
-          const integrated =
-            base === mainHead ? old : yield* run(cwd, ["show", `${mainHead}:${path}`]);
-          if ((current ?? "") === (integrated ?? "")) return [];
-          return changedCode(path, old, current ?? "", hunks, integrated ?? "");
-        }),
-      { concurrency: 3 },
-    )).flat();
+    if (tracked === undefined || untracked === undefined) return snapshot(true);
+    const added = new Set(untracked);
+    const pending = [...new Set([...tracked, ...untracked])].sort();
+    const page = pending.slice(0, MAX_FILES);
+    for (let offset = 0; offset < page.length; offset += CONCURRENT_FILES) {
+      const batch = page.slice(offset, offset + CONCURRENT_FILES);
+      const entries = yield* Effect.forEach(
+        batch,
+        (path) => readChanges(cwd, base, mainHead, path, added.has(path)),
+        { concurrency: CONCURRENT_FILES },
+      );
+      for (const [index, path] of batch.entries()) {
+        const edits = entries[index];
+        if (!edits) {
+          scan.failedPaths.add(path);
+        } else {
+          scan.previous.delete(path);
+          if (edits.length > 0) scan.current.set(path, edits);
+        }
+      }
+      scan.after = batch.at(-1)!;
+    }
+    if (pending.length > MAX_FILES) return snapshot(true);
+    for (const path of scan.failedPaths) {
+      const previous = scan.previous.get(path);
+      if (previous) scan.current.set(path, previous);
+    }
+    const partial = scan.failedPaths.size > 0;
+    scan.failedPaths.clear();
+    scan.previous = scan.current;
+    scan.current = new Map();
+    scan.after = null;
+    return snapshot(partial);
   });
 
-  return { run, identify, changes };
+  const retain = (roots: ReadonlySet<string>) => {
+    for (const root of progress.keys()) if (!roots.has(root)) progress.delete(root);
+  };
+
+  return { run, identify, changes, retain };
 });

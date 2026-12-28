@@ -61,6 +61,7 @@ export type DesktopServiceOutcome = typeof DesktopServiceOutcome.Type;
 
 /** Tells the desktop app whether replacing the service now would end someone's work. */
 export const DESKTOP_SERVICE_ACTIVITY_PATH = "/api/desktop/activity";
+export const DESKTOP_HANDOFF_HEADER = "x-t3-desktop-handoff";
 export const DesktopServiceActivity = Schema.Struct({
   working: Schema.Boolean,
   commandRunning: Schema.optionalKey(Schema.Boolean),

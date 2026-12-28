@@ -156,6 +156,7 @@ export const SwarmTask = Schema.Struct({
 export type SwarmTask = typeof SwarmTask.Type;
 
 export const SwarmListResult = Schema.Struct({
+  clashScanPendingThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   swarms: Schema.Array(Swarm),
   clashes: Schema.optionalKey(CollisionClashes),
   running: Schema.Int,

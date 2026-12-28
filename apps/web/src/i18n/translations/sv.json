@@ -907,6 +907,7 @@
   "10f133661b6c6ca9": "Kopiera länk: Högerpanel eller tråd",
   "10f20fe7ed18a8e2": "Avbryt svar",
   "11014986a41f26d1": "Meddela båda",
+  "dad73498912f9b93": "Konfliktkontrollen är inte klar",
   "1101a5eddb2993e3": "dator symbol sidofält mac mini studio laptop skrivbord server moln vm",
   "1108860eb12b1a2c": "Öppna panelerna för subagenter, pull requests och ändringar proaktivt",
   "111753b9d199c017": [["count", "plural", { "one": ["Försökte länka ", ["count"], " pull request"], "other": ["Försökte länka ", ["count"], " pull requests"] }]],
@@ -9199,7 +9200,6 @@
   "a7cc5ea7388fc0bd": "Kontrollera proxyn och brandväggen",
   "a7d020df664e8641": "Fox finns inte i listan",
   "a7d90441942c4c42": ["Läs cookies från ", ["browser"], " för den här importen."],
-  "a7df0dc79062be3f": "En annan chatt",
   "a7e2554c47b04d38": "Ta bort vy",
   "a7e28cc09bb85621": "Ta bort utcheckning",
   "a7e53d815b06c809": [
@@ -12184,6 +12184,7 @@
   "dd64ea6549b72a54": ["Stängdes ", ["unit", "select", { "hours": ["för ", ["count"], " h sedan"], "minutes": ["för ", ["count"], " min sedan"], "now": "nyss", "other": ["för ", ["count"], " d sedan"] }]],
   "dd67785d7253cec3": "Bryt rader i kod, diffar och förhandsvisningar av filer som standard",
   "dd6d43651830c9a3": "Öppna fliken igen",
+  "b2acdbcb93def76c": "Byt panel",
   "dd6d9503934ab707": "Uppdatera befintligt",
   "dd7535564926eee7": "Installera fångsthjälpen för att fortsätta",
   "dd7a0e610bf902ea": ["Stoppad · ", ["label"]],

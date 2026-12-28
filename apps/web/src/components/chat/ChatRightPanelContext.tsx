@@ -20,6 +20,8 @@ interface WorkspacePanel {
   readonly mount: HTMLElement | null;
   readonly terminalId: string | undefined;
   readonly rememberTerminal: (terminalId: string) => void;
+  readonly focus: () => void;
+  readonly showFiles: () => void;
   readonly showAgentTerminal: (terminalId: string) => void;
   readonly showOutput: (thread: ScopedThreadRef, itemId: TurnItemId) => void;
 }

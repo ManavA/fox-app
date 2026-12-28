@@ -136,6 +136,15 @@ function restoreLayout(raw: string | null): WorkspaceLayout | null {
   }
 }
 
+export function readWorkspaceStartupTab(storage?: StateStorage): WorkspaceTab | null {
+  const raw = resolveStorage(storage).getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+  const layout = typeof raw === "string" ? restoreLayout(raw) : null;
+  const space = layout?.spaces.find(
+    (candidate) => scopedProjectKey(candidate.project) === layout.activeSpace,
+  );
+  return space?.tabs.find((candidate) => candidate.id === space.activeTab) ?? null;
+}
+
 function seedLayout(tabs: readonly WorkspaceSeedTab[]): WorkspaceLayout {
   return tabs.reduce<WorkspaceLayout>((layout, seed) => {
     const opened = openWorkspaceTab(layout, seed.project, seed.thread);

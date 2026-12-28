@@ -1,4 +1,4 @@
-import { useChatRightPanelStore } from "./ChatRightPanelContext";
+import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { useMessages, msg } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -90,6 +90,7 @@ export function needsDeviceSetup(
  */
 export function useRightPanelActions(input: RightPanelActionsInput) {
   const rightPanelStore = useChatRightPanelStore();
+  const workspacePanel = useWorkspaceRightPanel();
   const m = useMessages();
   const {
     activeThreadRef,
@@ -178,6 +179,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addFilesSurface = () => {
     if (!activeThreadRef || !activeProject) return;
     rightPanelStore.getState().open(activeThreadRef, "files");
+    workspacePanel?.showFiles();
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
   const addPullRequestsSurface = () => {
@@ -207,6 +209,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
     if (!activeThreadRef || !activeProject) return;
     rightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
+    workspacePanel?.showFiles();
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
   const keepFileSurface = (relativePath: string) => {

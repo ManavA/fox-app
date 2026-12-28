@@ -2,8 +2,17 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 import { createMemoryStorage } from "./lib/storage";
 import { paneIds } from "./panes/paneTree";
-import { closeWorkspaceTab, reopenWorkspaceTab } from "./workspace/workspaceLayout";
-import { createWorkspaceLayoutStore, WORKSPACE_LAYOUT_STORAGE_KEY } from "./workspaceLayoutStore";
+import {
+  addWorkspacePalettePane,
+  closeWorkspaceTab,
+  reopenWorkspaceTab,
+  updateWorkspaceTab,
+} from "./workspace/workspaceLayout";
+import {
+  createWorkspaceLayoutStore,
+  readWorkspaceStartupTab,
+  WORKSPACE_LAYOUT_STORAGE_KEY,
+} from "./workspaceLayoutStore";
 
 const environmentId = EnvironmentId.make("local");
 const project = { environmentId, projectId: ProjectId.make("project") };
@@ -30,6 +39,25 @@ describe("workspace layout storage", () => {
     reopened.getState().initialize([{ project, thread: first }]);
     expect(reopened.getState().layout).toEqual(read);
     expect(storage.getItem(classicKey)).toBe('{"classic":true}');
+  });
+
+  it("recovers the selected host and split when a side chat had the address", () => {
+    const storage = createMemoryStorage();
+    const store = createWorkspaceLayoutStore(storage);
+    store.getState().initialize([{ project, thread: first }]);
+    store
+      .getState()
+      .updateLayout((layout) =>
+        updateWorkspaceTab(layout, project, layout.spaces[0]!.activeTab!, (tab) =>
+          addWorkspacePalettePane(tab, "side", { kind: "chat", thread: second }, "horizontal"),
+        ),
+      );
+
+    const restored = readWorkspaceStartupTab(storage);
+    expect(restored?.thread).toEqual(first);
+    expect(restored?.focusedPane).toBe("side");
+    expect(restored?.panes.side?.thread).toEqual(second);
+    expect(paneIds(restored!.root)).toEqual(["chat", "side"]);
   });
 
   it("can open a chat when saved layout data is damaged", () => {
