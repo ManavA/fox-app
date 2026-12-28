@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import "../../index.css";
 import { ExpandedOutput } from "./ExpandedOutput";
+import { TerminalSessionContext } from "./timelineRowContext";
 
 it("renders sections, decoded JSON and a raw view", async () => {
   const text = '--- Notes\n# Result\n\n**Ready**\n--- Record\n{"type":"result","text":"one\\ntwo"}';
@@ -50,4 +51,19 @@ it("keeps search paths and their matches together and displays HTML literally", 
   );
   expect(screen.container.querySelector("script")).toBeNull();
   expect(document.body.dataset.ran).toBeUndefined();
+});
+
+it("colors the full test counts when terminal output is expanded", async () => {
+  await using screen = await render(
+    <TerminalSessionContext value>
+      <ExpandedOutput text={"1 passed, 0 failed\n2 passed, 1 failed"} command="npm test" />
+    </TerminalSessionContext>,
+  );
+  await expect.element(screen.getByText("1 passed", { exact: true })).toHaveClass("text-success");
+  await expect
+    .element(screen.getByText("0 failed", { exact: true }))
+    .toHaveClass("text-muted-foreground");
+  await expect
+    .element(screen.getByText("1 failed", { exact: true }))
+    .toHaveClass("text-destructive");
 });

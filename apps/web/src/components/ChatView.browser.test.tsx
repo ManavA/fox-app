@@ -3338,13 +3338,26 @@ it(
 );
 
 it("opens terminal commands with the mouse and chooses the model with the keyboard", async () => {
+  await page.viewport(1280, 900);
   const thread = threadWithHistory("terminal-commands", 1);
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Answer 0 for terminal-commands.")).toBeVisible();
   try {
     await act(async () => updateClientSettings({ look: "terminal" }));
     await page.getByRole("button", { name: "/ for commands" }).click();
-    await expect.element(page.getByRole("option", { name: /^\/model/ })).toBeVisible();
+    await vi.waitFor(() => {
+      const commands = [...document.querySelectorAll("[data-composer-item-id]")].map((item) =>
+        item.getAttribute("data-composer-item-id"),
+      );
+      expect(commands).toEqual(
+        expect.arrayContaining(
+          ["check", "detail", "info", "shell", "panel", "model"].map(
+            (command) => `slash:${command}`,
+          ),
+        ),
+      );
+    });
     await userEvent.keyboard("model{ArrowDown}{Enter}");
     await expect.element(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
   } finally {

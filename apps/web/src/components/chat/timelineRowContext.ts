@@ -1,3 +1,4 @@
+import type { terminalRunSummaries } from "./terminalSession.logic";
 import type { ChatDetail } from "@t3tools/contracts/settings";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
@@ -76,6 +77,7 @@ export interface TimelineRowSharedState {
   windowsDrivePaths?: boolean | undefined;
   skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  terminalRunSummaries?: ReturnType<typeof terminalRunSummaries> | undefined;
   activeThreadEnvironmentId: EnvironmentId;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;

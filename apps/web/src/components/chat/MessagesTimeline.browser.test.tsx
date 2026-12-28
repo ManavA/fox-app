@@ -4211,3 +4211,40 @@ it("folds terminal output to three lines and opens it with Ctrl+O", async () => 
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   }
 });
+
+it.each([0, 1])("puts terminal test counts and timing on one line (%s failed)", async (failed) => {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    look: "terminal",
+    chatDetail: "normal",
+  });
+  try {
+    const command = v2Item("command_execution", {
+      id: "terminal-test-result",
+      input: "npm test",
+      output: `✓ joins words\n1 passed, ${failed} failed\n34 ms\nfourth\nfifth\n`,
+      status: failed ? "failed" : "completed",
+      exitCode: failed,
+    }) as { item: unknown };
+    await using screen = await renderTimeline([
+      work("terminal-test-result", {
+        tone: "tool",
+        itemType: "command_execution",
+        toolLifecycleStatus: failed ? "failed" : "completed",
+        command: "npm test",
+        projectedItem: command,
+        structuredPayload: command.item,
+      }),
+    ]);
+    const passed = screen.getByText("1 passed", { exact: true });
+    const failures = screen.getByText(`${failed} failed`, { exact: true });
+    const duration = screen.getByText("34 ms", { exact: true });
+    const more = screen.getByRole("button", { name: "+2 lines (ctrl+o)" });
+    await expect.element(passed).toBeVisible();
+    expect(passed.element()).toHaveClass("text-success");
+    expect(failures.element()).toHaveClass(failed ? "text-destructive" : "text-muted-foreground");
+    expect(more.element().parentElement).toBe(duration.element().parentElement);
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});

@@ -17,8 +17,8 @@ import {
 import { guessFenceLanguage } from "./MarkdownCodeBlock.logic";
 
 const LINE_CLASS_NAMES = {
-  added: "bg-diff-addition/12",
-  removed: "bg-diff-deletion/12",
+  added: "bg-diff-addition/12 terminal-diff-addition",
+  removed: "bg-diff-deletion/12 terminal-diff-deletion",
   context: undefined,
   meta: "text-muted-foreground",
 } as const;
@@ -31,8 +31,8 @@ const SIGN_CLASS_NAMES = {
 } as const;
 
 const MARK_CLASS_NAMES = {
-  added: "rounded-xs bg-diff-addition/25",
-  removed: "rounded-xs bg-diff-deletion/25",
+  added: "rounded-xs bg-diff-addition/25 terminal-diff-word-addition",
+  removed: "rounded-xs bg-diff-deletion/25 terminal-diff-word-deletion",
   context: undefined,
   meta: undefined,
 } as const;

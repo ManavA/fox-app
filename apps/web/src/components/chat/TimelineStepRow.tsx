@@ -1,4 +1,4 @@
-import { terminalOutputPreview } from "./terminalSession.logic";
+import { terminalOutputPreview, terminalTestOutput } from "./terminalSession.logic";
 import {
   commandTestCounts,
   turnItemDetailRevision,
@@ -149,7 +149,7 @@ export function CommandStepOutput({
   }
   const testCounts =
     (entry.toolLifecycleStatus === "completed" || entry.toolLifecycleStatus === "failed") &&
-    (detail === "brief" || detail === "normal") &&
+    (terminalSession || detail === "brief" || detail === "normal") &&
     item?.type === "command_execution"
       ? commandTestCounts(item.input, text)
       : null;
@@ -164,6 +164,11 @@ export function CommandStepOutput({
   const command = item?.type === "command_execution" ? item.input : entry.command;
   if (terminalSession && detail !== "brief") {
     const { head, hidden } = terminalOutputPreview(text);
+    const compactTests =
+      !running && command !== undefined
+        ? terminalTestOutput(head, text, command, testCounts)
+        : null;
+    const more = hidden > 0 ? <ShowMoreLines count={hidden} onShow={onExpand} /> : null;
     return (
       <div className={cn(stepBodyClassName, outputClassName)} data-terminal-output="">
         <div data-terminal-command-result="" className="flex min-w-0 items-baseline">
@@ -174,9 +179,42 @@ export function CommandStepOutput({
               </T>
             </span>
           ) : null}
-          <CommandExcerpt text={head} command={command} inference={inference} />
+          {(compactTests === null || compactTests.output !== "") && (
+            <CommandExcerpt
+              text={compactTests?.output ?? head}
+              command={command}
+              inference={inference}
+            />
+          )}
         </div>
-        {hidden > 0 ? <ShowMoreLines count={hidden} onShow={onExpand} /> : null}
+        {compactTests === null ? (
+          more
+        ) : (
+          <div data-terminal-test-summary="">
+            <span className={compactTests.passed > 0 ? "text-success" : "text-muted-foreground"}>
+              {gt`${{ count: compactTests.passed }} passed`}
+            </span>
+            {" · "}
+            <span
+              className={compactTests.failed > 0 ? "text-destructive" : "text-muted-foreground"}
+            >
+              {gt`${{ count: compactTests.failed }} failed`}
+            </span>
+            {compactTests.duration === undefined && more === null ? null : (
+              <>
+                {" "}
+                <span className="whitespace-nowrap">
+                  {"· "}
+                  {compactTests.duration === undefined ? null : (
+                    <span>{compactTests.duration}</span>
+                  )}
+                  {compactTests.duration !== undefined && more !== null ? " · " : null}
+                  {more}
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -269,28 +307,33 @@ function ShowMoreLines({
 }) {
   const gt = useGT();
   const terminalSession = use(TerminalSessionContext);
+  if (terminalSession) {
+    return (
+      <button className="hover:underline" type="button" onClick={onShow}>
+        {gt`${plural(
+          { count },
+          { one: part`+${{ count }} line (ctrl+o)`, other: part`+${{ count }} lines (ctrl+o)` },
+        )}`}
+      </button>
+    );
+  }
   return (
     <MoreButton expanded={false} onToggle={onShow}>
-      {terminalSession
+      {earlier
         ? gt`${plural(
             { count },
-            { one: part`+${{ count }} line (ctrl+o)`, other: part`+${{ count }} lines (ctrl+o)` },
+            {
+              one: part`${{ count }} earlier line`,
+              other: part`${{ count }} earlier lines`,
+            },
           )}`
-        : earlier
-          ? gt`${plural(
-              { count },
-              {
-                one: part`${{ count }} earlier line`,
-                other: part`${{ count }} earlier lines`,
-              },
-            )}`
-          : gt`${plural(
-              { count },
-              {
-                one: part`Show ${{ count }} more line`,
-                other: part`Show ${{ count }} more lines`,
-              },
-            )}`}
+        : gt`${plural(
+            { count },
+            {
+              one: part`Show ${{ count }} more line`,
+              other: part`Show ${{ count }} more lines`,
+            },
+          )}`}
     </MoreButton>
   );
 }
