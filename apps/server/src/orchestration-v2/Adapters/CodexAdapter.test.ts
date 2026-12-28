@@ -2805,6 +2805,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                   itemId: "exec",
                   command: "/bin/zsh -lc 'touch result'",
                   cwd: "/workspace",
+                  proposedExecpolicyAmendment: ["touch", "result"],
                   startedAtMs: 0,
                 };
                 const ask = (
@@ -2816,10 +2817,13 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                   });
                 assert.deepEqual(yield* ask(), { decision: "accept" });
                 const reason = "command failed; retry without sandbox?";
-                const reply = yield* ask({ reason, ...change });
+                const approvalId = "sandbox-retry:1";
+                const reply = yield* ask({ reason, approvalId, ...change });
                 yield* Deferred.succeed(retry, reply);
                 if (reuses) {
-                  assert.deepEqual(yield* ask({ reason }), { decision: "decline" });
+                  assert.deepEqual(yield* ask({ reason, approvalId: "sandbox-retry:2" }), {
+                    decision: "decline",
+                  });
                 }
                 yield* controller.completeTurn({ threadId, turnId, status: "completed" });
               }),

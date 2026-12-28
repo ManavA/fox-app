@@ -7566,14 +7566,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
+            const isSandboxRetry = payload.reason === CODEX_SANDBOX_RETRY_REASON;
             const retryTarget =
               context.input.runtimePolicy.runtimeMode === "approval-required" &&
               context.input.runtimePolicy.approvalPolicy === undefined &&
               context.input.runtimePolicy.sandboxPolicy === undefined &&
-              payload.approvalId == null &&
+              (payload.approvalId == null ||
+                (isSandboxRetry && payload.approvalId.startsWith("sandbox-retry:"))) &&
               payload.kind !== "writeStdin" &&
               payload.networkApprovalContext == null &&
-              !payload.proposedExecpolicyAmendment?.length &&
               !payload.proposedNetworkPolicyAmendments?.length &&
               payload.command?.trim() &&
               payload.cwd?.trim()
@@ -7585,7 +7586,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 : null;
             const approved = context.approvedSandboxRetries?.get(payload.itemId);
             context.approvedSandboxRetries?.delete(payload.itemId);
-            const isSandboxRetry = payload.reason === CODEX_SANDBOX_RETRY_REASON;
             if (
               isSandboxRetry &&
               retryTarget &&
@@ -7614,7 +7614,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(payload.command?.trim() &&
               payload.kind !== "writeStdin" &&
               payload.networkApprovalContext == null &&
-              !payload.proposedExecpolicyAmendment?.length &&
               !payload.proposedNetworkPolicyAmendments?.length
                 ? {
                     command: {
