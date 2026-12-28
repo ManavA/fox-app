@@ -53,3 +53,22 @@ See [Install Fox](./install.md#command-line) for installation. The desktop app b
 | `fox-app trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
 | `fox-app triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
 | `fox-app feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |
+
+## Terminal commands
+
+Run `fox-app terminal` inside a Fox terminal to use its thread automatically. From a shell on the Fox host, pass `--thread ID`. Use `list --all` to see terminals across Full access threads. Each subcommand accepts `--json`.
+
+| Command                                           | What it does                                                                                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `whoami`                                          | Print the current thread and terminal IDs.                                                                                               |
+| `list`                                            | List IDs, names, programs, folders, states, and status messages.                                                                         |
+| `open [--name NAME] [--cwd DIR] [-- COMMAND ...]` | Open a terminal and print its ID. From a Fox terminal, add `--split right` or `--split down` to open beside it.                          |
+| `send ID TEXT [--enter]`                          | Send one block of text. Add `--enter` to press Enter afterward.                                                                          |
+| `send ID --key ctrl+c`                            | Press a named key. Also accepts `enter`, `escape`, `tab`, `ctrl+d`, and arrow names.                                                     |
+| `read ID [--lines N]`                             | Print the visible screen or the last N lines as plain text.                                                                              |
+| `wait ID --for CONDITION [--timeout 10m]`         | Wait for `idle`, `needs-you`, `done`, `failed`, `exit`, or `text:PATTERN`. Separate alternatives with commas. Text is matched literally. |
+| `rename ID NAME`                                  | Rename a terminal.                                                                                                                       |
+| `focus ID`                                        | Select a terminal when its thread is open in Fox.                                                                                        |
+| `close ID [--force]`                              | Close a terminal. A running program requires `--force`.                                                                                  |
+
+`wait` exits with 0 for a match, 2 for timeout, and 3 if the terminal ends before a match. See [how to start another agent in a terminal](./terminal.md#control-terminals-from-scripts).

@@ -81,6 +81,7 @@ import {
   type TerminalSessionStatus,
   type TerminalFinishedCommand,
   type TerminalSummary,
+  type TerminalPresentation,
   type TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
@@ -353,11 +354,19 @@ export class TerminalManager extends Context.Service<
     readonly clear: (input: TerminalClearInput) => Effect.Effect<void, TerminalError>;
 
     /** The person's own name for a terminal. It wins over every other label until it is null. */
+    readonly present: (
+      input: TerminalObserveInput,
+      presentation: TerminalPresentation,
+    ) => Effect.Effect<void, TerminalError>;
     readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
 
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
-      input: TerminalCloseInput & { readonly expectedPid?: number; readonly onlyIfIdle?: boolean },
+      input: TerminalCloseInput & {
+        readonly expectedPid?: number;
+        readonly onlyIfIdle?: boolean;
+        readonly refuseRunning?: boolean;
+      },
     ) => Effect.Effect<void, TerminalError>;
 
     readonly handoffNative: <A, E, R>(
@@ -383,6 +392,10 @@ export class TerminalManager extends Context.Service<
     readonly inspectTab: (input: TerminalInspectTabInput) => Effect.Effect<TerminalTabInfo>;
     readonly listMetadata: Effect.Effect<ReadonlyArray<TerminalSummary>>;
 
+    readonly listenProgramStatus: (
+      input: Pick<TerminalObserveInput, "threadId" | "terminalId">,
+      listener: (status: TerminalSummary["programStatus"]) => void,
+    ) => Effect.Effect<() => void>;
     readonly subscribeMetadata: (
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
     ) => Effect.Effect<() => void>;
@@ -478,6 +491,7 @@ interface TerminalSessionState {
   unsubscribeExit: (() => void) | null;
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
+  presentation?: TerminalPresentation;
   runtimeEnv: Record<string, string> | null;
   /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
   runtimeUnsetEnv: ReadonlyArray<string>;
@@ -737,6 +751,7 @@ function snapshotForAttach(
 function summary(session: TerminalSessionState): TerminalSummary {
   const { notice } = session.programSignals;
   const status = programStatus(session.programSignals);
+  const program = session.command?.command ?? session.childCommandLabel ?? session.shell;
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -747,6 +762,8 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: hasForegroundWork(session),
+    ...(program ? { program } : {}),
+    ...(session.presentation ? { presentation: session.presentation } : {}),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
@@ -2323,6 +2340,7 @@ interface TerminalManagerOptions {
   shellIntegration?: { readonly directory: string; readonly enabled: Effect.Effect<boolean> };
   /** What integrated terminals get as BROWSER unless they already have one. */
   browserCommand?: string;
+  cliLocation?: Record<string, string>;
   subprocessInspector?: TerminalSubprocessInspector;
   processTable?: Effect.Effect<
     ReadonlyArray<ResourceMonitorProcessTableEntry>,
@@ -2496,6 +2514,12 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     managedBinaryCacheDir: providerStatusCacheDir,
     managedBinaryToolsDir: path.join(baseDir, "tools"),
     ...(browserCommand === undefined ? {} : { browserCommand }),
+    cliLocation:
+      config.stateDir === path.join(baseDir, "userdata")
+        ? { FOX_TERMINAL_BASE_DIR: baseDir }
+        : config.devUrl === undefined
+          ? {}
+          : { FOX_TERMINAL_DEV_URL: config.devUrl.href },
     historyLineLimit: serverSettings.getSettings.pipe(
       Effect.map((settings) => settings.terminalHistoryLines),
       Effect.orElseSucceed(() => DEFAULT_TERMINAL_HISTORY_LINES),
@@ -2782,8 +2806,33 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
   };
+  const programStatusListeners = new Map<
+    string,
+    Set<(status: TerminalSummary["programStatus"]) => void>
+  >();
+  const listenProgramStatus: TerminalManager["Service"]["listenProgramStatus"] = (
+    input,
+    listener,
+  ) =>
+    Effect.sync(() => {
+      const key = toSessionKey(input.threadId, input.terminalId);
+      const listeners = programStatusListeners.get(key) ?? new Set();
+      programStatusListeners.set(key, listeners);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) programStatusListeners.delete(key);
+      };
+    });
   /** Tells clients soon, and once for everything a program says in the meantime. */
   const reportSignalChange = (session: TerminalSessionState) => {
+    const listeners = programStatusListeners.get(
+      toSessionKey(session.threadId, session.terminalId),
+    );
+    if (listeners !== undefined) {
+      const status = programStatus(session.programSignals) ?? undefined;
+      for (const listener of listeners) listener(status);
+    }
     if (session.signalReportPending || !takeSignalChange(session.programSignals)) return;
     session.signalReportPending = true;
     runFork(
@@ -4326,6 +4375,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.threadId,
               options.browserCommand,
             );
+            delete spawnEnvironment.FOX_TERMINAL_BASE_DIR;
+            delete spawnEnvironment.FOX_TERMINAL_DEV_URL;
+            Object.assign(spawnEnvironment, options.cliLocation, {
+              FOX_TERMINAL_ID: session.terminalId,
+            });
             const terminalEnv =
               command?.nativeAgent !== undefined
                 ? yield* withVendorCliInstallPath(spawnEnvironment)
@@ -6191,6 +6245,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const present: TerminalManager["Service"]["present"] = (input, presentation) =>
+    withThreadLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const session = yield* requireSession(input.threadId, input.terminalId);
+        session.presentation = presentation;
+        enqueueMetadataChange({ type: "changed", ...input });
+      }),
+    );
+
   const rename: TerminalManager["Service"]["rename"] = (input) =>
     withThreadLock(
       input.threadId,
@@ -6213,19 +6277,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const inspectSubprocessForClose = (session: TerminalSessionState) =>
+    session.pid === null
+      ? Effect.succeed(false)
+      : Effect.gen(function* () {
+          const { inspector } = yield* acquireSubprocessInspector(
+            platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+          );
+          if (Result.isFailure(inspector)) return true;
+          return yield* inspector.success(session.pid!, session.shell).pipe(
+            Effect.map((result) => result.hasRunningSubprocess),
+            Effect.orElseSucceed(() => true),
+          );
+        });
+
   const close: TerminalManager["Service"]["close"] = (input) =>
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
         if (input.terminalId) {
-          if (input.onlyIfIdle) {
+          if (input.onlyIfIdle || input.refuseRunning) {
             const session = Option.getOrUndefined(
               yield* getSession(input.threadId, input.terminalId),
             );
             const state = session?.process
               ? programStatus(session.programSignals)?.state
               : undefined;
-            if (state === "working" || state === "blocked") {
+            const running =
+              input.refuseRunning &&
+              session?.process &&
+              (hasForegroundWork(session) ||
+                session.commandTimer?.running != null ||
+                (yield* inspectSubprocessForClose(session)));
+            if (running || state === "working" || state === "blocked") {
               return yield* new TerminalProgramBusyError({
                 threadId: input.threadId,
                 terminalId: input.terminalId,
@@ -6455,6 +6539,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     writeAuthorized,
     resize,
     clear,
+    present,
     rename,
     close,
     closeIdle,
@@ -6473,6 +6558,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     subscribe,
     inspectTab,
     listMetadata,
+    listenProgramStatus,
     subscribeMetadata,
   });
 });

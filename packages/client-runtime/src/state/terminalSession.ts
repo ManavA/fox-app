@@ -77,6 +77,48 @@ export interface KnownTerminalSession {
   readonly state: TerminalSessionState;
 }
 
+export function terminalPresentations(sessions: ReadonlyArray<KnownTerminalSession>) {
+  return sessions
+    .flatMap(({ target, state }) => {
+      const presentation = state.summary?.presentation;
+      return presentation === undefined ? [] : [{ ...presentation, terminalId: target.terminalId }];
+    })
+    .sort((left, right) => left.id.localeCompare(right.id));
+}
+
+export function terminalPresentationSelection(
+  previous: {
+    readonly requestedId: string | null;
+    readonly terminalId: string | null;
+    readonly presentationId: string | undefined;
+    readonly loaded: boolean;
+  },
+  requestedId: string | null,
+  sessions: ReadonlyArray<KnownTerminalSession> | null,
+) {
+  const presentation = terminalPresentations(sessions ?? []).at(-1);
+  if (
+    previous.requestedId !== requestedId ||
+    (!previous.loaded && requestedId !== null && sessions !== null)
+  ) {
+    return {
+      requestedId,
+      terminalId: null,
+      presentationId: presentation?.id,
+      loaded: sessions !== null,
+    };
+  }
+  if (presentation && presentation.id !== previous.presentationId) {
+    return {
+      requestedId,
+      terminalId: presentation.terminalId,
+      presentationId: presentation.id,
+      loaded: true,
+    };
+  }
+  return previous;
+}
+
 export function selectRunningSubprocessTerminalIds(
   sessions: ReadonlyArray<KnownTerminalSession>,
 ): ReadonlyArray<string> {

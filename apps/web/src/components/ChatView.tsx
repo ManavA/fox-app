@@ -2508,6 +2508,7 @@ export default function ChatView(props: ChatViewProps) {
     activeRightPanelSurface,
     runningTerminalIds,
     activeServerOrderedTerminalIds,
+    knownSessions: activeThreadKnownSessionsRaw,
     activeTerminalLabelsById,
     panelTerminalIds,
     canReuseTerminal,

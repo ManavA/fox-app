@@ -111,6 +111,21 @@ An agent in a thread with [Full access](./permission-modes.md) can use the termi
 
 Agents cannot use the terminals of other threads. Threads with less than Full access, and work that a linked environment started, get no terminals.
 
+## Control terminals from scripts
+
+A program running in a Fox terminal can use `fox-app terminal` to start and talk to another program in the same thread. The thread must use [Full access](./permission-modes.md).
+
+For example, an agent can start OpenCode in a pane to its right, send a task, and wait for a result or question.
+
+```sh
+worker=$(fox-app terminal open --split right --name "Review" -- opencode)
+fox-app terminal send "$worker" "Review the current diff and report any regressions." --enter
+fox-app terminal wait "$worker" --for needs-you,done,failed --timeout 10m
+fox-app terminal read "$worker" --lines 30
+```
+
+Wait for the worker's prompt before sending if it needs time to start. Web and desktop place split panes beside the current terminal. Mobile shows terminals one at a time. See the [terminal CLI reference](./cli.md#terminal-commands) for the other commands and wait exit codes.
+
 ## Quick terminal
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while Fox runs, and pressing it again hides the terminal.

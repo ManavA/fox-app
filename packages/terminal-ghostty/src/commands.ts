@@ -1,4 +1,4 @@
-import type { GhosttyRuntime, GhosttySemanticPrompt } from "./runtime";
+import type { GhosttyRuntime, GhosttySemanticPrompt } from "./runtime.ts";
 
 const TERMINAL_DATA_COLS = 1;
 const TERMINAL_DATA_CURSOR_X = 3;
