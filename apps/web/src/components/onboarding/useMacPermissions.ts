@@ -4,22 +4,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import { enableNeedsYouAlerts } from "../../alertSettings";
 import { computerControlEnvironment } from "../../state/computerControl";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { hasDesktopNotifications } from "../../threadNotifications";
 import { toastManager } from "../ui/toast";
 import { mustMoveFox } from "./computerSetup.logic";
-
-/** Fox's own setting follows the permission that the person has just given on the card. */
-function turnOnNotifications() {
-  const { notificationMode } = getClientSettings();
-  if (hasDesktopNotifications(notificationMode)) return;
-  void updateClientSettings({
-    notificationMode: notificationMode === "sound" ? "notifications-and-sound" : "notifications",
-  });
-}
 
 const allowsNotifications = (status: MacPermissionStatus | null) =>
   status?.permissions.some(({ id, granted }) => id === "notifications" && granted) === true;
@@ -35,7 +25,7 @@ export function useMacPermissions(): MacPermissionStatus | null {
     const show = (next: MacPermissionStatus | null) => {
       if (disposed) return;
       const has = allowsNotifications(next);
-      if (has && !hadNotifications) turnOnNotifications();
+      if (has && !hadNotifications) void enableNeedsYouAlerts();
       hadNotifications = has;
       setStatus(next);
     };

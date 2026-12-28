@@ -23,7 +23,7 @@ import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as LiveActivities from "./LiveActivities.ts";
 import * as FcmDeliveryQueueSender from "./FcmDeliveryQueueSender.ts";
 import * as FcmClient from "./FcmClient.ts";
-import { androidActivityData, androidRecipientData, fitFcmData } from "./fcmPayloads.ts";
+import { androidActivityData, androidRecipientData, fitFcmPayloads } from "./fcmPayloads.ts";
 import { makeAggregateState, statusForPhase } from "./agentActivityAggregate.ts";
 import { isExpiredAgentActivityState, notificationForActivity } from "./agentActivityPayloads.ts";
 import {
@@ -69,6 +69,10 @@ export class FcmDeliveryError extends Schema.TaggedError<FcmDeliveryError>()("Fc
 
 const threadAlertGroup = (ref: { readonly environmentId: string; readonly threadId: string }) =>
   JSON.stringify([ref.environmentId, ref.threadId]);
+
+const decodeAlertPaths = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 export function androidAlertForState(
   state: RelayAgentActivityState,
@@ -262,8 +266,11 @@ const make = Effect.gen(function* () {
           ? { activities: [] }
           : null;
       let alert: ReturnType<typeof androidAlertForState | typeof androidAlertForAggregate> = null;
-      // Deletions update the card but must not consume another thread's pending completion alert.
-      let acknowledgeAggregate = job.state !== null || job.replay === true || aggregate === null;
+      // Replays establish the first baseline. Later replays must leave unsent alerts eligible.
+      let acknowledgeAggregate =
+        job.state !== null ||
+        (job.replay === true && previousAggregate === null) ||
+        aggregate === null;
       if (job.state && preferences.value.notificationsEnabled) {
         const state = yield* rows.getForUserThread({
           userId: job.userId,
@@ -372,13 +379,50 @@ const make = Effect.gen(function* () {
         );
         data.alert_id = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
       }
-      const result = yield* client.send({
-        token: job.token,
-        packageName: target.bundle_id,
-        alert: alert !== null || Boolean(clearAttention),
-        data: fitFcmData(data),
-      });
-      if (result.unregistered) {
+      const markDelivery = (delivered: RelayAgentActivityAggregateState | null) =>
+        devices.markDelivery({
+          userId: job.userId,
+          deviceId: job.deviceId,
+          kind: active ? "live_activity_update" : "live_activity_end",
+          aggregate: delivered,
+          deliveredAt: DateTime.formatIso(now),
+        });
+      const payloads = fitFcmPayloads(data);
+      const deliveredRows = new Map(
+        previousAggregate?.activities.map((row) => [row.deepLink, row]),
+      );
+      let unregistered = false;
+      for (const [index, payload] of payloads.entries()) {
+        const result = yield* client.send({
+          token: job.token,
+          packageName: target.bundle_id,
+          alert: alert !== null || Boolean(clearAttention),
+          data: payload,
+        });
+        if (result.unregistered) {
+          unregistered = true;
+          break;
+        }
+        if (!acknowledgeAggregate || !displayedAggregate || index === payloads.length - 1) continue;
+        // A failed later packet must leave its rows eligible on retry.
+        const members = new Set(
+          Option.getOrElse(
+            decodeAlertPaths(payload.alert_attention_paths ?? payload.alert_group_paths),
+            () => [],
+          ),
+        );
+        for (const row of displayedAggregate.activities) {
+          if (members.has(row.deepLink)) deliveredRows.set(row.deepLink, row);
+        }
+        yield* markDelivery({
+          ...displayedAggregate,
+          activities: displayedAggregate.activities.flatMap(({ deepLink }) => {
+            const row = deliveredRows.get(deepLink);
+            return row === undefined ? [] : [row];
+          }),
+        });
+      }
+      if (unregistered) {
         yield* db
           .update(relayMobileDevices)
           .set({ pushToken: null })
@@ -395,14 +439,8 @@ const make = Effect.gen(function* () {
             ),
           );
       } else if (acknowledgeAggregate) {
-        yield* devices.markDelivery({
-          userId: job.userId,
-          deviceId: job.deviceId,
-          kind: active ? "live_activity_update" : "live_activity_end",
-          // Retain terminal rows as the baseline so finished-card replays cannot alert again.
-          aggregate: preferences.value.liveActivitiesEnabled ? aggregate : null,
-          deliveredAt: DateTime.formatIso(now),
-        });
+        // Keep terminal rows in the baseline so a replay stays quiet.
+        yield* markDelivery(displayedAggregate);
       }
     }),
   });

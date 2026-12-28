@@ -1,3 +1,5 @@
+import { DesktopApprovalCommand, DesktopApprovalDirectory } from "@t3tools/contracts/ipc";
+import * as Schema from "effect/Schema";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { readEnvironmentScope } from "../state/session";
@@ -13,13 +15,13 @@ import {
   createAttentionAlerts,
   type AttentionAlertKind,
 } from "@t3tools/client-runtime/state/attention-alerts";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { isShownUnderParent, subagentRequest } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import { alertKinds, alertMode } from "../alertSettings";
 import * as Option from "effect/Option";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
@@ -69,19 +71,16 @@ import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
+const isApprovalCommand = Schema.is(DesktopApprovalCommand);
+const isApprovalDirectory = Schema.is(DesktopApprovalDirectory);
+
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
-  readonly subagentRequest: PendingSubagentRequest | null;
+  readonly child: boolean;
+  readonly rolledUpRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
 }
-
-const alertMode = (settings: ClientSettings, kind: AttentionAlertKind) =>
-  kind === "needs-you"
-    ? settings.needsYouAlert
-    : kind === "failed"
-      ? settings.failedAlert
-      : settings.doneAlert;
 
 type AlertNotification = Pick<Notification, "close">;
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -461,20 +460,18 @@ export function startThreadNotifications(
     const currentApproval = () =>
       registry.get(requests)?.approvals.find((item) => item.requestId === requestId);
     const approval = currentApproval();
-    const body = approval?.detail;
+    const command = approval?.command;
     if (
       !approval ||
       approval.requestKind !== "command" ||
-      !approval.completeCommand ||
+      !command ||
       approval.responseCapability !== "live" ||
       approval.reason ||
       approval.fullAccessOverride ||
       approval.appName ||
       approval.pushHooks ||
-      !body ||
-      body.length > 40 ||
-      body !== body.trim() ||
-      !/^[a-zA-Z0-9_./:@+-]+(?: [a-zA-Z0-9_./:@+-]+)*(?:\ncwd [a-zA-Z0-9_./:@+-]+)?$/.test(body) ||
+      !isApprovalCommand(command.text) ||
+      !isApprovalDirectory(command.cwd) ||
       (approval.options &&
         !["accept", "decline"].every((decision) =>
           approval.options?.some(
@@ -486,6 +483,12 @@ export function startThreadNotifications(
       return;
     }
 
+    const identities = registry.get(environmentSummaries.identitiesAtom);
+    const computer =
+      registry.get(environmentSummaries.environmentIdsAtom).length > 1
+        ? (identities.find((identity) => identity.environmentId === environmentId)?.label ??
+          environmentId)
+        : null;
     const id = `${threadNotificationTag(environmentId, thread.id)}-${(notificationSequence += 1)}`;
     const shown = JSON.stringify(approval);
     let closed = false;
@@ -516,8 +519,9 @@ export function startThreadNotifications(
     void desktop
       .showApprovalNotification({
         id,
-        title,
-        body,
+        title: computer ? `${thread.title} · ${computer}` : thread.title,
+        body: command.text,
+        directory: command.cwd,
         approveLabel: m(msg({ context: "verb, response to an approval request" })`Approve`),
         denyLabel: m(msg("Deny")),
       })
@@ -572,8 +576,7 @@ export function startThreadNotifications(
           if (!state || !isEligible(environmentId, state, kind)) return [];
           return [{ environmentId, state, thread: state.thread, kind }];
         });
-        const first = visible[0];
-        if (!first) return;
+        if (visible.length === 0) return;
         const sound = visible.find(({ kind }) => alertMode(getClientSettings(), kind) === "sound");
         if (sound) {
           const tone =
@@ -582,13 +585,21 @@ export function startThreadNotifications(
             isEligible(sound.environmentId, sound.state, sound.kind),
           );
         }
-        present(
-          first.environmentId,
-          first.state,
-          first.kind === "done" ? "completion" : "input",
-          m,
-          visible,
-        );
+        for (const delivery of visible) {
+          if (!delivery.state.child) continue;
+          present(delivery.environmentId, delivery.state, "input", m, [delivery]);
+        }
+        const other = visible.filter(({ state }) => !state.child);
+        const lead = other[0];
+        if (lead) {
+          present(
+            lead.environmentId,
+            lead.state,
+            lead.kind === "done" ? "completion" : "input",
+            m,
+            other,
+          );
+        }
       })
       .finally(() => {
         for (const stop of release) stop();
@@ -635,43 +646,48 @@ export function startThreadNotifications(
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
     threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+    hadLiveSnapshot: boolean,
   ) => {
     const previous = entry.previous;
     const next = new Map<ThreadId, NotificationState>();
-    // A parent here also hears of what its tasks on linked environments ask.
-    const subagentRequests = registry.get(
-      environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
+    const rolledUpRequests = registry.get(
+      environmentThreadShells.rolledUpAlertRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     const withdrawn = new Set<string>();
     for (const rawThread of threads) {
       const sideChat = rawThread.lineage.sideChat === true;
-      if (
+      const child =
         !sideChat &&
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },
           rawThread.lineage,
           delegatedUnderParent,
-        )
-      ) {
-        continue;
-      }
+        );
       const prior = previous.get(rawThread.id);
-      // A side chat first seen at rest has nothing to announce, so it is tracked from its next run.
+      const rolledUpRequest = rolledUpRequests.get(rawThread.id) ?? null;
+      // A side chat first seen at rest has nothing to announce.
       if (sideChat && prior === undefined && isAtRest(rawThread)) continue;
-      const subagentRequest = subagentRequests.get(rawThread.id) ?? null;
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
-        prior.subagentRequest === subagentRequest
+        prior.child === child &&
+        prior.rolledUpRequest === rolledUpRequest
       ) {
         next.set(rawThread.id, prior);
         continue;
       }
-      const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
+      const ownsChildRequest =
+        child && rawThread.pendingRuntimeRequest !== null && subagentRequest(rawThread) !== null;
+      const thread = presentThreadShell(
+        environmentId,
+        rawThread,
+        ownsChildRequest ? null : rolledUpRequest,
+      );
       const status = resolveThreadListStatus({ ...thread, connectionPhase: "connected" });
       const needsAttention =
+        (!child || ownsChildRequest || rolledUpRequest !== null) &&
         resolveAgentListState(thread) === "needs-you" &&
         (!sideChat || status === "failed" || status === "limited");
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
@@ -683,12 +699,13 @@ export function startThreadNotifications(
           ? `${status}:${requestId}`
           : `${thread.latestRun?.runId ?? ""}:${status}`;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
-      const settled = completed && !monitorHoldsWakeCompletion(rawThread);
+      const settled = !child && completed && !monitorHoldsWakeCompletion(rawThread);
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
-        subagentRequest,
+        child,
+        rolledUpRequest,
         thread,
         status,
         attention,
@@ -723,6 +740,8 @@ export function startThreadNotifications(
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
+        allowInitialAttention: hadLiveSnapshot && state.child,
+        keepRequestHistory: state.child,
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
@@ -785,8 +804,9 @@ export function startThreadNotifications(
           // Cursor and project events keep the thread snapshot. Requests and delegated
           // visibility are subscribed separately, so changes there still get observed.
           if (threads === nextThreads) return;
+          const hadLiveSnapshot = threads !== null;
           threads = nextThreads;
-          observeThreads(environmentId, entry, threads);
+          observeThreads(environmentId, entry, threads, hadLiveSnapshot);
           return;
         }
         // Clear the comparison on disconnect so a reconnect observes even the same rows.
@@ -797,10 +817,10 @@ export function startThreadNotifications(
       { immediate: true },
     );
     const reobserve = () => {
-      if (threads !== null) observeThreads(environmentId, entry, threads);
+      if (threads !== null) observeThreads(environmentId, entry, threads, false);
     };
     const unsubscribeRequests = registry.subscribe(
-      environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
+      environmentThreadShells.rolledUpAlertRequestsAtom(environmentId),
       reobserve,
     );
     const unsubscribeDelegated = registry.subscribe(
@@ -839,8 +859,8 @@ export function startThreadNotifications(
   let appliedMode: string | null = null;
   let stopModeListeners = () => {};
   const applyMode = () => {
-    const { needsYouAlert, failedAlert, doneAlert } = getClientSettings();
-    const modes = [needsYouAlert, failedAlert, doneAlert];
+    const settings = getClientSettings();
+    const modes = alertKinds.map((kind) => alertMode(settings, kind));
     const nextMode = modes.join(":");
     if (nextMode === appliedMode) return;
     appliedMode = nextMode;

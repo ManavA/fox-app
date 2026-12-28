@@ -1194,10 +1194,21 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopApprovalCommand = Schema.String.check(
+  Schema.isMaxLength(40),
+  Schema.isTrimmed(),
+  Schema.isPattern(/^[a-zA-Z0-9_./:@+-]+(?: [a-zA-Z0-9_./:@+-]+)*$/),
+);
+export const DesktopApprovalDirectory = Schema.String.check(
+  Schema.isMaxLength(80),
+  Schema.isTrimmed(),
+  Schema.isPattern(/^[\p{L}\p{N} _./:@+\\-]+$/u),
+);
 export const DesktopApprovalNotification = Schema.Struct({
   id: Schema.String.check(Schema.isMaxLength(256)),
   title: Schema.String,
-  body: Schema.String.check(Schema.isMaxLength(40)),
+  body: DesktopApprovalCommand,
+  directory: DesktopApprovalDirectory,
   approveLabel: Schema.String,
   denyLabel: Schema.String,
 });

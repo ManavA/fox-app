@@ -54,17 +54,18 @@ export function androidActivityData(aggregate: RelayAgentActivityAggregateState 
   };
 }
 
-/** Keep Unicode, escaping and grouped alerts within FCM's 4 KB data budget. */
-export function fitFcmData(input: Readonly<Record<string, string>>): Record<string, string> {
+const fcmEncoder = new TextEncoder();
+const oversized = (data: Readonly<Record<string, string>>) =>
+  fcmEncoder.encode(JSON.stringify(data)).length > 3800;
+
+function trimFcmText(input: Readonly<Record<string, string>>): Record<string, string> {
   const data = { ...input };
-  const encoder = new TextEncoder();
   const textKeys = Object.keys(data).filter(
     (key) => key.endsWith("_body") || key.endsWith("_title") || key.startsWith("activity_line_"),
   );
-  const oversized = () => encoder.encode(JSON.stringify(data)).length > 3800;
-  while (oversized()) {
+  while (oversized(data)) {
     const key = textKeys.sort(
-      (a, b) => encoder.encode(data[b]!).length - encoder.encode(data[a]!).length,
+      (a, b) => fcmEncoder.encode(data[b]!).length - fcmEncoder.encode(data[a]!).length,
     )[0];
     if (!key) break;
     if (data[key]!.length <= 8) {
@@ -86,38 +87,75 @@ export function fitFcmData(input: Readonly<Record<string, string>>): Record<stri
         .trimEnd() + "…";
     data[key] = parts.join("\t");
   }
-  const prefix = data.alert_attention_paths ? "alert_attention" : "alert_group";
+  return data;
+}
+
+/** Fit grouped alerts without truncating routes or losing any member that fits on its own. */
+export function fitFcmPayloads(
+  input: Readonly<Record<string, string>>,
+): ReadonlyArray<Record<string, string>> {
+  const prefix = input.alert_attention_paths ? "alert_attention" : "alert_group";
   const pathsKey = `${prefix}_paths`;
   const titlesKey = `${prefix}_titles`;
-  if (oversized() && data[pathsKey] && data[titlesKey]) {
-    const paths = JSON.parse(data[pathsKey]) as string[];
-    const titles = JSON.parse(data[titlesKey]) as string[];
-    while (oversized() && paths.length > 1) {
-      paths.pop();
-      titles.pop();
-      data[pathsKey] = JSON.stringify(paths);
-      data[titlesKey] = JSON.stringify(titles);
-      data.alert_title =
-        paths.length === 1
-          ? titles[0]!
-          : `${paths.length} agents ${prefix === "alert_attention" ? "need attention" : "finished"}`;
-      data.alert_body = paths.length === 1 ? "" : titles.join(", ");
+  const fitSingle = (data: Record<string, string>) => {
+    if (oversized(data)) {
+      for (const key of Object.keys(data)) {
+        if (key.startsWith("activity_")) delete data[key];
+      }
+      data.active = "false";
     }
-  }
-  if (oversized()) {
-    for (const key of Object.keys(data)) {
-      if (key.startsWith("activity_")) delete data[key];
+    if (oversized(data)) {
+      for (const key of Object.keys(data)) {
+        if (key.startsWith("alert_")) delete data[key];
+      }
     }
-    data.active = "false";
-  }
-  if (oversized()) {
-    for (const key of Object.keys(data)) {
-      if (key.startsWith("alert_")) delete data[key];
+    if (oversized(data)) {
+      delete data.clear_attention_group;
+      delete data.clear_attention_path;
     }
-  }
-  if (oversized()) {
-    delete data.clear_attention_group;
-    delete data.clear_attention_path;
-  }
-  return data;
+    return data;
+  };
+  if (!input[pathsKey] || !input[titlesKey]) return [fitSingle(trimFcmText(input))];
+
+  const paths: string[] = JSON.parse(input[pathsKey]);
+  const titles: string[] = JSON.parse(input[titlesKey]);
+  const members = paths.map((path, index) => ({ path, name: titles[index]! }));
+  const pack = (rows: typeof members): ReadonlyArray<Record<string, string>> => {
+    const targets = rows.map(({ path }) => path);
+    const names = rows.map(({ name }) => name);
+    const split = targets.length !== paths.length;
+    const title =
+      targets.length === 1
+        ? names[0]!
+        : `${targets.length} agents ${prefix === "alert_attention" ? "need attention" : "finished"}`;
+    const data: Record<string, string> = {
+      ...input,
+      ...(split
+        ? {
+            alert_id: hashTelemetryId(JSON.stringify([input.alert_id, ...targets])),
+            alert_title: title,
+          }
+        : {}),
+
+      alert_path: targets[0]!,
+      alert_body: split ? (targets.length === 1 ? "" : names.join(", ")) : input.alert_body!,
+      [pathsKey]: JSON.stringify(targets),
+      [titlesKey]: JSON.stringify(names),
+    };
+    for (const limit of [24, 12, 6, 1]) {
+      if (!oversized(data)) break;
+      const shortened = names.map((name) => {
+        const chars = Array.from(name);
+        return chars.length <= limit ? name : `${chars.slice(0, limit).join("")}…`;
+      });
+      data[titlesKey] = JSON.stringify(shortened);
+    }
+    const fitted = trimFcmText(data);
+    if (!oversized(fitted)) return [fitted];
+    if (rows.length === 1) return [fitSingle(fitted)];
+    const ordered = split ? rows : rows.toSorted((a, b) => a.path.localeCompare(b.path));
+    const middle = Math.ceil(ordered.length / 2);
+    return [...pack(ordered.slice(0, middle)), ...pack(ordered.slice(middle))];
+  };
+  return pack(members);
 }

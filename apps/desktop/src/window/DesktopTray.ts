@@ -263,7 +263,7 @@ export const make = Effect.gen(function* () {
     const panelActive = attentionIcon !== null;
     yield* Ref.set(state.attentionPanelActive, panelActive);
     const main = yield* electronWindow.main;
-    if (Option.isSome(main) && !main.value.isDestroyed() && attentionSupported) {
+    if (Option.isSome(main) && !main.value.isDestroyed() && environment.platform === "linux") {
       holdBackgroundThrottlingOff(
         main.value.webContents,
         "attention-panel",

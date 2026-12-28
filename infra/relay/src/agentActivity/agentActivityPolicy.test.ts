@@ -9,7 +9,7 @@ import {
   shouldAlertForActivity,
 } from "./agentActivityAlerts.ts";
 import { androidAlertForAggregate } from "./FcmDeliveries.ts";
-import { androidActivityData, fitFcmData } from "./fcmPayloads.ts";
+import { androidActivityData, fitFcmPayloads } from "./fcmPayloads.ts";
 
 const state: RelayAgentActivityState = {
   environmentId: EnvironmentId.make("env"),
@@ -260,38 +260,64 @@ describe("shared agent activity policy", () => {
     ).toBeNull();
   });
 
-  it("keeps a usable grouped alert when long routes and emoji exceed the FCM budget", () => {
-    const paths = Array.from(
-      { length: 5 },
-      (_, i) => `/threads/${"e".repeat(200)}/${i}${"t".repeat(280)}`,
-    );
-    const nextAggregate = aggregate(
-      paths.map((deepLink, i) => ({
-        ...state,
-        threadId: ThreadId.make(`thread-${i}`),
-        threadTitle: "🤖".repeat(120),
-        phase: "waiting_for_approval",
-        deepLink,
-      })),
-    );
-    const data = fitFcmData({
-      ...androidActivityData(nextAggregate),
-      ...androidAlertForAggregate({
-        previousAggregate: { activities: [] },
-        nextAggregate,
-        preferences,
-        nowMs: 0,
-      }),
-      alert_id: "a".repeat(64),
-    });
-    expect(new TextEncoder().encode(JSON.stringify(data)).length).toBeLessThanOrEqual(3800);
-    expect(data.alert_path).toBe(paths[0]);
-    const retainedPaths: string[] = JSON.parse(data.alert_attention_paths!);
-    const retainedTitles: string[] = JSON.parse(data.alert_attention_titles!);
-    expect(retainedPaths).toEqual(paths.slice(0, retainedPaths.length));
-    expect(retainedPaths.length).toBeGreaterThan(0);
-    expect(retainedTitles).toHaveLength(retainedPaths.length);
-  });
+  it.each([{ includeActivity: false }, { includeActivity: true }])(
+    "keeps every grouped route within the FCM budget (card=$includeActivity)",
+    ({ includeActivity }) => {
+      const paths = Array.from(
+        { length: 5 },
+        (_, i) => `/threads/${"e".repeat(200)}/${i}${"t".repeat(290)}`,
+      );
+      const nextAggregate = aggregate(
+        paths.map((deepLink, i) => ({
+          ...state,
+          threadId: ThreadId.make(`thread-${i}`),
+          threadTitle: "🤖".repeat(120),
+          phase: "waiting_for_approval",
+          deepLink,
+        })),
+      );
+      const payloads = fitFcmPayloads({
+        ...(includeActivity ? androidActivityData(nextAggregate) : {}),
+        ...androidAlertForAggregate({
+          previousAggregate: { activities: [] },
+          nextAggregate,
+          preferences,
+          nowMs: 0,
+        }),
+        alert_id: "a".repeat(64),
+      });
+      expect(payloads.length > 1).toBe(includeActivity);
+      expect(new Set(payloads.map((data) => data.alert_id)).size).toBe(payloads.length);
+      if (includeActivity) {
+        const reversed = fitFcmPayloads({
+          ...androidActivityData(nextAggregate),
+          ...androidAlertForAggregate({
+            previousAggregate: { activities: [] },
+            nextAggregate: {
+              ...nextAggregate,
+              activities: [...nextAggregate.activities].reverse(),
+            },
+            preferences,
+            nowMs: 0,
+          }),
+          alert_id: "a".repeat(64),
+        });
+        expect(reversed.map((data) => data.alert_id)).toEqual(
+          payloads.map((data) => data.alert_id),
+        );
+      }
+      expect(
+        payloads.flatMap((data) => {
+          expect(new TextEncoder().encode(JSON.stringify(data)).length).toBeLessThanOrEqual(3800);
+          const retainedPaths: string[] = JSON.parse(data.alert_attention_paths!);
+          const retainedTitles: string[] = JSON.parse(data.alert_attention_titles!);
+          expect(data.alert_path).toBe(retainedPaths[0]);
+          expect(retainedTitles).toHaveLength(retainedPaths.length);
+          return retainedPaths;
+        }),
+      ).toEqual(paths);
+    },
+  );
 
   it("fits five Unicode rows and a grouped alert in the FCM budget without corrupting text or routes", () => {
     const longTitle = '🤖漢字"\\'.repeat(30);
@@ -303,7 +329,7 @@ describe("shared agent activity policy", () => {
         projectTitle: longTitle,
       })),
     );
-    const data = fitFcmData({
+    const [data] = fitFcmPayloads({
       ...androidActivityData(fiveRows),
       t3_kind: "agent_activity",
       device_id: "d".repeat(128),
@@ -314,6 +340,8 @@ describe("shared agent activity policy", () => {
       alert_body: Array(5).fill(longTitle).join(", "),
       alert_path: "/threads/env/thread",
     });
+    expect(data).toBeDefined();
+    if (!data) return;
     expect(new TextEncoder().encode(JSON.stringify(data)).length).toBeLessThanOrEqual(3800);
     expect(data.alert_path).toBe("/threads/env/thread");
     expect(data.activity_path).toBe("/threads/env/thread");

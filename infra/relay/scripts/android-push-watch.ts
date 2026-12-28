@@ -27,7 +27,7 @@ import * as RelayConfiguration from "../src/Config.ts";
 import {
   androidActivityData,
   androidRecipientData,
-  fitFcmData,
+  fitFcmPayloads,
 } from "../src/agentActivity/fcmPayloads.ts";
 import * as WebCrypto from "../src/WebCrypto.ts";
 import * as FcmAssertionSigner from "../src/agentActivity/FcmAssertionSigner.ts";
@@ -201,19 +201,22 @@ const main = Effect.gen(function* () {
           const same = encodeJson([...next.values()]) === encodeJson([...states.values()]);
           states = next;
           if ((!active && !previouslyActive && !alert) || (same && !alert)) return;
-          const result = yield* sender.send({
-            token: device.token,
-            packageName: device.packageName,
-            alert: alert !== null,
-            data: fitFcmData({
-              t3_kind: "agent_activity",
-              ...androidRecipientData(device.userId, device.deviceId, null),
-              updated_at: String(now),
-              ...androidActivityData(aggregate),
-              ...alert,
-            }),
+          const payloads = fitFcmPayloads({
+            t3_kind: "agent_activity",
+            ...androidRecipientData(device.userId, device.deviceId, null),
+            updated_at: String(now),
+            ...androidActivityData(aggregate),
+            ...alert,
           });
-          if (result.unregistered) return yield* new WatchUnregisteredDeviceError({});
+          for (const data of payloads) {
+            const result = yield* sender.send({
+              token: device.token,
+              packageName: device.packageName,
+              alert: alert !== null,
+              data,
+            });
+            if (result.unregistered) return yield* new WatchUnregisteredDeviceError({});
+          }
           previouslyActive = active;
           yield* Effect.logInfo(
             `Android push accepted: ${state?.phase ?? (active ? "active" : "ended")}`,

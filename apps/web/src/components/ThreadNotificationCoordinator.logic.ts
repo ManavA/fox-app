@@ -67,9 +67,10 @@ export function createThreadNotificationGate<Key>(
     key: Key,
     prior: ThreadNotificationObservation | undefined,
     next: ThreadNotificationObservation,
+    keepRequestHistory: boolean,
   ): boolean => {
     if (next.attention === null) {
-      attended.delete(key);
+      if (!keepRequestHistory) attended.delete(key);
       return false;
     }
     if (next.requestId === null) return next.attention !== prior?.attention;
@@ -84,7 +85,13 @@ export function createThreadNotificationGate<Key>(
       key: Key,
       prior: ThreadNotificationObservation | undefined,
       next: ThreadNotificationObservation,
-      options: { readonly archived: boolean; readonly quiet: boolean; readonly snoozed: boolean },
+      options: {
+        readonly archived: boolean;
+        readonly quiet: boolean;
+        readonly snoozed: boolean;
+        readonly allowInitialAttention?: boolean;
+        readonly keepRequestHistory?: boolean;
+      },
     ): void {
       // The grace survives updates that keep the wake's completion; anything else cancels it.
       const pending = releases.get(key);
@@ -96,8 +103,8 @@ export function createThreadNotificationGate<Key>(
       cancel(key);
       // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
       if (!prior || silenced) skip(key, next.completedAt);
-      const fresh = attend(key, prior, next);
-      if (!prior || options.archived) return;
+      const fresh = attend(key, prior, next, options.keepRequestHistory === true);
+      if (options.archived || (!prior && !options.allowInitialAttention)) return;
       if (fresh) {
         notify(key, "input");
         return;

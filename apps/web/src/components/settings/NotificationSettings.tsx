@@ -4,8 +4,9 @@ import {
   type AlertMode,
   type SnapShotKeyChord,
 } from "@t3tools/contracts/settings";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
+import { alertKinds, alertMode, alertSettings, setAlertMode } from "../../alertSettings";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { unlockNotificationAudio } from "../../threadNotifications";
 import { Button } from "../ui/button";
@@ -20,6 +21,7 @@ const modes = ["off", "quiet", "sound"] as const;
 export function NotificationSettings() {
   const setting = useSearchableSetting();
   const gt = useGT();
+  const m = useMessages();
   const settings = useClientSettings();
   const [permission, setPermission] = useState(() =>
     typeof Notification === "undefined" ? "denied" : Notification.permission,
@@ -27,12 +29,6 @@ export function NotificationSettings() {
   const platform = window.desktopBridge?.getClientPlatform();
   const panelSupported = platform === "darwin" || platform === "linux";
   const labels: Record<AlertMode, string> = { off: gt`Off`, quiet: gt`Quiet`, sound: gt`Sound` };
-  const rows = [
-    { key: "needsYouAlert", label: gt`Needs you` },
-    { key: "doneAlert", label: gt`Done` },
-    { key: "failedAlert", label: gt`Failed` },
-  ] as const;
-
   const requestPermission = () => {
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       void Notification.requestPermission().then(setPermission, () => setPermission("denied"));
@@ -41,35 +37,39 @@ export function NotificationSettings() {
 
   return (
     <>
-      {rows.map(({ key, label }, index) => (
-        <SettingsRow
-          key={key}
-          {...(index === 0 ? setting("thread-notifications") : {})}
-          title={label}
-          control={
-            <Select
-              value={settings[key]}
-              onValueChange={(value) => {
-                if (value !== "off" && value !== "quiet" && value !== "sound") return;
-                if (value === "sound") unlockNotificationAudio();
-                if (value !== "off") requestPermission();
-                void updateClientSettings({ [key]: value });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={label}>
-                <SelectValue>{labels[settings[key]]}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {modes.map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {labels[mode]}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-      ))}
+      {alertKinds.map((kind) => {
+        const label = m(alertSettings[kind].label);
+        const mode = alertMode(settings, kind);
+        return (
+          <SettingsRow
+            key={kind}
+            {...(kind === "needs-you" ? setting("thread-notifications") : {})}
+            title={label}
+            control={
+              <Select
+                value={mode}
+                onValueChange={(value) => {
+                  if (value !== "off" && value !== "quiet" && value !== "sound") return;
+                  if (value === "sound") unlockNotificationAudio();
+                  if (value !== "off") requestPermission();
+                  void setAlertMode(kind, value);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={label}>
+                  <SelectValue>{labels[mode]}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {modes.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {labels[mode]}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+        );
+      })}
       {permission === "default" ? (
         <SettingsRow
           title={gt`Browser notifications`}

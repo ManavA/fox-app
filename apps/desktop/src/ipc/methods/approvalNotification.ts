@@ -25,7 +25,7 @@ export const installApprovalNotification = Effect.fn("desktop.ipc.installApprova
         channel: SHOW_APPROVAL_NOTIFICATION_CHANNEL,
         payload: DesktopApprovalNotification,
         result: DesktopApprovalNotificationResult,
-        handler: ({ id, title, body, approveLabel, denyLabel }, event) =>
+        handler: ({ id, title, body, directory, approveLabel, denyLabel }, event) =>
           Effect.callback<typeof DesktopApprovalNotificationResult.Type>((resume) => {
             const sender = event && Electron.webContents.fromId(event.sender.id);
             if (!sender || !Electron.Notification.isSupported()) {
@@ -37,7 +37,7 @@ export const installApprovalNotification = Effect.fn("desktop.ipc.installApprova
             try {
               const notification = new Electron.Notification({
                 title,
-                body,
+                body: `${body}\n${directory}`,
                 silent: true,
                 actions: [
                   { type: "button", text: approveLabel },
@@ -63,7 +63,10 @@ export const installApprovalNotification = Effect.fn("desktop.ipc.installApprova
                 if (actionIndex === 1) finish("decline");
               });
               notification.on("click", () => finish("open"));
-              notification.on("close", () => finish("closed"));
+              // Windows can keep the toast actionable in Action Center after this event.
+              notification.on("close", ({ reason }) => {
+                if (reason !== "timedOut") finish("closed");
+              });
               notification.on("failed", () => finish("unavailable"));
               try {
                 notification.show();

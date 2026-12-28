@@ -1369,6 +1369,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                   turnId,
                   itemId: "exec-rm",
                   command: "/bin/bash -lc 'rm -rf ./node_modules'",
+                  cwd: "/workspace",
                   startedAtMs: 0,
                   ...(networkApprovalContext === undefined ? {} : { networkApprovalContext }),
                 });
@@ -1387,9 +1388,11 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const request = yield* turn.awaitRequest();
         assert.equal(request.kind, "command");
         const approval = harness.turnItems().findLast((item) => item.type === "approval_request");
-        assert.equal(
-          approval?.type === "approval_request" ? approval.completeCommand : undefined,
-          networkApprovalContext === undefined ? true : undefined,
+        assert.deepEqual(
+          approval?.type === "approval_request" ? approval.command : undefined,
+          networkApprovalContext === undefined
+            ? { text: "/bin/bash -lc 'rm -rf ./node_modules'", cwd: "/workspace" }
+            : undefined,
         );
         yield* turn.respond({ requestId: request.id, decision: "accept" });
         assert.equal((yield* turn.awaitTerminal()).status, "completed");

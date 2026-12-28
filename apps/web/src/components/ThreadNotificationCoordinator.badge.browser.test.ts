@@ -53,6 +53,9 @@ vi.mock(import("../state/presentation"), async (original) => {
     ...actual,
     environmentSummaries: {
       ...actual.environmentSummaries,
+      get identitiesAtom() {
+        return identitiesAtom as never;
+      },
       // Read lazily: the factory runs before this module's own bindings exist.
       get environmentIdsAtom() {
         return environmentIdsAtom as never;
@@ -80,6 +83,7 @@ vi.mock(import("../state/threads"), async (original) => {
     },
     environmentThreadShells: {
       ...actual.environmentThreadShells,
+      rolledUpAlertRequestsAtom: (() => noRequestsAtom) as never,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
       get delegatedUnderParentAtom() {
         return noDelegatedAtom as never;
@@ -140,6 +144,10 @@ const approvalAtom = Atom.make(() => ({
 
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
+const identitiesAtom = Atom.make([
+  { environmentId: "one", label: "Work computer" },
+  { environmentId: "two", label: "Home computer" },
+]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 const projectsAtom = Atom.make(
@@ -180,6 +188,7 @@ const thread = {
   hasPendingApprovals: false,
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
+  parentThreadId: null as string | null,
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
 };
@@ -202,15 +211,15 @@ function toV2ThreadShell(input: typeof thread) {
     worktreePath: null,
     activeProviderThreadId: null,
     lineage: {
-      rootThreadId: input.id,
-      parentThreadId: null,
-      relationshipToParent: null,
+      rootThreadId: input.parentThreadId ?? input.id,
+      parentThreadId: input.parentThreadId,
+      relationshipToParent: input.parentThreadId ? "subagent" : null,
     },
     forkedFrom: null,
     createdBy: "user",
     creationSource: "web",
     latestRunId: latestTurn.turnId,
-    activeRunId: null,
+    activeRunId: input.parentThreadId ? latestTurn.turnId : null,
     status:
       latestTurn.state === "completed"
         ? "completed"
@@ -580,14 +589,42 @@ it("withdraws an answered request and keeps the rest of a grouped alert visible"
 });
 
 it.each([
-  { detail: "git status", complete: true, actionable: true, changed: false },
-  { detail: "git status", complete: true, actionable: true, changed: true },
+  {
+    detail: "git status",
+    command: { text: "git status", cwd: "/repo" },
+    complete: true,
+    actionable: true,
+    changed: false,
+  },
+  {
+    detail: "git status\ncwd /tmp",
+    command: { text: "git status\ncwd /tmp", cwd: "/repo" },
+    complete: true,
+    actionable: false,
+    changed: false,
+  },
+  {
+    detail: "git status",
+    command: { text: "git status", cwd: "/repo" },
+    complete: true,
+    actionable: true,
+    changed: true,
+    singleComputer: true,
+  },
   { detail: "echo " + "a".repeat(100_001), complete: true, actionable: false, changed: false },
+  {
+    detail: "git status",
+    command: { text: "git status" },
+    complete: true,
+    actionable: false,
+    changed: false,
+  },
   { detail: "Run command", complete: false, actionable: false, changed: false },
 ])(
   "offers native approval only when the whole command fits",
-  async ({ detail, complete, actionable, changed }) => {
+  async ({ detail, command, complete, actionable, changed, singleComputer }) => {
     await using app = setup();
+    if (singleComputer) app.setEnvironmentIds(["one"]);
     let respond: (value: "accept") => void = () => {};
     const showApprovalNotification = vi.fn(
       () =>
@@ -608,16 +645,19 @@ it.each([
       requestKind: "command",
       createdAt: "2026-09-13T07:00:00.000Z",
       detail,
-      ...(complete ? { completeCommand: true } : {}),
+      ...(command ? { command } : {}),
+      ...(complete && !command ? { completeCommand: true } : {}),
       responseCapability: "live",
     };
     app.start();
-    state.shells.set("one", shell({ hasPendingApprovals: true }));
+    state.shells.set("one", shell({ title: "Release chat", hasPendingApprovals: true }));
     await flushAlerts();
     if (actionable) {
       expect(showApprovalNotification).toHaveBeenCalledWith(
         expect.objectContaining({
+          title: singleComputer ? "Release chat" : "Release chat · Work computer",
           body: "git status",
+          directory: "/repo",
           approveLabel: "Approve",
           denyLabel: "Deny",
         }),
@@ -825,3 +865,40 @@ it.each(["macOS notification", "toast"])(
     else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
   },
 );
+
+it("alerts once per worker request while another worker is already waiting", async () => {
+  await using app = setup();
+  app.start();
+  const workerA = { id: "worker-a", parentThreadId: "thread", pendingRequestId: "a" };
+  const workerB = { id: "worker-b", parentThreadId: "thread", pendingRequestId: "b" };
+  state.shells.set("one", shell({}, workerA, workerB));
+  const requests = (a: boolean, b: boolean) =>
+    shell({}, { ...workerA, hasPendingApprovals: a }, { ...workerB, hasPendingApprovals: b });
+  state.shells.set("one", requests(true, false));
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(1);
+  state.shells.set("one", requests(true, true));
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(2);
+  state.shells.set("one", requests(false, true));
+  await flushAlerts();
+  state.shells.set("one", requests(true, true));
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(2);
+});
+
+it("keeps a nested side chat approval and its worker's own input distinct", async () => {
+  await using app = setup();
+  app.start();
+  const worker = { id: "worker", parentThreadId: "thread", pendingRequestId: "input" };
+  state.shells.set("one", shell({}, worker));
+  registry.set(noRequestsAtom, new Map([["worker", "approval"]]));
+  await flushAlerts();
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Approval needed"]);
+  state.shells.set("one", shell({}, { ...worker, hasPendingUserInput: true }));
+  await flushAlerts();
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual([
+    "Approval needed",
+    "Input needed",
+  ]);
+});

@@ -1212,7 +1212,7 @@ export const make = Effect.gen(function* () {
     window.on("unmaximize", scheduleBoundsPersist);
     const shouldHideOnClose = Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return false;
-      return yield* Ref.get(desktopState.closeToTray);
+      return environment.platform === "darwin" || (yield* Ref.get(desktopState.closeToTray));
     });
     let sessionEnding = false;
     // A session-end query can be canceled; bypass the tray only once logoff is final.
@@ -1249,7 +1249,10 @@ export const make = Effect.gen(function* () {
     const sendHiddenState = () => {
       if (window.isDestroyed()) return;
       const hidden = window.isMinimized() || !window.isVisible();
-      if (environment.platform === "darwin" || environment.platform === "linux") {
+      if (environment.platform === "darwin") {
+        holdBackgroundThrottlingOff(window.webContents, "thread-notifications", hidden);
+      }
+      if (environment.platform === "linux") {
         holdBackgroundThrottlingOff(
           window.webContents,
           "attention-panel",

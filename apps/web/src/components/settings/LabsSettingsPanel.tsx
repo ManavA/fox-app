@@ -40,9 +40,8 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
-import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
-import { useNotificationMode } from "./useNotificationMode";
+import { useEnableNeedsYouAlerts } from "./useEnableNeedsYouAlerts";
 
 export function LabsSettingsPanel() {
   const gt = useGT();
@@ -237,7 +236,7 @@ function BroadcastModeRow() {
 
 function KeepRunningInTrayRow() {
   const searchableSetting = useSearchableSetting();
-  const { mode, setMode, requesting, permissionMessage } = useNotificationMode();
+  const { needsYou, enable, requesting, permissionMessage } = useEnableNeedsYouAlerts();
   const gt = useGT();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -253,16 +252,12 @@ function KeepRunningInTrayRow() {
       status={permissionMessage}
       control={
         <>
-          {settings.keepRunningInTray && !hasDesktopNotifications(mode) ? (
+          {settings.keepRunningInTray && needsYou === "off" ? (
             <Button
               size="xs"
               variant="secondary"
               disabled={requesting}
-              onClick={() =>
-                void setMode(
-                  hasNotificationSound(mode) ? "notifications-and-sound" : "notifications",
-                )
-              }
+              onClick={() => void enable()}
             >
               <T>Turn on notifications</T>
             </Button>

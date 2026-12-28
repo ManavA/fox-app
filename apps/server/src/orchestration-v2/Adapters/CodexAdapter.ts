@@ -6193,7 +6193,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           readonly nativeRequestId: string;
           readonly requestKind: ProviderRequestKind;
           readonly prompt?: string | null;
-          readonly completeCommand?: true;
+          readonly command?: { readonly text: string; readonly cwd?: string };
           readonly reason?: string | null | undefined;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
@@ -6280,7 +6280,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ...(input.prompt === null || input.prompt === undefined
               ? {}
               : { prompt: input.prompt }),
-            ...(input.completeCommand ? { completeCommand: true as const } : {}),
+            ...(input.command ? { command: input.command } : {}),
             ...(reason === undefined ? {} : { reason }),
             ...(input.appName === undefined ? {} : { appName: input.appName }),
             ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
@@ -7571,7 +7571,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               payload.networkApprovalContext == null &&
               !payload.proposedExecpolicyAmendment?.length &&
               !payload.proposedNetworkPolicyAmendments?.length
-                ? { completeCommand: true as const }
+                ? {
+                    command: {
+                      text: payload.command,
+                      ...(payload.cwd == null ? {} : { cwd: payload.cwd }),
+                    },
+                  }
                 : {}),
               reason: payload.reason,
             });

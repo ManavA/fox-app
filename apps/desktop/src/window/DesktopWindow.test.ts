@@ -748,7 +748,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: vi.fn() });
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(mainWindowBoundsUpdates, [{ x: 220, y: 140, width: 1380, height: 920 }]);
@@ -821,11 +821,11 @@ describe("DesktopWindow", () => {
 
   it.effect.each([
     { closeToTray: true, quitting: false, sessionEnding: false, expectHidden: true },
-    { closeToTray: false, quitting: false, sessionEnding: false, expectHidden: false },
+    { closeToTray: false, quitting: false, sessionEnding: false, expectHidden: true },
     { closeToTray: true, quitting: true, sessionEnding: false, expectHidden: false },
     { closeToTray: true, quitting: false, sessionEnding: true, expectHidden: false },
   ] as const)(
-    "hides instead of closing only while the tray owns the app (closeToTray=$closeToTray quitting=$quitting sessionEnding=$sessionEnding)",
+    "keeps the macOS renderer alive after closing (closeToTray=$closeToTray quitting=$quitting sessionEnding=$sessionEnding)",
     ({ closeToTray, quitting, sessionEnding, expectHidden }) =>
       Effect.gen(function* () {
         const fakeWindow = makeFakeBrowserWindow();
@@ -854,6 +854,13 @@ describe("DesktopWindow", () => {
 
           assert.equal(preventDefault.mock.calls.length, expectHidden ? 1 : 0);
           assert.equal(fakeWindow.hide.mock.calls.length, expectHidden ? 1 : 0);
+          if (expectHidden) {
+            vi.mocked(fakeWindow.window.isVisible).mockReturnValue(false);
+            fakeWindow.windowListeners.get("hide")?.();
+            expect(fakeWindow.window.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(
+              false,
+            );
+          }
         }).pipe(Effect.provide(layer));
       }),
   );
