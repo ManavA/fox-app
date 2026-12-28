@@ -521,13 +521,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "terminal-look",
-    title: msg("Terminal look"),
+    title: msg("Compact tool steps"),
     to: "/settings/appearance",
     searchTerms: [msg("monospace console activity live output tool steps")],
   },
   {
-    id: "monospace-chat",
-    title: msg("Monospace messages"),
+    id: "app-look",
+    title: msg("Look"),
     to: "/settings/appearance",
     searchTerms: [msg("code font chat prose terminal")],
   },

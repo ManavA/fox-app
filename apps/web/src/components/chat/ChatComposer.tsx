@@ -420,6 +420,7 @@ import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { RacePicker, raceAgentKey } from "./RacePicker";
+import { RunningThreadStatusLine } from "./ThreadStatusLine";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -602,6 +603,11 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
+  terminalStatus?: {
+    readonly branch: string | null;
+    readonly startedAt: string | null;
+    readonly usedTokens: number | undefined;
+  };
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
@@ -5339,6 +5345,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <button
                   type="button"
                   data-chat-composer-transition-prompt="true"
+                  data-look-prompt=""
                   className={cn(
                     "min-w-0 flex-1 truncate bg-transparent p-0 text-left text-sm focus:outline-none",
                     prompt.trim() ? "text-foreground" : "text-placeholder",
@@ -5499,6 +5506,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
 
               <div
+                data-look-prompt=""
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
@@ -5771,6 +5779,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </div>
       </div>
+      {settings.look === "terminal" ? (
+        <RunningThreadStatusLine
+          startedAt={props.terminalStatus?.startedAt ?? null}
+          environmentId={environmentId}
+          model={selectedModel}
+          usedTokens={props.terminalStatus?.usedTokens}
+          stopShortcut={null}
+          terminalDetails={{
+            effort: selectedPromptEffort,
+            permissions: compatibleRuntimeModeOptions.find(
+              ({ mode }) => mode === compatibleRuntimeMode,
+            )?.label,
+            folder: gitCwd,
+            branch: props.terminalStatus?.branch,
+          }}
+        />
+      ) : null}
     </form>
   );
   return (

@@ -100,17 +100,35 @@ export function RunningThreadStatusLine({
   model,
   usedTokens,
   stopShortcut,
+  terminalDetails,
 }: {
   readonly startedAt: string | null;
   readonly environmentId: EnvironmentId;
   readonly model: string;
   readonly usedTokens: number | undefined;
   readonly stopShortcut: string | null;
+  readonly terminalDetails?: Readonly<Record<string, string | null | undefined>>;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const tokens = usedTokens === undefined ? null : formatContextWindowTokens(usedTokens, locale);
+  if (terminalDetails) {
+    return (
+      <div data-look-status="" tabIndex={0}>
+        {model ? <bdi>{model}</bdi> : null}
+        {Object.entries(terminalDetails).map(([field, detail]) =>
+          detail ? <bdi key={field}>{detail}</bdi> : null,
+        )}
+        {startedAt ? (
+          <span
+            ref={tickTextContent(() => formatWorkingTimerNow(startedAt, environmentId, m), true)}
+          />
+        ) : null}
+        {tokens === null ? null : <span>{gt`${{ tokens }} tokens`}</span>}
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-wrap gap-x-2 px-1 pb-2 font-mono text-xs text-muted-foreground tabular-nums">
       {startedAt ? (

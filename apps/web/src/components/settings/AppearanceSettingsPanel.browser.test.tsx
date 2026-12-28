@@ -179,3 +179,20 @@ it("offers the detected terminal look and imports an iTerm2 color file", async (
     setAppearanceMode(previous.appearanceMode);
   }
 });
+
+it("switches among the three looks immediately", async () => {
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  try {
+    await using _screen = await render(<AppearanceFixture />);
+    const looks = page.getByRole("radiogroup", { name: "Look" });
+    await expect.element(looks.getByRole("radio", { name: "Standard" })).toBeChecked();
+    for (const name of ["Monospace", "Terminal", "Standard"]) {
+      const choice = looks.getByRole("radio", { name });
+      await looks.getByText(name, { exact: true }).click();
+      await expect.element(choice).toBeChecked();
+      expect(getClientSettings()).toHaveProperty("look", name.toLowerCase());
+    }
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});

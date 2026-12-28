@@ -462,3 +462,24 @@ it("preserves legacy desktop alert choices on upgrade", () => {
     failedAlert: "quiet",
   });
 });
+
+describe("appearance look", () => {
+  it("defaults to Standard and migrates saved Monospace", () => {
+    expect(decodeClientSettings({})).toHaveProperty("look", "standard");
+    expect(decodeClientSettings({ monospaceChat: false })).toHaveProperty("look", "standard");
+    expect(decodeClientSettings({ monospaceChat: true })).toHaveProperty("look", "monospace");
+  });
+
+  it("prefers the explicit look and writes a legacy fallback", () => {
+    expect(decodeClientSettings({ look: "standard", monospaceChat: true })).toHaveProperty(
+      "look",
+      "standard",
+    );
+    for (const look of ["standard", "monospace", "terminal"] as const) {
+      const settings = decodeClientSettings({ look });
+      const saved = encodeClientSettings(settings);
+      expect(saved).toMatchObject({ look, monospaceChat: look !== "standard" });
+      expect(decodeClientSettings(saved)).toHaveProperty("look", look);
+    }
+  });
+});

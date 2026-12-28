@@ -385,9 +385,10 @@ function PromptMark({ running }: { running: boolean }) {
   return (
     <span
       aria-hidden
+      data-command-prompt=""
       className={cn("font-mono text-sm leading-none font-semibold", running && "text-primary")}
     >
-      $
+      <span>$</span>
     </span>
   );
 }

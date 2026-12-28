@@ -4043,7 +4043,7 @@ export default function ChatView(props: ChatViewProps) {
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const runningStatusLine =
-    isWorking && activeThread ? (
+    settings.look !== "terminal" && isWorking && activeThread ? (
       <div className="chat-content-lane">
         <RunningThreadStatusLine
           startedAt={activeWorkStartedAt}
@@ -4824,6 +4824,15 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
+                                terminalStatus={{
+                                  branch: isLocalDraftThread
+                                    ? (draftThread?.branch ?? null)
+                                    : activeThreadBranch,
+                                  startedAt: isWorking ? activeWorkStartedAt : null,
+                                  usedTokens: isWorking
+                                    ? activeThreadLiveTokenUsage?.usedTokens
+                                    : undefined,
+                                }}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
                                 }

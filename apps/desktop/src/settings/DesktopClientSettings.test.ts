@@ -65,6 +65,7 @@ const clientSettings: ClientSettings = {
   boringSidebarEnabled: false,
   sidebarAgentsByState: false,
   terminalLook: true,
+  look: "standard",
   monospaceChat: false,
   boringSidebarMultilineRows: false,
   threadDetailsUsageEnabled: false,

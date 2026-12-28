@@ -1,0 +1,316 @@
+.app-look-preview::before {
+  content: "Aa" / "";
+}
+
+.app-look-preview[data-look-preview="terminal"]::before {
+  content: "> Aa ▉" / "";
+}
+
+.app-look-preview[data-look-preview="standard"] {
+  font-family: var(--font-sans);
+}
+
+.app-look-preview[data-look-preview="monospace"],
+.app-look-preview[data-look-preview="terminal"] {
+  font-family: var(--font-mono);
+}
+
+.app-look-preview[data-look-preview="terminal"] {
+  color: var(--app-theme-terminal-foreground, var(--foreground));
+  background: var(--app-theme-terminal-background, var(--background));
+  border: 1px solid var(--border);
+}
+
+html[data-app-look="terminal"] {
+  --look-canvas: var(--app-theme-terminal-background, light-dark(var(--color-zinc-25), #000));
+  --look-text: var(
+    --app-theme-terminal-foreground,
+    light-dark(var(--color-zinc-900), var(--color-neutral-100))
+  );
+  --look-line: color-mix(in srgb, var(--look-text) 42%, var(--look-canvas));
+  --look-raised: color-mix(in srgb, var(--look-text) 5%, var(--look-canvas));
+  --look-select: color-mix(in srgb, var(--look-text) 12%, var(--look-canvas));
+  --look-font: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --look-size: 0.875rem;
+  --look-leading: 1.5;
+  background-color: var(--look-canvas);
+}
+
+html[data-app-look="terminal"] body {
+  --font-size-code: var(--look-size);
+  --font-size-prompt: var(--look-size);
+  --font-size-prompt-touch: var(--look-size);
+  --background: var(--look-canvas);
+  --app-chrome-background: var(--look-canvas);
+  --toolbar-background: var(--look-canvas);
+  --toolbar-foreground: var(--look-text);
+  --toolbar-border: var(--look-line);
+  --toolbar-control: var(--look-canvas);
+  --toolbar-control-foreground: var(--look-text);
+  --foreground: var(--look-text);
+  --message: var(--look-canvas);
+  --message-foreground: var(--look-text);
+  --card: var(--look-canvas);
+  --card-foreground: var(--look-text);
+  --popover: var(--look-canvas);
+  --popover-foreground: var(--look-text);
+  --sidebar: var(--look-canvas);
+  --sidebar-foreground: var(--look-text);
+  --sidebar-row-hover: var(--look-raised);
+  --sidebar-row-active: var(--look-select);
+  --sidebar-row-selected: var(--look-select);
+  --sidebar-border: var(--look-line);
+  --sidebar-stage-fade: var(--look-canvas);
+  --surface-raised: var(--look-raised);
+  --code-background: var(--look-canvas);
+  --code-foreground: var(--look-text);
+  --muted: var(--look-raised);
+  --muted-foreground: color-mix(in srgb, var(--look-text) 70%, var(--look-canvas));
+  --accent: var(--look-select);
+  --accent-foreground: var(--look-text);
+  --border: var(--look-line);
+  --radius: 0px;
+  background-color: var(--look-canvas);
+  color: var(--look-text);
+}
+
+html:root[data-app-look="terminal"]
+  :where(body, body *):not(
+    :where(
+      [data-terminal-owner],
+      [data-terminal-owner] *,
+      .app-look-preview,
+      svg,
+      svg *,
+      img,
+      canvas,
+      iframe
+    )
+  ) {
+  font-family: var(--look-font);
+  font-size: var(--look-size);
+  line-height: var(--look-leading);
+  font-variant-ligatures: none;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  background-image: none;
+}
+
+html:root[data-app-look="terminal"] [data-app-sidebar] {
+  --background: var(--look-canvas);
+  --foreground: var(--look-text);
+  --sidebar: var(--look-canvas);
+  --sidebar-foreground: var(--look-text);
+  --sidebar-control-surface: var(--look-canvas);
+  --sidebar-row-hover: var(--look-raised);
+  --sidebar-row-active: var(--look-select);
+  --sidebar-row-selected: var(--look-select);
+  --sidebar-border: var(--look-line);
+}
+
+html[data-app-look="terminal"] .sidebar-stage-backdrop {
+  display: none;
+}
+
+html[data-app-look="terminal"] :focus-visible {
+  outline: 1px solid var(--look-text);
+  outline-offset: 2px;
+}
+
+html[data-app-look="terminal"]
+  :where([data-slot="button"], [data-slot="inline-button"]):not(
+    :where([data-terminal-owner] *, [aria-label]:has(> svg):not(:has(> span)))
+  )::before {
+  content: "[" / "";
+  position: static;
+  inset: auto;
+  box-shadow: none;
+  background: none;
+}
+
+html[data-app-look="terminal"]
+  :where([data-slot="button"], [data-slot="inline-button"]):not(
+    :where([data-terminal-owner] *, [aria-label]:has(> svg):not(:has(> span)))
+  )::after {
+  content: "]" / "";
+  position: static;
+  inline-size: auto;
+  block-size: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  pointer-events: none;
+}
+
+html[data-app-look="terminal"]
+  :where([data-slot="dialog-popup"], [role="group"][data-v2-item-type="approval_request"]) {
+  border: 1px solid var(--look-line);
+  background-color: var(--look-canvas);
+}
+
+html[data-app-look="terminal"] [role="tablist"][aria-label] {
+  border-block-end: 1px solid var(--look-line);
+}
+
+html[data-app-look="terminal"] [role="tab"][aria-selected="true"] {
+  color: var(--look-text);
+  background: var(--look-select);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+html[data-app-look="terminal"] [data-look-state] > span:last-child {
+  display: inline;
+}
+
+html[data-app-look="terminal"] :is([data-look-avatar], [data-command-prompt] > span) {
+  display: none;
+}
+
+html[data-app-look="terminal"] [data-command-prompt]::before {
+  content: "$" / "";
+  user-select: none;
+}
+
+html[data-app-look="terminal"] [data-user-message-bubble] {
+  position: relative;
+  padding: 0;
+  padding-inline-start: 3ch;
+  border: 0;
+  background: transparent;
+  color: var(--look-text);
+}
+
+html[data-app-look="terminal"] [data-user-message-bubble]::before,
+html[data-app-look="terminal"] [data-look-prompt]::before {
+  content: ">" / "";
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--primary);
+  font-weight: bold;
+  user-select: none;
+  pointer-events: none;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--look-size);
+  font-weight: bold;
+  border-block-end: 1px solid var(--look-line);
+  padding-block-end: 0;
+}
+
+html[data-app-look="terminal"] .chat-markdown a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(pre, .chat-markdown-codeblock) {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(pre, .chat-markdown-table-container) {
+  margin-block: 1lh;
+}
+
+html[data-app-look="terminal"] .chat-markdown table {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-block-start: 1px solid var(--look-line);
+  border-inline-start: 1px solid var(--look-line);
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(th, td) {
+  position: relative;
+  min-inline-size: 6ch;
+  max-inline-size: 48ch;
+  padding: 0 2ch;
+  border-inline-end: 1px solid var(--look-line);
+  border-block-end: 1px solid var(--look-line);
+  white-space: nowrap;
+  text-wrap: nowrap;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(th, td)::before {
+  content: "│" / "";
+  position: absolute;
+  inset-inline-end: -0.5ch;
+  inset-block-start: 0;
+  background: var(--look-canvas);
+  color: var(--look-line);
+  user-select: none;
+  pointer-events: none;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(th, td)::after {
+  content: "┼" / "";
+  position: absolute;
+  inset-inline-end: -0.5ch;
+  inset-block-end: -0.5lh;
+  color: var(--look-line);
+  user-select: none;
+  pointer-events: none;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::before,
+html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::after {
+  inset-inline-end: 0;
+}
+
+html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::after {
+  content: "┤" / "";
+}
+
+html[data-app-look="terminal"] .chat-markdown tbody tr:last-child > td::after {
+  content: "┴" / "";
+}
+
+html[data-app-look="terminal"] [data-chat-composer-main-surface] {
+  border-block-start: 1px solid var(--look-line);
+  background-color: var(--look-canvas);
+}
+
+html[data-app-look="terminal"] [data-chat-composer-transition-prompt] {
+  position: relative;
+  padding-inline-start: 3ch;
+  text-align: start;
+}
+
+html[data-app-look="terminal"] [data-look-prompt] {
+  padding-inline-start: 3ch;
+}
+
+html[data-app-look="terminal"] .composer-tiptap {
+  min-block-size: 1lh;
+  caret-color: var(--app-theme-terminal-cursor, var(--look-text));
+  caret-shape: block;
+}
+
+html[data-app-look="terminal"] [data-look-status] {
+  display: flex;
+  align-items: baseline;
+  gap: 2ch;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  border-block-start: 1px solid var(--look-line);
+  padding: 0.25lh 1ch;
+  background: var(--look-canvas);
+  color: var(--muted-foreground);
+}
+
+html[data-app-look="terminal"] [data-look-status] > * {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-app-look="terminal"]
+    :where(body, body *, body *::before, body *::after):not(
+      :where([data-terminal-owner], [data-terminal-owner] *)
+    ) {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

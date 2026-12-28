@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { useTheme } from "../../../hooks/useTheme";
 import { getThemeDefinition } from "../../../themePalette";
+import { AppLookPicker } from "../../settings/AppLookPicker";
 import { TerminalColorsSelect } from "../../settings/TerminalColorsSelect";
 import { useThemeGroups } from "../../settings/themeGroups";
 import { ThemeImportDialog } from "../../settings/ThemeImportDialog";
@@ -35,6 +36,7 @@ export function ColorsStep({ ghostty }: { readonly ghostty: GhosttyLook }) {
 
   return (
     <div className="space-y-3">
+      <AppLookPicker />
       <ThemeLivePreview />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">

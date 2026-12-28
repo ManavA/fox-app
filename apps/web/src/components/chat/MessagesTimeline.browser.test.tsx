@@ -3785,3 +3785,51 @@ it("fills a secret request field that holds only whitespace from a composer past
   expect(filled).toBe(true);
   expect(input.value).toBe("sk-test-dummy-value");
 });
+
+it("copies the Terminal prompt as plain text and keeps approval actions available", async () => {
+  setup();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  const root = document.documentElement;
+  root.dataset.appLook = "terminal";
+  using _look = {
+    [Symbol.dispose]() {
+      delete root.dataset.appLook;
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  const respond = vi.fn(async () => {});
+  const requestId = RuntimeRequestId.make("terminal-look-approval");
+  await using screen = await renderTimeline([message("Check the service")], {
+    pendingApprovals: [
+      {
+        requestId,
+        requestKind: "command",
+        createdAt: makeStreamingTimelineFixture().time(6),
+        detail: "echo ready",
+        responseCapability: "live",
+      },
+    ],
+    canOperateThread: true,
+    onRespondToApproval: respond,
+  });
+  const prompt = screen.container.querySelector("[data-user-message-bubble] .chat-markdown")!;
+  expect(prompt.textContent).toBe("Check the service");
+  const bubble = prompt.closest("[data-user-message-bubble]")!;
+  expect(getComputedStyle(bubble, "::before").content).toContain(">");
+  const range = document.createRange();
+  range.selectNodeContents(bubble);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  expect(selection.toString()).toContain("Check the service");
+  expect(selection.toString()).not.toContain(">");
+  selection.removeAllRanges();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await userEvent.hover(page.elementLocator(bubble));
+  await screen.getByRole("button", { name: "Copy message" }).click();
+  expect(write).toHaveBeenCalledWith("Check the service");
+  const approval = screen.getByRole("group", { name: "Command approval" });
+  await expect.element(approval).toBeVisible();
+  await approval.getByRole("button", { name: "Approve" }).click();
+  expect(respond).toHaveBeenCalledWith(requestId, "accept");
+});

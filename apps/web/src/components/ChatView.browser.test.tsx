@@ -53,7 +53,8 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, updateClientSettings } from "~/hooks/useSettings";
+import { createLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import {
@@ -2430,5 +2431,58 @@ it("the palette makes a terminal pane full size, and a fifth split opens a tab",
   await runFromPalette("terminal split down", "Terminal: Split down");
   await vi.waitFor(() =>
     expect(readGroups().map((group) => group.terminalIds.length)).toEqual([4, 1]),
+  );
+});
+
+it("keeps the prompt draft and shows a scrollable transcript grid in Terminal look", async () => {
+  await import("~/index.css");
+  await page.viewport(800, 760);
+  const table = `| 言語 | Result | ${"Details".repeat(14)} |\n| --- | --- | --- |\n| 日本語 | العربية | Passed |`;
+  const history = threadWithHistory("look-transcript", 1);
+  const thread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message" ? { ...item, text: table } : item,
+    ),
+  };
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  try {
+    const editor = page.getByTestId("composer-editor");
+    await editor.click();
+    await cdp().send("Input.insertText", { text: "Keep this draft" });
+    await act(async () => updateClientSettings({ look: "terminal" }));
+    expect(document.documentElement.dataset.appLook).toBe("terminal");
+    await expect.element(editor).toHaveTextContent("Keep this draft");
+    await vi.waitFor(() => {
+      const grid = document.querySelector(".chat-markdown table");
+      expect(grid?.querySelector("th")?.textContent).toBe("言語");
+      const cell = grid?.querySelector("td:nth-child(2)");
+      expect(cell?.textContent).toBe("العربية");
+      expect(getComputedStyle(cell!).borderInlineEndStyle).toBe("solid");
+      expect(getComputedStyle(cell!, "::before").content).toContain("│");
+      const scroller = cell!.closest("[data-slot=scroll-area-viewport]")!;
+      expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    });
+    expect(document.querySelector("[data-look-status]")?.textContent).toContain("Full access");
+    expect(getComputedStyle(editor.element()).getPropertyValue("caret-shape")).toBe("block");
+    await act(async () => updateClientSettings({ look: "monospace" }));
+    await expect.element(editor).toHaveTextContent("Keep this draft");
+  } finally {
+    await act(async () => updateClientSettings({ look: "standard" }));
+  }
+});
+
+it("exchanges the legacy monospace preference with older desktop shells", async () => {
+  const setClientSettings = vi.fn(async () => {});
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientSettings: async () => ({ monospaceChat: true }),
+    setClientSettings,
+  });
+  const { persistence } = createLocalApi();
+  expect(await persistence.getClientSettings()).toHaveProperty("look", "monospace");
+  await persistence.setClientSettings({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  expect(setClientSettings).toHaveBeenCalledWith(
+    expect.objectContaining({ look: "terminal", monospaceChat: true }),
   );
 });
