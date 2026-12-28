@@ -570,6 +570,31 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
   });
 
   describe("captureCheckpoint", () => {
+    it.effect("compares with a native baseline when present and falls back when absent", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const store = yield* CheckpointStore.CheckpointStore;
+        yield* initRepoWithCommit(cwd);
+        const previous = CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/previous");
+        const native = CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/native");
+        const current = CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/current");
+        const capture = () =>
+          store.captureCheckpoint({
+            cwd,
+            checkpointRef: current,
+            previousCheckpointRef: previous,
+            preferredCheckpointRef: native,
+          });
+
+        expect(yield* capture()).toBeNull();
+        yield* store.captureCheckpoint({ cwd, checkpointRef: previous });
+        yield* writeTextFile(NodePath.join(cwd, "README.md"), "native edit\n");
+        expect((yield* capture())?.unchanged).toBe(false);
+        yield* store.captureCheckpoint({ cwd, checkpointRef: native });
+        expect((yield* capture())?.unchanged).toBe(true);
+      }),
+    );
+
     it.effect("leaves nested checkouts that have their own checkpoints out of a capture", () =>
       Effect.gen(function* () {
         const tmp = yield* makeTmpDir();
