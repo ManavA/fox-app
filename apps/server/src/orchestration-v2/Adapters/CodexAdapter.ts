@@ -162,6 +162,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import {
   DEFAULT_CODEX_SERVICE_TIER,
+  codexTerminalModelArgs,
   getCodexServiceTierOptionValue,
 } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
@@ -2716,6 +2717,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     terminalCommand: Effect.fn("CodexAdapter.terminalCommand")(function* ({
       threadId,
       providerThread,
+      modelSelection,
     }) {
       if (adapterOptions.resolveRuntime !== undefined) {
         return yield* new ThreadTerminalUnavailableError({ threadId, reason: "unsupported" });
@@ -2735,6 +2737,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         args: [
           ...args,
           ...codexMcpListLaunchArgs(resolveCodexLaunchArgs(settings.launchArgs, environment)),
+          ...codexTerminalModelArgs(modelSelection, codexReasoningEffort([], modelSelection)),
         ],
         label: "Codex",
         env: {

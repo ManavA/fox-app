@@ -17,7 +17,7 @@ import {
   useChatRightPanelStore,
   useChatRightPanelState,
   useWorkspaceRightPanel,
-  useWorkspaceTitlebar,
+  useWorkspaceTabs,
 } from "./chat/ChatRightPanelContext";
 import { useThreadHasSubagents } from "../state/entities";
 import {
@@ -432,6 +432,10 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+import { textDirection } from "~/textDirection";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -675,6 +679,37 @@ function TerminalWorkingChats({ threadRef }: { threadRef: ScopedThreadRef | null
   );
 }
 
+function TerminalChatTitle({
+  threadRef,
+  title,
+  projectCwd,
+  onFind,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly projectCwd: string | null;
+  readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
+}) {
+  const gt = useGT();
+  const canShareWithGuest = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
+  const { openMenu } = useThreadActionMenu({ threadRef, projectCwd, canShareWithGuest, onFind });
+  return (
+    <button
+      type="button"
+      className="min-w-0 truncate px-2 text-xs [-webkit-app-region:no-drag]"
+      dir={textDirection(title)}
+      aria-label={gt`Chat actions for ${{ title }}`}
+      aria-haspopup="menu"
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        openMenu({ x: rect.left, y: rect.bottom + 4 }, contextMenuSourceOf(event));
+      }}
+    >
+      {title}
+    </button>
+  );
+}
+
 function TerminalChatsToggle({ shortcut }: { shortcut: string | null }) {
   const sidebar = useOptionalSidebar();
   const gt = useGT();
@@ -703,7 +738,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelPortalContainer = workspacePanel?.sheet
     ? (workspacePanel.mount ?? undefined)
     : portalContainer;
-  const workspaceTitlebar = useWorkspaceTitlebar();
+  const inWorkspaceTabs = useWorkspaceTabs();
   const workspacePanelKind = workspacePanel?.kind ?? null;
   const workspacePanelVisible = workspacePanel?.visible === true;
   const workspaceTerminalId = workspacePanel?.terminalId;
@@ -4405,7 +4440,6 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = <PanelLayoutControls {...panelToggleControlProps} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
-      inline={workspaceTitlebar !== null}
       showMaximizeControl={!shouldUsePlanSidebarSheet}
       rightPanelOpen={rightPanelOpen}
       animationsActive={panelAnimationsActive}
@@ -4566,11 +4600,12 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {!embedded && (!terminalLook || rightPanelMaximized) && workspaceTitlebar !== null
-        ? createPortal(panelLayoutControls, workspaceTitlebar)
-        : rightPanelControlsAtRoot && !embedded && (!terminalLook || rightPanelMaximized)
-          ? panelLayoutControls
-          : null}
+      {!inWorkspaceTabs &&
+      rightPanelControlsAtRoot &&
+      !embedded &&
+      (!terminalLook || rightPanelMaximized)
+        ? panelLayoutControls
+        : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col",
@@ -4599,6 +4634,14 @@ export default function ChatView(props: ChatViewProps) {
               className={cn("flex min-w-0 items-center", isElectron && "drag-region")}
             >
               {activeProject === null ? null : contextToolbar()}
+              {isServerThread && activeThreadRef ? (
+                <TerminalChatTitle
+                  threadRef={activeThreadRef}
+                  title={activeThread.title}
+                  projectCwd={gitCwd ?? null}
+                  onFind={threadFindEnabled ? openThreadFindStable : undefined}
+                />
+              ) : null}
               <TerminalWorkingChats threadRef={activeThreadRef} />
               <TerminalChatsToggle
                 shortcut={shortcutLabelForCommand(keybindings, "sidebar.toggle")}
@@ -4618,16 +4661,16 @@ export default function ChatView(props: ChatViewProps) {
                         "wco:pr-(--workspace-native-controls-inset)",
                     )
                   : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-                workspaceTitlebar === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+                !inWorkspaceTabs && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
               )}
             >
-              {isElectron && rightPanelControlsAtRoot && workspaceTitlebar === null ? (
+              {isElectron && rightPanelControlsAtRoot && !inWorkspaceTabs ? (
                 <span
                   aria-hidden
                   className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
                 />
               ) : null}
-              {workspaceTitlebar === null &&
+              {!inWorkspaceTabs &&
               workspacePanel === null &&
               !rightPanelControlsAtRoot &&
               !rightPanelControlsInPanel

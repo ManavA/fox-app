@@ -19,6 +19,7 @@ import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   AGENT_TERMINAL_ID,
+  NATIVE_TERMINAL_AGENTS,
   nativeAgentMatchesProvider,
   readNativeTerminalId,
 } from "@t3tools/contracts/terminal";
@@ -157,7 +158,6 @@ export function WorkspaceView({
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
   const gt = useGT();
-  const [titlebar, setTitlebar] = useState<HTMLDivElement | null>(null);
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [paneRegion, setPaneRegion] = useState<HTMLElement | null>(null);
   const chatRegion = useRef<HTMLDivElement>(null);
@@ -284,6 +284,15 @@ export function WorkspaceView({
       : nativeAgent && terminalSession?.state.status === "error"
         ? "start"
         : null;
+  const nativeSelection = nativeAgent ? tabLaunch.modelSelectionFor(nativeAgent.agent) : undefined;
+  const terminalPaneLabel = nativeAgent
+    ? NATIVE_TERMINAL_AGENTS[nativeAgent.agent].label
+    : m(WORKSPACE_SPLIT_PANES.terminal.label);
+  const standaloneTerminal = kind === "terminal" && tab?.terminalTabId !== undefined;
+  const terminalHeaderHidden =
+    standaloneTerminal &&
+    (zoomed || shownPanes.length === 1) &&
+    (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1);
   const nativeActionInput =
     canOperateTerminal && terminalSession?.state.summary?.cwd && nativeAction
       ? ({
@@ -292,6 +301,7 @@ export function WorkspaceView({
           cwd: terminalSession.state.summary.cwd,
           worktreePath: terminalSession.state.summary.worktreePath,
           nativeAgentAction: nativeAction,
+          ...(nativeSelection === undefined ? {} : { nativeModelSelection: nativeSelection }),
         } as const)
       : null;
   const worktreePath =
@@ -467,6 +477,29 @@ export function WorkspaceView({
       setReturningToFox(false);
     }
   };
+  const nativeControls = (
+    <>
+      {nativeActionInput ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => void resumeTerminal({ environmentId, input: nativeActionInput })}
+        >
+          {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
+        </Button>
+      ) : null}
+      {canOperateTerminal && (tabPane?.terminalId === AGENT_TERMINAL_ID || canAdoptNative) ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={returningToFox}
+          onClick={() => void switchToFox()}
+        >
+          {gt`Continue in Fox view`}
+        </Button>
+      ) : null}
+    </>
+  );
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
     if (kind !== "terminal" || !terminalId || terminalId === AGENT_TERMINAL_ID || !view) {
@@ -631,6 +664,22 @@ export function WorkspaceView({
     store.updateLayout(reopenWorkspaceTab);
     select(closed.tab);
   };
+  const launchTerminalInPane = (split: boolean) => {
+    const panels = useRightPanelStore.getState();
+    const surface = selectActiveRightPanelSurface(panels.byThreadKey, thread);
+    if (surface?.kind !== "terminal") return;
+    const launched = terminalActions.launchTerminal({
+      place: (terminalId) => {
+        if (split) panels.splitTerminal(thread, surface.id, terminalId);
+        else panels.openTerminal(thread, terminalId);
+      },
+      startIn: surface.activeTerminalId,
+    });
+    if (launched) {
+      focusTerminal(thread, launched.terminalId);
+      void launched.result;
+    }
+  };
   const handleTabShortcut = useStableCallback((event: KeyboardEvent) => {
     if (!space || !tab || isCommandPaletteOpen()) return false;
     const focus = readFocusContext(event);
@@ -650,23 +699,9 @@ export function WorkspaceView({
           case "new":
             newTabButton.current?.click();
             break;
-          case "split": {
-            const surface = selectActiveRightPanelSurface(
-              useRightPanelStore.getState().byThreadKey,
-              thread,
-            );
-            if (surface?.kind !== "terminal") break;
-            const launched = terminalActions.launchTerminal({
-              place: (terminalId) =>
-                useRightPanelStore.getState().splitTerminal(thread, surface.id, terminalId),
-              startIn: surface.activeTerminalId,
-            });
-            if (launched) {
-              focusTerminal(thread, launched.terminalId);
-              void launched.result;
-            }
+          case "split":
+            launchTerminalInPane(true);
             break;
-          }
           case "next": {
             const next = space.tabs[(space.tabs.indexOf(tab) + 1) % space.tabs.length];
             if (next !== undefined) select(next);
@@ -946,19 +981,34 @@ export function WorkspaceView({
               </MenuPopup>
             </Menu>
           ) : null}
+          {terminalHeaderHidden ? nativeControls : null}
           {available.length > 0 ? (
             <SplitMenu
-              available={available}
+              available={
+                standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available
+              }
               isOpen={isPaneOpen}
               onSelect={togglePane}
               triggerRef={splitButton}
+              terminalActions={
+                standaloneTerminal && canOperateTerminal ? (
+                  <>
+                    <MenuItem
+                      onClick={() => launchTerminalInPane(true)}
+                    >{gt`Split Terminal`}</MenuItem>
+                    <MenuItem
+                      onClick={() => launchTerminalInPane(false)}
+                    >{gt`New Terminal`}</MenuItem>
+                    {terminalHeaderHidden && zoomed ? (
+                      <MenuItem onClick={() => zoom()}>{gt`Restore panel size`}</MenuItem>
+                    ) : null}
+                  </>
+                ) : undefined
+              }
             />
           ) : null}
           {draftId !== undefined ? (
-            <div
-              ref={setTitlebar}
-              className="shrink-0 pe-2 wco:pe-(--workspace-native-controls-inset)"
-            />
+            <div className="shrink-0 pe-2 wco:pe-(--workspace-native-controls-inset)" />
           ) : null}
         </div>
       </div>
@@ -968,7 +1018,6 @@ export function WorkspaceView({
           <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
         ))}
       <TabsRightPanelProvider
-        titlebar={titlebar}
         workspace={
           draftId !== undefined && kind === null
             ? null
@@ -1059,74 +1108,57 @@ export function WorkspaceView({
                   <section
                     ref={setPaneRegion}
                     tabIndex={-1}
-                    aria-label={m(WORKSPACE_SPLIT_PANES[kind].label)}
+                    aria-label={
+                      kind === "terminal" ? terminalPaneLabel : m(WORKSPACE_SPLIT_PANES[kind].label)
+                    }
                     onPointerDownCapture={() => focusPane(pane)}
                     onFocusCapture={() => focusPane(pane)}
                     data-focused-workspace-pane={(showPaneFocus && paneKey === pane) || undefined}
                     className="workspace-pane flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
                   >
-                    <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
-                      {kind !== "panel" && (kind !== "changes" || !paneTitleMount)
-                        ? m(WORKSPACE_SPLIT_PANES[kind].label)
-                        : null}
-                      <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
-                      {kind === "terminal" && nativeActionInput ? (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          onClick={() =>
-                            void resumeTerminal({ environmentId, input: nativeActionInput })
-                          }
-                        >
-                          {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
-                        </Button>
-                      ) : null}
-                      {kind === "terminal" &&
-                      canOperateTerminal &&
-                      (tabPane?.terminalId === AGENT_TERMINAL_ID || canAdoptNative) ? (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          disabled={returningToFox}
-                          onClick={() => void switchToFox()}
-                        >
-                          {gt`Continue in Fox view`}
-                        </Button>
-                      ) : null}
-
-                      <div className="ms-auto flex shrink-0 items-center gap-1">
-                        <div
-                          ref={setPaneActionsMount}
-                          className="flex items-center gap-1 empty:hidden"
-                        />
-                        {sheetPane !== pane ? (
-                          <RightPanelMaximizeControl
-                            maximized={zoomed}
-                            onToggle={zoom}
-                            shortcutLabel={null}
+                    {terminalHeaderHidden ? null : (
+                      <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
+                        {kind === "terminal"
+                          ? terminalPaneLabel
+                          : kind !== "panel" && (kind !== "changes" || !paneTitleMount)
+                            ? m(WORKSPACE_SPLIT_PANES[kind].label)
+                            : null}
+                        <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
+                        {kind === "terminal" ? nativeControls : null}
+                        <div className="ms-auto flex shrink-0 items-center gap-1">
+                          <div
+                            ref={setPaneActionsMount}
+                            className="flex items-center gap-1 empty:hidden"
                           />
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            phone && sheetPane === pane ? closeSplit() : void closePane()
-                          }
-                          aria-label={
-                            phone && sheetPane === pane ? undefined : m(msg("Close pane"))
-                          }
-                          className="grid min-h-7 min-w-7 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                        >
-                          {phone && sheetPane === pane ? (
-                            <span className="flex items-center gap-1">
-                              <ArrowLeftIcon aria-hidden className="size-3.5" />
-                              {m(msg("Back"))}
-                            </span>
-                          ) : (
-                            <XIcon aria-hidden className="size-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </header>
+                          {sheetPane !== pane ? (
+                            <RightPanelMaximizeControl
+                              maximized={zoomed}
+                              onToggle={zoom}
+                              shortcutLabel={null}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              phone && sheetPane === pane ? closeSplit() : void closePane()
+                            }
+                            aria-label={
+                              phone && sheetPane === pane ? undefined : m(msg("Close pane"))
+                            }
+                            className="grid min-h-7 min-w-7 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                          >
+                            {phone && sheetPane === pane ? (
+                              <span className="flex items-center gap-1">
+                                <ArrowLeftIcon aria-hidden className="size-3.5" />
+                                {m(msg("Back"))}
+                              </span>
+                            ) : (
+                              <XIcon aria-hidden className="size-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </header>
+                    )}
                     {kind === "output" && tabPane?.itemId ? (
                       <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
                         <CommandOutputPanel

@@ -1,3 +1,4 @@
+import { ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import type {
   TerminalAdoptNativeInput,
   TerminalOpenInput,
@@ -1958,6 +1959,7 @@ function openTabsApp(path: string) {
   return openApp(path, () => {
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
+      windowLayout: "tabs",
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
   });
@@ -2349,15 +2351,31 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
       : Stream.empty,
   );
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByRole("tablist", { name: "Workspace tabs" })).toBeVisible();
   await page.getByRole("button", { name: "New tab", exact: true }).click();
   await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
   const strip = page.getByRole("tablist", { name: "Workspace tabs" });
   await expect
     .element(strip.getByRole("tab", { name: "Claude Code" }))
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(page.getByRole("region", { name: "Terminal", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Toggle terminal drawer" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Toggle right panel" }))
+    .not.toBeInTheDocument();
+  const terminal = page.getByRole("region", { name: "Claude Code", exact: true });
+  await expect.element(terminal).toBeVisible();
+  await expect
+    .element(terminal.getByRole("button", { name: "Close pane" }))
+    .not.toBeInTheDocument();
   await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
   await expect.element(page.getByLabelText("Terminal input", { exact: true })).toHaveFocus();
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Split Terminal" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "New Terminal" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await terminal.click();
   await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
   await act(async () => updateClientSettings({ terminalPrefixKey: "ctrl-b" }));
   try {
@@ -2785,6 +2803,42 @@ it(
   },
 );
 
+it("offers a finished Codex session in the chat title menu", async () => {
+  const codex = ProviderInstanceId.make("codex");
+  const driver = ProviderDriverKind.make("codex");
+  const base = threadWithHistory("finished-codex", 1, { instanceId: codex, model: "gpt-5.5" });
+  const saved = coldClaudeThread().providerThreads[0]!;
+  const thread = {
+    ...base,
+    runs: base.runs.map((run) => ({ ...run, providerThreadId: saved.id })),
+    providerThreads: [
+      {
+        ...saved,
+        appThreadId: base.id,
+        driver,
+        providerInstanceId: codex,
+        nativeThreadRef: {
+          driver,
+          nativeId: "aa897612-7df9-426c-8937-f1f16fa18e09",
+          strength: "strong" as const,
+        },
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  using _unavailable = answerRpc(WS_METHODS.terminalContinueThread, () =>
+    Effect.fail(new ThreadTerminalUnavailableError({ threadId: thread.id, reason: "no-session" })),
+  );
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: /^Chat actions/ }).click();
+  await page.getByRole("menuitem", { name: "Open in program" }).click();
+  await expect.element(page.getByText("No saved session", { exact: true })).toBeVisible();
+});
+
 it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
@@ -2795,6 +2849,11 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
   await page.getByRole("button", { name: /^Detail:/ }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Open in program" }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: /^Chat actions/ }).click();
   await page.getByRole("menuitem", { name: /Open in program/ }).click();
   const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
   await expect.element(returnButton).toBeVisible();
@@ -2807,7 +2866,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
 
   await act(async () => updateClientSettings({ look: "terminal" }));
   try {
-    await page.getByRole("button", { name: "Chat actions" }).click();
+    await page.getByRole("button", { name: /^Chat actions/ }).click();
     await page.getByRole("menuitem", { name: /Open in program/ }).click();
     await expect.element(returnButton).toBeVisible();
     await returnButton.click();

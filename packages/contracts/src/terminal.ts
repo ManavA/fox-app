@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { NonBlankString, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
@@ -47,7 +48,7 @@ export function nativeProgramResumeArgs(agent: NativeTerminalAgent, id: string) 
     case "deepseek":
       return ["--profile", "tui", "--resume", id];
     case "antigravity":
-      return null;
+      return ["--conversation", id];
   }
 }
 
@@ -330,6 +331,7 @@ export const TerminalOpenInput = Schema.Struct({
   /** Start in this terminal's current folder, or in `cwd` when it has none. */
   startIn: Schema.optional(TerminalIdSchema),
   nativeAgentAction: Schema.optional(Schema.Literals(["start", "resume"])),
+  nativeModelSelection: Schema.optionalKey(ModelSelection),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -797,25 +799,25 @@ export class ThreadTerminalUnavailableError extends Schema.TaggedError<ThreadTer
   override get message(): string {
     switch (this.reason) {
       case "unsupported":
-        return "This session cannot open in its program.";
+        return "Program unavailable";
       case "turn-running":
-        return "Wait for the running turn to finish, or stop it first.";
+        return "Turn still running";
       case "background-work":
-        return "Background work is still running in this thread. Wait for it or stop it first.";
+        return "Background work still running";
       case "no-session":
-        return "This thread has no saved session.";
+        return "No saved session";
       case "rewound":
-        return "This thread was rewound. Send a message here before continuing in a terminal.";
+        return "Session was rewound";
       case "already-open":
-        return "This conversation is open in the terminal. Return to Fox to continue here.";
+        return "Already open in the terminal";
       case "stored-credentials":
-        return "This thread uses stored credentials, which Fox does not give to terminals.";
+        return "Session uses stored credentials";
       case "managed-policy":
-        return "Your organization limits permission levels, which a terminal session could change.";
+        return "Session uses managed permissions";
       case "start-failed":
-        return "The program did not start.";
+        return "Program failed to start";
       case "still-closing":
-        return "The program is still closing.";
+        return "Program still closing";
     }
   }
 }

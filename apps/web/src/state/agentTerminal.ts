@@ -1,6 +1,5 @@
 import { requestConfirmDialog } from "../confirmDialog";
 import { knownTerminalSessionsAtom } from "./terminalSessions";
-import { useAtomValue } from "@effect/atom-react";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -30,45 +29,26 @@ export function isAgentTerminalOpen(sessions: ReadonlyArray<KnownTerminalSession
   );
 }
 
-function supportsTerminalContinuation(
+export function supportsTerminalContinuation(
   config: ServerConfig | undefined,
   thread: EnvironmentThreadShell,
-) {
-  return (
-    config?.environment.capabilities.threadContinueInTerminal === true &&
-    config.providers.some(
-      ({ instanceId, driver, enabled, installed, opensInProgram }) =>
-        instanceId === thread.providerInstanceId &&
-        enabled &&
-        installed &&
-        (opensInProgram ?? driver === "claudeAgent"),
-    )
-  );
-}
-
-export function readCanContinueInTerminal(thread: EnvironmentThreadShell): boolean {
-  return (
-    supportsTerminalContinuation(
-      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
-      thread,
-    ) &&
-    appAtomRegistry.get(terminalEnvironment.continueThread.permissionAtom(thread.environmentId))
-  );
-}
-
-export function useCanContinueInTerminal(
-  environmentId: ScopedThreadRef["environmentId"],
-  thread: EnvironmentThreadShell | null,
 ): boolean {
-  const supported = useAtomValue(
-    environmentServerConfigsAtom,
-    (configs) =>
-      thread !== null && supportsTerminalContinuation(configs.get(environmentId), thread),
+  return Boolean(
+    config?.environment.capabilities.threadContinueInTerminal &&
+    config.providers.some(
+      ({ instanceId, driver, enabled, opensInProgram }) =>
+        instanceId === thread.modelSelection.instanceId &&
+        enabled &&
+        (opensInProgram ?? (driver === "claudeAgent" || driver === "codex")),
+    ),
   );
-  const permitted = useAtomValue(terminalEnvironment.continueThread.permissionAtom(environmentId));
-  return supported && permitted;
 }
-
+export function readCanContinueInTerminal(thread: EnvironmentThreadShell): boolean {
+  return supportsTerminalContinuation(
+    appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
+    thread,
+  );
+}
 export async function confirmNativeReturn(thread: ScopedThreadRef, terminalId: string) {
   const state = appAtomRegistry
     .get(knownTerminalSessionsAtom(thread.environmentId, thread.threadId))
@@ -108,6 +88,16 @@ export function useAgentTerminal() {
     { environmentId, threadId }: ScopedThreadRef,
     show: (thread: ScopedThreadRef) => void = showTerminal,
   ) => {
+    if (!appAtomRegistry.get(terminalEnvironment.continueThread.permissionAtom(environmentId))) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not continue in the terminal")),
+          description: m(msg("Terminal access required")),
+        }),
+      );
+      return;
+    }
     const result = await continueThread({ environmentId, input: { threadId } });
     if (result._tag === "Success") show({ environmentId, threadId });
     else report(m(msg("Could not continue in the terminal")), result);

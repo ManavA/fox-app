@@ -1,6 +1,3 @@
-import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
-import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { ChatDetail } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -12,13 +9,10 @@ import {
   useClientSettings,
 } from "../../hooks/useSettings";
 import { toggleTerminalView, useTerminalView } from "../../terminalViewStore";
-import { useAgentTerminal, useCanContinueInTerminal } from "../../state/agentTerminal";
-import { useQuietThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
 import {
   Menu,
   MenuCheckboxItem,
-  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -59,8 +53,6 @@ export function ChatDetailMenu({
   const detail = useClientSettings((settings) => settings.chatDetail);
   const terminal = useClientSettings((settings) => settings.look === "terminal");
   const terminalView = useTerminalView(threadRef);
-  const thread = useQuietThreadShell(threadRef);
-  const canContinue = useCanContinueInTerminal(threadRef.environmentId, thread);
   return (
     <Menu>
       <MenuTrigger
@@ -126,7 +118,7 @@ export function ChatDetailMenu({
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
-          {!terminal || canContinue ? <MenuSeparator /> : null}
+          {terminal ? null : <MenuSeparator />}
           {terminal ? null : (
             <MenuCheckboxItem
               checked={terminalView}
@@ -144,42 +136,7 @@ export function ChatDetailMenu({
             </MenuCheckboxItem>
           )}
         </>
-        {canContinue && thread ? (
-          <ContinueInProgramItem threadRef={threadRef} thread={thread} />
-        ) : null}
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** Hands the thread to the agent's own program. Only one of the two writes to the session at a time. */
-function ContinueInProgramItem({
-  threadRef,
-  thread,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly thread: NonNullable<ReturnType<typeof useQuietThreadShell>>;
-}) {
-  const { continueInTerminal } = useAgentTerminal();
-  const workspace = useWorkspaceRightPanel();
-  const panels = useChatRightPanelStore();
-  if (!threadRuntimeCanArchive(thread.runtime) || thread.activeProviderThreadId === null)
-    return null;
-  return (
-    <MenuItem
-      onClick={() =>
-        void continueInTerminal(
-          threadRef,
-          workspace === null
-            ? undefined
-            : (ref) => {
-                panels.getState().openTerminal(ref, AGENT_TERMINAL_ID);
-                workspace.showAgentTerminal(AGENT_TERMINAL_ID);
-              },
-        )
-      }
-    >
-      <T>Open in program</T>
-    </MenuItem>
   );
 }

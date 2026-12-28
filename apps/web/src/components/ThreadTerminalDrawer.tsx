@@ -746,15 +746,26 @@ function TerminalSessionViewport({
       void import("@t3tools/client-runtime/work-log/command-syntax").then(
         ({ commandSyntaxRanges, commandSyntaxChecks }) => {
           if (request !== inputHighlightRequest.current) return;
-          terminal.setInputHighlighter((text) => {
-            const quote = commandSyntaxChecks(text, {}, "shellscript").find(
-              ({ kind }) => kind === "quote",
+          terminal.setInputHighlighter((text, missingPrograms) => {
+            const checks = commandSyntaxChecks(
+              text,
+              missingPrograms === undefined ? {} : { missingPrograms },
+              "shellscript",
             );
+            const quote = checks.find(({ kind }) => kind === "quote");
             const ranges = commandSyntaxRanges(text, undefined, "shellscript");
             return ranges.map(({ start, end, role }) => ({
               start,
               end,
-              color: parseTerminalColor(palette[role], { r: 145, g: 145, b: 145 }),
+              color: parseTerminalColor(
+                checks.some(
+                  (check) =>
+                    check.kind === "missingProgram" && check.start < end && start < check.end,
+                )
+                  ? palette.removed
+                  : palette[role],
+                { r: 145, g: 145, b: 145 },
+              ),
               ...(quote &&
                 start <= quote.start &&
                 quote.start < end && {

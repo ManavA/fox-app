@@ -1,7 +1,9 @@
 import type { GhosttyRuntime, GhosttySemanticPrompt } from "./runtime";
 
+const TERMINAL_DATA_COLS = 1;
 const TERMINAL_DATA_CURSOR_X = 3;
 const TERMINAL_DATA_CURSOR_Y = 4;
+const TERMINAL_DATA_CURSOR_PENDING_WRAP = 5;
 const POINT_ACTIVE = 0;
 const POINT_SCREEN = 2;
 // Holds a pointer or one row value.
@@ -34,6 +36,7 @@ interface TrackedCommand {
   end: number;
   exitCode: number | null;
   plainInput: boolean;
+  inputAfterCell: boolean;
   commandLine: string | null;
 }
 
@@ -94,13 +97,22 @@ export class TerminalCommands {
           end: 0,
           exitCode: null,
           plainInput: false,
+          inputAfterCell: false,
           commandLine: null,
         });
         return;
       }
       case "input":
-        if (last && !last.output && !last.input) {
+        if (last && !last.output && (!last.input || this.reportingPlainInput)) {
+          if (last.input) this.runtime.call("ghostty_tracked_grid_ref_free", last.input);
           last.input = this.trackCursor();
+          this.runtime.call(
+            "ghostty_terminal_get",
+            this.terminal,
+            TERMINAL_DATA_CURSOR_PENDING_WRAP,
+            this.slot,
+          );
+          last.inputAfterCell = this.runtime.view(this.slot, 1).getUint8(0) !== 0;
           last.plainInput = this.reportingPlainInput;
         }
         return;
@@ -179,7 +191,7 @@ export class TerminalCommands {
   plainInputStart(): TerminalPoint | null {
     const last = this.commands.at(-1);
     if (!last?.plainInput || last.output || this.isAlternateScreen()) return null;
-    return this.position(last.input);
+    return this.inputStart(last);
   }
 
   *submittedInputs(firstRow: number, rowCount: number) {
@@ -187,12 +199,19 @@ export class TerminalCommands {
     const first = this.firstAtOrAfter(firstRow, (command) => command.output || command.prompt);
     for (let index = first; index < this.commands.length; index++) {
       const command = this.commands[index]!;
-      const start = this.position(command.input || command.prompt);
+      const start = this.inputStart(command);
       if (start && start.y >= firstRow + rowCount) break;
       if (!start || !command.plainInput || !command.output || !this.isOnPrompt(command.prompt))
         continue;
       const end = this.position(command.output);
-      if (end) yield { key: command, start, end, commandLine: command.commandLine };
+      if (end)
+        yield {
+          key: command,
+          start,
+          end,
+          commandLine: command.commandLine,
+          outputEnd: this.position(command.end),
+        };
     }
   }
 
@@ -279,6 +298,15 @@ export class TerminalCommands {
     for (const ref of [command.prompt, command.input, command.output, command.end]) {
       if (ref) this.runtime.call("ghostty_tracked_grid_ref_free", ref);
     }
+  }
+
+  private inputStart(command: TrackedCommand): TerminalPoint | null {
+    const point = this.position(command.input || command.prompt);
+    if (!point || !command.inputAfterCell) return point;
+    // At the right margin Ghostty tracks the last prompt cell until the first input wraps.
+    this.runtime.call("ghostty_terminal_get", this.terminal, TERMINAL_DATA_COLS, this.slot);
+    const cols = this.runtime.view(this.slot, 2).getUint16(0, true);
+    return point.x + 1 < cols ? { x: point.x + 1, y: point.y } : { x: 0, y: point.y + 1 };
   }
 
   private cursor(): TerminalPoint | null {

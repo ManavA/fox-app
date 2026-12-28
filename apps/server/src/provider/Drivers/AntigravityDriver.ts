@@ -1,4 +1,9 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import {
+  nativeProgramResumeArgs,
+  ThreadTerminalUnavailableError,
+} from "@t3tools/contracts/terminal";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -1204,7 +1209,7 @@ export const AntigravityDriver: ProviderDriver<
         (snapshot) => snapshot.slashCommands?.some((command) => command.name === "goal") === true,
       ),
     );
-    const orchestrationAdapter = yield* makeLazyProviderAdapter({
+    const acpAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER,
       checksVersionAtHandshake: true,
@@ -1261,6 +1266,63 @@ export const AntigravityDriver: ProviderDriver<
         });
       }),
     });
+    const orchestrationAdapter =
+      auth.authMethod === "oauth-personal"
+        ? {
+            ...acpAdapter,
+            terminalCommand: Effect.fn("AntigravityDriver.terminalCommand")(function* ({
+              threadId,
+              providerThread,
+              modelSelection,
+            }: Parameters<NonNullable<typeof acpAdapter.terminalCommand>>[0]) {
+              const sessionId = providerThread.nativeThreadRef?.nativeId;
+              const resume = sessionId ? nativeProgramResumeArgs("antigravity", sessionId) : null;
+              if (resume === null)
+                return yield* new ThreadTerminalUnavailableError({
+                  threadId,
+                  reason: "no-session",
+                });
+              if (providerThread.nativeConversationHeadRef !== null)
+                return yield* new ThreadTerminalUnavailableError({ threadId, reason: "rewound" });
+              const executable = yield* installation
+                .resolve(settings.binaryPath, processEnvironment)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ThreadTerminalUnavailableError({
+                        threadId,
+                        reason: "start-failed",
+                        cause,
+                      }),
+                  ),
+                );
+              const effort = getModelSelectionStringOptionValue(modelSelection, "effort");
+              return {
+                nativeAgent: "antigravity" as const,
+                command: executable.executablePath,
+                args: [
+                  ...resume,
+                  "--gemini-dir",
+                  profileDirectory,
+                  "--app-data-dir",
+                  "antigravity-acp",
+                  ...(modelSelection.model === ANTIGRAVITY_DEFAULT_MODEL
+                    ? []
+                    : ["--model", modelSelection.model]),
+                  ...(effort ? ["--effort", effort] : []),
+                ],
+                label: "Antigravity",
+                env: {
+                  GEMINI_HOME: profileDirectory,
+                  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+                  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+                  SSH_CONNECTION: processEnvironment.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
+                },
+                unsetEnv: [],
+              };
+            }),
+          }
+        : acpAdapter;
     const textGeneration = yield* makeLazyProviderTextGeneration({
       driver: DRIVER,
       load: Effect.promise(() => import("../../textGeneration/AntigravityTextGeneration.ts")).pipe(

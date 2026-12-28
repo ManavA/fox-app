@@ -1,6 +1,13 @@
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import {
+  getModelSelectionBooleanOptionValue,
+  getModelSelectionStringOptionValue,
+} from "@t3tools/shared/model";
+import { codexTerminalModelArgs } from "../codexModelOptions.ts";
 import { FoxAgents } from "../fox/FoxAgents.ts";
 import { prepareNativeFoxTools, type NativeFoxTools } from "./nativeFoxTools.ts";
-import { codexSessionReportArgs, readNativeProgramReport } from "./nativeProgramReports.ts";
+import { readCodexRolloutSession, readNativeProgramReport } from "./nativeProgramReports.ts";
 import { DesktopHandoff } from "../desktopHandoff.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
@@ -9,7 +16,7 @@ import * as NodeOS from "node:os";
 import * as NodeChildProcess from "node:child_process";
 
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import {
@@ -361,6 +368,7 @@ interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;
   readonly childCommand: string | null;
   readonly processIds: ReadonlyArray<number>;
+  readonly codexLauncherChild?: number;
 }
 
 interface TerminalSubprocessInspector {
@@ -548,9 +556,22 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
 const hasForegroundWork = (session: TerminalSessionState) =>
   session.hasRunningSubprocess || (session.command !== null && session.status === "running");
 
+function advertisesOption(help: string, option: string): boolean {
+  return new RegExp(`(?:^|\\s)${option}(?:[\\s,=]|$)`, "mu").test(help);
+}
 function terminalWireLabel(session: TerminalSessionState): string {
   if (session.name !== null) return truncateTerminalWireLabel(session.name);
   const { title } = session.programSignals;
+  if (session.command?.nativeAgent && title !== null) {
+    const directory = session.cwd.replace(/[/\\]+$/u, "");
+    if (
+      title === directory ||
+      title === directory.split(/[/\\]/u).at(-1) ||
+      title.startsWith("~/")
+    ) {
+      return truncateTerminalWireLabel(session.command.label);
+    }
+  }
   if (hasForegroundWork(session) && title !== null) return truncateTerminalWireLabel(title);
   if (session.command !== null) return truncateTerminalWireLabel(session.command.label);
   if (session.hasRunningSubprocess && session.childCommandLabel) {
@@ -1148,6 +1169,14 @@ function deriveSubprocessInspectResult(
   const commandName = (pid: number) =>
     normalizeChildCommandName(snapshot.commandById.get(pid) ?? "", platform);
   const shellName = commandName(terminalPid);
+  // The npm launcher is Node and starts the Codex binary as its direct child.
+  const codexChildren =
+    shellName === "node" || shellName === "nodejs"
+      ? (snapshot.childrenByParent.get(terminalPid) ?? []).filter((pid) =>
+          /^codex(?:-[a-z0-9_-]+)?$/iu.test(commandName(pid) ?? ""),
+        )
+      : [];
+  const codexLauncherChild = codexChildren.length === 1 ? codexChildren[0] : undefined;
   // `exec <command>` replaces the shell, leaving the command itself as the root.
   const rootIsCommand =
     platform !== "win32" &&
@@ -1187,6 +1216,7 @@ function deriveSubprocessInspectResult(
     hasRunningSubprocess: true,
     childCommand: normalized ? truncateTerminalWireLabel(normalized) : null,
     processIds: [...processIds],
+    ...(codexLauncherChild === undefined ? {} : { codexLauncherChild }),
   };
 }
 
@@ -2259,6 +2289,7 @@ interface TerminalManagerOptions {
   foregroundProcessGroup?: (terminalPid: number) => Effect.Effect<number | null>;
   canonicalInput?: (process: PtyAdapter.PtyProcess) => Effect.Effect<boolean | undefined>;
   subprocessPollIntervalMs?: number;
+  codexRolloutPaths?: (pids: readonly number[]) => Effect.Effect<readonly string[]>;
   processKillGraceMs?: number;
   maxRetainedInactiveSessions?: number;
   registerTerminalProcesses?: (input: {
@@ -3385,6 +3416,85 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     readNativeSessionRecord(native, threadId, terminalId).pipe(
       Effect.map((record) => record?.id ?? null),
     );
+  const codexRolloutPaths =
+    options.codexRolloutPaths ??
+    ((pids: readonly number[]) =>
+      platform === "darwin"
+        ? processRunner
+            .run({
+              command: "/bin/sh",
+              args: [
+                "-c",
+                'ulimit -n 256 2>/dev/null; exec /usr/sbin/lsof "$@"',
+                "lsof",
+                "-nP",
+                "-w",
+                "-a",
+                "-p",
+                pids.join(","),
+                "-F",
+                "n",
+              ],
+              cwd: logsDir,
+              timeout: "1 second",
+              maxOutputBytes: 128 * 1024,
+            })
+            .pipe(
+              Effect.map(({ stdout }) =>
+                stdout
+                  .split("\n")
+                  .flatMap((line) => (line.startsWith("n/") ? [line.slice(1)] : [])),
+              ),
+              Effect.orElseSucceed(() => []),
+            )
+        : Effect.forEach(pids, (pid) => {
+            const fd = `/proc/${pid}/fd`;
+            return fileSystem.readDirectory(fd).pipe(
+              Effect.flatMap((entries) =>
+                Effect.forEach(
+                  entries,
+                  (entry) =>
+                    fileSystem.readLink(path.join(fd, entry)).pipe(Effect.orElseSucceed(() => "")),
+                  { concurrency: 8 },
+                ),
+              ),
+              Effect.orElseSucceed(() => []),
+            );
+          }).pipe(Effect.map((files) => files.flat())));
+  const discoverCodexSession = Effect.fnUntraced(function* (
+    session: TerminalSessionState,
+    launcherChild?: number,
+  ) {
+    if (
+      readNativeTerminalId(session.terminalId)?.agent !== "codex" ||
+      session.nativeSessionId !== null ||
+      session.process === null ||
+      session.pid === null
+    )
+      return;
+    const process = session.process;
+    const files = yield* codexRolloutPaths(
+      launcherChild === undefined ? [session.pid] : [session.pid, launcherChild],
+    );
+    const id = yield* readCodexRolloutSession(files, path.resolve(session.cwd)).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    if (id === null || session.process !== process || session.nativeSessionId !== null) return;
+    const record = nativeSessionPath(session.threadId, session.terminalId);
+    const persisted = yield* writeFileStringAtomically({ filePath: record, contents: id }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.result,
+    );
+    if (Result.isFailure(persisted) || session.process !== process) return;
+    session.nativeSessionId = id;
+    enqueueMetadataChange({
+      type: "changed",
+      threadId: session.threadId,
+      terminalId: session.terminalId,
+    });
+  });
   const nativeHandoffExists = (threadId: string, terminalId: string) =>
     historyExists(nativeHandoffPath(threadId, terminalId)).pipe(
       Effect.mapError(
@@ -4385,6 +4495,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       const next = inspectResult.value;
+      yield* discoverCodexSession(session, next.codexLauncherChild);
       yield* registerTerminalProcesses({
         threadId: session.threadId,
         terminalId: session.terminalId,
@@ -4739,6 +4850,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     action: "start" | "resume",
     standalone: boolean,
     resumeToken?: string,
+    selection?: TerminalOpenInput["nativeModelSelection"],
+    help = "",
   ): TerminalCommand => {
     const agent = NATIVE_TERMINAL_AGENTS[native.agent];
     const args =
@@ -4751,6 +4864,52 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             : native.agent === "deepseek"
               ? ["--profile", "tui"]
               : [];
+    const model = selection?.model;
+    const effort = getModelSelectionStringOptionValue(
+      selection,
+      native.agent === "opencode" ? "variant" : "effort",
+    );
+    const modelArgs = (() => {
+      switch (native.agent) {
+        case "codex":
+          return codexTerminalModelArgs(selection);
+        case "claude":
+          return [
+            "--model",
+            model ?? DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")]!,
+            "--effort",
+            effort ?? "medium",
+            "--settings",
+            JSON.stringify({
+              fastMode: getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false,
+            }),
+          ];
+        case "opencode":
+          return model && model.includes("/") && advertisesOption(help, "--model")
+            ? [
+                "--model",
+                model,
+                ...(effort && advertisesOption(help, "--variant") ? ["--variant", effort] : []),
+              ]
+            : [];
+        case "deepseek":
+          return [
+            ...(model && model !== "default" && advertisesOption(help, "--model")
+              ? ["--model", model]
+              : []),
+            ...(effort && advertisesOption(help, "--effort")
+              ? ["--effort", effort]
+              : effort && advertisesOption(help, "--reasoning-effort")
+                ? ["--reasoning-effort", effort]
+                : []),
+          ];
+        case "antigravity":
+          return [
+            ...(model && model !== ANTIGRAVITY_DEFAULT_MODEL ? ["--model", model] : []),
+            ...(effort ? ["--effort", effort] : []),
+          ];
+      }
+    })();
     return {
       nativeAgent: native.agent,
       command: agent.commands[0],
@@ -4759,8 +4918,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       label: agent.label,
       args: [
         ...args,
+        ...modelArgs,
         ...(native.agent === "opencode" && standalone ? ["--standalone"] : []),
-        ...(native.agent === "codex" ? codexSessionReportArgs : []),
       ],
       ...(resumeToken === undefined ? {} : { resumeToken }),
       ...(sessionId === null ? {} : { nativeSessionId: sessionId }),
@@ -4803,17 +4962,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const env = {
       ...launch.env,
       ...(resumeToken === undefined ? {} : { OSC7577_TOKEN: resumeToken }),
-      ...(native.agent === "codex"
-        ? { FOX_NATIVE_SESSION_REPORT: nativeSessionPath(threadId, terminalId) }
-        : {}),
     };
-    const standalone =
-      native.agent === "opencode" &&
-      (action === "resume"
-        ? record?.standalone === true
-        : yield* processRunner
+    const help =
+      native.agent === "opencode" || (native.agent === "deepseek" && input.nativeModelSelection)
+        ? yield* processRunner
             .run({
-              command: "opencode",
+              command: NATIVE_TERMINAL_AGENTS[native.agent].commands[0],
               args: ["--help"],
               cwd: input.cwd,
               env: { ...baseEnv, ...env },
@@ -4821,9 +4975,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               maxOutputBytes: 64 * 1024,
             })
             .pipe(
-              Effect.map(({ stdout }) => /(?:^|\s)--standalone(?:[\s,]|$)/mu.test(stdout)),
-              Effect.orElseSucceed(() => false),
-            ));
+              Effect.map(({ stdout }) => stdout),
+              Effect.orElseSucceed(() => ""),
+            )
+        : "";
+    const standalone =
+      native.agent === "opencode" &&
+      (action === "resume" ? record?.standalone === true : advertisesOption(help, "--standalone"));
     const resolved = { ...launch, env };
     yield* assertValidCwd(input.cwd);
     return yield* Effect.uninterruptible(
@@ -4832,7 +4990,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         return yield* openLocked(
           resolved,
           undefined,
-          nativeCommand(native, sessionId, action, standalone, resumeToken),
+          nativeCommand(
+            native,
+            sessionId,
+            action,
+            standalone,
+            resumeToken,
+            input.nativeModelSelection,
+            help,
+          ),
         ).pipe(
           action === "start"
             ? Effect.onError(() =>
@@ -4929,6 +5095,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const session = existing.value;
+    yield* discoverCodexSession(session);
     const native = readNativeTerminalId(terminalId);
     if (
       (native?.agent === "codex" || native?.agent === "deepseek" || native?.agent === "opencode") &&

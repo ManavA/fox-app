@@ -10,9 +10,15 @@ import {
   TerminalIcon,
   SquareTerminalIcon,
 } from "lucide-react";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "../components/ui/button";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../components/ui/menu";
 import type { WorkspacePaneKind } from "./workspaceLayout";
 
 export { workspacePaneShowsSurface } from "./workspaceLayout";
@@ -35,11 +41,13 @@ export function SplitMenu({
   isOpen,
   onSelect,
   triggerRef,
+  terminalActions,
 }: {
   readonly triggerRef: Ref<HTMLButtonElement>;
   readonly available: readonly SplitPaneKind[];
   readonly isOpen: (kind: SplitPaneKind) => boolean;
   readonly onSelect: (kind: SplitPaneKind) => void;
+  readonly terminalActions?: ReactNode;
 }) {
   const m = useMessages();
   return (
@@ -68,6 +76,8 @@ export function SplitMenu({
             </MenuCheckboxItem>
           );
         })}
+        {terminalActions && available.length > 0 ? <MenuSeparator /> : null}
+        {terminalActions}
       </MenuPopup>
     </Menu>
   );

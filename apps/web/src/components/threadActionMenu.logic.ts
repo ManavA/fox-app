@@ -148,8 +148,6 @@ export interface ThreadActionMenuState {
   readonly canContinueElsewhere?: boolean;
   /** The thread's agent can continue in its own terminal session on this machine. */
   readonly canContinueInTerminal?: boolean;
-  /** The provider has a conversation to continue. */
-  readonly hasProviderThread?: boolean;
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
@@ -179,6 +177,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "find",
     "organize",
     "hand-off",
+    "continue-in-terminal",
     "popout",
     "new-thread-on-branch",
     "project-settings",
@@ -679,7 +678,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.canContinueInTerminal && !state.isRunning && state.hasProviderThread
+    ...(state.canContinueInTerminal
       ? [
           {
             id: "continue-in-terminal" as const,

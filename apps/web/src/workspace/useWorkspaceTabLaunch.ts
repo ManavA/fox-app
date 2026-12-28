@@ -1,3 +1,7 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { getDefaultProviderInstanceModel } from "../providerInstances";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -63,6 +67,36 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
   }
   choices.sort((a, b) => Number(b.kind === last) - Number(a.kind === last));
 
+  const modelSelectionFor = (agent: NativeTerminalAgent) => {
+    if (!project) return undefined;
+    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(project.environmentId);
+    const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
+    const configured = resolveProjectSettings(settings, project.id, project).settings
+      .defaultModelSelection;
+    const providers = config?.providers ?? [];
+    const candidates = providers.filter(
+      (provider) =>
+        provider.enabled &&
+        (agent === "deepseek"
+          ? provider.driver === "acpRegistry" && provider.vendor === "dsh"
+          : provider.driver === (agent === "claude" ? "claudeAgent" : agent)),
+    );
+    if (
+      configured &&
+      candidates.some((provider) => provider.instanceId === configured.instanceId)
+    ) {
+      return configured;
+    }
+    const sticky = useComposerDraftStore.getState().stickyModelSelectionByProvider;
+    for (const provider of candidates) {
+      const selection = sticky[provider.instanceId];
+      if (selection) return selection;
+    }
+    const provider = candidates[0];
+    if (!provider) return undefined;
+    const model = getDefaultProviderInstanceModel(providers, provider.instanceId);
+    return model ? { instanceId: provider.instanceId, model } : undefined;
+  };
   const launch = async (kind: LaunchKind, inWorktree = false) => {
     if (projectRef === null || project === null) return;
     if (kind === "chat") {
@@ -92,6 +126,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       worktreePath = result.value.worktree.path;
       worktreeBranch = result.value.worktree.refName;
     }
+    const selection = kind === "terminal" ? undefined : modelSelectionFor(kind);
     const opened = await openTerminal({
       environmentId: thread.environmentId,
       input: {
@@ -100,6 +135,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
         cwd: worktreePath ?? project.workspaceRoot,
         worktreePath,
         ...(kind === "terminal" ? {} : { nativeAgentAction: "start" as const }),
+        ...(selection === undefined ? {} : { nativeModelSelection: selection }),
       },
     });
     if (opened._tag === "Failure" && worktreePath === null) return;
@@ -127,5 +163,5 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     await navigate({ to: "/draft/$draftId", params: { draftId } });
   };
 
-  return { choices, launch, hasWorktree: canOperate && branch !== null };
+  return { choices, launch, modelSelectionFor, hasWorktree: canOperate && branch !== null };
 }

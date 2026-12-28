@@ -1,5 +1,10 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Verifies a bounded PTY control sequence synchronously.
 import * as NodeCrypto from "node:crypto";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { nativeProgramResumeArgs, type NativeTerminalAgent } from "@t3tools/contracts/terminal";
 
 const decode = (value: string) => {
@@ -49,23 +54,55 @@ export function readNativeProgramReport(
   return undefined;
 }
 
-const hook = [
-  "const fs = require('node:fs');",
-  "const { session_id: id } = JSON.parse(fs.readFileSync(0, 'utf8'));",
-  "const file = process.env.FOX_NATIVE_SESSION_REPORT;",
-  "if (file && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) {",
-  "  const next = file + '.next';",
-  "  fs.writeFileSync(next, id, { mode: 0o600 });",
-  "  fs.renameSync(next, file);",
-  "}",
-].join("\n");
-const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
-
-export const codexSessionReportArgs = [
-  "-c",
-  `hooks.SessionStart=[{hooks=[{type="command", command=${JSON.stringify(`node -e ${shellQuote(hook)}`)}}]}]`,
-] as const;
-
+const decodeCodexSessionMeta = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal("session_meta"),
+      payload: Schema.Struct({ id: Schema.String, cwd: Schema.String }),
+    }),
+  ),
+);
+export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
+  files: readonly string[],
+  cwd: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const ids = new Set<string>();
+  for (const file of new Set(files)) {
+    const match = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-([a-f0-9-]{36})\.jsonl$/u.exec(
+      path.basename(file),
+    );
+    if (!match) continue;
+    const id = match[1]!;
+    const record = yield* Effect.scoped(
+      Effect.gen(function* () {
+        if ((yield* fs.stat(file)).type !== "File") return undefined;
+        const handle = yield* fs.open(file, { flag: "r" });
+        return Option.getOrUndefined(yield* handle.readAlloc(16 * 1024));
+      }),
+    ).pipe(Effect.orElseSucceed(() => undefined));
+    if (!record) continue;
+    const line = new TextDecoder().decode(record).split("\n", 1)[0]!;
+    const meta = decodeCodexSessionMeta(line);
+    if (Option.isNone(meta) || meta.value.payload.id !== id) continue;
+    const reportedCwd = path.resolve(meta.value.payload.cwd);
+    if (reportedCwd === cwd) {
+      ids.add(id);
+      continue;
+    }
+    const canonical = yield* fs.realPath(reportedCwd).pipe(Effect.option);
+    const canonicalCwd = yield* fs.realPath(cwd).pipe(Effect.option);
+    if (
+      Option.isSome(canonical) &&
+      Option.isSome(canonicalCwd) &&
+      canonical.value === canonicalCwd.value
+    ) {
+      ids.add(id);
+    }
+  }
+  return ids.size === 1 ? [...ids][0]! : null;
+});
 export const dshSessionReporter = `import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 

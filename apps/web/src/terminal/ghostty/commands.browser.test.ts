@@ -160,6 +160,93 @@ async function createSurface() {
 }
 
 describe("terminal surface commands", () => {
+  it("colors the zsh edit buffer after the prompt exactly once", async () => {
+    using surface = await createSurface();
+    surface.setSharedGrid({ cols: 40, rows: 5 });
+    const prompt = "shell@host repo % ";
+    const zle =
+      "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;P;k=i;redraw=0\x07" +
+      prompt +
+      "\x1b]133;B;fox_plain_input=1\x07\x1b[K\x1b[?2004h";
+    const start = "\x1b]133;A;redraw=0\x07\x1b]7;file://host/path\x07" + zle;
+    const highlighter = vi.fn((text: string) => [
+      { start: 0, end: text.indexOf(" "), color: { r: 255, g: 0, b: 0 } },
+    ]);
+    surface.setInputHighlighter(highlighter);
+    surface.focus();
+    surface.write(start + "e\becho hi # x");
+    expect(surface.findMatches(prompt + "echo hi # x")).toHaveLength(1);
+    await vi.waitFor(() => expect(highlighter).toHaveBeenLastCalledWith("echo hi # x"));
+    const canvas = surface.canvas;
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    const firstRed = pixels.findIndex(
+      (red, index) => index % 4 === 0 && red > 180 && pixels[index + 1]! < 15,
+    );
+    expect(firstRed).toBeGreaterThanOrEqual(0);
+    expect((firstRed / 4) % canvas.width).toBeGreaterThan(canvas.width * 0.3);
+
+    surface.write("\r\n\x1b]133;C;cmdline_url=echo%20hi%20%23%20x\x07hi\r\n\x1b]133;D;1\x07");
+    surface.write(start + "gti status");
+    expect(surface.findMatches(prompt + "gti status")).toHaveLength(1);
+    await vi.waitFor(() => expect(highlighter).toHaveBeenLastCalledWith("gti status"));
+
+    surface.write("\r" + prompt + "echo recalled\x1b[K");
+    await vi.waitFor(() => expect(highlighter).toHaveBeenLastCalledWith("echo recalled"));
+    surface.write("\x1b[H\x1b[2J" + zle + "echo cleared");
+    expect(surface.findMatches(prompt + "echo cleared")).toHaveLength(1);
+    await vi.waitFor(() => expect(highlighter).toHaveBeenLastCalledWith("echo cleared"));
+  });
+
+  it("follows zsh prompt reprints across a changed prompt width and reflow", async () => {
+    using surface = await createSurface();
+    const input = "\x1b]133;B;fox_plain_input=1\x07";
+    const highlight = vi.fn(() => []);
+    surface.setInputHighlighter(highlight);
+    surface.focus();
+    surface.write(PROMPT.replace("\x1b]133;B\x07", input) + "echo prior");
+    await vi.waitFor(() => expect(highlight).toHaveBeenLastCalledWith("echo prior"));
+
+    surface.setSharedGrid({ cols: 22, rows: 5 });
+    surface.write("\r\x1b[Jcurrent directory % " + input + "echo a long command");
+    await vi.waitFor(() => expect(highlight).toHaveBeenLastCalledWith("echo a long command"));
+    surface.selectAll();
+    expect(surface.getSelection()).toBe("current directory % echo a long command");
+  });
+
+  it("starts the input on the next row when the prompt fills a row", async () => {
+    using surface = await createSurface();
+    surface.setSharedGrid({ cols: 18, rows: 5 });
+    const highlight = vi.fn(() => []);
+    surface.setInputHighlighter(highlight);
+    surface.focus();
+    surface.write(
+      "\x1b]133;A;redraw=0\x07current-directory>\x1b]133;B;fox_plain_input=1\x07echo ok",
+    );
+    await vi.waitFor(() => expect(highlight).toHaveBeenLastCalledWith("echo ok"));
+  });
+
+  it("keeps an unknown command red after zsh reports the error", async () => {
+    using surface = await createSurface();
+    const plain = PROMPT.replace("133;B", "133;B;fox_plain_input=1");
+    surface.setInputHighlighter((text, missingPrograms) => [
+      {
+        start: 0,
+        end: text.indexOf(" "),
+        color: missingPrograms?.has("gti") ? { r: 255, g: 0, b: 0 } : { r: 0, g: 255, b: 0 },
+      },
+    ]);
+    surface.focus();
+    surface.write(plain + "gti status");
+    const hasRed = () => {
+      const canvas = surface.canvas;
+      const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((red, index) => index % 4 === 0 && red > 180 && pixels[index + 1]! < 15);
+    };
+    surface.write("\r\n\x1b]133;C;cmdline_url=gti%20status\x07zsh: command not found: gti\r\n");
+    surface.write("\x1b]133;D;127\x07" + plain);
+    await vi.waitFor(() => expect(hasRed()).toBe(true));
+  });
+
   it("colors only plain shell input and clears the overlay when disabled", async () => {
     using surface = await createSurface();
     const highlight = vi.fn(() => [{ start: 0, end: 4, color: { r: 255, g: 0, b: 0 } }]);

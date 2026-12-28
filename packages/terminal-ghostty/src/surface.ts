@@ -659,7 +659,10 @@ export interface TerminalInputStyle {
   readonly underline?: GhosttyColor;
 }
 
-export type TerminalInputHighlighter = (text: string) => readonly TerminalInputStyle[];
+export type TerminalInputHighlighter = (
+  text: string,
+  missingPrograms?: ReadonlySet<string>,
+) => readonly TerminalInputStyle[];
 
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
@@ -697,6 +700,7 @@ export interface GhosttyTerminalSurfaceOptions {
 }
 
 interface SubmittedInputStyles {
+  readonly finished: boolean;
   readonly text: string;
   readonly styles: readonly TerminalInputStyle[];
   cols: number;
@@ -1531,9 +1535,10 @@ export class GhosttyTerminalSurface {
     const styledRows = new Map<number, GhosttyRow>();
     if (this.inputHighlighter && firstRow !== undefined) {
       for (const command of this.core.commands.submittedInputs(firstRow, snapshot.rows)) {
-        const { key, start, end } = command;
+        const { key, start, end, outputEnd } = command;
+        const finished = outputEnd !== null;
         let cached = this.submittedInputStyles.get(key);
-        if (!cached) {
+        if (!cached || cached.finished !== finished) {
           const gridText =
             end.y - start.y > 1024
               ? ""
@@ -1542,13 +1547,30 @@ export class GhosttyTerminalSurface {
             command.commandLine && gridText.startsWith(command.commandLine)
               ? command.commandLine
               : gridText;
+          const output =
+            outputEnd && text.length > 0
+              ? this.core.textBetween(
+                  end,
+                  outputEnd.y > end.y + 4 ? { x: 0, y: end.y + 4 } : outputEnd,
+                  snapshot.cols,
+                )
+              : "";
+          const missingPrograms = new Set(
+            Array.from(
+              output.matchAll(/^zsh: command not found: (\S+)\s*$/gmu),
+              (match) => match[1]!,
+            ),
+          );
           cached = {
             text,
+            finished,
             styles:
-              this.styledInput?.text === text
+              missingPrograms.size === 0 && this.styledInput?.text === text
                 ? this.styledInput.styles
                 : text.length > 0 && text.length <= 1024
-                  ? this.inputHighlighter(text)
+                  ? missingPrograms.size > 0
+                    ? this.inputHighlighter(text, missingPrograms)
+                    : this.inputHighlighter(text)
                   : [],
             cols: snapshot.cols,
             offsets: new Map(),

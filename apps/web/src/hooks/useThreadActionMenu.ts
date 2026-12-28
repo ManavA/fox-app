@@ -1,3 +1,8 @@
+import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import {
+  useChatRightPanelStore,
+  useWorkspaceRightPanel,
+} from "../components/chat/ChatRightPanelContext";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -114,6 +119,8 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const { continueInTerminal } = useAgentTerminal();
+  const workspace = useWorkspaceRightPanel();
+  const panels = useChatRightPanelStore();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
@@ -179,7 +186,6 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canContinueInTerminal: readCanContinueInTerminal(thread),
-        hasProviderThread: thread.activeProviderThreadId !== null,
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
@@ -347,7 +353,15 @@ export function useThreadActionMenu(input: {
           openThreadHandoffDialog(threadRef);
           return;
         case "continue-in-terminal":
-          await continueInTerminal(threadRef);
+          await continueInTerminal(
+            threadRef,
+            workspace === null
+              ? undefined
+              : (ref) => {
+                  panels.getState().openTerminal(ref, AGENT_TERMINAL_ID);
+                  workspace.showAgentTerminal(AGENT_TERMINAL_ID);
+                },
+          );
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);
