@@ -2,7 +2,18 @@
 
 # Fox
 
-Fox is a Mac app for running coding agents. Codex, Claude Code and others work side by side in tabs, terminal panes and groups. They share one long-term memory and one map of your code, and they can use your Mac.
+Fox is a terminal multiplexer plus a GUI for coding agents. It runs the native Claude Code, Codex and OpenCode harnesses on the subscriptions you already have.
+
+It does cross-agent swarms, with Claude and Codex workers under one lead, each in its own Git worktree. It does computer control through the Mac accessibility API instead of only screenshots. You get split panes, live previews and notebooks next to the chat, and sessions that keep running when you quit.
+
+It comes with two projects that also work without the app:
+
+- [fox-db](https://github.com/ManavA/fox-db): a local code graph plus long-term memory that all your agents share. They can look up callers, see what a change breaks and remember past decisions.
+- [fox-dev](https://github.com/ManavA/fox-dev): a skill pack for planning, TDD, debugging and code review.
+
+Recursive self-improvement lands in the next update. It writes rules from failed checks, replays them on past work and keeps only what helps.
+
+Fox is free and open source. The app is for Apple silicon only for now, and fox-db also runs on Linux. It is a beta, so things will break. [Tell us what does](https://github.com/ManavA/fox-app/issues).
 
 ![A lead agent with Codex and Claude workers in a large repository, with a terminal and the Codex program in other tabs](./docs/images/fox-swarm.webp)
 
