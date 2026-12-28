@@ -90,6 +90,7 @@ import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/hand
 import { makeThreadFind } from "./ThreadFind.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { truncate } from "@t3tools/shared/String";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import {
   latestRootProviderFailure,
@@ -1897,6 +1898,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly pending_request_item_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -2500,8 +2502,34 @@ function buildVisibleTurnItems(input: {
   );
 }
 
+const PENDING_REQUEST_SUMMARY_LENGTH = 200;
+
+const isPendingRequestItem = (item: OrchestrationV2TurnItem) =>
+  (item.type === "approval_request" || item.type === "user_input_request") &&
+  (item.status === "pending" || item.status === "running" || item.status === "waiting");
+
+/** Every client gets this text in its thread list, so it stays short however long the request is. */
+function pendingRequestText(item: OrchestrationV2TurnItem | null): { readonly summary?: string } {
+  const text =
+    item?.type === "approval_request"
+      ? (item.prompt ?? item.reason)
+      : item?.type === "user_input_request"
+        ? item.questions[0]?.question
+        : item?.type === "secret_request"
+          ? item.label
+          : item?.type === "link_request"
+            ? item.reason
+            : undefined;
+  const line = text
+    ?.slice(0, 4 * PENDING_REQUEST_SUMMARY_LENGTH)
+    .replace(/\s+/g, " ")
+    .trim();
+  return line ? { summary: truncate(line, PENDING_REQUEST_SUMMARY_LENGTH) } : {};
+}
+
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
+  item: OrchestrationV2TurnItem | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if (request === null) return null;
   return {
@@ -2509,6 +2537,7 @@ function pendingRuntimeRequestSummary(
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...pendingRequestText(item),
   };
 }
 
@@ -2523,6 +2552,7 @@ function secretRequestAsPendingInput(
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
     userOnly: true,
+    ...pendingRequestText(item),
   };
 }
 
@@ -2588,14 +2618,24 @@ export function threadShellFromProjection(
         null)
       : null;
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
-  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+  const pendingRequest =
     projection.runtimeRequests
       .filter((request) => request.status === "pending")
       .toSorted(
         (left, right) =>
           Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
           DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null,
+      )[0] ?? null;
+  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+    pendingRequest,
+    pendingRequest === null
+      ? null
+      : (projection.turnItems.findLast(
+          (item) =>
+            isPendingRequestItem(item) &&
+            "requestId" in item &&
+            item.requestId === pendingRequest.id,
+        ) ?? null),
   );
 
   const userMessages = projection.messages
@@ -13367,6 +13407,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
+              ${
+                awarenessOnly
+                  ? sql`NULL`
+                  : sql`(
+                SELECT asked.payload_json
+                FROM (
+                  SELECT request.runtime_request_id
+                  FROM orchestration_v2_projection_runtime_requests request
+                  WHERE request.thread_id = t.thread_id
+                    AND request.status = 'pending'
+                  ORDER BY (request.kind = 'user_input') ASC,
+                    request.created_at DESC, request.runtime_request_id DESC
+                  LIMIT 1
+                ) pending
+                CROSS JOIN orchestration_v2_projection_turn_items asked
+                  INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+                WHERE asked.thread_id = t.thread_id
+                  AND asked.type IN ('approval_request', 'user_input_request')
+                  AND asked.status IN ('pending', 'running', 'waiting')
+                  AND json_extract(asked.payload_json, '$.requestId') = pending.runtime_request_id
+                LIMIT 1
+              )`
+              } AS pending_request_item_payload_json,
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
@@ -14089,6 +14152,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row.pending_request_payload_json !== null
             ? pendingRuntimeRequestSummary(
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+                row.pending_request_item_payload_json === null
+                  ? null
+                  : yield* decodeTurnItemPayload(row.pending_request_item_payload_json),
               )
             : null;
         if (

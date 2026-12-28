@@ -8946,6 +8946,76 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         }
       }
 
+      const pendingSummaries = Effect.gen(function* () {
+        const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
+          (row) => row.id === threadId,
+        );
+        const memoryShell = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [sqlShell, memoryShell].map((row) => row?.pendingRuntimeRequest?.summary);
+      });
+      const askItem = (key: string, item: Parameters<typeof makeTurnItem>[3]) =>
+        projectionStore.apply(
+          turnItemUpdatedEvent(
+            `event:projection-shell-ask:${key}`,
+            makeTurnItem(threadId, TurnItemId.make(`item:projection-shell-ask:${key}`), now, item),
+          ),
+        );
+      yield* askItem("question", {
+        type: "user_input_request",
+        runId,
+        status: "waiting",
+        requestId,
+        questions: [
+          { id: "scope", header: "Scope", question: "Which\n  scope?", options: [] },
+          { id: "name", header: "Name", question: "Which name?", options: [] },
+        ],
+      });
+      assert.deepEqual(yield* pendingSummaries, ["Which scope?", "Which scope?"]);
+
+      // An approval outranks the question. Until its own words arrive the row has none.
+      const approvalId = RuntimeRequestId.make("request:projection-shell-approval");
+      const setApproval = (status: "pending" | "resolved") =>
+        projectionStore.apply({
+          id: EventId.make(`event:projection-shell-approval:${status}`),
+          type: "runtime-request.updated",
+          threadId,
+          nodeId: rootNodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: approvalId,
+            nodeId: rootNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status,
+            responseCapability: {
+              type: "live",
+              providerSessionId: ProviderSessionId.make("session:question"),
+            },
+            createdAt: now,
+            resolvedAt: status === "resolved" ? now : null,
+          },
+        });
+      yield* setApproval("pending");
+      assert.deepEqual(yield* pendingSummaries, [undefined, undefined]);
+      yield* askItem("approval", {
+        type: "approval_request",
+        runId,
+        status: "waiting",
+        requestId: approvalId,
+        requestKind: "command",
+        prompt: `pnpm db:migrate ${"x".repeat(500)}`,
+      });
+      for (const summary of yield* pendingSummaries) {
+        assert.match(summary ?? "", /^pnpm db:migrate x+\.\.\.$/);
+        assert.isAtMost(summary?.length ?? 0, 203);
+      }
+      yield* setApproval("resolved");
+      assert.deepEqual(yield* pendingSummaries, ["Which scope?", "Which scope?"]);
+
       yield* projectionStore.apply(
         runEvent("event:projection-shell-interruptible:waiting", "run.updated", {
           ...run,
