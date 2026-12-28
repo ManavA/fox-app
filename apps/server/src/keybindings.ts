@@ -162,6 +162,12 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     add: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
     replaceWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
   },
+  {
+    id: "commandPalette.toggle:mod+shift+p",
+    match: defaultKeybinding("commandPalette.toggle", "mod+k"),
+    onlyStock: true,
+    add: defaultKeybinding("commandPalette.toggle", "mod+shift+p"),
+  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

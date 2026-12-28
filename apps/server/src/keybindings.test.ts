@@ -292,6 +292,26 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("adds the palette's terminal key to configs saved before it existed", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const saved = {
+        key: "mod+k",
+        command: "commandPalette.toggle",
+        when: "!terminalFocus",
+      } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [saved]);
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepEqual(
+        persisted.filter((rule) => rule.command === saved.command),
+        [{ key: "mod+shift+p", command: saved.command, when: "terminalFocus" }, saved],
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("adds Ctrl+Tab to stable configs that already recorded the first migrations", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
