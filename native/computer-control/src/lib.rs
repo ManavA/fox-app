@@ -12,6 +12,8 @@ mod session;
 mod settle;
 mod timing;
 mod tree;
+#[cfg(any(target_os = "macos", test))]
+mod turn;
 
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
