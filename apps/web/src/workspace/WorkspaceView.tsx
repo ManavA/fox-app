@@ -963,7 +963,7 @@ export function WorkspaceView({
       <TabsRightPanelProvider
         titlebar={titlebar}
         workspace={
-          draftId !== undefined
+          draftId !== undefined && kind === null
             ? null
             : {
                 kind,
