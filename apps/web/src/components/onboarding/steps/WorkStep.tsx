@@ -236,11 +236,11 @@ function ProjectsSection({
                 ? gt`${plural(
                     { count: selected.length },
                     {
-                      one: part`Import ${{ count: selected.length }} project and its threads`,
-                      other: part`Import ${{ count: selected.length }} projects and their threads`,
+                      one: part`Import ${{ count: selected.length }} project and its chats`,
+                      other: part`Import ${{ count: selected.length }} projects and their chats`,
                     },
                   )}`
-                : gt`Import projects and their threads`}
+                : gt`Import projects and their chats`}
             </span>
             <span className="block text-xs text-muted-foreground">
               <T>

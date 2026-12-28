@@ -2204,7 +2204,7 @@ describe("MessagesTimeline citations", () => {
       });
 
       await userEvent.wheel(viewport(), { delta: { x: 0, y: -600 } });
-      const end = screen.getByRole("button", { name: /Scroll to end.*npm test/ });
+      const end = screen.getByRole("button", { name: "Scroll to end" });
       await expect.element(end).toBeVisible();
       const position = viewport().scrollTop;
       await screen.rerender(ui(35));
@@ -4077,8 +4077,8 @@ it("separates speech from finished work and reapplies detail to an old turn", as
   expect(failure?.textContent).toContain("Check the failing test");
   expect(failure?.textContent).toContain("Exit code 1");
   const preview = failure?.querySelector<HTMLElement>("[data-command-excerpt]");
-  expect(preview && getComputedStyle(preview).whiteSpace).toBe("pre");
-  expect(preview!.scrollWidth).toBeGreaterThan(preview!.clientWidth);
+  expect(preview && getComputedStyle(preview).whiteSpace).toBe("pre-wrap");
+  expect(preview!.scrollWidth).toBe(preview!.clientWidth);
   const failureText = preview!.querySelector<HTMLElement>("span[style*='color']");
   expect(failureText?.textContent).toBe("Test failed:");
   expect(failure?.textContent?.match(/npm test -- long-argument/g)).toHaveLength(1);

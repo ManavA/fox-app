@@ -146,9 +146,7 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg("This thread is waiting on you. Respond to the pending request before snoozing it."),
-    ];
+    return [msg("This chat is waiting on you. Respond to the pending request before snoozing it.")];
   }
 }
 
@@ -175,7 +173,7 @@ export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<T
   get i18nMessage(): MarkedText {
     return [
       msg(
-        "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
+        "This environment's server does not support turning auto-settle off per chat yet. Update the server to use it.",
       ),
     ];
   }
@@ -213,7 +211,7 @@ export class ThreadPinReorderUnsupportedError extends Schema.TaggedError<ThreadP
   get i18nMessage(): MarkedText {
     return [
       msg(
-        "This environment's server does not support reordering pinned threads yet. Update the server to reorder pins.",
+        "This environment's server does not support reordering pinned chats yet. Update the server to reorder pins.",
       ),
     ];
   }
@@ -231,7 +229,7 @@ export class ThreadActiveReorderUnsupportedError extends Schema.TaggedError<Thre
   }
 
   get i18nMessage(): MarkedText {
-    return [msg("Update this environment's server to reorder active threads.")];
+    return [msg("Update this environment's server to reorder active chats.")];
   }
 }
 
@@ -256,7 +254,7 @@ export async function navigateAfterThreadDeletion(navigate: () => Promise<void>)
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: m(msg("Thread deleted, but navigation failed")),
+        title: m(msg("Chat deleted, but navigation failed")),
         description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
       }),
     );
@@ -285,7 +283,7 @@ function useMarkThreadUnread() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(msg("Could not mark thread unread")),
+            title: m(msg("Could not mark chat unread")),
             description:
               thrownErrorMessage(squashAtomCommandFailure(result), m) ??
               m(msg("An error occurred.")),
@@ -355,7 +353,7 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
     : AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({
-            message: m(msg("This connection cannot change threads.")),
+            message: m(msg("This connection cannot change chats.")),
             requiredScope: AuthOrchestrationOperateScope,
           }),
         ),
@@ -751,7 +749,7 @@ export function useThreadActions() {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
-            m(msg("This thread is the only one linked to this worktree:")),
+            m(msg("This chat is the only one linked to this worktree:")),
             displayWorktreePath ?? orphanedWorktreePath,
             "",
             m(msg("Delete the worktree too?")),
@@ -992,7 +990,7 @@ export function useThreadActions() {
 
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
     const result = await sendPin(target, opts);
-    if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
+    if (result._tag === "Success") announce(m(msg("Pinned 1 chat")));
     return result;
   };
 
@@ -1081,7 +1079,7 @@ export function useThreadActions() {
     requestUnpinConfirmation(
       [
         m(msg`Unpin group "${{ name: groupName }}"?`),
-        m(msg("This will move the group's threads out of your pinned section.")),
+        m(msg("This will move the group's chats out of your pinned section.")),
       ].join("\n"),
     );
 
@@ -1091,10 +1089,10 @@ export function useThreadActions() {
         m(
           msg`${plural(
             { count },
-            { one: part`Unpin ${{ count }} thread?`, other: part`Unpin ${{ count }} threads?` },
+            { one: part`Unpin ${{ count }} chat?`, other: part`Unpin ${{ count }} chats?` },
           )}`,
         ),
-        m(msg("This will move these threads out of your pinned section.")),
+        m(msg("This will move these chats out of your pinned section.")),
       ].join("\n"),
     );
 
@@ -1109,9 +1107,9 @@ export function useThreadActions() {
       requestUnpinConfirmation(
         [
           title === undefined
-            ? m(msg('Unpin thread "this thread"?'))
-            : m(msg`Unpin thread "${{ title }}"?`),
-          m(msg("This will move the thread out of your pinned section.")),
+            ? m(msg('Unpin chat "this chat"?'))
+            : m(msg`Unpin chat "${{ title }}"?`),
+          m(msg("This will move the chat out of your pinned section.")),
         ].join("\n"),
       ));
     if (confirmationResult._tag === "Failure") {
@@ -1214,9 +1212,7 @@ export function useThreadActions() {
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
       failureTitle:
-        undoPlan[0].action === "snooze"
-          ? msg("Failed to undo snooze")
-          : msg("Failed to wake thread"),
+        undoPlan[0].action === "snooze" ? msg("Failed to undo snooze") : msg("Failed to wake chat"),
     });
     return result;
   };
@@ -1274,9 +1270,9 @@ export function useThreadActions() {
         localApi.dialogs.confirm(
           [
             title === null
-              ? m(msg('Delete thread "this thread"?'))
-              : m(msg`Delete thread "${{ title }}"?`),
-            m(msg("This permanently clears conversation history for this thread.")),
+              ? m(msg('Delete chat "this chat"?'))
+              : m(msg`Delete chat "${{ title }}"?`),
+            m(msg("This permanently clears conversation history for this chat.")),
           ].join("\n"),
           { variant: "destructive" },
         ),

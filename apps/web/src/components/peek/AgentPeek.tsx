@@ -63,7 +63,7 @@ function PeekedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const peek = useAgentPeekStore((state) => state.peek);
   const close = useAgentPeekStore((state) => state.close);
   const shell = useQuietThreadShell(threadRef);
-  const title = shell?.title ?? gt`Thread`;
+  const title = shell?.title ?? gt`Chat`;
   const detail = shell === null ? null : describeAgentRow(shell, m);
   const workingSince = shell === null ? null : agentWorkingSince(shell);
   const activityLinesSupported = useActivityLinesSupported(threadRef.environmentId);
@@ -125,7 +125,7 @@ export function AgentPeekConversation({
     <Suspense
       fallback={
         <p role="status" className="p-3 text-xs text-muted-foreground">
-          <T>Loading the thread…</T>
+          <T>Loading the chat…</T>
         </p>
       }
     >
@@ -155,7 +155,7 @@ function PanelConversation({
   return needsReview ? (
     <div className="p-3">
       <Button size="sm" variant="outline" onClick={openThread}>
-        {m(msg("Open thread"))}
+        {m(msg("Open chat"))}
       </Button>
     </div>
   ) : (

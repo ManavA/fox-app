@@ -84,9 +84,9 @@ function useShareCopy(report: WrappedReport): ShareCardCopy {
     prompts: gt`${plural({ count: report.prompts }, { one: "prompt", other: "prompts" })}`,
     longestThread: gt`${plural(
       { count: report.longestThread?.prompts ?? 0 },
-      { one: "prompt in one thread", other: "prompts in one thread" },
+      { one: "prompt in one chat", other: "prompts in one chat" },
     )}`,
-    threads: gt`${plural({ count: report.settledThreads }, { one: "thread done", other: "threads done" })}`,
+    threads: gt`${plural({ count: report.settledThreads }, { one: "chat done", other: "chats done" })}`,
     agents: gt`${plural({ count: agents }, { one: "agent at once", other: "agents at once" })}`,
     agentsRank: place ? gt`Top ${{ percent: format.topPercent(place.topPercent, locale) }}` : null,
     activeDays: gt`${plural(

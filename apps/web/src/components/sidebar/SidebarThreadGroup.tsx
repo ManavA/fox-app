@@ -502,7 +502,7 @@ export function SidebarThreadGroup(props: {
             <MenuSub>
               <MenuSubTrigger>
                 <SquarePenIcon />
-                <T>New thread in group</T>
+                <T>New chat in group</T>
               </MenuSubTrigger>
               <MenuSubPopup>
                 {destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
@@ -525,7 +525,7 @@ export function SidebarThreadGroup(props: {
               }}
             >
               <SquarePenIcon />
-              <T>New thread in group</T>
+              <T>New chat in group</T>
             </MenuItem>
           )}
           <MenuSeparator />
@@ -592,7 +592,7 @@ export function SidebarThreadGroup(props: {
           </MenuItem>
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("dissolve")}>
             <UngroupIcon />
-            <T>Ungroup threads</T>
+            <T>Ungroup chats</T>
           </MenuItem>
         </MenuPopup>
       </Menu>

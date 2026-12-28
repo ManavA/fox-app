@@ -295,8 +295,8 @@ export function PullRequestActionsMenu({
                       cr: "change request",
                       other: "pull request",
                     },
-                  )} to this thread's composer.`
-                : gt`Opens a thread that knows which ${select(
+                  )} to this chat's composer.`
+                : gt`Opens a chat that knows which ${select(
                     { term: changeRequestTermKind(terminology) },
                     {
                       mr: "merge request",

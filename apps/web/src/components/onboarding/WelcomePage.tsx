@@ -173,8 +173,8 @@ export function WelcomePage({
         title: gt`${plural(
           { count: importedThreadCount },
           {
-            one: part`Imported ${{ count: importedThreadCount }} thread`,
-            other: part`Imported ${{ count: importedThreadCount }} threads`,
+            one: part`Imported ${{ count: importedThreadCount }} chat`,
+            other: part`Imported ${{ count: importedThreadCount }} chats`,
           },
         )}`,
       });
@@ -380,7 +380,7 @@ export function WelcomePage({
           ? {
               label:
                 newCount === 0
-                  ? gt`Import threads`
+                  ? gt`Import chats`
                   : gt`${plural(
                       { count: newCount },
                       {
@@ -424,7 +424,7 @@ export function WelcomePage({
           ? gt`Starting…`
           : !agentReady
             ? gt`Start without an agent`
-            : gt`Start a new thread`,
+            : gt`Start a new chat`,
         onClick: () => leave(landing),
       },
       skip: !agentReady

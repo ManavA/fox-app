@@ -157,8 +157,8 @@ function RadarRow({
           {gt`${plural(
             { count: threads.length - 1 },
             {
-              one: part`${{ count: threads.length - 1 }} more thread works in this checkout.`,
-              other: part`${{ count: threads.length - 1 }} more threads work in this checkout.`,
+              one: part`${{ count: threads.length - 1 }} more chat works in this checkout.`,
+              other: part`${{ count: threads.length - 1 }} more chats work in this checkout.`,
             },
           )}`}
         </span>

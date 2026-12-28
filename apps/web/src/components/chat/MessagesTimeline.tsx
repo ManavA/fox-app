@@ -1792,7 +1792,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             {...(parentThreadLink.open === undefined
               ? {}
               : {
-                  actionLabel: parentThreadLink.relation?.actionLabel ?? gt`Open parent thread`,
+                  actionLabel: parentThreadLink.relation?.actionLabel ?? gt`Open parent chat`,
                   onAction: parentThreadLink.open,
                 })}
           />

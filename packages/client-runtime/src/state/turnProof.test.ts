@@ -86,20 +86,26 @@ describe("turn proof", () => {
     );
   });
 
-  it.each(["touch src/view.tsx", "python edit.py", "npm run generate", "tsc", 'vitest "-u"'])(
-    "invalidates passing checks before a later shell command: %s",
-    (input) => {
-      const after = recorded({
-        id: TurnItemId.make("later"),
-        input,
-        startedAt: at("02"),
-        completedAt: at("03"),
-      });
-      expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
-        "beforeChange",
-      );
-    },
-  );
+  it.each([
+    "touch src/view.tsx",
+    "python edit.py",
+    "npm run generate",
+    "tsc",
+    'vitest "-u"',
+    "echo changed > /tmp/../project/slug.js",
+    "echo changed > /./project/slug.js",
+    "cd /./project && echo changed > slug.js",
+  ])("invalidates passing checks before a later shell command: %s", (input) => {
+    const after = recorded({
+      id: TurnItemId.make("later"),
+      input,
+      startedAt: at("02"),
+      completedAt: at("03"),
+    });
+    expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
+      "beforeChange",
+    );
+  });
 
   it.each([
     "git status --short",
@@ -116,6 +122,100 @@ describe("turn proof", () => {
     });
     expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
       "passed",
+    );
+  });
+
+  it("keeps a passing retest after a failed create-and-test call and empty proof commands", () => {
+    const commands = [
+      recorded({
+        id: TurnItemId.make("red"),
+        input: "cat > slug.test.js <<'EOF'\nassert(false);\nEOF\nnode --test slug.test.js",
+        exitCode: 1,
+        startedAt: at("00"),
+        completedAt: at("01"),
+      }),
+      recorded({
+        id: TurnItemId.make("edit"),
+        input: "cat > slug.js <<'EOF'\nexport const slug = 'ok';\nEOF",
+        startedAt: at("01"),
+        completedAt: at("02"),
+      }),
+      recorded({
+        id: TurnItemId.make("green"),
+        input: "node --test slug.test.js && git diff --check",
+        startedAt: at("03"),
+        completedAt: at("04"),
+      }),
+      recorded({
+        id: TurnItemId.make("ready"),
+        input: "fox ready",
+        exitCode: 5,
+        startedAt: at("04"),
+        completedAt: at("05"),
+      }),
+      recorded({
+        id: TurnItemId.make("empty"),
+        input: "fox tests diff --run",
+        exitCode: 5,
+        startedAt: at("05"),
+        completedAt: at("06"),
+      }),
+    ];
+    const lateChange = {
+      ...change("02"),
+      item: { ...change("02").item, type: "file_change", fileName: "slug.js", startedAt: at("01") },
+    } as OrchestrationV2ProjectedTurnItem;
+    const proof = deriveRecordedTurnProofs(
+      [{ ...summary, completedAt: "2026-12-27T12:06:00Z" }],
+      [...commands, lateChange],
+    ).get(runId);
+    expect(proof?.result).toBe("passed");
+    expect(proof?.checks.find((check) => check.id === "red")?.kind).toBe("tests");
+  });
+
+  it.each([
+    "wc -c < slug.js",
+    "git status > /tmp/status.txt",
+    "cat < slug.js >/dev/null",
+    "printf ok > '/tmp/out'",
+  ])("keeps late-reported checks after %s", (input) => {
+    const check = recorded({
+      input: "node --test slug.test.js",
+      startedAt: at("02"),
+      completedAt: at("04"),
+    });
+    const inspect = recorded({
+      id: TurnItemId.make("inspect"),
+      input,
+      startedAt: at("03"),
+      completedAt: at("05"),
+    });
+    expect(deriveRecordedTurnProofs([summary], [check, inspect]).get(runId)?.result).toBe("passed");
+    expect(
+      deriveRecordedTurnProofs(
+        [summary],
+        [
+          check,
+          {
+            ...inspect,
+            item: { ...inspect.item, input: "cat slug.js > copy.js" },
+          } as OrchestrationV2ProjectedTurnItem,
+        ],
+      ).get(runId)?.result,
+    ).toBe("beforeChange");
+  });
+
+  it("verifies a guarded heredoc followed by a passing test and rejects a subsequent same-file edit", () => {
+    const check = recorded({
+      input: "cat > slug.js <<'EOF' && node --test slug.test.js\nexport const slug = 'ok';\nEOF",
+    });
+    expect(deriveRecordedTurnProofs([summary], [check]).get(runId)?.result).toBe("passed");
+    const laterEdit = {
+      ...change("04"),
+      item: { ...change("04").item, type: "file_change", fileName: "slug.js", startedAt: at("03") },
+    } as OrchestrationV2ProjectedTurnItem;
+    expect(deriveRecordedTurnProofs([summary], [check, laterEdit]).get(runId)?.result).toBe(
+      "beforeChange",
     );
   });
 

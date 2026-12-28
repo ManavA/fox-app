@@ -417,25 +417,25 @@ it.each([false])(
     );
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(1);
-    expect(titles()).toEqual(["Thread completed"]);
+    expect(titles()).toEqual(["Chat completed"]);
 
     state.shells.set("one", watching("wake", "running", null, true, monitor));
     state.shells.set(
       "one",
       watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, monitor),
     );
-    expect(titles()).toEqual(["Thread completed"]);
+    expect(titles()).toEqual(["Chat completed"]);
 
     // The adapter drains the roster before the final wake starts.
     state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []));
-    expect(titles()).toEqual(["Thread completed"]);
+    expect(titles()).toEqual(["Chat completed"]);
     if (disconnect) {
       state.shells.set("one", {
         ...watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []),
         status: "cached",
       });
       vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-      expect(titles()).toEqual(["Thread completed"]);
+      expect(titles()).toEqual(["Chat completed"]);
     }
 
     state.shells.set("one", watching("final", "running", null, false, []));
@@ -443,7 +443,7 @@ it.each([false])(
     state.shells.set("one", watching("final", "completed", "2026-09-13T07:00:11.000Z", false, []));
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(2);
-    expect(titles()).toEqual(["Thread completed", "Thread completed"]);
+    expect(titles()).toEqual(["Chat completed", "Chat completed"]);
     expect(state.sound).toHaveBeenCalledTimes(2);
   },
 );
@@ -482,7 +482,7 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
 
     await flushAlerts();
     expect(TestNotification.sent).toHaveLength(1);
-    expect(TestNotification.sent[0]?.options.body).toBe("3 threads have updates");
+    expect(TestNotification.sent[0]?.options.body).toBe("3 chats have updates");
     state.shells.set("one", { ...shell(completed, asking, offline, done), status: "cached" });
     state.shells.set("one", shell(completed, asking, offline, done));
     await flushAlerts();
@@ -512,7 +512,7 @@ it("closes a completion notification once the thread is read on another client",
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
   const notification = TestNotification.sent[0]!;
-  expect(notification.title).toBe("Thread completed");
+  expect(notification.title).toBe("Chat completed");
   expect(state.badge).toHaveBeenLastCalledWith(1);
 
   state.shells.set("one", completed("2026-09-13T07:06:00.000Z"));
@@ -761,7 +761,7 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
   state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(titles()).toEqual(["Thread completed"]);
+  expect(titles()).toEqual(["Chat completed"]);
 
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
   expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
@@ -780,7 +780,7 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Chat completed"]);
 });
 
 const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals = false) => ({
@@ -819,7 +819,7 @@ it("notifies when a side chat finishes", async () => {
   );
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
-  expect(TestNotification.sent[0]?.title).toBe("Thread completed");
+  expect(TestNotification.sent[0]?.title).toBe("Chat completed");
   expect(TestNotification.sent[0]?.options.body).toBe("Side question");
   TestNotification.sent[0]!.dispatchEvent(new Event("click"));
   expect(state.navigate).toHaveBeenCalledWith({

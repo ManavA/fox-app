@@ -2153,7 +2153,34 @@ it("keeps literal HTML and classifies inline code without changing its text", as
     Array.from(screen.container.querySelectorAll("[data-inline-syntax]"), (el) =>
       el.getAttribute("data-inline-syntax"),
     ),
-  ).toEqual(["tag", "flag", "command"]);
+  ).toEqual(["command"]);
+});
+
+it("highlights inline shell commands without breaking them across lines", async () => {
+  await using screen = await render(
+    <div style={{ width: 210 }}>
+      <ChatMarkdown
+        agent
+        cwd={undefined}
+        text={
+          "Some preceding words here `git status`, `node --test x`, `.git`, `README.md`, `--quiet`."
+        }
+      />
+    </div>,
+  );
+  const codes = Array.from(screen.container.querySelectorAll("code"));
+  expect(codes.map((code) => code.dataset.inlineSyntax)).toEqual([
+    "command",
+    "command",
+    "path",
+    "path",
+    undefined,
+  ]);
+  for (const code of codes.slice(0, 2)) {
+    expect(code.getClientRects()).toHaveLength(1);
+    await expect.poll(() => code.querySelector("span[style]"), { timeout: 10_000 }).not.toBeNull();
+  }
+  expect(getComputedStyle(codes[2]!).color).toBe(getComputedStyle(codes[3]!).color);
 });
 
 it("renders repaired agent Markdown with semantic definitions and keeps streamed markers hidden", async () => {

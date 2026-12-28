@@ -84,7 +84,7 @@ export function ThreadContextChip(props: {
                 draggable={false}
               />
             }
-            aria-label={gt`Thread, ${{ title }}`}
+            aria-label={gt`Chat, ${{ title }}`}
             data-markdown-copy={props.copyMarkdown}
             className="no-underline"
           >

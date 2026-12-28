@@ -25,14 +25,14 @@ export function ThreadNameLink(props: {
   const known =
     useThreadTitle(canOpen ? ref : null, props.environmentId) ?? props.reference.title?.trim();
   if (!canOpen) return null;
-  const title = known || gt`Open thread`;
+  const title = known || gt`Open chat`;
   return (
     <SharedTooltipTrigger
       render={
         <InlineButton
           tone="muted"
           className="max-w-full min-w-0 shrink"
-          aria-label={known ? gt`Open thread ${{ title: known }}` : undefined}
+          aria-label={known ? gt`Open chat ${{ title: known }}` : undefined}
           // A row this sits in must not toggle too.
           onClick={(event) => {
             event.stopPropagation();
@@ -41,7 +41,7 @@ export function ThreadNameLink(props: {
           onKeyDown={(event: KeyboardEvent) => event.stopPropagation()}
         />
       }
-      label={known ? gt`Open thread ${{ title: known }}` : gt`Open thread`}
+      label={known ? gt`Open chat ${{ title: known }}` : gt`Open chat`}
     >
       <span className="truncate" dir={textDirection(title)}>
         {title}

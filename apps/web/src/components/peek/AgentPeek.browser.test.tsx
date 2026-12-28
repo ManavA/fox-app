@@ -42,8 +42,8 @@ it("opens the full chat for a panel approval whose middle is omitted", async () 
       />
     </RegistryContext>,
   );
-  await expect.element(screen.getByRole("button", { name: "Open thread" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Open chat" })).toBeVisible();
   expect(screen.container.textContent).not.toContain("Approve");
-  await screen.getByRole("button", { name: "Open thread" }).click();
+  await screen.getByRole("button", { name: "Open chat" }).click();
   expect(open).toHaveBeenCalledOnce();
 });

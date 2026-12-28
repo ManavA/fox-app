@@ -276,13 +276,13 @@ export function pullRequestHandoffLabels(
   return inThisThread
     ? {
         fixFinding: resolve(msg({ context: "verb, fix a review finding" })`Fix`),
-        fixCheck: resolve(msg("Fix in this thread")),
-        fixFindings: resolve(msg("Fix findings in this thread")),
+        fixCheck: resolve(msg("Fix in this chat")),
+        fixFindings: resolve(msg("Fix findings in this chat")),
       }
     : {
-        fixFinding: resolve(msg("Fix in a thread")),
+        fixFinding: resolve(msg("Fix in a chat")),
         fixCheck: resolve(msg({ context: "verb, fix a review finding" })`Fix`),
-        fixFindings: resolve(msg("Fix findings in a thread")),
+        fixFindings: resolve(msg("Fix findings in a chat")),
       };
 }
 

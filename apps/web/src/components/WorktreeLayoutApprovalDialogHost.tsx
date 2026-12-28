@@ -20,8 +20,8 @@ import { Button } from "./ui/button";
 import { DialogWindow } from "./DialogWindow";
 
 export const WORKTREE_LAYOUT_COMMAND_LABELS: Record<WorktreeLayoutCommandKind, string> = {
-  create: msg("Runs when a worktree thread starts, and when its folder is restored"),
-  remove: msg("Runs when a thread's worktree is removed"),
+  create: msg("Runs when a worktree chat starts, and when its folder is restored"),
+  remove: msg("Runs when a chat's worktree is removed"),
 };
 
 /** Asks before a project's own worktree commands run for the first time, or after they change. */
@@ -52,7 +52,7 @@ export function WorktreeLayoutApprovalDialogHost() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               <T>
-                <Var>{request?.projectTitle ?? ""}</Var> sets up worktree threads with its own
+                <Var>{request?.projectTitle ?? ""}</Var> sets up worktree chats with its own
                 commands from <code>t3.json</code>. They run on this environment's machine with your
                 permissions, outside any agent sandbox. You are asked again whenever their text
                 changes.

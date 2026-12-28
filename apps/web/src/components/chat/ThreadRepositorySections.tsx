@@ -207,7 +207,7 @@ const RepositorySection = memo(function RepositorySection(props: {
             >
               <PinOffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
               <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-                <T>Remove from this thread</T>
+                <T>Remove from this chat</T>
               </span>
             </ThreadDetailsControl>
           ) : null}
@@ -356,8 +356,8 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
       {sections.visible.length === 0 && props.explainsEmpty && props.reachesTracked ? (
         <p className="px-2.5 py-2 text-xs/5 text-muted-foreground">
           {taskFolder === null
-            ? gt`Repositories appear here once this thread changes them.`
-            : gt`This thread has no repository worktrees yet.`}
+            ? gt`Repositories appear here once this chat changes them.`
+            : gt`This chat has no repository worktrees yet.`}
         </p>
       ) : null}
       {sections.visible.map(renderSection)}

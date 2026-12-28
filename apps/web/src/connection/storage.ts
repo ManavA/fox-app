@@ -167,9 +167,9 @@ const PERSISTENCE_FAILURE = {
     msg`Could not set connection pinned: ${{ cause }}`,
   "load-shell": ({ cause }: { cause: string }) => msg`Could not load shell: ${{ cause }}`,
   "save-shell": ({ cause }: { cause: string }) => msg`Could not save shell: ${{ cause }}`,
-  "load-thread": ({ cause }: { cause: string }) => msg`Could not load thread: ${{ cause }}`,
-  "save-thread": ({ cause }: { cause: string }) => msg`Could not save thread: ${{ cause }}`,
-  "remove-thread": ({ cause }: { cause: string }) => msg`Could not remove thread: ${{ cause }}`,
+  "load-thread": ({ cause }: { cause: string }) => msg`Could not load chat: ${{ cause }}`,
+  "save-thread": ({ cause }: { cause: string }) => msg`Could not save chat: ${{ cause }}`,
+  "remove-thread": ({ cause }: { cause: string }) => msg`Could not remove chat: ${{ cause }}`,
   "load-server-config": ({ cause }: { cause: string }) =>
     msg`Could not load server config: ${{ cause }}`,
   "save-server-config": ({ cause }: { cause: string }) =>

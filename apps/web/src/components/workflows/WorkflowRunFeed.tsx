@@ -1851,7 +1851,7 @@ function WorkflowAgentCard({
           beat.thread === null ? null : threadOpen.open === "unavailable" ? (
             <span className="text-xs text-muted-foreground">
               <T>
-                Thread on <Var>{threadEnvironmentId}</Var>
+                Chat on <Var>{threadEnvironmentId}</Var>
               </T>
             </span>
           ) : (

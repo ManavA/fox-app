@@ -240,8 +240,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
               msg`${plural(
                 { count: startedCount },
                 {
-                  one: part`Started ${{ count: startedCount }} thread in background`,
-                  other: part`Started ${{ count: startedCount }} threads in background`,
+                  one: part`Started ${{ count: startedCount }} chat in background`,
+                  other: part`Started ${{ count: startedCount }} chats in background`,
                 },
               )}`,
             ),

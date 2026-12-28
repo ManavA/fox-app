@@ -1805,13 +1805,13 @@ function OpenCommandPaletteDialog(props: {
         searchTerms: ["new thread", "chat", "create", "draft"],
         title: (
           <T>
-            New thread in{" "}
+            New chat in{" "}
             <span className="font-semibold">
               <Var>{activeProjectTitle}</Var>
             </span>
           </T>
         ),
-        searchTitle: gt`New thread in ${{ project: activeProjectTitle }}`,
+        searchTitle: gt`New chat in ${{ project: activeProjectTitle }}`,
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
@@ -1829,7 +1829,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "submenu",
       value: "action:new-thread-in",
       searchTerms: ["new thread", "project", "pick", "choose", "select"],
-      title: gt`New thread in...`,
+      title: gt`New chat in...`,
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
@@ -1841,7 +1841,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:new-thread-without-project",
       searchTerms: ["new thread", "no project", "without project", "none", "chat"],
-      title: gt`New thread without a project`,
+      title: gt`New chat without a project`,
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
       run: () => startScratchThread(scratchTargetEnvironmentId),
@@ -1902,7 +1902,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "find-current-thread",
-      title: gt`Find in current thread`,
+      title: gt`Find in current chat`,
       searchTerms: ["find", "search", "messages", "plans"],
       icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.find",
@@ -1944,7 +1944,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "toggle-terminal-view",
-      title: gt`Toggle terminal view of this thread`,
+      title: gt`Toggle terminal view of this chat`,
       searchTerms: ["terminal", "transcript", "monospace", "raw", "output"],
       icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
       run: async () =>
@@ -2061,7 +2061,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:link-pull-request",
       searchTerms: ["link", "pull request", "pr", "merge request", "mr", "attach", "stack"],
-      title: gt`Link pull request to thread`,
+      title: gt`Link pull request to chat`,
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         openLinkPullRequestDialog(threadRef);
@@ -2296,14 +2296,12 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:toggle-boring-sidebar",
-    title: boringSidebarEnabled
-      ? gt`Stop grouping threads by project`
-      : gt`Group threads by project`,
+    title: boringSidebarEnabled ? gt`Stop grouping chats by project` : gt`Group chats by project`,
     searchTerms: [
       "toggle boring sidebar",
       "group by project",
       "project folders",
-      gt`Group threads by project`,
+      gt`Group chats by project`,
     ],
     icon: <FolderIcon className={ITEM_ICON_CLASS} />,
     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
@@ -2925,7 +2923,7 @@ function OpenCommandPaletteDialog(props: {
         title:
           workspaceFolder.mode === "project-directory"
             ? gt`Project folder updated`
-            : gt`Thread workspace updated`,
+            : gt`Chat workspace updated`,
       });
       close();
       return;
@@ -3627,7 +3625,7 @@ function OpenCommandPaletteDialog(props: {
       else
         toastManager.add({
           id: "thread-find-unavailable",
-          title: gt`Thread search is unavailable on this server.`,
+          title: gt`Chat search is unavailable on this server.`,
           description: gt`Update the server to enable it.`,
         });
       return;
@@ -3864,7 +3862,7 @@ function OpenCommandPaletteDialog(props: {
       );
       if (!selection) {
         if (workspaceFolder !== null) {
-          setWorkspaceFolderError(gt`Choose a folder on the thread's machine.`);
+          setWorkspaceFolderError(gt`Choose a folder on the chat's machine.`);
           return;
         }
         toastManager.add(
@@ -3878,7 +3876,7 @@ function OpenCommandPaletteDialog(props: {
       }
       if (workspaceFolder !== null) {
         if (selection.environmentId !== workspaceFolder.thread.environmentId) {
-          setWorkspaceFolderError(gt`Choose a folder on the thread's machine.`);
+          setWorkspaceFolderError(gt`Choose a folder on the chat's machine.`);
         } else {
           await submitBrowseFolder(selection.linuxPath, closeProjectView);
         }
@@ -3936,7 +3934,7 @@ function OpenCommandPaletteDialog(props: {
       : canCreateProject
         ? `${submitActionLabel} (${addShortcutLabel})`
         : workspaceFolder !== null
-          ? gt`This connection cannot change threads.`
+          ? gt`This connection cannot change chats.`
           : gt`This connection cannot add projects.`;
   const inputAccessory =
     newProjectFlow !== null ? (
@@ -4165,9 +4163,9 @@ function OpenCommandPaletteDialog(props: {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
                   : isThreadSearchPending
-                    ? { emptyStateMessage: gt`Searching thread messages…` }
+                    ? { emptyStateMessage: gt`Searching chat messages…` }
                     : isThreadSearchFailed
-                      ? { emptyStateMessage: gt`Couldn't search thread messages.` }
+                      ? { emptyStateMessage: gt`Couldn't search chat messages.` }
                       : {})}
         />
       </CommandPaletteThreadQueryContext>

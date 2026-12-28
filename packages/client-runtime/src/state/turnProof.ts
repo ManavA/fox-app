@@ -1,10 +1,12 @@
 import {
+  commandLine,
   commandRunsInsideCheckout,
   isCompoundCheck,
   isKnownNonCheck,
   canChangeCheckout,
   recordedCheckBeforeHeredocWrite,
   recordedCheckKind,
+  recordedHeredocWrite,
   recordedCheckKinds,
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
@@ -145,12 +147,13 @@ export function deriveRecordedTurnProofs(
     }
     const partialRuns = new Set<RunId>();
     if (rows.some(({ item }) => item.deferredWork !== undefined)) partialRuns.add(runId);
+    const commands = recordedTurnCommands(rows);
     const lastChange = rows.reduce((latest, { item }) => {
       if (item.type !== "file_change" || item.toolNonExecutionKind !== undefined) return latest;
       const at = item.completedAt ?? item.startedAt;
       return at === null ? latest : Math.max(latest, DateTime.toEpochMillis(at));
     }, -Infinity);
-    const proof = deriveTurnProofs([summary], recordedTurnCommands(rows), {
+    const proof = deriveTurnProofs([summary], commands, {
       partialRuns,
       lastChange,
     }).get(runId);
@@ -198,9 +201,9 @@ export function deriveTurnProofs(
   const unreportedTests = new Set<RunId>();
   const uncertainRuns = new Set<RunId>();
   const latestWrites = new Map<RunId, { id: string; at: number; previous: number }>();
-  for (const { id, runId, command, startedAt, completedAt } of commands) {
+  for (const { id, runId, command, startedAt, completedAt, cwd } of commands) {
     const summary = summariesByRun.get(runId);
-    if (summary === undefined || !canChangeCheckout(command)) continue;
+    if (summary === undefined || !canChangeCheckout(command, cwd, summary.checkout)) continue;
     const at = completedAt === undefined ? Infinity : Date.parse(completedAt);
     if (startedAt !== undefined && Date.parse(startedAt) > Date.parse(summary.completedAt))
       continue;
@@ -216,7 +219,8 @@ export function deriveTurnProofs(
     const summary = summariesByRun.get(runId);
     if (
       summary === undefined ||
-      (completedAt !== undefined && Date.parse(completedAt) > Date.parse(summary.completedAt))
+      ((startedAt ?? completedAt) !== undefined &&
+        Date.parse((startedAt ?? completedAt)!) > Date.parse(summary.completedAt))
     )
       continue;
     if (exitCode === undefined) {
@@ -225,14 +229,17 @@ export function deriveTurnProofs(
       continue;
     }
     const beforeHeredoc = recordedCheckBeforeHeredocWrite(command);
-    const checkCommand = beforeHeredoc ?? command;
-    const kind = recordedCheckKind(checkCommand);
-    if (kind === null && !isKnownNonCheck(command)) uncertainRuns.add(runId);
+    const write = recordedHeredocWrite(command);
+    const checkCommand = beforeHeredoc ?? write?.check ?? command;
+    const noTestsRan =
+      exitCode === 5 && /^(?:\S+\/)?fox\s+tests\s+diff\s+--run$/.test(commandLine(checkCommand));
+    const kind = noTestsRan ? null : recordedCheckKind(checkCommand);
+    if (kind === null && !noTestsRan && !isKnownNonCheck(command)) uncertainRuns.add(runId);
     const started = startedAt === undefined ? NaN : Date.parse(startedAt);
     const sharedChange = summary.sharedCheckoutChangedAt;
     const verified =
       kind !== null &&
-      (exitCode === 0 || !isCompoundCheck(checkCommand)) &&
+      (exitCode === 0 || (!isCompoundCheck(checkCommand) && !write?.guarded)) &&
       cwd !== undefined &&
       summary.checkout !== undefined &&
       commandRunsInsideCheckout(checkCommand, cwd, summary.checkout) &&

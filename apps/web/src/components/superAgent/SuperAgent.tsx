@@ -62,7 +62,7 @@ export function SuperAgentSettingsSection({
     <SettingsSection title={gt`Super agent mode`}>
       <SettingsRow
         {...searchable("super-agent-mode")}
-        description={gt`Gives every agent all permissions, in every thread and project, without asking you: your files, commands, all apps on this computer, passwords, system settings and connected computers. Fox tells you more before it turns on. When you turn it off, every thread goes back to its own permissions and agents that need more than those stop.`}
+        description={gt`Gives every agent all permissions, in every chat and project, without asking you: your files, commands, all apps on this computer, passwords, system settings and connected computers. Fox tells you more before it turns on. When you turn it off, every chat goes back to its own permissions and agents that need more than those stop.`}
         status={hint === null ? null : <span role="status">{hint}</span>}
         control={
           <Switch
@@ -149,9 +149,9 @@ export function SuperAgentMenuSwitch({ mode }: { mode: SuperAgentControl }) {
           <span className="text-muted-foreground text-xs leading-4">
             {hint ??
               (mode.on ? (
-                <T>On for all threads. The choice above applies again when you turn this off.</T>
+                <T>On for all chats. The choice above applies again when you turn this off.</T>
               ) : (
-                <T>All permissions for every agent, in all threads.</T>
+                <T>All permissions for every agent, in all chats.</T>
               ))}
           </span>
         </span>

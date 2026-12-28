@@ -121,7 +121,7 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
           ? gt`All ${{ count: needed }} granted`
           : gt`${{ count: granted }} of ${{ total: needed }} granted`,
     detail: !approved
-      ? gt`Agents in threads with Full access can then see this screen and use your apps, without asking for each step. You can stop them at any time, and turn this off in Settings.`
+      ? gt`Agents in chats with Full access can then see this screen and use your apps, without asking for each step. You can stop them at any time, and turn this off in Settings.`
       : isReady && status.needsRestart
         ? gt`Agents can use your apps now. Your own screenshots in Fox work after its next start.`
         : gt`Agents can then use your apps and read your folders without a question each time.`,

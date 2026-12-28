@@ -73,7 +73,7 @@ function CommandExcerpt({
   readonly inference: boolean;
 }) {
   return (
-    <div className="overflow-hidden whitespace-pre" data-command-excerpt="">
+    <div className="whitespace-pre-wrap wrap-anywhere" data-command-excerpt="">
       <CommandOutputText text={text} command={command} inference={inference} />
     </div>
   );
@@ -134,11 +134,7 @@ export function CommandStepOutput({
   if (detail === "brief") {
     return (
       <div
-        className={cn(
-          stepBodyClassName,
-          outputClassName,
-          "overflow-hidden text-ellipsis whitespace-pre",
-        )}
+        className={cn(stepBodyClassName, outputClassName, "whitespace-pre-wrap wrap-anywhere")}
         data-live-output=""
       >
         <CommandOutputText

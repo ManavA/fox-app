@@ -2385,7 +2385,7 @@ export default function ChatView(props: ChatViewProps) {
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
   const sendAppMessage = async (text: string) => {
     if (!isServerThread || activeThreadId === null) {
-      throw new Error(gt`Messages from apps need a started thread.`);
+      throw new Error(gt`Messages from apps need a started chat.`);
     }
     const result = await startThreadTurn({
       environmentId,
@@ -2902,9 +2902,10 @@ export default function ChatView(props: ChatViewProps) {
   const publishComposerOverlayHeight = (height: number) => {
     const nextHeight = Math.ceil(height);
     if (nextHeight <= 0) return;
-    if (composerTimelineInsetRef.current !== nextHeight) {
-      composerTimelineInsetRef.current = nextHeight;
-      setComposerTimelineInset(nextHeight);
+    const timelineInset = isDraftHeroState ? 0 : nextHeight;
+    if (composerTimelineInsetRef.current !== timelineInset) {
+      composerTimelineInsetRef.current = timelineInset;
+      setComposerTimelineInset(timelineInset);
     }
     // Reserve the expanded composer height for the terminal drawer and empty placeholder.
     // Keep it while the mobile strip collapses, but allow growth from approvals or tasks.
@@ -2948,7 +2949,6 @@ export default function ChatView(props: ChatViewProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the composer overlay element before paint for a new thread or composer mount
   useLayoutEffect(() => {
     if (!composerOverlayElement) return;
-    composerTimelineInsetRef.current = 0;
     composerReservedHeightRef.current = 0;
     composerExpandedHeightRef.current = 0;
     publishComposerOverlayHeightStable(composerOverlayElement.getBoundingClientRect().height);
@@ -3130,7 +3130,7 @@ export default function ChatView(props: ChatViewProps) {
     const { ref } = origin;
     const isSource = origin.kind === "fork" || origin.kind === "launched";
     const title =
-      originTitle || origin.title?.trim() || (isSource ? gt`Source thread` : gt`Parent thread`);
+      originTitle || origin.title?.trim() || (isSource ? gt`Source chat` : gt`Parent chat`);
     // Embedded, the parent is the view around it.
     const showsOrigin =
       (embedded && origin.kind === "side-chat") ||
@@ -3143,7 +3143,7 @@ export default function ChatView(props: ChatViewProps) {
           ? gt`Forked from ${{ title }}`
           : origin.kind === "launched"
             ? gt`Started by ${{ title }}`
-            : gt`Open parent thread: ${{ title }}`,
+            : gt`Open parent chat: ${{ title }}`,
       ...(originEnvironmentId !== null
         ? { environmentLabel: originEnvironmentLabel ?? activeThread?.linkOrigin?.label ?? "" }
         : {}),
@@ -3675,7 +3675,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThread?.lineage.sideChat === true
       ? gt`Side chats cannot start side chats.`
       : isSubagentThread
-        ? gt`Subagent threads cannot start side chats.`
+        ? gt`Subagent chats cannot start side chats.`
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`
           : serverConfig.environment.capabilities.sideChats !== true
@@ -3689,7 +3689,7 @@ export default function ChatView(props: ChatViewProps) {
                       activeThread?.worktreePath ?? null,
                       serverProjection?.runs ?? [],
                     )
-                  ? gt`Available once the thread's worktree is set up.`
+                  ? gt`Available once the chat's worktree is set up.`
                   : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
@@ -4493,8 +4493,8 @@ export default function ChatView(props: ChatViewProps) {
           : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
-          !isServerThread && "overflow-hidden",
+          "flex min-h-0 min-w-0 flex-col",
+          isServerThread && threadHasStarted(activeThread) ? "overflow-x-hidden" : "overflow-clip",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -4795,8 +4795,9 @@ export default function ChatView(props: ChatViewProps) {
               className={cn(
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
+                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col overflow-clip [@media(max-height:34rem)]:overflow-y-auto before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
+                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-(--chat-composer-bottom-gap) after:bg-background sm:pt-2",
+                "scrollbar-gutter-both [--chat-composer-bottom-gap:calc(env(safe-area-inset-bottom)+1rem)] sm:[--chat-composer-bottom-gap:calc(env(safe-area-inset-bottom)+1.25rem)]",
               )}
             >
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
@@ -4928,7 +4929,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread
-                                    ? gt`This connection cannot change threads.`
+                                    ? gt`This connection cannot change chats.`
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`
                                         : null) ??
@@ -5090,10 +5091,7 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       ) : null}
                     </div>
-                    <div
-                      aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
-                    />
+                    <div aria-hidden className="h-(--chat-composer-bottom-gap)" />
                   </div>
                 </div>
               </div>

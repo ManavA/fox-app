@@ -1,3 +1,4 @@
+import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { ProofRow } from "./ProofRow";
@@ -59,3 +60,28 @@ it("shows the raw exit for an unrecognized script without calling it a test", as
   await expect.element(screen.getByText("node test.ts: exit 0", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Tests passed", { exact: true })).not.toBeInTheDocument();
 });
+
+it.each(["click", "Enter", "Space"] as const)(
+  "opens the Proof disclosure with %s",
+  async (action) => {
+    await using screen = await render(
+      <ProofRow
+        proof={{
+          result: "passed",
+          checks: [],
+          totals: { files: 1, additions: 1, deletions: 0 },
+          files: [{ path: "slug.js", additions: 1, deletions: 0 }],
+          visual: false,
+          assistantMessageId: null,
+        }}
+      />,
+    );
+    const summary = screen.container.querySelector("summary")!;
+    if (action === "click") summary.click();
+    else {
+      summary.focus();
+      await userEvent.keyboard(action === "Space" ? " " : "{Enter}");
+    }
+    await expect.element(screen.getByText("slug.js")).toBeVisible();
+  },
+);

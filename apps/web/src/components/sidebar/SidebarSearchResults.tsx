@@ -131,7 +131,7 @@ export function SidebarThreadSearchResults({
       ref={listRef}
       id="sidebar-thread-search-results"
       role="listbox"
-      aria-label={gt`Thread search results`}
+      aria-label={gt`Chat search results`}
       className="flex flex-col gap-px"
     >
       {props.results.map((thread, index) => {

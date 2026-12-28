@@ -235,7 +235,7 @@ export function nextTurnDetailAnnouncement(
         const cut = cutText(message.text, MESSAGE_MAX_LENGTH);
         return cut === null
           ? markdownPlainText(message.text)
-          : m(msg`${{ text: markdownPlainText(cut) }} More in the thread.`);
+          : m(msg`${{ text: markdownPlainText(cut) }} More in the chat.`);
       })
       .filter((text) => text !== "")
       .map((text) => `${MESSAGE_AUTHOR}: ${text}`),

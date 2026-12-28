@@ -8454,6 +8454,81 @@ describe("CodexAdapter file-change approval paths", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("keeps native command and edit completion times when edit delivery is late", () =>
+    Effect.gen(function* () {
+      const time = 1_782_622_440_000;
+      yield* TestClock.setTime(time + 100);
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "late-edit-completion",
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              const edit = {
+                type: "fileChange",
+                id: "edit",
+                status: "inProgress",
+                changes: [addA],
+              };
+              yield* controller.emitItem({
+                phase: "started",
+                threadId,
+                turnId,
+                item: edit,
+                atMs: time,
+              });
+              yield* controller.emitCommand({
+                threadId,
+                turnId,
+                id: "test",
+                command: "node --test",
+                status: "inProgress",
+                atMs: time + 20,
+              });
+              yield* controller.emitCommand({
+                threadId,
+                turnId,
+                id: "test",
+                command: "node --test",
+                status: "completed",
+                atMs: time + 30,
+              });
+              yield* controller.emitItem({
+                phase: "completed",
+                threadId,
+                turnId,
+                item: { ...edit, status: "completed" },
+                atMs: time + 10,
+              });
+              yield* controller.emitItem({
+                phase: "completed",
+                threadId,
+                turnId,
+                item: { ...edit, id: "legacy-edit", status: "completed" },
+                atMs: 0,
+              });
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Edit and test.");
+      const items = harness.turnItems();
+      assert.deepEqual(
+        items
+          .map((item) =>
+            item.type === "file_change" || item.type === "command_execution"
+              ? [item.type, item.completedAt && DateTime.toEpochMillis(item.completedAt)]
+              : null,
+          )
+          .filter(Boolean),
+        [
+          ["file_change", time + 10],
+          ["command_execution", time + 30],
+          ["file_change", time + 100],
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "keeps every path of a multi-file patch and treats patch-like contents of a lone added file as added lines",
     () =>

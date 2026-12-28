@@ -31,6 +31,23 @@ const makeProvider = (
 });
 
 it.layer(NodeServices.layer)("providerStatusCache", (it) => {
+  it("reapplies the Codex default to an older cached model list", () => {
+    const cachedProvider = makeProvider(CODEX_DRIVER, {
+      models: ["gpt-6.3-astra", "gpt-6.2-sol", "openai.gpt-6.10-sol"].map((slug) => ({
+        slug,
+        name: slug,
+        isCustom: false,
+        isDefault: slug.endsWith("astra"),
+        capabilities: null,
+      })),
+    });
+    const hydrated = hydrateCachedProvider({
+      cachedProvider,
+      fallbackProvider: makeProvider(CODEX_DRIVER),
+    });
+    assert.equal(hydrated.models.find(({ isDefault }) => isDefault)?.slug, "openai.gpt-6.10-sol");
+  });
+
   it("hydrates cached provider status while preserving current settings-derived models", () => {
     const cachedCodex = makeProvider(CODEX_DRIVER, {
       checkedAt: "2026-04-10T12:00:00.000Z",

@@ -54,7 +54,7 @@ describe("CommandPaletteResults", () => {
         {
           kind: "submenu",
           value: "action:new-thread-in",
-          title: "New thread in...",
+          title: "New chat in...",
           searchTerms: ["new thread"],
           icon: null,
           addonIcon: null,
@@ -94,7 +94,7 @@ describe("CommandPaletteResults", () => {
       </CommandDialog>,
     );
 
-    const option = page.getByRole("option", { name: /New thread in/ });
+    const option = page.getByRole("option", { name: /New chat in/ });
     await expect.element(option).toBeVisible();
     const leftOf = (text: string) => {
       const walker = document.createTreeWalker(option.element(), NodeFilter.SHOW_TEXT);
@@ -108,7 +108,7 @@ describe("CommandPaletteResults", () => {
       }
       throw new Error(`"${text}" is not in the row`);
     };
-    expect(leftOf("New thread in")).toBeLessThan(leftOf(rtlProjectName));
+    expect(leftOf("New chat in")).toBeLessThan(leftOf(rtlProjectName));
   });
 
   it("cuts off a nested row's prefix that is wider than the row", async () => {

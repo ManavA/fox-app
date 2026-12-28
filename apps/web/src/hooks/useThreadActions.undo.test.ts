@@ -156,7 +156,7 @@ describe("unpin Undo", () => {
     await useThreadActions().unpinThread(target);
     vi.mocked(announce).mockClear();
     await currentUndo()();
-    expect(announce).not.toHaveBeenCalledWith("Pinned 1 thread");
+    expect(announce).not.toHaveBeenCalledWith("Pinned 1 chat");
     expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, orderKey: "a0" },

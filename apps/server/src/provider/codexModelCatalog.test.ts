@@ -67,3 +67,15 @@ describe("applyCodexModelCatalog", () => {
     }
   });
 });
+
+it("keeps the newest advertised Sol ahead of an Astra manifest default", () => {
+  const newestSol = model({ slug: "openai.gpt-6.10-sol", isDefault: true });
+  const olderSol = model({ slug: "gpt-6.2-sol" });
+  const astra = model({ slug: "gpt-6.3-astra" });
+  const result = applyCodexModelCatalog(draft("1.2.0", [astra, olderSol, newestSol]), {
+    ...catalog,
+    defaultChatModel: astra.slug,
+    models: [...catalog.models, entry({ slug: astra.slug })],
+  });
+  assert.equal(result.models.find(({ isDefault }) => isDefault)?.slug, newestSol.slug);
+});

@@ -31,7 +31,7 @@ import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 
-const TITLE = msg("Move this thread");
+const TITLE = msg("Move this chat");
 
 /** An agent's ask to move its thread: the user picks the machine and moves it, or declines. */
 export function HandoffRequestCard(props: {
@@ -129,7 +129,7 @@ function PendingHandoffRequest(props: {
     });
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
+    setError(failure instanceof Error ? failure.message : gt`The chat could not be moved.`);
   };
   const disabled = submitting || !canMove;
 
@@ -196,7 +196,7 @@ function PendingHandoffRequest(props: {
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MonitorUpIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">
-          <T>Move this thread to another machine?</T>
+          <T>Move this chat to another machine?</T>
         </h3>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
@@ -243,7 +243,7 @@ function PendingHandoffRequest(props: {
         {toLink !== undefined ? (
           <div className="flex min-w-0 flex-col gap-2">
             <p className="px-1 text-xs text-muted-foreground">
-              {gt`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.`}
+              {gt`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`}
             </p>
             <LinkAccessPicker value={access} onChange={setAccess} disabled={disabled} forWriting />
           </div>

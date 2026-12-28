@@ -1091,8 +1091,8 @@ function checkThreadOperations(
   if (canOperateThreads(threads, triage)) return true;
   toastManager.add({
     type: "error",
-    title: m(msg("Thread action unavailable")),
-    description: m(msg("This connection cannot change one or more selected threads.")),
+    title: m(msg("Chat action unavailable")),
+    description: m(msg("This connection cannot change one or more selected chats.")),
   });
   return false;
 }
@@ -1205,7 +1205,7 @@ export default function Sidebar({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to copy thread ID`,
+          title: gt`Failed to copy chat ID`,
           description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
@@ -2027,7 +2027,7 @@ export default function Sidebar({
       const trimmed = title.trim();
       setRenamingThreadRef(null);
       if (trimmed.length === 0) {
-        toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
+        toastManager.add({ type: "warning", title: gt`Chat title cannot be empty` });
         return;
       }
       if (trimmed === originalTitle) return;
@@ -2040,7 +2040,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to rename thread`,
+            title: gt`Failed to rename chat`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -2172,7 +2172,7 @@ export default function Sidebar({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Failed to settle thread`,
+              title: gt`Failed to settle chat`,
               description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
             }),
           );
@@ -2220,7 +2220,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to un-settle thread`,
+            title: gt`Failed to un-settle chat`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -2235,7 +2235,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to wake thread`,
+            title: gt`Failed to wake chat`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -2403,7 +2403,7 @@ export default function Sidebar({
         return false;
       }
       moveThreadContextDragGhost(point, {
-        title: folderMove.thread.title.trim() || gt`Thread`,
+        title: folderMove.thread.title.trim() || gt`Chat`,
         count: 1,
       });
       return true;
@@ -2415,7 +2415,7 @@ export default function Sidebar({
     const title =
       groupDragThreads(dragKey)[0]?.group?.name ||
       (threadRef && readThreadShell(threadRef)?.title.trim()) ||
-      gt`Thread`;
+      gt`Chat`;
     moveThreadContextDragGhost(point, { title, count: threads.length });
     return true;
   };
@@ -2538,7 +2538,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to pin thread`,
+            title: gt`Failed to pin chat`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -2556,7 +2556,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to unpin thread`,
+            title: gt`Failed to unpin chat`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -3058,7 +3058,7 @@ export default function Sidebar({
           settlingThreadKeysRef.current.add(activeKey);
           const navigateAfterSettle = planForwardNavigation(activeKey);
           if (navigateAfterSettle) departRouteThread(activeKey);
-          const settled = await run(settleThread(threadRef), gt`Failed to settle thread`).finally(
+          const settled = await run(settleThread(threadRef), gt`Failed to settle chat`).finally(
             () => settlingThreadKeysRef.current.delete(activeKey),
           );
           if (
@@ -3076,21 +3076,20 @@ export default function Sidebar({
           return;
         }
         case "move-active":
-          if (plan.unpin && !(await run(unpinThread(threadRef), gt`Failed to unpin thread`)))
-            return;
+          if (plan.unpin && !(await run(unpinThread(threadRef), gt`Failed to unpin chat`))) return;
           if (
             plan.unsettle &&
-            !(await run(unsettleThread(threadRef), gt`Failed to un-settle thread`))
+            !(await run(unsettleThread(threadRef), gt`Failed to un-settle chat`))
           )
             return;
-          if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt`Failed to wake thread`)))
+          if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt`Failed to wake chat`)))
             return;
           break;
         case "pin":
           if (
             !(await run(
               pinThread(threadRef, plan.orderKey === undefined ? {} : { orderKey: plan.orderKey }),
-              gt`Failed to pin thread`,
+              gt`Failed to pin chat`,
             ))
           )
             return;
@@ -3114,8 +3113,8 @@ export default function Sidebar({
                 ? pinThread(ref, { orderKey: assignment.orderKey })
                 : reorderPinnedThread(ref, assignment.orderKey),
             plan.kind === "move-active"
-              ? gt`Failed to reorder active threads`
-              : gt`Failed to reorder pinned threads`,
+              ? gt`Failed to reorder active chats`
+              : gt`Failed to reorder pinned chats`,
           ))
         )
           return;
@@ -3130,7 +3129,7 @@ export default function Sidebar({
               expectedGroup: activeThread.group ?? null,
             },
           }),
-          gt`Failed to update the thread group`,
+          gt`Failed to update the chat group`,
         );
       }
     })();
@@ -3182,7 +3181,7 @@ export default function Sidebar({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Failed to snooze thread`,
+              title: gt`Failed to snooze chat`,
               description: thrownErrorMessage(outcome.error, messages) ?? gt`An error occurred.`,
             }),
           );
@@ -3225,11 +3224,11 @@ export default function Sidebar({
               ? gt`${plural(
                   { count: failures.length },
                   {
-                    one: part`Failed to snooze ${{ count: failures.length }} thread`,
-                    other: part`Failed to snooze ${{ count: failures.length }} threads`,
+                    one: part`Failed to snooze ${{ count: failures.length }} chat`,
+                    other: part`Failed to snooze ${{ count: failures.length }} chats`,
                   },
                 )}`
-              : gt`Failed to snooze threads`,
+              : gt`Failed to snooze chats`,
           description: thrownErrorMessage(firstError, messages) ?? gt`An error occurred.`,
         }),
       );
@@ -3477,11 +3476,11 @@ export default function Sidebar({
               gt`${plural(
                 { count },
                 {
-                  one: part`Delete ${{ count }} thread?`,
-                  other: part`Delete ${{ count }} threads?`,
+                  one: part`Delete ${{ count }} chat?`,
+                  other: part`Delete ${{ count }} chats?`,
                 },
               )}`,
-              gt`This permanently clears conversation history for these threads.`,
+              gt`This permanently clears conversation history for these chats.`,
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -3514,7 +3513,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to delete threads`,
+            title: gt`Failed to delete chats`,
             description: thrownErrorMessage(firstError, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -3739,7 +3738,7 @@ export default function Sidebar({
               toastManager.add(
                 stackedThreadToast({
                   type: "error",
-                  title: gt`Could not turn thread into a project`,
+                  title: gt`Could not turn chat into a project`,
                   description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
                 }),
               );
@@ -3784,7 +3783,7 @@ export default function Sidebar({
                 stackedThreadToast({
                   type: "error",
                   title: gt`Path unavailable`,
-                  description: gt`This thread does not have a workspace path to copy.`,
+                  description: gt`This chat does not have a workspace path to copy.`,
                 }),
               );
               return;
@@ -3807,7 +3806,7 @@ export default function Sidebar({
           case "archive": {
             if (confirmThreadArchive) {
               const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
+                api.dialogs.confirm(gt`Archive chat "${{ title: thread.title }}"?`),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
@@ -3823,8 +3822,8 @@ export default function Sidebar({
                 stackedThreadToast({
                   type: "error",
                   title: didArchive
-                    ? gt`Thread archived, but navigation failed`
-                    : gt`Failed to archive thread`,
+                    ? gt`Chat archived, but navigation failed`
+                    : gt`Failed to archive chat`,
                   description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
                 }),
               );
@@ -3837,8 +3836,8 @@ export default function Sidebar({
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
+                    gt`Delete chat "${{ title: thread.title }}"?`,
+                    gt`This permanently clears conversation history for this chat.`,
                   ].join("\n"),
                   { variant: "destructive" },
                 ),
@@ -3851,7 +3850,7 @@ export default function Sidebar({
               toastManager.add(
                 stackedThreadToast({
                   type: "error",
-                  title: gt`Failed to delete thread`,
+                  title: gt`Failed to delete chat`,
                   description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
                 }),
               );
@@ -4173,10 +4172,10 @@ export default function Sidebar({
                 className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
               >
                 {threadSearch.isPending
-                  ? gt`Searching thread messages…`
+                  ? gt`Searching chat messages…`
                   : threadSearch.failed
-                    ? gt`Couldn't search thread messages`
-                    : gt`No threads found`}
+                    ? gt`Couldn't search chat messages`
+                    : gt`No chats found`}
               </p>
             )
           ) : null}
@@ -4202,11 +4201,11 @@ export default function Sidebar({
                   <span>
                     {settledCount > 0
                       ? scopedProjectGroups.length > 1
-                        ? gt`No active threads in these projects`
-                        : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
+                        ? gt`No active chats in these projects`
+                        : gt`No active chats in ${{ project: scopedProjectGroups[0]!.displayName }}`
                       : scopedProjectGroups.length > 1
-                        ? gt`No threads in these projects yet`
-                        : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
+                        ? gt`No chats in these projects yet`
+                        : gt`No chats in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
                   </span>
                   <button
                     type="button"
@@ -4219,7 +4218,7 @@ export default function Sidebar({
               ) : hasEnvironmentFilter ? (
                 <>
                   <span>
-                    <T>No threads in the selected environments</T>
+                    <T>No chats in the selected environments</T>
                   </span>
                   <button
                     type="button"
@@ -4230,7 +4229,7 @@ export default function Sidebar({
                   </button>
                 </>
               ) : (
-                <T>No threads yet</T>
+                <T>No chats yet</T>
               )}
             </div>
           ) : null}
@@ -4788,7 +4787,7 @@ export default function Sidebar({
                         {olderSettledShelf.loading
                           ? gt`Loading`
                           : olderSettledFailed
-                            ? gt`Could not load older threads. Retry`
+                            ? gt`Could not load older chats. Retry`
                             : gt`${plural(
                                 {
                                   count: Math.min(

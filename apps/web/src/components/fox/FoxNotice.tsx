@@ -128,7 +128,7 @@ export function FoxProblem(props: FoxProblemProps) {
     case "not-found":
       return (
         <FoxNotice>
-          <p>{gt`This project or thread is unavailable.`}</p>
+          <p>{gt`This project or chat is unavailable.`}</p>
         </FoxNotice>
       );
     case "timed-out":

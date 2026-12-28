@@ -439,7 +439,7 @@ it("offers the host install command and waits for the opened project to index", 
   expect(state.onDone).not.toHaveBeenCalled();
   await click("Continue");
   await click("Continue");
-  await click("Start a new thread");
+  await click("Start a new chat");
   expect(state.onDone).toHaveBeenCalledWith({
     environmentId: primaryId,
     projectId: created.input.projectId,
@@ -512,7 +512,7 @@ it("completes accepted imports when permission is revoked after the final server
   await click("Continue");
   expect(state.completeOnboarding).not.toHaveBeenCalled();
 
-  await click("Start a new thread");
+  await click("Start a new chat");
   expect(state.completeOnboarding).toHaveBeenCalledOnce();
   const created = state.createProject.mock.calls[0]?.[0] as CreateProjectInput;
   expect(state.onDone).toHaveBeenCalledExactlyOnceWith({
@@ -630,7 +630,7 @@ it("returns to the open step with its choices after a restart, until setup ends"
   await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
   expect(state.importThreads).toHaveBeenCalledTimes(3);
   await click("Continue");
-  await click("Start a new thread");
+  await click("Start a new chat");
   expect(localStorage.getItem(setupStepKey(primaryId))).toBeNull();
   expect(localStorage.getItem(welcomeImportSelectionKey(primaryId))).toBeNull();
 });

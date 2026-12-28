@@ -1,4 +1,5 @@
 import { repairAgentMarkdown } from "@t3tools/shared/markdownRepair";
+import { InlineShellCommand } from "./chat/ShellCommandBlock";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1473,12 +1474,19 @@ function markdownHeadingRenderer(level: 1 | 2 | 3 | 4 | 5 | 6) {
 
 function inlineSyntaxKind(text: string) {
   if (text.length > 160) return undefined;
-  if (/^<\/?[a-z][\w-]*(?:\s+[^<>]*)?\s*\/?>$/iu.test(text)) return "tag";
-  if (/^--?[a-z][\w-]*(?:=[^\s]+)?$/iu.test(text)) return "flag";
-  if (inlineCodeFilePathCandidate(text)) return "path";
   const language = guessFenceLanguage(text);
-  if (language === "bash" || language === "powershell" || language === "fish") return "command";
-  if (/^[a-z_$][\w$.]*(?:\(\))?$/iu.test(text)) return "identifier";
+  if (
+    language === "bash" ||
+    language === "powershell" ||
+    language === "fish" ||
+    /^(?:git|node|cd|ls|cat|rg|npm|pnpm|yarn|bun|python3?|cargo|docker)\s+\S/u.test(text)
+  )
+    return "command";
+  if (
+    inlineCodeFilePathCandidate(text) ||
+    /^\.[a-z][\w-]*$|^[\w.-]+\.[a-z][a-z\d]{0,7}$/iu.test(text)
+  )
+    return "path";
   return undefined;
 }
 
@@ -1497,8 +1505,9 @@ function MarkdownCode({
     sourceControlContent,
     windowsDrivePaths,
   } = use(ChatMarkdownRendererContext);
-  if (!sourceControlContent && node?.properties?.dataInlineCode != null) {
-    const codeText = nodeToPlainText(children);
+  const codeText = node?.properties?.dataInlineCode != null ? nodeToPlainText(children) : null;
+  const syntax = codeText === null ? undefined : inlineSyntaxKind(codeText.trim());
+  if (!sourceControlContent && codeText !== null && syntax !== "command") {
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
       resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory);
@@ -1517,16 +1526,12 @@ function MarkdownCode({
     }
   }
   return (
-    <code
-      {...props}
-      className={className}
-      data-inline-syntax={
-        node?.properties?.dataInlineCode != null
-          ? inlineSyntaxKind(nodeToPlainText(children).trim())
-          : undefined
-      }
-    >
-      {children}
+    <code {...props} className={className} data-inline-syntax={syntax}>
+      {syntax === "command" && codeText !== null ? (
+        <InlineShellCommand code={codeText} />
+      ) : (
+        children
+      )}
     </code>
   );
 }
@@ -1722,7 +1727,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           label={label}
         />
       ) : (
-        <span>{label ?? gt`Thread`}</span>
+        <span>{label ?? gt`Chat`}</span>
       );
     }
     const contextReference = href ? parseComposerContextHref(href) : null;
@@ -2582,8 +2587,10 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
         case "input":
           return node.properties.type === "checkbox" && onTaskListChange !== undefined;
         case "code": {
-          if (sourceControlContent || node.properties.dataInlineCode == null) return false;
+          if (node.properties.dataInlineCode == null) return false;
           const codeText = hastPlainTextDeep(node);
+          if (inlineSyntaxKind(codeText.trim()) === "command") return true;
+          if (sourceControlContent) return false;
           return (
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=

@@ -1190,14 +1190,14 @@ export function PullRequestDetailPanel({
     if (opened === null) {
       toastManager.add({
         type: "error",
-        title: resolve(msg("Could not open a thread")),
-        description: resolve(msg("Try again from the project, or open a thread first.")),
+        title: resolve(msg("Could not open a chat")),
+        description: resolve(msg("Try again from the project, or open a chat first.")),
       });
       return;
     }
     toastManager.add({
       type: "success",
-      title: resolve(msg("Asked in a thread")),
+      title: resolve(msg("Asked in a chat")),
       description:
         task.prompt.length > 0
           ? resolve(msg("The question is in the composer. Read it over, then send."))
@@ -1291,8 +1291,8 @@ export function PullRequestDetailPanel({
       setHandoff(null);
       toastManager.update(toastId, {
         type: "error",
-        title: resolve(msg("Could not open a thread for the checkout")),
-        description: resolve(msg("Try again from the project, or open a thread first.")),
+        title: resolve(msg("Could not open a chat for the checkout")),
+        description: resolve(msg("Try again from the project, or open a chat first.")),
       });
       return;
     }
@@ -1356,7 +1356,7 @@ export function PullRequestDetailPanel({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )}'s branch, with a thread open on it.`,
+                      )}'s branch, with a chat open on it.`,
                     )
                   : resolve(
                       msg`The ${select(
@@ -1366,7 +1366,7 @@ export function PullRequestDetailPanel({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )} is in its own worktree, with a thread open on it.`,
+                      )} is in its own worktree, with a chat open on it.`,
                     ),
             }
           : offHeadPullRequestCheckoutToast(terminology, resolve),

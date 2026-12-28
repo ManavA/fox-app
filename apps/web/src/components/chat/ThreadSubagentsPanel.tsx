@@ -436,7 +436,7 @@ function RemoteSubagentRow(props: {
             <span className="block font-medium">{title}</span>
             <span className="block text-muted-foreground">
               {opener?.mode === "linked"
-                ? gt`Read the thread on ${{ label: remoteChild.label }}`
+                ? gt`Read the chat on ${{ label: remoteChild.label }}`
                 : gt`Open on ${{ label: remoteChild.label }}`}
             </span>
           </TooltipPopup>

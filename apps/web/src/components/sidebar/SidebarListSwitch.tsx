@@ -18,7 +18,7 @@ export function SidebarListSwitch({
     ? gt`List agents by state`
     : folders
       ? gt`Show project folders`
-      : gt`Show the plain thread list`;
+      : gt`Show the plain chat list`;
   const Icon = !agentsByState ? CircleDotIcon : folders ? FolderTreeIcon : ListIcon;
   return (
     <SidebarHeaderIconButton

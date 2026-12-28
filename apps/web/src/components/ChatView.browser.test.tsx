@@ -932,7 +932,7 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const thread = { ...history, runs: [interruptedRun] };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByRole("button", { name: "Resume thread" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Resume chat" })).toBeVisible();
 
   await userEvent.click(page.getByTestId("composer-editor"));
   await userEvent.keyboard("{Enter}");
@@ -1982,7 +1982,7 @@ it.each([
 it("explains why a chat on a removed machine cannot open", async () => {
   using _environment = installFakeEnvironment([threadWithHistory("local-chat", 1)]);
   await using _app = await openTabsApp("/removed-machine/old-chat");
-  await expect.element(page.getByText("Thread unavailable", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Chat unavailable", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("link", { name: "Open Environments" })).toBeVisible();
 });
 
@@ -2152,7 +2152,7 @@ it("reuses one workspace pane for shared panel requests", async () => {
         environmentId: EnvironmentId.make("linked"),
         threadId: side.id,
         label: "Linked workspace",
-        title: "Linked thread",
+        title: "Linked chat",
       }),
     fox: () => actions.open(ref, "fox"),
   };
@@ -2207,6 +2207,86 @@ it("opens an answer file link and a palette command in the same workspace pane",
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 });
 
+it("aligns the sidebar title controls with tabs shown", async () => {
+  await page.viewport(1100, 780);
+  const first = threadWithHistory("draft-layout", 1);
+  using _environment = installFakeEnvironment([first], { acceptCommands: true });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
+  const toggle = page.getByRole("button", { name: "Toggle main sidebar" });
+  const centerY = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  };
+  expect(centerY(toggle.element())).toBeCloseTo(
+    centerY(page.getByRole("link", { name: "Fox home" }).element()),
+    0,
+  );
+});
+
+it("fits a new chat at 1100 by 780", async () => {
+  await page.viewport(1100, 780);
+  const first = threadWithHistory("draft-height", 1);
+  using _environment = installFakeEnvironment([first], { acceptCommands: true });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await expect
+    .element(page.getByRole("tab", { name: "New chat", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const column = document.querySelector<HTMLElement>("[data-chat-column]")!;
+  const canvas = column.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  expect(column.scrollHeight).toBe(column.clientHeight);
+  expect(canvas.scrollHeight).toBe(canvas.clientHeight);
+  expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
+  const header = column.querySelector("[data-chat-header]")!;
+  expect(header.textContent).toContain("New chat");
+  const overlay = column.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
+  expect(overlay.scrollHeight).toBe(overlay.clientHeight);
+  await page.viewport(1100, 180);
+  await vi.waitFor(() => expect(overlay.scrollHeight).toBeGreaterThan(overlay.clientHeight));
+  expect(getComputedStyle(overlay).overflowY).toBe("auto");
+});
+
+it("does not make an empty server chat's outer column a scroll container", async () => {
+  await page.viewport(1100, 780);
+  const thread = threadWithHistory("empty-server-chat", 0);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const column = document.querySelector<HTMLElement>("[data-chat-column]")!;
+  expect(getComputedStyle(column).overflowY).toBe("clip");
+  expect(column.scrollHeight).toBe(column.clientHeight);
+});
+
+it("keeps the composer foot opaque and puts the scroll button at the right edge", async () => {
+  await page.viewport(1100, 780);
+  const thread = threadWithHistory("scroll-layout", 24);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const viewport = document.querySelector<HTMLElement>(".messages-timeline-scroll");
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const timeline = viewport ?? document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+  await vi.waitFor(() => expect(timeline.scrollTop).toBeGreaterThan(0));
+  await userEvent.wheel(timeline, { delta: { x: 0, y: -650 } });
+  const control = page.getByRole("button", { name: "Scroll to end", exact: true });
+  await expect.element(control).toBeVisible();
+  const button = control.element();
+  const composer = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]")!;
+  const overlay = document.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
+  const bounds = button.getBoundingClientRect();
+  expect(bounds.width).toBeCloseTo(bounds.height, 0);
+  expect(bounds.right).toBeCloseTo(composer.getBoundingClientRect().right, 0);
+  expect(bounds.bottom).toBeLessThanOrEqual(composer.getBoundingClientRect().top);
+  expect(getComputedStyle(button).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(overlay, "::after").backgroundColor).toBe(
+    getComputedStyle(
+      overlay.closest("[data-chat-canvas]")!.querySelector("[data-workspace-area=conversation]")!,
+    ).backgroundColor,
+  );
+});
+
 it("splits an empty chat without a scrollbar and closes the split with Escape", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("draft-split", 1);
@@ -2218,7 +2298,7 @@ it("splits an empty chat without a scrollbar and closes the split with Escape", 
     .element(page.getByRole("tab", { name: "New chat", exact: true }))
     .toHaveAttribute("aria-selected", "true");
   const column = document.querySelector("[data-chat-column]")!;
-  expect(getComputedStyle(column).overflowY).toBe("hidden");
+  expect(getComputedStyle(column).overflowY).toBe("clip");
   await page.getByRole("button", { name: "Split", exact: true }).click();
   await page.getByRole("menuitem", { name: "Files", exact: true }).click();
   await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
@@ -2494,7 +2574,7 @@ it("reuses an open sidebar chat tab and closes the last tab without ending its c
   await expect.element(strip).not.toBeInTheDocument();
   const createChat = page
     .elementLocator(document.querySelector('[data-slot="sidebar-inset"]')!)
-    .getByRole("button", { name: "New thread", exact: true });
+    .getByRole("button", { name: "New chat", exact: true });
   await expect.element(createChat).toHaveFocus();
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
 });
@@ -2922,7 +3002,7 @@ it("the Fox map leads from a module to its symbols' callers and to the thread th
   expect(asked[0]).toMatchObject({ symbol: "total", relation: "callers" });
 
   await page.getByRole("button", { name: "Map", exact: true }).click();
-  await tiles.getByRole("button", { name: "gift-cards: open thread Thread gift" }).click();
+  await tiles.getByRole("button", { name: "gift-cards: open chat Thread gift" }).click();
   await vi.waitFor(() =>
     expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${gift.id}`),
   );

@@ -327,19 +327,19 @@ export function startThreadNotifications(
     const title = clash
       ? m(msg("Code clash"))
       : kind === "completion"
-        ? m(msg("Thread completed"))
+        ? m(msg("Chat completed"))
         : status === "approval"
           ? m(msg("Approval needed"))
           : status === "limited"
             ? m(msg("Usage limit reached"))
             : status === "failed"
-              ? m(msg("Thread failed"))
+              ? m(msg("Chat failed"))
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
     const threadRef = { environmentId, threadId: thread.id };
     const description =
-      group.length > 1 ? m(msg`${{ count: group.length }} threads have updates`) : thread.title;
+      group.length > 1 ? m(msg`${{ count: group.length }} chats have updates`) : thread.title;
     const openThread = () =>
       void router.navigate({
         to: "/$environmentId/$threadId",
@@ -402,7 +402,7 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: m(msg("Open thread")),
+          children: m(msg("Open chat")),
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;

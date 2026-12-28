@@ -5506,10 +5506,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         )(function* (
           context: ActiveCodexTurnContext,
           item: Extract<CodexSchema.V2ThreadItem, { type: "commandExecution" }>,
+          nativeCompletedAt?: DateTime.Utc,
         ) {
           const updatedAt = yield* DateTime.now;
           const status = codexItemStatus(item.status);
-          const completedAt = status.completed ? updatedAt : null;
+          const completedAt = status.completed ? (nativeCompletedAt ?? updatedAt) : null;
           const nodeId = idAllocator.derive.nodeFromProviderItem({
             driver: CODEX_PROVIDER,
             nativeItemId: item.id,
@@ -5578,9 +5579,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           function* (
             context: ActiveCodexTurnContext,
             item: Extract<CodexSchema.V2ThreadItem, { type: "fileChange" }>,
-            override?: {
-              readonly status: "cancelled" | "interrupted" | "failed";
-              readonly updatedAt: DateTime.Utc;
+            options?: {
+              readonly status?: "cancelled" | "interrupted" | "failed";
+              readonly updatedAt?: DateTime.Utc;
+              readonly completedAt?: DateTime.Utc;
             },
           ) {
             const firstChange = item.changes[0];
@@ -5588,16 +5590,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               return null;
             }
 
-            const updatedAt = override?.updatedAt ?? (yield* DateTime.now);
+            const updatedAt = options?.updatedAt ?? (yield* DateTime.now);
             const status =
-              override !== undefined
+              options?.status !== undefined
                 ? {
                     completed: true,
-                    node: override.status,
-                    turnItem: override.status,
+                    node: options.status,
+                    turnItem: options.status,
                   }
                 : codexItemStatus(item.status);
-            const completedAt = status.completed ? updatedAt : null;
+            const completedAt = status.completed ? (options?.completedAt ?? updatedAt) : null;
             const nodeId = idAllocator.derive.nodeFromProviderItem({
               driver: CODEX_PROVIDER,
               nativeItemId: item.id,
@@ -5663,12 +5665,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const emitFileChangeArtifacts = Effect.fnUntraced(function* (
           context: ActiveCodexTurnContext,
           item: Extract<CodexSchema.V2ThreadItem, { type: "fileChange" }>,
-          override?: {
-            readonly status: "cancelled" | "interrupted" | "failed";
-            readonly updatedAt: DateTime.Utc;
+          options?: {
+            readonly status?: "cancelled" | "interrupted" | "failed";
+            readonly updatedAt?: DateTime.Utc;
+            readonly completedAt?: DateTime.Utc;
           },
         ) {
-          const artifacts = yield* buildFileChangeArtifacts(context, item, override);
+          const artifacts = yield* buildFileChangeArtifacts(context, item, options);
           if (artifacts === null) return;
           yield* emitProviderEvent({
             type: "node.updated",
@@ -7294,7 +7297,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   return [true, updated] as const;
                 },
               );
-              const artifacts = yield* buildCommandExecutionArtifacts(context, payload.item);
+              const artifacts = yield* buildCommandExecutionArtifacts(
+                context,
+                payload.item,
+                payload.completedAtMs > 0 ? DateTime.makeUnsafe(payload.completedAtMs) : undefined,
+              );
               const item = payload.item;
               // Untracking can let an update close this dispatch fiber. Hand the wake to
               // the server queue before accepting an interruption.
@@ -7387,7 +7394,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (payload.item.type === "fileChange") {
               context.fileChangeKindsByItem.delete(payload.item.id);
               context.runningFileChangeItems.delete(payload.item.id);
-              yield* emitFileChangeArtifacts(context, payload.item);
+              yield* emitFileChangeArtifacts(
+                context,
+                payload.item,
+                payload.completedAtMs > 0
+                  ? { completedAt: DateTime.makeUnsafe(payload.completedAtMs) }
+                  : undefined,
+              );
               return;
             }
 

@@ -636,7 +636,7 @@ it("steps an open find before the branch picker even after focus leaves the inpu
     <ChatWithFindBar branchOpens={branchOpens} steps={steps} />,
     options,
   );
-  await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
+  await userEvent.click(screen.getByRole("searchbox", { name: "Find in chat" }));
   await userEvent.keyboard("{Control>}g{/Control}");
   await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([1, -1]);

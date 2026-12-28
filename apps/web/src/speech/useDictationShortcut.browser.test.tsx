@@ -246,7 +246,7 @@ it("leaves Escape to an open find bar unless the terminal has focus outside it",
     <>
       <Probe speech={speech} />
       <div data-thread-find-bar>
-        <input aria-label="Find in thread" />
+        <input aria-label="Find in chat" />
       </div>
       <input aria-label="Thread row" />
       <div data-terminal-owner="drawer">

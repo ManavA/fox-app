@@ -298,7 +298,7 @@ function RecentThreadList(props: {
       >
         <div className="flex min-h-0 flex-col p-2">
           <CommandListHeading id={headingId}>
-            <T>Recent threads</T>
+            <T>Recent chats</T>
           </CommandListHeading>
           <div
             role="listbox"

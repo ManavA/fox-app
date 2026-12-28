@@ -124,8 +124,8 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
           <MenuGroup>
             <MenuGroupLabel>
               {selection.needsChoice
-                ? gt`Choose the repositories this thread works on`
-                : gt`Each gets its own worktree on the thread's branch`}
+                ? gt`Choose the repositories this chat works on`
+                : gt`Each gets its own worktree on the chat's branch`}
             </MenuGroupLabel>
             {visible.length === 0 ? (
               <MenuItem disabled>

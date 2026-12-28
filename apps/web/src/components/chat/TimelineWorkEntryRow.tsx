@@ -178,12 +178,12 @@ export function threadReadLabel(
       msg`${select(
         { status },
         {
-          inProgress: part`Reading thread “${{ title: target.title }}”`,
-          completed: part`Read thread “${{ title: target.title }}”`,
-          failed: part`Failed to read thread “${{ title: target.title }}”`,
-          declined: part`Declined to read thread “${{ title: target.title }}”`,
-          stopped: part`Stopped reading thread “${{ title: target.title }}”`,
-          other: part`Reading thread “${{ title: target.title }}”`,
+          inProgress: part`Reading chat “${{ title: target.title }}”`,
+          completed: part`Read chat “${{ title: target.title }}”`,
+          failed: part`Failed to read chat “${{ title: target.title }}”`,
+          declined: part`Declined to read chat “${{ title: target.title }}”`,
+          stopped: part`Stopped reading chat “${{ title: target.title }}”`,
+          other: part`Reading chat “${{ title: target.title }}”`,
         },
       )}`,
     ),
@@ -235,31 +235,31 @@ export function ThreadReadLabel({
     <span className="flex min-w-0">
       {label.status === "completed" ? (
         <T>
-          <span className="shrink-0">Read thread “</span>
+          <span className="shrink-0">Read chat “</span>
           <Var>{title}</Var>
           <span className="shrink-0">”</span>
         </T>
       ) : label.status === "failed" ? (
         <T>
-          <span className="shrink-0">Failed to read thread “</span>
+          <span className="shrink-0">Failed to read chat “</span>
           <Var>{title}</Var>
           <span className="shrink-0">”</span>
         </T>
       ) : label.status === "declined" ? (
         <T>
-          <span className="shrink-0">Declined to read thread “</span>
+          <span className="shrink-0">Declined to read chat “</span>
           <Var>{title}</Var>
           <span className="shrink-0">”</span>
         </T>
       ) : label.status === "stopped" ? (
         <T>
-          <span className="shrink-0">Stopped reading thread “</span>
+          <span className="shrink-0">Stopped reading chat “</span>
           <Var>{title}</Var>
           <span className="shrink-0">”</span>
         </T>
       ) : (
         <T>
-          <span className="shrink-0">Reading thread “</span>
+          <span className="shrink-0">Reading chat “</span>
           <Var>{title}</Var>
           <span className="shrink-0">”</span>
         </T>
@@ -1018,7 +1018,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               aria-label={
                 createdThread.title != null
                   ? gt`Open ${{ title: createdThread.title }}`
-                  : gt`Open created thread`
+                  : gt`Open created chat`
               }
               onClick={(event) => {
                 event.stopPropagation();
@@ -1217,7 +1217,7 @@ function NotifiedSubagentOpenButton(props: {
   const handlers = trigger((intent) => props.onOpenThread(props.threadId, undefined, intent));
   return (
     <InlineButton
-      aria-label={gt`Open subagent thread`}
+      aria-label={gt`Open subagent chat`}
       {...handlers}
       onClick={(event) => {
         event.stopPropagation();

@@ -115,7 +115,7 @@ export function LinkedThread(props: {
       toastManager.add({
         type: "success",
         title: gt`Connected to ${{ label }}`,
-        description: gt`This device is paired with it and can use its threads.`,
+        description: gt`This device is paired with it and can use its chats.`,
       });
     }
   };
@@ -172,7 +172,7 @@ export function LinkedThread(props: {
   // A file or visual lives on the linked environment, which this client has no way to ask.
   const renderHtmlRender = useStableCallback(() => (
     <p className="chat-content-lane text-xs text-muted-foreground">
-      {gt`Open this thread on ${{ label }} to see this visual.`}
+      {gt`Open this chat on ${{ label }} to see this visual.`}
     </p>
   ));
   const working = projection !== null && isLinkedThreadWorking(projection);
@@ -194,7 +194,7 @@ export function LinkedThread(props: {
       {props.renderHeader?.(
         linkedThreadTitle(
           { title: projection?.thread.title || surface.title },
-          gt`Thread on ${{ label }}`,
+          gt`Chat on ${{ label }}`,
         ),
       )}
       {projection === null ? (

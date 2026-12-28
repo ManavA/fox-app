@@ -52,6 +52,41 @@ function provider(input: {
   };
 }
 
+it("uses the advertised default for a fresh Codex draft and keeps an explicit pick", () => {
+  const catalog = provider({
+    instanceId: "codex",
+    models: ["gpt-6.3-astra", "openai.gpt-6.10-sol"],
+  });
+  const codex = {
+    ...catalog,
+    models: catalog.models.map((model) => ({ ...model, isDefault: model.slug.endsWith("sol") })),
+  };
+  const input = {
+    threadStarted: false,
+    providers: [codex],
+    settings: DEFAULT_UNIFIED_SETTINGS,
+    threadModelSelection: null,
+    projectModelSelection: null,
+    selectedProvider: codex.driver,
+    selectedInstanceId: codex.instanceId,
+  };
+  expect(deriveEffectiveComposerModelState({ ...input, draft: null }).selectedModel).toBe(
+    "openai.gpt-6.10-sol",
+  );
+  expect(
+    deriveEffectiveComposerModelState({
+      ...input,
+      draft: {
+        activeProvider: codex.instanceId,
+        modelSelectionExplicit: true,
+        modelSelectionByProvider: {
+          [codex.instanceId]: createModelSelection(codex.instanceId, "gpt-6.3-astra"),
+        },
+      },
+    }).selectedModel,
+  ).toBe("gpt-6.3-astra");
+});
+
 function settingsWithProviderInstances(): UnifiedSettings {
   return {
     ...DEFAULT_UNIFIED_SETTINGS,
