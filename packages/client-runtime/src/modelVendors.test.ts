@@ -21,6 +21,7 @@ describe("model vendors", () => {
   it("offers vendors only where the server can add them", () => {
     expect(offeredModelVendors({ modelVendors: true }, undefined).map(({ id }) => id)).toEqual([
       "openrouter",
+      "opencode",
       "deepseek",
     ]);
     expect(offeredModelVendors({}, undefined)).toEqual([]);

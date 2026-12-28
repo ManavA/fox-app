@@ -24,7 +24,12 @@ import {
   missingProviderProgram,
   signInKeyText,
 } from "@t3tools/client-runtime/provider-instance-settings";
-import { instanceModelVendor, instanceVendorModels } from "@t3tools/client-runtime/model-vendors";
+import {
+  instanceModelVendor,
+  instanceOpenCodePlan,
+  instanceVendorModels,
+  openCodePlanLabel,
+} from "@t3tools/client-runtime/model-vendors";
 import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -304,6 +309,7 @@ export function ProviderInstanceDetail({
   );
   // Its key, models and endpoint are set together, so Claude's own account rows don't apply.
   const vendor = instanceModelVendor(instance);
+  const openCodePlan = vendor === "opencode" ? instanceOpenCodePlan(instance) : undefined;
   const [changingVendor, setChangingVendor] = useState(false);
   const isDsh = isDshInstance(instance);
   const [changingDshKey, setChangingDshKey] = useState(false);
@@ -326,7 +332,11 @@ export function ProviderInstanceDetail({
     keyRow: vendor ? (
       <SettingsRow
         title={<T>Key and models</T>}
-        description={gt`Change your ${{ provider: MODEL_VENDORS[vendor].label }} key, or pick other models.`}
+        description={
+          openCodePlan === undefined
+            ? gt`Change your ${{ provider: MODEL_VENDORS[vendor].label }} key, or pick other models.`
+            : openCodePlanLabel(openCodePlan, m)
+        }
         control={
           <Button
             size="xs"

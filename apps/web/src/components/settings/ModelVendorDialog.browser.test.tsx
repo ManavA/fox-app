@@ -119,3 +119,62 @@ it("keeps the dialog open and says why a save failed", async () => {
   await expect.element(page.getByText("Couldn't save DeepSeek. Try again.")).toBeVisible();
   expect(events).toEqual([]);
 });
+
+it("defaults to Go and switches the models and prices with the billing plan", async () => {
+  const flash = { ...model("deepseek-v4.1-flash"), name: "DeepSeek V4.1 Flash" };
+  const { saves, events, element } = setup(
+    [
+      {
+        status: "ok",
+        models: [flash],
+        plan: "go",
+        plans: [
+          { plan: "go", models: [flash, model("go-only")] },
+          { plan: "credits", models: [flash, model("credits-only")] },
+        ],
+      },
+    ],
+    { vendor: "opencode" },
+  );
+  await using _screen = await render(element);
+  await userEvent.fill(page.getByLabelText("OpenCode API key"), "made-up-key");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect.element(page.getByRole("radio", { name: "Go subscription" })).toBeChecked();
+  await expect.element(page.getByRole("checkbox", { name: /DeepSeek V4.1 Flash/ })).toBeChecked();
+  await expect.element(page.getByText(/Included in Go/).first()).toBeVisible();
+  await page.getByRole("radio", { name: "Pay as you go" }).click();
+  await expect.element(page.getByRole("checkbox", { name: /go-only/ })).not.toBeInTheDocument();
+  await expect.element(page.getByText(/\$0\.30 in, \$1\.20 out/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Add OpenCode models" }).click();
+  await expect.poll(() => events).toEqual(["saved", "closed"]);
+  expect(saves).toEqual([
+    {
+      vendor: "opencode",
+      plan: "credits",
+      key: "made-up-key",
+      models: ["deepseek-v4.1-flash", "credits-only"],
+    },
+  ]);
+});
+
+it("requires a fresh check after a replacement OpenCode key is refused", async () => {
+  const models = [model("deepseek-v4.1-flash")];
+  const { element, saves } = setup(
+    [
+      { status: "ok", models, plan: "go", plans: [{ plan: "go", models }] },
+      { status: "wrongKey", models: [] },
+    ],
+    { vendor: "opencode" },
+  );
+  await using _screen = await render(element);
+  const key = page.getByLabelText("OpenCode API key");
+  const next = page.getByRole("button", { name: "Next" });
+  await userEvent.fill(key, "first-test-key");
+  await next.click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await userEvent.fill(key, "refused-test-key");
+  await next.click();
+  await expect.element(page.getByText(/didn't accept this key/)).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Models, step 2" })).toBeDisabled();
+  expect(saves).toEqual([]);
+});

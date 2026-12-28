@@ -47,7 +47,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ModelVendorId, ModelVendorModel } from "./modelVendor.ts";
+import { ModelVendorId, ModelVendorModel, OpenCodePlan } from "./modelVendor.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -1088,6 +1088,12 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     /** Set on an instance that runs another company's models. The server picks its endpoint. */
     vendor: Schema.optionalKey(
       ModelVendorId.pipe(Schema.annotateKey({ providerSettingsForm: { hidden: true } })),
+    ),
+    vendorPlan: Schema.optionalKey(
+      OpenCodePlan.pipe(Schema.annotateKey({ providerSettingsForm: { hidden: true } })),
+    ),
+    vendorBackgroundModel: Schema.optionalKey(
+      ModelVendorModel.pipe(Schema.annotateKey({ providerSettingsForm: { hidden: true } })),
     ),
     vendorModels: Schema.optionalKey(
       Schema.Array(ModelVendorModel).pipe(

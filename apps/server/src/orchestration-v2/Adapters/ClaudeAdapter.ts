@@ -6122,10 +6122,11 @@ function providerFailureFromResult(
       ? "Claude API rate limit reached. Try again later."
       : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
   if (message.subtype !== "success") {
-    const text = listedError ?? structuredError ?? message.errors.join("\n");
+    const text = vendorFailure ?? listedError ?? structuredError ?? message.errors.join("\n");
     return makeProviderFailure({
       message: text,
-      quotedFrom: text === structuredError ? undefined : claudeQuoteSource(text),
+      quotedFrom:
+        text === structuredError || text === vendorFailure ? undefined : claudeQuoteSource(text),
       code: message.subtype,
       class: failureClass,
     });
@@ -15425,9 +15426,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
             const vendorFailure =
-              vendor !== undefined && message.subtype === "success"
-                ? vendorFailureMessage(vendor, message.api_error_status)
-                : undefined;
+              vendor === undefined
+                ? undefined
+                : vendorFailureMessage(
+                    vendor,
+                    message.subtype === "success" ? message.api_error_status : undefined,
+                    adapterOptions.settings.vendorPlan,
+                    message.subtype === "success" ? message.result : message.errors.join("\n"),
+                  );
             const usageLimited =
               vendor === undefined &&
               context.authenticationFailureMessage === undefined &&

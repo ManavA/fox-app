@@ -417,9 +417,15 @@ export function AgentsStep({
                     />
                   </RowIcon>
                   <div className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-foreground">{vendor.label}</span>
+                    <span className="block truncate text-sm text-foreground">
+                      {vendor.id === "opencode" ? gt`OpenCode models` : vendor.label}
+                    </span>
                     <span className="block text-xs text-muted-foreground">
-                      <T>Pay-as-you-go models, with your own key</T>
+                      {vendor.id === "opencode" ? (
+                        <T>Go subscription or pay as you go, with your own key</T>
+                      ) : (
+                        <T>Pay-as-you-go models, with your own key</T>
+                      )}
                     </span>
                   </div>
                   <Button
