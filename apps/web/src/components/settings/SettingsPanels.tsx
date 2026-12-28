@@ -140,6 +140,7 @@ import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { QuickTerminalRow } from "./QuickTerminalRow";
 import { QuitActionSetting } from "./QuitActionSetting";
+import { SwarmLimitSettings } from "./SwarmLimitSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -2395,6 +2396,12 @@ export function ThreadsSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      {!isProjectScope ? (
+        <SettingsSection id="agent-groups" title={gt`Agent groups`}>
+          <SwarmLimitSettings />
+        </SettingsSection>
+      ) : null}
 
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>

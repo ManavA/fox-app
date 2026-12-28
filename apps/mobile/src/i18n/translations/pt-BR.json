@@ -3451,6 +3451,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Tentou usar o navegador ", ["count"], " vez"], "other": ["Tentou usar o navegador ", ["count"], " vezes"] }]],
   "92951811e5db9301": ["O Fox controlou ", ["app"]],
   "0d07f8f572cf5882": ["O Fox tentou controlar ", ["app"]],
+  "9f6cea15ef5c7348": "Dirigiu um grupo de agentes",
+  "a1be268c1a9c3944": "Tentou dirigir um grupo de agentes",
   "f3c58b9cfd41ef2b": "Terminal usado",
   "c2b022114e6f19a0": "Não foi possível usar um terminal",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Usou os controles do dispositivo ", ["count"], " vez"], "other": ["Usou os controles do dispositivo ", ["count"], " vezes"] }]],

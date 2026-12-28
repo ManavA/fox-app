@@ -19,3 +19,29 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).
+
+## Agent groups
+
+An agent can lead a group of workers that work at the same time. Ask for it in a chat, for example: "Start a group: one Codex agent for the tests, one Claude agent for the docs."
+
+- **Mixed agents**: each worker can use another agent program and model. They use the accounts you already set up.
+- **Own copy of the code**: each worker gets its own worktree and branch, so they do not overwrite each other. Workers that only read can share the chat's folder.
+- **Results**: a worker's result or question goes to the leading chat, and wakes it. You can open any worker and write to it yourself.
+- **Stop**: **Stop** on the leading chat stops its workers and drops those that still wait. Other chats go on.
+- **Permissions**: a worker never gets more than the chat that started it has when the worker starts.
+- **Restart**: waiting workers are kept when Fox or its background service restarts.
+
+**Limits** are in **Settings → Threads → Agent groups**. 16 workers run at the same time on one machine, and you can set 1 to 64. More tasks wait for a free place. Workers may start workers of their own, 2 levels deep; you can set 1 to 4. When the machine is short of memory, no new worker starts until there is room.
+
+In a terminal, `fox-app swarm` does the same:
+
+```sh
+fox-app swarm start --thread <chat id> --provider claudeAgent,codex "Fix the login test" "Update the docs"
+fox-app swarm list
+fox-app swarm wait <group id>
+fox-app swarm send <worker id> "Also check the error text"
+fox-app swarm read <worker id>
+fox-app swarm stop <group or worker id>
+```
+
+Workers use your subscriptions like any other chat, so a large group uses your limits faster.

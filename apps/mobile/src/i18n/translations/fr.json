@@ -3451,6 +3451,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Tentative d’utiliser le navigateur ", ["count"], " fois"], "other": ["Tentative d’utiliser le navigateur ", ["count"], " fois"] }]],
   "92951811e5db9301": ["Fox a contrôlé ", ["app"]],
   "0d07f8f572cf5882": ["Fox a essayé de contrôler ", ["app"]],
+  "9f6cea15ef5c7348": "A dirigé un groupe d’agents",
+  "a1be268c1a9c3944": "A essayé de diriger un groupe d’agents",
   "f3c58b9cfd41ef2b": "Terminal utilisé",
   "c2b022114e6f19a0": "Impossible d’utiliser un terminal",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Contrôles de l’appareil utilisés ", ["count"], " fois"], "other": ["Contrôles de l’appareil utilisés ", ["count"], " fois"] }]],
