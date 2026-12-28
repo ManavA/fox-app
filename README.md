@@ -2,9 +2,11 @@
 
 # Fox
 
-Fox is a Mac app that runs Codex, Claude Code and other coding agents. Each agent works in a Fox chat or in its own terminal program inside a tab. Fox shows the commands, the changed files, and the callers and tests that a change reaches.
+Fox is a Mac app for coding agents that joins a terminal workspace with a visual one. Codex, Claude Code and other agents work in tabs, split panes and groups. Their charts, notebooks, diagrams, documents and web pages open beside the chat.
 
-![A Codex chat beside the changes it made](./docs/images/fox-main.webp)
+![An interactive chart in a chat, with the notebook that made it beside it](./docs/images/fox-data.webp)
+
+_Data work: Codex ran a notebook, drew an interactive chart in the chat, and the notebook is open beside it. Theme: Tokyo Night._
 
 ## Download
 
@@ -16,73 +18,73 @@ Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 
 Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
 
-## Two ways to work with an agent
+## Run a team of agents
 
-**Fox chat.** Commands, output, thinking and changed files appear as the agent works. Choose how much of it you see.
+Ask one agent to lead a group. The workers can be Codex and Claude together, each with its own branch and its own copy of the code. The sidebar shows who works, who needs you and who is done, with one line about what each agent does now.
 
-**The agent's own program.** Open the real Codex or Claude Code in a tab. Move a session between the program and the Fox chat, and keep its history.
+![A lead agent with Codex and Claude workers, each with its live activity](./docs/images/fox-team.webp)
 
-| ![The Codex terminal program in a Fox tab](./docs/images/fox-codex.webp) | ![The same Codex tab in the Hacker theme](./docs/images/fox-codex-hacker.webp) |
-| :----------------------------------------------------------------------: | :----------------------------------------------------------------------------: |
-|                         Codex in its own program                         |                           The same tab, Hacker theme                           |
+_One request, four workers: Codex writes tests and a command, Claude writes the README and does research. Theme: Fox._
 
-## Real terminals
+- 16 workers run at the same time. You can set 1 to 64, and more tasks wait for a free place.
+- Open any worker to read its work, or write to it.
+- Start, message and stop groups from a terminal too, with [`fox-app swarm`](./docs/user/subagents.md#agent-groups).
+- Let agents race on the same task, then keep the best result.
 
-Commands get colors while you type them: programs, options, strings, pipes and comments. A mark at the left shows if a command passed.
+## Work in real terminals
 
-![Shell commands with syntax colors and their output](./docs/images/fox-shell.webp)
+Run the real Codex or Claude Code program in a pane, with your shells beside it. A terminal tab holds up to four panes. Fox keeps the layout when you restart it.
 
-## See what a change breaks
+![The Codex program, a test run and Git in three panes of one tab](./docs/images/fox-panes.webp)
 
-**Ready** reads the code graph of your project. It lists callers that still use the old form of a function, overlapping work in other checkouts, and the tests that reach the change. In this picture an agent changed a function and missed three callers.
+_Codex on the left, tests and Git on the right. Theme: Catppuccin._
 
-![The Ready panel blocks a change with three callers that were not updated](./docs/images/fox-ready.webp)
+- Commands get colors while you type. A mark shows if each command passed or failed.
+- Tabs and the sidebar show when a program works, needs you or is done.
+- Make one pane full size, then bring the others back. Undo a terminal that you closed by mistake.
+- Agents with full access can use the same terminals: start a server, read its output and wait for a result.
 
-## Full terminal look
+## See the work, not only text
 
-One command turns the whole app into a terminal: a prompt line, numbered tabs, a status row, and no buttons in the way. It works with every theme.
+Agents answer with things you can use: interactive charts, Mermaid diagrams, formulas and tables. Notebooks, CSV and Excel files, PDFs, Word and PowerPoint documents, images and web pages open in a side pane.
 
-|         ![Terminal look in the Fox theme](./docs/images/fox-terminal.webp)         |       ![Terminal look in the Hacker theme](./docs/images/fox-terminal-hacker.webp)       |
-| :--------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
-|                                        Fox                                         |                                          Hacker                                          |
-|     ![Terminal look in the Amber theme](./docs/images/fox-terminal-amber.webp)     | ![Terminal look in the Retro Gaming theme](./docs/images/fox-terminal-retro-gaming.webp) |
-|                                       Amber                                        |                                       Retro Gaming                                       |
-| ![Terminal look in the Synthwave theme](./docs/images/fox-terminal-synthwave.webp) |      ![Terminal look in the Dracula theme](./docs/images/fox-terminal-dracula.webp)      |
-|                                     Synthwave                                      |                                         Dracula                                          |
-|      ![Terminal look in the OLED theme](./docs/images/fox-terminal-oled.webp)      |         ![Terminal look in light colors](./docs/images/fox-terminal-light.webp)          |
-|                                        OLED                                        |                                          Light                                           |
+![A flowchart and a formula in the chat, with a notebook beside them](./docs/images/fox-diagram.webp)
 
-## More than 30 themes
+_The same analysis, explained for a new teammate. Theme: Catppuccin._
 
-Each theme has colors for the app, the code and the terminal. Two are made for color-blind people, and one has high contrast. You can also make your own.
+## Find conflicts before you merge
 
-|       ![OLED theme](./docs/images/fox-oled.webp)       | ![Fox theme in light colors](./docs/images/fox-light.webp) |     ![Synthwave theme](./docs/images/fox-synthwave.webp)     |
-| :----------------------------------------------------: | :--------------------------------------------------------: | :----------------------------------------------------------: |
-|                          OLED                          |                         Fox light                          |                          Synthwave                           |
-|      ![Candy theme](./docs/images/fox-candy.webp)      |       ![Dragon theme](./docs/images/fox-dragon.webp)       |         ![Retro theme](./docs/images/fox-retro.webp)         |
-|                         Candy                          |                           Dragon                           |                            Retro                             |
-|     ![Gaming theme](./docs/images/fox-gaming.webp)     |   ![Futuristic theme](./docs/images/fox-futuristic.webp)   |   ![Tokyo Night theme](./docs/images/fox-tokyo-night.webp)   |
-|                         Gaming                         |                         Futuristic                         |                         Tokyo Night                          |
-| ![Catppuccin theme](./docs/images/fox-catppuccin.webp) |        ![Paper theme](./docs/images/fox-paper.webp)        | ![High contrast theme](./docs/images/fox-high-contrast.webp) |
-|                       Catppuccin                       |                           Paper                            |                        High contrast                         |
+**Ready** reads the code graph of your project. It lists callers that a change left behind, the tests that reach it, and work in other checkouts that will conflict.
 
-![The appearance page with looks, color schemes and themes](./docs/images/fox-themes.webp)
+![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
 
-## Setup
+_Ready compares the branch with the workers' branches. It also lists possible conflicts that Git does not report. Theme: Paper._
 
-|       ![First page of the setup](./docs/images/fox-setup.webp)       |    ![Setup page with three looks](./docs/images/fox-setup-look.webp)    |
-| :------------------------------------------------------------------: | :---------------------------------------------------------------------: |
-|                               Welcome                                |                              Choose a look                              |
-| ![Setup page with color themes](./docs/images/fox-setup-colors.webp) | ![Setup page for a phone or tablet](./docs/images/fox-setup-phone.webp) |
-|                            Choose colors                             |                     Follow your agents from a phone                     |
+## What you can do with it
+
+| Work                 | Example                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Data science**     | "Load these CSV files, make a notebook and chart sales by region." Use the chart in the chat, look at the notebook beside it, then ask about the week that looks wrong. |
+| **Web work**         | Keep the site in a preview pane and the server in a terminal. Mark the button that is wrong on a screenshot and send it to the agent.                                   |
+| **A large refactor** | Give each package to a worker on its own branch. Use Ready to find missed callers and conflicts before you merge.                                                       |
+| **A hard bug**       | Let Codex and Claude race on it. Compare the changes and the tests, then keep one.                                                                                      |
+| **Research**         | Send workers to read papers and documentation. Get one table with sources, a diagram and the formulas.                                                                  |
+| **Reports**          | Put a spreadsheet, a PDF and the draft beside the chat, and let the agent check the numbers.                                                                            |
+| **Long jobs**        | Leave a group to work. Fox tells you when an agent needs you or is done.                                                                                                |
+
+## Use your own style
+
+Use Fox as a chat app, or turn the whole window into a terminal with a prompt line, numbered tabs and a status row. Choose how much of the agent's output and thinking you see. Fox has more than 30 color themes, with choices for color-blind people and high contrast.
+
+![A chat in the full terminal look](./docs/images/fox-terminal.webp)
+
+_The full terminal look. Theme: Hacker._
 
 ## What else is in Fox
 
 - **Shared memory.** Agents save project notes with [FoxDB](https://github.com/ManavA/fox-db). The next agent can read them, also when it comes from a different company.
 - **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills for planning, tests, debugging and review. If you already use another skill pack, both stay, and you choose which one goes first.
-- **Groups of agents.** Give one task to several agents, or let them race and keep the best result.
 - **Computer control.** Agents can use Mac apps after you give macOS permission. A card in System Settings shows you what to drag.
-- **Splits.** Put a terminal, changes, files, a web preview or live output beside a chat.
 - **Import.** Bring in projects and chats from Codex, Claude Code, ChatGPT and Claude.
 
 ## Beta limits
