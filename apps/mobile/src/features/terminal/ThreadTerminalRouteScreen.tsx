@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/terminal";
 import {
   createTerminalPasteSession,
+  encodeTerminalPaste,
   hostPlatformFromOs,
   resolveModifiedTerminalInput,
   type HostPlatform,
@@ -20,6 +21,13 @@ import {
 } from "@t3tools/client-runtime/mobile-terminal-input";
 import {
   mobileTerminalPrimaryAction,
+  terminalMessageWrite,
+  terminalMessageTarget,
+  terminalMessageMatchesTarget,
+  readTerminalMessageDraftTarget,
+  clearTerminalMessageDraft,
+  readTerminalMessageDraft,
+  saveTerminalMessageDraft,
   type KnownTerminalSession,
 } from "@t3tools/client-runtime/state/terminal";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -37,7 +45,7 @@ import {
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { type M, msg, T, useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { TerminalContextSheet } from "./TerminalContextSheet";
@@ -122,6 +130,7 @@ function TerminalHeader(props: {
   readonly onDecreaseFontSize: () => void;
   readonly onIncreaseFontSize: () => void;
   readonly onOpenNewTerminal: () => void;
+  readonly onWriteMessage: () => void;
   readonly onSelectTerminal: (terminalId: string) => void;
 }) {
   const gt = useGT();
@@ -176,6 +185,13 @@ function TerminalHeader(props: {
                         },
                       ]
                     : []),
+                  {
+                    id: "write-message",
+                    title: gt`Write message`,
+                    icon: "bubble.left",
+                    disabled: !props.canOperateTerminal,
+                    onPress: props.onWriteMessage,
+                  },
                   {
                     id: "text-size",
                     title: gt`Text size`,
@@ -525,6 +541,13 @@ function ThreadTerminal(props: {
           })
         : null) ?? { cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS },
   );
+  const messageKey = JSON.stringify([selectedThread.environmentId, selectedThread.id, terminalId]);
+  const [messageOpen, setMessageOpen] = useState(false);
+  const [messageTarget, setMessageTarget] = useState(() =>
+    readTerminalMessageDraftTarget(messageKey),
+  );
+  const [message, setMessage] = useState(() => readTerminalMessageDraft(messageKey));
+  const [messageBusy, setMessageBusy] = useState(false);
   const [pasteSession] = useState(createTerminalPasteSession);
   const isAgentTerminal = terminalId === AGENT_TERMINAL_ID;
   const canReturnToFox = useAtomValue(
@@ -559,7 +582,7 @@ function ThreadTerminal(props: {
       canOperate: () =>
         readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope),
       onExit: () => {
-        if (!isAgentTerminal) exitNavigation.exited();
+        if (!isAgentTerminal && !readTerminalMessageDraft(messageKey)) exitNavigation.exited();
       },
       onLiveChange: (live) => {
         if (live) exitNavigation.restarted();
@@ -634,6 +657,27 @@ function ThreadTerminal(props: {
           : null,
     ),
   );
+  const changeMessage = (text: string) => {
+    saveTerminalMessageDraft(
+      appAtomRegistry,
+      terminalEnvironment.metadata({ environmentId: selectedThread.environmentId, input: null }),
+      selectedThread.id,
+      terminalId,
+      messageKey,
+      text,
+      messageTarget ?? terminalMessageTarget(terminal),
+    );
+    setMessage(text);
+  };
+  const openMessage = () => {
+    setMessageTarget(readTerminalMessageDraftTarget(messageKey) ?? terminalMessageTarget(terminal));
+    setMessageOpen(true);
+  };
+  const canSendMessage =
+    isEnvironmentReady &&
+    terminal.status === "running" &&
+    terminal.supportsSubmit &&
+    terminalMessageMatchesTarget(terminal, messageTarget);
   const isRunning = terminal.status === "running" || terminal.status === "starting";
 
   const cwd = terminal.summary?.cwd ?? selectedThreadProject?.workspaceRoot ?? null;
@@ -737,6 +781,44 @@ function ThreadTerminal(props: {
     return result._tag === "Success";
   };
 
+  const sendMessage = (send: boolean) => {
+    if (messageBusy || !canSendMessage || !message.trim()) return;
+    const environmentId = selectedThread.environmentId;
+    if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
+    const input = terminalMessageWrite(
+      { threadId: selectedThread.id, terminalId },
+      terminal,
+      encodeTerminalPaste(message),
+      send,
+    );
+    if (!input) {
+      Dialog.alert(gt`The terminal message is too long.`);
+      return;
+    }
+    setMessageBusy(true);
+    const write = async () => {
+      try {
+        const result = await writeTerminal({ environmentId, input });
+        if (result._tag === "Success") {
+          if (send) changeMessage("");
+          setMessageOpen(false);
+        }
+      } finally {
+        setMessageBusy(false);
+      }
+    };
+    if (/[\r\n]/.test(message)) {
+      void Dialog.confirm({
+        title: gt`Paste this text into the terminal?`,
+        message: gt`It has line breaks or control characters, and the program may run each line as you paste.`,
+        confirmText: gt`Paste`,
+        onConfirm: () => void write(),
+        onCancel: () => setMessageBusy(false),
+      });
+    } else {
+      void write();
+    }
+  };
   const pasteText = async (readText: () => Promise<string>) => {
     await pasteSession.paste({
       readText,
@@ -852,8 +934,12 @@ function ThreadTerminal(props: {
           environmentId: selectedThread.environmentId,
           input: { threadId: selectedThread.id, terminalId, deleteHistory: true },
         });
-        if (AsyncResult.isSuccess(result)) exitNavigation.exited();
-        else Dialog.alert(gt`Couldn't close terminal`, gt`Check the connection and try again.`);
+        if (AsyncResult.isSuccess(result)) {
+          clearTerminalMessageDraft(messageKey);
+          exitNavigation.exited();
+        } else {
+          Dialog.alert(gt`Couldn't close terminal`, gt`Check the connection and try again.`);
+        }
       },
     });
   };
@@ -997,6 +1083,7 @@ function ThreadTerminal(props: {
         onDecreaseFontSize={handleDecreaseFontSize}
         onIncreaseFontSize={handleIncreaseFontSize}
         onOpenNewTerminal={handleOpenNewTerminal}
+        onWriteMessage={openMessage}
         onSelectTerminal={handleSelectTerminal}
       />
 
@@ -1245,6 +1332,45 @@ function ThreadTerminal(props: {
               ) : null}
             </>
           )}
+          {messageOpen ? (
+            <View className="gap-2 bg-screen p-2">
+              <TextInput
+                accessibilityLabel={gt`Terminal message`}
+                multiline
+                editable={!messageBusy}
+                autoFocus
+                className="min-h-20 rounded-lg bg-card px-3 py-2 text-foreground"
+                value={message}
+                onChangeText={changeMessage}
+                onKeyPress={(event) => {
+                  if (event.nativeEvent.key === "Escape") setMessageOpen(false);
+                }}
+              />
+              <View className="flex-row flex-wrap justify-end gap-2">
+                {!canSendMessage && message ? (
+                  <Button
+                    size="compact"
+                    label={gt`Copy`}
+                    onPress={() => void Clipboard.setStringAsync(message)}
+                  />
+                ) : null}
+                <Button size="compact" label={gt`Close`} onPress={() => setMessageOpen(false)} />
+                <Button
+                  size="compact"
+                  label={gt`Insert without sending`}
+                  disabled={!canSendMessage || !message.trim() || messageBusy}
+                  onPress={() => sendMessage(false)}
+                />
+                <Button
+                  size="compact"
+                  tone="primary"
+                  label={gt`Send`}
+                  disabled={!canSendMessage || !message.trim() || messageBusy}
+                  onPress={() => sendMessage(true)}
+                />
+              </View>
+            </View>
+          ) : null}
         </View>
       </ScreenContent>
     </>

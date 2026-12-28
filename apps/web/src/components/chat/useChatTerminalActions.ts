@@ -557,6 +557,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (!tab || !activeThreadRef || !hasTerminalWriteAccess()) return false;
       startTerminalRename(activeThreadRef, tab.terminalId);
     },
+    "terminal.writeMessage": onViewport((actions) => actions.writeMessage()),
     "terminal.find": onViewport((actions) => actions.find()),
     "terminal.clear": onViewport((actions) => actions.clear()),
     "terminal.selectAll": onViewport((actions) => actions.selectAll()),

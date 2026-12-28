@@ -625,6 +625,24 @@ describe("GhosttyTerminalSurface visibility", () => {
     );
   }
 
+  it("pastes text before files and reports a file-only clipboard once", async () => {
+    const harness = createHarness();
+    const onPasteFiles = vi.fn();
+    const surface = await harness.create({ onPasteFiles });
+    const file = new File(["picture"], "picture.png", { type: "image/png" });
+    const pasteFiles = (text: string) =>
+      surface.input.dispatchEvent(
+        Object.assign(new Event("paste", { cancelable: true }), {
+          clipboardData: { getData: () => text, files: [file] },
+        }),
+      );
+    pasteFiles("text");
+    expect(harness.onData.mock.calls).toEqual([["text"]]);
+    expect(onPasteFiles).not.toHaveBeenCalled();
+    pasteFiles("");
+    expect(onPasteFiles.mock.calls).toEqual([[[file]]]);
+  });
+
   it.each([
     { first: "native", platform: "MacIntel", chord: { metaKey: true } },
     { first: "clipboard", platform: "MacIntel", chord: { metaKey: true } },
@@ -656,6 +674,37 @@ describe("GhosttyTerminalSurface visibility", () => {
     // Firefox and Safari answer a read with a focus-stealing Paste prompt.
     expect(readText).toHaveBeenCalledTimes(first === "clipboard" ? 1 : 0);
   });
+
+  it.each(["native", "clipboard"] as const)(
+    "pastes one image when %s clipboard delivery is first",
+    async (first) => {
+      const harness = createHarness();
+      const image = new File(["image"], "snapshot.png", { type: "image/png" });
+      const onPasteFiles = vi.fn();
+      const surface = await harness.create({ onPasteFiles, beforeKey: () => true });
+      vi.stubGlobal("navigator", {
+        platform: "MacIntel",
+        clipboard: {
+          readText: async () => "",
+          read: async () => [{ types: ["image/png"], getType: async () => image }],
+        },
+        permissions: { query: async () => ({ state: "granted" }) },
+      });
+      const nativePaste = () =>
+        surface.input.dispatchEvent(
+          Object.assign(new Event("paste", { cancelable: true }), {
+            clipboardData: { getData: () => "", files: [image] },
+          }),
+        );
+      key(surface, "v", "KeyV", { metaKey: true });
+      if (first === "native") nativePaste();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onPasteFiles).toHaveBeenCalledOnce();
+      if (first === "clipboard") nativePaste();
+      expect(onPasteFiles).toHaveBeenCalledOnce();
+      expect(harness.onData).not.toHaveBeenCalled();
+    },
+  );
 
   it("asks before a paste that could run something, unless the program takes it as a block", async () => {
     const harness = createHarness();

@@ -1,3 +1,6 @@
+import * as Clock from "effect/Clock";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { sweepStalePendingAttachments, terminalAttachmentDirectory } from "../attachmentStore.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
@@ -51,6 +54,37 @@ const uploadInput = {
 } as const;
 
 describe("AttachmentUpload", () => {
+  it.effect.each([0, 6])(
+    "stores terminal uploads (%s bytes) at a thread path that survives pending cleanup",
+    (sizeBytes) =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const issued = yield* issueAttachmentUploadUrl({
+          ...uploadInput,
+          type: "file",
+          name: "../../outside.png",
+          terminalThreadId: ThreadId.make("terminal-thread"),
+          sizeBytes,
+        });
+        const claims = yield* validateAttachmentUploadToken(
+          issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+        );
+        if (!claims || !issued.terminalPath) throw new Error("Expected terminal upload path");
+        expect(path.dirname(issued.terminalPath)).toBe(
+          terminalAttachmentDirectory(config.attachmentsDir, "terminal-thread"),
+        );
+        expect(path.basename(issued.terminalPath)).toMatch(/^terminal-thread-.*\.png$/);
+        yield* storeAttachmentUpload(claims, new Uint8Array(sizeBytes));
+        sweepStalePendingAttachments({
+          attachmentsDir: config.attachmentsDir,
+          nowMs: (yield* Clock.currentTimeMillis) + 48 * 60 * 60 * 1000,
+        });
+        expect(yield* fileSystem.readFile(issued.terminalPath)).toHaveLength(sizeBytes);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true])(
     "persists and replays immutable uploads (hard links unsupported: %s)",
     (unsupported) =>

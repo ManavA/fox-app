@@ -237,6 +237,7 @@ interface CreateManagerOptions {
     readonly hasRunningSubprocess: boolean;
     readonly childCommand: string | null;
     readonly processIds: ReadonlyArray<number>;
+    readonly foregroundPid?: number;
   }>;
   // `null` reads ps or WMI through the provided ProcessRunner.
   processTable?: Effect.Effect<
@@ -1206,6 +1207,73 @@ it.layer(
 
   const readFileString = (filePath: string) =>
     Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.readFileString(filePath));
+
+  it.effect("submits a complete paste in one write and rejects a replaced process", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const input = openInput();
+      const original = yield* manager.open(input);
+      if (original.pid === null) throw new Error("Expected running terminal");
+      const target = { threadId: input.threadId, terminalId: original.terminalId };
+      const data = TERMINAL_BRACKETED_PASTE_START + "first\nsecond" + TERMINAL_BRACKETED_PASTE_END;
+      const message = { ...target, data, expectedPid: original.pid, submit: true as const };
+      const first = ptyAdapter.processes[0]!;
+      yield* manager.write(
+        { ...target, data: TERMINAL_BRACKETED_PASTE_START + "other", bracketedPaste: "start" },
+        "other",
+      );
+      const submitting = yield* manager
+        .write(message, "composer")
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      expect(first.writes).toEqual([TERMINAL_BRACKETED_PASTE_START + "other"]);
+      yield* manager.write(
+        { ...target, data: TERMINAL_BRACKETED_PASTE_END, bracketedPaste: "end" },
+        "other",
+      );
+      yield* Fiber.join(submitting);
+      expect(first.writes).toEqual([
+        TERMINAL_BRACKETED_PASTE_START + "other",
+        TERMINAL_BRACKETED_PASTE_END,
+        data + "\r",
+      ]);
+      yield* manager.close(target);
+      yield* manager.open(input);
+      expect(yield* manager.write(message).pipe(Effect.flip)).toMatchObject({
+        _tag: "TerminalProcessChangedError",
+      });
+      expect(ptyAdapter.processes[1]!.writes).toEqual([]);
+    }),
+  );
+
+  it.effect("rejects writes intended for the previous foreground program", () =>
+    Effect.gen(function* () {
+      let foregroundPid = 4321;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessInspector: () =>
+          Effect.sync(() => ({
+            hasRunningSubprocess: true,
+            childCommand: "agent",
+            processIds: [foregroundPid],
+            foregroundPid,
+          })),
+      });
+      const opened = yield* manager.open(openInput());
+      if (opened.pid === null) throw new Error("Expected running terminal");
+      const write = {
+        threadId: opened.threadId,
+        terminalId: opened.terminalId,
+        expectedPid: opened.pid,
+        expectedForegroundPid: foregroundPid,
+        data: "message",
+        submit: true as const,
+      };
+      foregroundPid += 1;
+      expect(yield* manager.write(write).pipe(Effect.flip)).toMatchObject({
+        _tag: "TerminalProcessChangedError",
+      });
+      expect(ptyAdapter.processes[0]!.writes).toEqual([]);
+    }),
+  );
 
   it.effect("rejects conditional paste chunks when the process has gone", () =>
     Effect.gen(function* () {

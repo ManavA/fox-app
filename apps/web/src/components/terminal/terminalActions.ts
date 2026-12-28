@@ -6,6 +6,7 @@ import {
   ChevronsUpIcon,
   EraserIcon,
   Maximize2Icon,
+  MessageSquareIcon,
   PencilIcon,
   PlusIcon,
   SkipBackIcon,
@@ -88,6 +89,12 @@ export const TERMINAL_ACTIONS = {
     settingsLabel: msg("Terminal: Next command"),
     icon: ChevronsDownIcon,
     searchTerms: ["jump", "prompt", "scroll"],
+  },
+  "terminal.writeMessage": {
+    title: msg("Write message"),
+    settingsLabel: msg("Terminal: Write message"),
+    icon: MessageSquareIcon,
+    searchTerms: ["prompt", "send"],
   },
   "terminal.find": {
     title: msg("Find"),

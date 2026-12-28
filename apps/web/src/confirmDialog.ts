@@ -8,6 +8,7 @@ type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   readonly details?: ReactNode;
   /** Names the action on its button instead of "Confirm". */
   readonly confirmLabel?: string;
+  readonly alternate?: { readonly label: string; readonly run: () => void };
 };
 
 type Confirmation = {
@@ -16,6 +17,7 @@ type Confirmation = {
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly details: ReactNode;
   readonly confirmLabel: string | undefined;
+  readonly alternate: ConfirmDialogRequestOptions["alternate"];
 };
 
 type ConfirmDialogState =
@@ -37,8 +39,16 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, details, confirmLabel } = next;
-    publish({ status: "confirming", message, variant, initialFocus, details, confirmLabel });
+    const { message, variant, initialFocus, details, confirmLabel, alternate } = next;
+    publish({
+      status: "confirming",
+      message,
+      variant,
+      initialFocus,
+      details,
+      confirmLabel,
+      alternate,
+    });
   }
 
   function reset() {
@@ -64,6 +74,7 @@ function createConfirmDialogQueue() {
           initialFocus: options?.initialFocus,
           details: options?.details,
           confirmLabel: options?.confirmLabel,
+          alternate: options?.alternate,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -74,6 +85,13 @@ function createConfirmDialogQueue() {
       if (state !== shown || state.status !== "confirming") return;
       pending.shift()?.resolve(confirmed);
       publish({ ...state, status: "closing" });
+    },
+    respondAlternate(shown: ConfirmDialogState) {
+      if (state !== shown || state.status !== "confirming" || !state.alternate) return;
+      const { run } = state.alternate;
+      pending.shift()?.resolve(false);
+      publish({ ...state, status: "closing" });
+      run();
     },
     completeClose(shown: ConfirmDialogState) {
       if (state === shown && state.status === "closing") showNext();

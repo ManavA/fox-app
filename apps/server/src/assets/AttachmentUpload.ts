@@ -22,11 +22,13 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import {
   attachmentFileExtension,
+  createAttachmentId,
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
   resolveAttachmentPathById,
   sweepStalePendingAttachments,
+  terminalAttachmentDirectory,
 } from "../attachmentStore.ts";
 import { attachmentStoragePaths, resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
@@ -47,6 +49,7 @@ const AttachmentUploadClaims = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("image" as const)),
   ),
   attachmentId: Schema.String,
+  terminalThreadId: Schema.optionalKey(Schema.String),
   name: Schema.String,
   mimeType: Schema.String,
   sizeBytes: Schema.Number,
@@ -91,9 +94,22 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     attachmentType === "file" && isSvgAttachment(input) && !/\.svg$/i.test(input.name)
       ? `${input.name}.svg`
       : input.name;
-  const attachmentId = createPendingAttachmentId(
-    attachmentType === "file" ? attachmentFileExtension(name) : undefined,
-  );
+  const extension = attachmentType === "file" ? attachmentFileExtension(name) : undefined;
+  const terminalThreadId = input.type === "file" ? input.terminalThreadId : undefined;
+  const attachmentId =
+    terminalThreadId === undefined
+      ? createPendingAttachmentId(extension)
+      : createAttachmentId(terminalThreadId, extension);
+  if (attachmentId === null) {
+    return yield* new AttachmentUploadSigningKeyError({ cause: "Invalid thread id" });
+  }
+  const terminalPath =
+    terminalThreadId === undefined
+      ? null
+      : resolveAttachmentRelativePath({
+          attachmentsDir: terminalAttachmentDirectory(config.attachmentsDir, terminalThreadId),
+          relativePath: `${attachmentId}${extension}`,
+        });
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
   const encodedPayload = base64UrlEncode(
     encodeAttachmentUploadClaims({
@@ -101,6 +117,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
       kind: "attachment-upload",
       type: attachmentType,
       attachmentId,
+      ...(terminalThreadId === undefined ? {} : { terminalThreadId }),
       name,
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
@@ -116,6 +133,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     attachmentId,
     relativeUrl: `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/${encodedPayload}.${signature}`,
     expiresAt,
+    ...(terminalPath === null ? {} : { terminalPath }),
   };
 });
 
@@ -218,15 +236,19 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     claims.type === "file"
       ? attachmentFileExtension(claims.name)
       : inferImageExtension({ mimeType: claims.mimeType, fileName: claims.name });
+  const attachmentsDir =
+    claims.terminalThreadId === undefined
+      ? config.attachmentsDir
+      : terminalAttachmentDirectory(config.attachmentsDir, claims.terminalThreadId);
   const relativePath = `${claims.attachmentId}${extension}`;
   const finalPath = resolveAttachmentRelativePath({
-    attachmentsDir: config.attachmentsDir,
+    attachmentsDir,
     relativePath,
   });
   const random = yield* SecureRandom.SecureRandom;
   const partId = yield* random.uuidV4();
   const partPath = resolveAttachmentRelativePath({
-    attachmentsDir: config.attachmentsDir,
+    attachmentsDir,
     relativePath: `${relativePath}.${partId}.part`,
   });
   if (!finalPath || !partPath) {
@@ -243,7 +265,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     yield* fileSystem.makeDirectory(directory, { recursive: true });
     if (
       claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES &&
-      !(yield* reserveLargeUploadSpace(directory, claims.sizeBytes))
+      !(yield* reserveLargeUploadSpace(config.attachmentsDir, claims.sizeBytes))
     ) {
       return {
         ok: false,
@@ -311,8 +333,10 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
       }
     }
-    const documents = yield* DocumentText.DocumentText;
-    yield* documents.ensure(finalPath);
+    if (claims.terminalThreadId === undefined) {
+      const documents = yield* DocumentText.DocumentText;
+      yield* documents.ensure(finalPath);
+    }
     return { ok: true } satisfies StoreAttachmentUploadResult;
   }).pipe(
     Effect.scoped,

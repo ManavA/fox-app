@@ -75,6 +75,7 @@ export const TERMINAL_KEYBINDING_COMMANDS = [
   "terminal.zoom",
   "terminal.rename",
   "terminal.find",
+  "terminal.writeMessage",
   "terminal.clear",
   "terminal.selectAll",
   "terminal.scrollToBottom",

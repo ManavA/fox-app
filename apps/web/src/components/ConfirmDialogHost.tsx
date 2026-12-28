@@ -96,6 +96,11 @@ export function ConfirmDialogHost() {
           </ScrollArea>
         ) : null}
         <AlertDialogFooter>
+          {state.status !== "idle" && state.alternate ? (
+            <Button variant="outline" onClick={() => queue.respondAlternate(state)}>
+              {state.alternate.label}
+            </Button>
+          ) : null}
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>

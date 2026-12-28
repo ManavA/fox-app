@@ -48,6 +48,11 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   return segment === PENDING_ATTACHMENT_THREAD_SEGMENT ? "_pending" : segment;
 }
 
+export function terminalAttachmentDirectory(attachmentsDir: string, threadId: string): string {
+  const key = NodeCrypto.createHash("sha256").update(threadId).digest("hex");
+  return NodePath.resolve(attachmentsDir, "terminal", key);
+}
+
 export function attachmentFileExtension(fileName: string): string {
   const extension = NodePath.extname(fileName).toLowerCase();
   // .part is reserved for pending uploads; the stale-upload sweep would delete stored files.

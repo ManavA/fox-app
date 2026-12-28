@@ -135,7 +135,19 @@ const fileAttachmentCreateUploadUrlInput = (maxBytes: number) =>
 /** The server refuses a file past the usual cap unless the upload arrives on a direct route. */
 export const AttachmentCreateUploadUrlInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
-  fileAttachmentCreateUploadUrlInput(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES),
+  fileAttachmentCreateUploadUrlInput(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
+    .mapFields((fields) => ({
+      ...fields,
+      sizeBytes: NonNegativeInt.check(
+        Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES),
+      ),
+      terminalThreadId: Schema.optionalKey(ThreadId),
+    }))
+    .check(
+      Schema.makeFilter(
+        ({ sizeBytes, terminalThreadId }) => sizeBytes > 0 || terminalThreadId !== undefined,
+      ),
+    ),
 ]);
 /** Uploads an agent tool prepares stay within the usual cap. */
 export const AgentAttachmentCreateUploadUrlInput = Schema.Union([
@@ -151,6 +163,7 @@ export const AttachmentCreateUploadUrlResult = Schema.Struct({
     Schema.isPattern(/^\/api\/attachments\/upload\/(?!\.{1,2}$)[\w.-]+$/u),
   ),
   expiresAt: Schema.Number,
+  terminalPath: Schema.optionalKey(Schema.String),
 });
 export type AttachmentCreateUploadUrlResult = typeof AttachmentCreateUploadUrlResult.Type;
 
