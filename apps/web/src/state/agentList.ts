@@ -163,6 +163,12 @@ export function describeAgentRow(
   return request === null ? null : m(request);
 }
 
+/** When a working agent's present turn began. Null while it is not at work. */
+export function agentWorkingSince(thread: EnvironmentThreadShell): number | null {
+  const state = resolveAgentListState(thread, { woke: false });
+  return state === "working" ? agentStateSince(thread, state) : null;
+}
+
 /**
  * The next thread that needs the user, pinned ones first and then the longest wait. It covers
  * every project and machine, whatever the sidebar's filter or grouping shows.

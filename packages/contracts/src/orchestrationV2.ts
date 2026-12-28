@@ -4573,6 +4573,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
+  subscribeActivityLines: "orchestration.subscribeActivityLines",
   subscribePromptSuggestion: "orchestration.subscribePromptSuggestion",
 } as const;
 
@@ -4595,6 +4596,20 @@ export const OrchestrationV2CommandOutputFrame = Schema.Struct({
   running: Schema.Boolean,
 });
 export type OrchestrationV2CommandOutputFrame = typeof OrchestrationV2CommandOutputFrame.Type;
+
+/** The newest line of what an agent does, as plain text for one row. Never persisted. */
+export const OrchestrationV2ActivityLine = Schema.Struct({
+  threadId: ThreadId,
+  kind: Schema.Literals(["output", "command", "thinking", "edit", "tool"]),
+  text: Schema.String,
+  /** A line from before the thread's present turn is out of date. */
+  at: IsoDateTime,
+});
+export type OrchestrationV2ActivityLine = typeof OrchestrationV2ActivityLine.Type;
+
+/** The threads whose line changed since the last frame, at most one frame a second. */
+export const OrchestrationV2ActivityLinesFrame = Schema.Array(OrchestrationV2ActivityLine);
+export type OrchestrationV2ActivityLinesFrame = typeof OrchestrationV2ActivityLinesFrame.Type;
 
 export class OrchestrationV2CommandOutputError extends Schema.TaggedError<OrchestrationV2CommandOutputError>()(
   "OrchestrationV2CommandOutputError",
@@ -5467,6 +5482,10 @@ export const OrchestrationV2RpcSchemas = {
   subscribeCommandOutput: {
     input: OrchestrationV2SubscribeCommandOutputInput,
     output: OrchestrationV2CommandOutputFrame,
+  },
+  subscribeActivityLines: {
+    input: Schema.Struct({}),
+    output: OrchestrationV2ActivityLinesFrame,
   },
   subscribePromptSuggestion: {
     input: OrchestrationV2SubscribePromptSuggestionInput,

@@ -1,6 +1,8 @@
+import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
+import { agentWorkingSince } from "../../state/agentList";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { textDirection } from "@t3tools/shared/textDirection";
+import { textDirection } from "~/textDirection";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useRef } from "react";
@@ -60,6 +62,8 @@ function PeekedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const shell = useQuietThreadShell(threadRef);
   const title = shell?.title ?? gt`Thread`;
   const detail = shell === null ? null : describeAgentRow(shell, m);
+  const workingSince = shell === null ? null : agentWorkingSince(shell);
+  const activityLinesSupported = useActivityLinesSupported(threadRef.environmentId);
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b ps-4 pe-12">
@@ -68,7 +72,14 @@ function PeekedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
           {title}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-          {detail}
+          {detail ??
+            (workingSince !== null && activityLinesSupported ? (
+              <AgentActivityLine
+                threadRef={threadRef}
+                since={workingSince}
+                className="block text-muted-foreground"
+              />
+            ) : null)}
         </span>
         <Button
           size="xs"

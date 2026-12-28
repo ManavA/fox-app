@@ -1791,6 +1791,10 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
 
   await returnButton.click();
   await expect.element(returnButton).not.toBeInTheDocument();
+  await page.getByRole("button", { name: /^Chat detail/ }).click();
+  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
+  await returnButton.click();
+  await expect.element(returnButton).not.toBeInTheDocument();
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);

@@ -4,6 +4,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationGetTurnDiffResult } from "@t3tools/contracts/checkpointDiff";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ActivityLine,
   type OrchestrationV2ThreadLinkMetadata,
   type OrchestrationV2GetTurnItemInput,
 } from "@t3tools/contracts/orchestrationV2";
@@ -47,6 +48,8 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
+
+const EMPTY_ACTIVITY_LINES: ReadonlyMap<ThreadId, OrchestrationV2ActivityLine> = new Map();
 
 const loadThreadLinkMetadata = Effect.fn("orchestration.loadThreadLinkMetadata")(function* (
   session: RpcSession,
@@ -229,6 +232,19 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
           frames.pipe(
             Stream.scan(() => EMPTY_COMMAND_OUTPUT, applyCommandOutputFrame),
             Stream.filter((view) => view !== EMPTY_COMMAND_OUTPUT),
+          ),
+      }),
+      // The newest line of every working thread, for lists. Ends when no list shows it.
+      activityLines: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:orchestration-v2:activity-lines",
+        tag: ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines,
+        idleTtlMs: 0,
+        transform: (frames) =>
+          frames.pipe(
+            Stream.scan(
+              () => EMPTY_ACTIVITY_LINES,
+              (lines, frame) => new Map([...lines, ...frame.map((l) => [l.threadId, l] as const)]),
+            ),
           ),
       }),
       // The open thread's predicted next prompt, while its composer is mounted.

@@ -1,3 +1,4 @@
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { ChatDetail } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -9,10 +10,13 @@ import {
   useClientSettings,
 } from "../../hooks/useSettings";
 import { toggleTerminalView, useTerminalView } from "../../terminalViewStore";
+import { readCanContinueInTerminal, useAgentTerminal } from "../../state/agentTerminal";
+import { useQuietThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
 import {
   Menu,
   MenuCheckboxItem,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -97,7 +101,35 @@ export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
             </span>
           </span>
         </MenuCheckboxItem>
+        <ContinueInProgramItem threadRef={threadRef} />
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** Hands the thread to the agent's own program. Only one of the two writes to the session at a time. */
+function ContinueInProgramItem({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const thread = useQuietThreadShell(threadRef);
+  const { continueInTerminal } = useAgentTerminal();
+  if (thread === null || !readCanContinueInTerminal(thread)) return null;
+  const working = !threadRuntimeCanArchive(thread.runtime);
+  return (
+    <MenuItem
+      disabled={working || thread.activeProviderThreadId === null}
+      onClick={() => void continueInTerminal(threadRef)}
+    >
+      <span className="flex min-w-0 flex-col">
+        <span>
+          <T>Continue in terminal</T>
+        </span>
+        <span className="text-muted-foreground text-xs">
+          {working ? (
+            <T>Available when the agent stops working</T>
+          ) : (
+            <T>Opens this session in Claude Code itself</T>
+          )}
+        </span>
+      </span>
+    </MenuItem>
   );
 }

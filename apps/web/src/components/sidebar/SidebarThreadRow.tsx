@@ -1,3 +1,5 @@
+import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
+import { agentWorkingSince } from "../../state/agentList";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1137,6 +1139,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
+  const activityLinesSupported = useActivityLinesSupported(thread.environmentId);
   // An agent row with a second line asks for something, so it never steps back.
   const shouldRecede =
     props.agentDetail == null &&
@@ -1897,15 +1900,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const agent = variant === "agent";
     const agentDetail = agent ? (props.agentDetail ?? null) : null;
-    const multiline = variant === "folder-multiline" || outline || agentDetail !== null;
+    const workingSince =
+      agent && agentDetail === null && activityLinesSupported ? agentWorkingSince(thread) : null;
+    const multiline =
+      variant === "folder-multiline" || outline || agentDetail !== null || workingSince !== null;
     const inFolder = !agent && (variant === "folder" || multiline);
-    const secondLine = agent ? agentDetail : metaLine;
+    const hasSecondLine = agent ? multiline : metaLine !== null;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
     const skipOffscreenClassName = cn(
       "[content-visibility:auto]",
-      secondLine !== null && multiline
+      hasSecondLine && multiline
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
@@ -2216,6 +2222,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {agentDetail}
             </span>
+          ) : workingSince !== null ? (
+            <AgentActivityLine
+              threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+              since={workingSince}
+              className="ps-6.5 pb-0.5 text-start"
+            />
           ) : multiline && !agent ? (
             metaLine
           ) : null}

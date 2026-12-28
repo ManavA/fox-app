@@ -80,16 +80,16 @@ Enable **Settings → Labs → Agents by state** on web or desktop (per device) 
 
 - **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
 - **Done**: finished, and you have not looked yet. The open thread stays here until you leave it.
-- **Working**: running now. Open one to list its active subagents under it.
+- **Working**: running now. The second line is the newest real line from the agent: command output, the command, a thought, or the file it edits. It updates about once a second. Open a thread to list its active subagents under it.
 - **Idle**: everything else. This section starts folded.
 
 Pinned threads stay on top, and **Snoozed** and **Settled** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.
 
 Press `mod+;` to open the next agent that needs you, in any layout. It covers every project, also those the sidebar filter hides.
 
-To answer without leaving your page, point at a row and choose the eye button, or press `mod+shift+;`. The thread opens over the right side with its chat, approvals, and composer. **Next** goes to the next agent that needs you, **Open** shows the thread as a page, and `Esc` closes it.
+To answer without leaving your page, point at a row and choose the eye button, or press `mod+shift+;`. The thread opens over the right side with its chat, approvals, and composer. While the agent works, its newest line shows at the top. **Next** goes to the next agent that needs you, **Open** shows the thread as a page, and `Esc` closes it.
 
-This list replaces project folders, thread groups, and your own order while it is on. Turn it off to get them back unchanged. The phone apps do not have it yet.
+This list replaces project folders, thread groups, and your own order while it is on. Turn it off to get them back unchanged. The phone apps do not have it yet. The newest line needs an up-to-date Fox on the machine that runs the agent.
 
 ### Group threads by project (beta)
 

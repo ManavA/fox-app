@@ -21,6 +21,7 @@ import {
   dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  pushActivityLines,
   threadWithHistory,
   type FakeDriver,
   type FakeThread,
@@ -118,14 +119,17 @@ const AGENTS = [
   agent("Old question", {}),
 ];
 
-const openAgents = (id: string) =>
-  openApp(`/${ENVIRONMENT_ID}/${id}`, () =>
+const openAgents = (id: string) => {
+  // Folded sections are kept there.
+  localStorage.removeItem("t3code:sidebar:agent-sections-collapsed");
+  return openApp(`/${ENVIRONMENT_ID}/${id}`, () =>
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
       sidebarAgentsByState: true,
     }),
   );
+};
 const rowsOf = () =>
   [...document.querySelectorAll("[data-testid^=sidebar-agents-], [data-testid=sidebar-row-agent]")]
     .map((row) => row.getAttribute("data-testid")!.replace("sidebar-agents-", "# "))
@@ -228,4 +232,35 @@ it("answers an approval from a peek and stays on the page", async () => {
   expect(decodeURIComponent(app.router.history.location.pathname)).toBe(
     `/${ENVIRONMENT_ID}/Old question`,
   );
+});
+
+it("shows a working agent's newest line in the list and the peek", async () => {
+  const running = agent("Run the auth tests", {
+    ...working,
+    latestRunStartedAt: at("20:10"),
+  });
+  using _environment = installFakeEnvironment([agent("Old question", {}), running]);
+  await page.viewport(1400, 900);
+  await using _app = await openAgents("Old question");
+  const row = page.getByTestId("sidebar-row-agent").filter({ hasText: "Run the auth tests" });
+  await expect.element(row.getByText("No output yet")).toBeVisible();
+
+  const line = (text: string, time: string) => ({
+    threadId: running.id,
+    kind: "output" as const,
+    text,
+    at: DateTime.formatIso(at(time)),
+  });
+  await expect.poll(() => pushActivityLines([line("from the turn before", "20:09")])).toBe(true);
+  pushActivityLines([line("session.test.ts 41 passed", "20:11")]);
+  await expect.element(row.getByText("session.test.ts 41 passed")).toBeVisible();
+  pushActivityLines([line("still the turn before", "20:09")]);
+  await expect.element(row.getByText("No output yet")).toBeVisible();
+  pushActivityLines([line("session.test.ts 42 passed", "20:12")]);
+
+  await row.hover();
+  await row.getByRole("button", { name: /^Peek/ }).click();
+  await expect
+    .element(page.getByTestId("agent-peek").getByText("session.test.ts 42 passed"))
+    .toBeVisible();
 });
