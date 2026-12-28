@@ -72,3 +72,38 @@ export class SavedSkillError extends Schema.TaggedError<SavedSkillError>()("Save
     }
   }
 }
+
+export const SkillImprovementMode = Schema.Literals(["off", "ask", "automatic"]);
+export type SkillImprovementMode = typeof SkillImprovementMode.Type;
+
+export const SkillImprovementEvidence = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["failed-check", "correction", "undo", "repeated-command", "slow-step"]),
+  detail: Schema.String,
+});
+export type SkillImprovementEvidence = typeof SkillImprovementEvidence.Type;
+
+export const SkillImprovementEntry = Schema.Struct({
+  id: Schema.String,
+  projectId: ProjectId,
+  name: SavedSkillText.fields.name,
+  evidence: Schema.Array(SkillImprovementEvidence),
+  baseline: Schema.Number,
+  candidate: Schema.Number,
+  status: Schema.Literals([
+    "ready",
+    "applying",
+    "kept",
+    "dropped",
+    "reverting",
+    "undone",
+    "reverted",
+    "superseded",
+  ]),
+});
+export type SkillImprovementEntry = typeof SkillImprovementEntry.Type;
+
+export const SkillImprovementView = Schema.Struct({
+  mode: SkillImprovementMode,
+  entries: Schema.Array(SkillImprovementEntry),
+});

@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type SavedSkill,
   type SavedSkillDraft,
@@ -6,6 +6,8 @@ import {
   type SavedSkillRemoveInput,
   type SavedSkillSaveInput,
   type SavedSkillSaveResult,
+  type SavedSkillText,
+  SAVED_SKILL_NAME_PATTERN,
 } from "@t3tools/contracts/savedSkills";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { scrubPersonalText } from "@t3tools/shared/telemetryScrub";
@@ -42,6 +44,11 @@ export class SavedSkills extends Context.Service<
       input: SavedSkillSaveInput,
     ) => Effect.Effect<SavedSkillSaveResult, SavedSkillError>;
     readonly remove: (input: SavedSkillRemoveInput) => Effect.Effect<void, SavedSkillError>;
+    readonly replaceExisting: (
+      projectId: ProjectId,
+      before: SavedSkillText,
+      after: SavedSkillText,
+    ) => Effect.Effect<boolean, SavedSkillError>;
   }
 >()("t3/savedSkills/SavedSkills") {}
 
@@ -152,7 +159,20 @@ const make = Effect.gen(function* () {
     writing.withPermits(1),
   );
 
-  return SavedSkills.of({ list, draft, save, remove });
+  const replaceExisting = Effect.fn("SavedSkills.replaceExisting")(
+    function* (projectId: ProjectId, before: SavedSkillText, after: SavedSkillText) {
+      if (before.name !== after.name || !SAVED_SKILL_NAME_PATTERN.test(before.name)) return false;
+      const current = yield* readSavedSkill(stateDir, projectId, before.name);
+      if (current === undefined || !sameText(current, before)) return false;
+      yield* writeSavedSkill(stateDir, projectId, after);
+      return true;
+    },
+    Effect.provide(host),
+    Effect.mapError(filesError),
+    writing.withPermits(1),
+  );
+
+  return SavedSkills.of({ list, draft, save, remove, replaceExisting });
 });
 
 export const layer = Layer.effect(SavedSkills, make);

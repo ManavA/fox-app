@@ -14,6 +14,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { makeStoredSkillImprovement } from "./storedSkillImprovement.ts";
 import { savedSkillFolders } from "./savedSkillFiles.ts";
 import * as SavedSkills from "./SavedSkills.ts";
 
@@ -224,4 +225,118 @@ it.live("says so when a chat holds nothing to repeat", () =>
       });
     }),
   ),
+);
+
+it.live("an improvement cannot bring back a skill removed during replay", () =>
+  run(
+    Effect.gen(function* () {
+      const { skills } = yield* setup();
+      yield* skills.save({ projectId, skill, replaces: null });
+      const changed = { ...skill, instructions: "Use both checks." };
+      expect(yield* skills.replaceExisting(projectId, skill, changed)).toBe(true);
+      expect(yield* skills.replaceExisting(projectId, skill, changed)).toBe(false);
+      yield* skills.remove({ projectId, name: skill.name });
+      expect(yield* skills.replaceExisting(projectId, changed, skill)).toBe(false);
+      expect(yield* skills.list).toEqual([]);
+    }),
+  ),
+);
+
+it.live(
+  "replays a saved skill in fresh work directories and recovers its undo after a restart",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { skills, stateDir } = yield* setup();
+        yield* skills.save({ projectId, skill, replaces: null });
+        const directories = new Set<string>();
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const evaluator = {
+          readiness: () =>
+            Effect.succeed({ idle: true, billing: "subscription" as const, usedPercent: [25] }),
+          evidence: () =>
+            Effect.succeed([
+              { id: "failed-test", kind: "failed-check" as const, detail: "release notes" },
+            ]),
+          cases: () =>
+            Effect.succeed([
+              { id: "public", hidden: false },
+              { id: "holdout", hidden: true },
+            ]),
+          propose: ({
+            visibleCases,
+          }: {
+            readonly visibleCases: ReadonlyArray<{ readonly id: string }>;
+          }) =>
+            Effect.sync(() => {
+              expect(visibleCases.map(({ id }) => id)).toEqual(["public"]);
+              return {
+                instructions: "Include the version and every fix.",
+                evidenceIds: ["failed-test"],
+              };
+            }),
+          replay: ({
+            task,
+            skill: version,
+          }: {
+            readonly task: { readonly id: string };
+            readonly skill: typeof skill;
+          }) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const checkout = yield* fs.makeTempDirectoryScoped();
+                directories.add(checkout);
+                // The fake agent writes the task's artifact. The judge reads it from outside the checkout.
+                const output = path.join(checkout, "notes.txt");
+                const versionLine = task.id === "public" ? "v1.0.0" : "v2.0.0";
+                const fix = task.id === "public" ? "Fix browser crash" : "Fix dropped messages";
+                yield* fs.writeFileString(
+                  output,
+                  version.instructions.includes("every fix")
+                    ? `${versionLine}\n${fix}`
+                    : versionLine,
+                );
+                const judge = (expected: string) =>
+                  runner
+                    .run({
+                      command: process.execPath,
+                      args: [
+                        "-e",
+                        "const assert = require('node:assert/strict'); assert.ok(require('node:fs').readFileSync(process.argv[1], 'utf8').split('\\n').includes(process.argv[2]));",
+                        output,
+                        expected,
+                      ],
+                      cwd: stateDir,
+                      timeout: "5 seconds",
+                    })
+                    .pipe(
+                      Effect.map(({ code }) =>
+                        code === 0
+                          ? ("passed" as const)
+                          : code === 1
+                            ? ("failed" as const)
+                            : ("unavailable" as const),
+                      ),
+                    );
+                return { version: yield* judge(versionLine), fix: yield* judge(fix) };
+              }),
+            ),
+        };
+        const loop = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
+        yield* loop.setMode("automatic");
+        expect(yield* loop.round(projectId, skill.name)).toMatchObject({
+          baseline: 4,
+          candidate: 8,
+          status: "kept",
+        });
+        expect(directories.size).toBe(8);
+        expect((yield* skills.list)[0]?.instructions).toBe("Include the version and every fix.");
+        const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
+        expect((yield* restarted.view).mode).toBe("automatic");
+        expect(yield* restarted.undo("1")).toBe(true);
+        expect(yield* skills.list).toEqual([{ projectId, ...skill }]);
+      }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)))),
+    ),
 );
