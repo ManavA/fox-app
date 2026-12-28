@@ -2400,11 +2400,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
           );
 
-  const readProviderSwitchItems = (threadId: ThreadId, runIds: ReadonlyArray<RunId>) =>
+  const readProviderSwitchItems = (
+    threadId: ThreadId,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    after: OrchestrationV2Run | undefined,
+    before: DateTime.Utc,
+  ) =>
     projectionStore
-      .getProviderSwitchHistory(threadId, runIds)
+      .getProviderSwitchHistory(
+        threadId,
+        runs.map((run) => run.id),
+        {
+          ...(after === undefined ? {} : { after: after.completedAt ?? after.requestedAt }),
+          before,
+        },
+      )
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-
   const readHandoffItems = (threadId: ThreadId, runIds?: ReadonlyArray<RunId | null>) =>
     projectionStore
       .getHandoffItems(threadId, runIds)
@@ -3591,14 +3602,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (activeProviderDiffers && pendingForkTransferForThread(projection) === undefined))
           ? yield* readInheritedItems(projection.thread)
           : [];
-      const hasHandoffHistory = coveredRuns.length > 0 || inheritedItems.length > 0;
+      const switchItems =
+        !freshContext &&
+        !canResumeAcrossInstances &&
+        (activeProviderDiffers || coveredRuns.length > 0)
+          ? yield* readProviderSwitchItems(
+              threadId,
+              coveredRuns,
+              targetLastCompletedRun ??
+                projection.runs.find((run) => run.ordinal === contextBoundary),
+              now,
+            )
+          : [];
+      const hasHandoffHistory =
+        switchItems.length > 0 || coveredRuns.length > 0 || inheritedItems.length > 0;
       const fromProviderInstanceId =
         coveredRuns.length > 0
           ? latestHandoffRun?.providerInstanceId
           : activeProviderThread?.providerInstanceId;
       const legacyImportItems =
         projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-          ? yield* readHandoffItems(threadId, [null])
+          ? (yield* readHandoffItems(threadId, [null])).filter(
+              (item) => !item.id.startsWith("native-return:"),
+            )
           : [];
       const handoffStrategy = needsFullContext
         ? ("full_thread_summary" as const)
@@ -3668,12 +3694,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ...(needsFullContext && latestCompletedRun !== undefined
                     ? legacyImportItems
                     : []),
-                  ...(coveredRuns.length === 0
-                    ? []
-                    : yield* readProviderSwitchItems(
-                        threadId,
-                        coveredRuns.map((run) => run.id),
-                      )),
+                  ...switchItems,
                 ],
                 createdAt: now,
               })
@@ -10411,7 +10432,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
     const legacyImportItems =
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? yield* readHandoffItems(command.threadId, [null])
+        ? (yield* readHandoffItems(command.threadId, [null])).filter(
+            (item) => !item.id.startsWith("native-return:"),
+          )
         : [];
     const isProviderSwitch =
       activeProviderThread !== undefined &&
@@ -11006,6 +11029,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sourceSessionLostForkHistory =
       !forkCapabilities.checkpointing.providerCanRollbackConversation &&
       sourceRunsAfterFork.some((run) => run.status === "rolled_back");
+    // The provider's turn boundary cannot distinguish turns made in its native terminal.
+    const sourceHasNativeReturns =
+      pendingForkTransfer?.sourceProviderInstanceId === modelSelection.instanceId &&
+      sourceProjection !== null &&
+      sourceRun !== null &&
+      sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
+      (yield* projectionStore.getBoundedHandoffItems(sourceProjection.thread.id, [], {}).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorProjectionError({
+              threadId: sourceProjection.thread.id,
+              cause,
+            }),
+        ),
+      )).length > 0;
     const forkExecution =
       pendingForkTransfer === undefined || sourceRun === null
         ? null
@@ -11019,7 +11057,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
               hasStrongNativeSource:
                 sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
-                !sourceSessionLostForkHistory,
+                !sourceSessionLostForkHistory &&
+                !sourceHasNativeReturns,
               hasNativeTurnBoundary: sourceProviderTurn?.nativeTurnRef != null,
               sourceRunStatus: sourceRun.status,
               fromSpecificTurn: forkFromSpecificTurn,
@@ -11208,8 +11247,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (providerSwitchCoveredRuns.length > 0 || pendingForkTransfer === undefined)
         ? yield* readInheritedItems(projection.thread)
         : [];
+    const switchItems =
+      isProviderSwitch && !canResumeAcrossInstances && !freshContext
+        ? yield* readProviderSwitchItems(
+            command.threadId,
+            providerSwitchCoveredRuns,
+            (providerSwitchNeedsFullContext ? undefined : targetLastCompletedRun) ??
+              projection.runs.find((run) => run.ordinal === contextBoundary),
+            now,
+          )
+        : [];
     const hasProviderSwitchHistory =
-      providerSwitchCoveredRuns.length > 0 || providerSwitchInheritedItems.length > 0;
+      switchItems.length > 0 ||
+      providerSwitchCoveredRuns.length > 0 ||
+      providerSwitchInheritedItems.length > 0;
     const providerSwitchFromProviderInstanceId =
       providerSwitchCoveredRuns.length > 0
         ? latestHandoffRun?.providerInstanceId
@@ -11221,12 +11272,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(latestCompletedRun !== undefined && providerSwitchNeedsFullContext
             ? legacyImportItems
             : []),
-          ...(providerSwitchCoveredRuns.length === 0
-            ? []
-            : yield* readProviderSwitchItems(
-                command.threadId,
-                providerSwitchCoveredRuns.map((run) => run.id),
-              )),
+          ...switchItems,
         ];
     const providerSwitchTransferId =
       !hasProviderSwitchHistory || providerSwitchFromProviderInstanceId === undefined

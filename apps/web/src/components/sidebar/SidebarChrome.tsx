@@ -265,23 +265,28 @@ function SidebarBrandMark() {
 function SidebarUtilityItem({
   icon,
   label,
-  mark,
+  terminalLabel = label,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
-  mark: string;
+  terminalLabel?: string;
   onClick: () => void;
 }) {
   return (
     // Shrinks only when the footer row runs out of room.
-    <SidebarMenuItem className="min-w-0 *:max-w-full">
+    <SidebarMenuItem className="min-w-0 *:max-w-full app-terminal-look:shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            onClick={onClick}
+            size="icon"
+            data-look-text-control=""
+          >
             <span className="contents app-terminal-look:hidden">{icon}</span>
             <span aria-hidden className="hidden app-terminal-look:inline">
-              {mark}
+              {terminalLabel}
             </span>
           </SidebarMenuButton>
         }
@@ -344,7 +349,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    <SidebarMenu className="flex-row items-center app-terminal-look:flex-wrap @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -369,14 +374,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               </>
             }
             label={gt`Settings`}
-            mark="≡"
             onClick={handleSettingsClick}
           />
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
-              mark="↗"
+              terminalLabel={gt`PRs`}
               onClick={handlePullRequestsClick}
             />
           ) : null}
@@ -384,7 +388,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              mark="!"
               onClick={handleIssuesClick}
             />
           ) : null}
@@ -392,7 +395,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
-              mark="%"
               onClick={handleUsageClick}
             />
           ) : null}
@@ -410,7 +412,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                 </>
               }
               label={gt`Wrapped 2026`}
-              mark="*"
               onClick={handleWrappedClick}
             />
           ) : null}

@@ -4308,6 +4308,20 @@ it.effect("a fork's bounded snapshot pages into an inherited turn longer than a 
 
     yield* created(parentId, false);
     yield* completedTurn(parentId, parentRunId, THREAD_HISTORY_PAGE_POLICY.maxTurnItems + 40);
+    const returned = TurnItemId.make("native-return:fixture:turn-item:fork");
+    yield* store.apply(
+      turnItemUpdatedEvent(
+        "event:fork-long-turn:native-return",
+        makeTurnItem(parentId, returned, at, {
+          type: "assistant_message",
+          runId: null,
+          ordinal: 1,
+          messageId: MessageId.make("message:fork-long-turn:returned"),
+          text: "Native answer",
+          streaming: false,
+        }),
+      ),
+    );
     yield* created(forkId, true);
     yield* completedTurn(forkId, RunId.make("run:fork-long-turn:fork"), 20);
 
@@ -4316,6 +4330,10 @@ it.effect("a fork's bounded snapshot pages into an inherited turn longer than a 
       rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
       userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
     });
+    assert.include(
+      full.projection.visibleTurnItems.map((row) => row.sourceItemId),
+      returned,
+    );
     const bounded = buildBoundedThreadProjection(window);
     assert.isTrue(bounded.hasMoreHistory);
 
@@ -11818,6 +11836,38 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ];
         const manyRunItems = yield* store.getProviderSwitchHistory(threadId, manyRunIds);
         assert.deepEqual(manyRunItems, run1Items);
+        const returnedId = TurnItemId.make("native-return:fixture:turn-item:returned");
+        const returnedAt = DateTime.add(at, { minutes: 1 });
+        yield* store.apply(
+          turnItemUpdatedEvent(
+            "event:provider-switch-history:native-return",
+            makeTurnItem(threadId, returnedId, returnedAt, {
+              type: "assistant_message",
+              runId: null,
+              ordinal: 1,
+              messageId: MessageId.make("message:provider-switch-history:returned"),
+              text: "Native answer",
+              streaming: false,
+            }),
+          ),
+        );
+        const nativeReturns = { after: at, before: DateTime.add(at, { minutes: 2 }) };
+        const switched = yield* store.getProviderSwitchHistory(threadId, [run1], nativeReturns);
+        assert.deepEqual(
+          switched.map((item) => item.id),
+          [msgId, reasoningId, returnedId],
+        );
+        const forked = yield* store.getBoundedHandoffItems(threadId, [run1], nativeReturns);
+        assert.deepEqual(
+          forked.map((item) => item.id),
+          [msgId, reasoningId, returnedId],
+        );
+        const returnsOnly = yield* store.getBoundedHandoffItems(threadId, [], {});
+        assert.deepEqual(
+          returnsOnly.map((item) => item.id),
+          [returnedId],
+        );
+        assert.deepEqual(yield* store.getProviderSwitchHistory(threadId, [], { before: at }), []);
         assert.deepEqual(yield* store.getTurnStartHistory(threadId, []), []);
         assert.deepEqual(
           (yield* store.getTurnStartHistory(threadId, manyRunIds)).map((item) => item.id),
@@ -11842,7 +11892,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             ),
           ),
         );
-        const commands = yield* store.getProviderSwitchHistory(threadId, [null, run3]);
+        const commands = yield* store.getProviderSwitchHistory(threadId, [run3]);
         assert.deepEqual(
           commands.map((item) => item.id),
           commandIds,

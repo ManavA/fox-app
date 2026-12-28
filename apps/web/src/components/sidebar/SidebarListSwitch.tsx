@@ -23,12 +23,16 @@ export function SidebarListSwitch({
   return (
     <SidebarHeaderIconButton
       label={label}
+      data-look-text-control=""
       onClick={
         workspace?.toggle ??
         (() => void updateClientSettings({ sidebarAgentsByState: !agentsByState }))
       }
     >
-      <Icon className="size-4" />
+      <Icon className="size-4 app-terminal-look:hidden" />
+      <span aria-hidden className="hidden app-terminal-look:inline">
+        {agentsByState ? gt`Chats` : gt`Agents`}
+      </span>
     </SidebarHeaderIconButton>
   );
 }

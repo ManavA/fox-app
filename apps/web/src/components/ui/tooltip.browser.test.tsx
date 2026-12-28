@@ -306,3 +306,25 @@ it("describes a focused trigger with its tooltip, next to the trigger's own desc
   await userEvent.keyboard("{Tab}");
   await expect.element(trigger).toHaveAccessibleDescription("Own hint.");
 });
+
+it.each([true, false])("shows a focus tooltip only after Tab (shared=%s)", async (shared) => {
+  await using screen = await render(
+    <>
+      <button type="button">Previous</button>
+      <TimelineAction shared={shared} />
+      <button type="button">Next</button>
+    </>,
+  );
+
+  const previous = screen.getByRole("button", { name: "Previous" }).element() as HTMLElement;
+  const action = screen.getByRole("button", { name: "Timeline action" }).element() as HTMLElement;
+  previous.focus();
+  await userEvent.keyboard("{Escape}");
+  action.focus();
+  expect(action).toBe(document.activeElement);
+  await expect.element(page.getByText("Description", { exact: true })).not.toBeInTheDocument();
+
+  previous.focus();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(page.getByText("Description", { exact: true })).toBeVisible();
+});

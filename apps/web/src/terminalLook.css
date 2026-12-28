@@ -344,9 +344,6 @@ html[data-app-look="terminal"] [data-sidebar-thread-header] [data-look-list-acti
 html[data-app-look="terminal"] [data-sidebar-thread-header] svg.lucide-search {
   display: none;
 }
-html[data-app-look="terminal"] [data-sidebar-thread-header] button[aria-label]:has(> svg)::after {
-  content: "…" / "";
-}
 html[data-app-look="terminal"] [data-sidebar-thread-header] button:has(> svg.lucide-x)::after {
   content: "×" / "";
 }
@@ -360,6 +357,11 @@ html[data-app-look="terminal"] [data-chat-composer-footer] button[data-look-prim
 html[data-app-look="terminal"] [data-chat-header] button:has(> svg) {
   border: 0;
   background: transparent;
+}
+html[data-app-look="terminal"]
+  :is([data-chat-title], [data-terminal-topline])
+  button[aria-haspopup="menu"]:focus-visible {
+  outline-offset: -2px;
 }
 html[data-app-look="terminal"] [data-chat-title] {
   gap: 1ch;

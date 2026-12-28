@@ -65,16 +65,18 @@ const decodeCodexSessionMeta = Schema.decodeUnknownOption(
 export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
   files: readonly string[],
   cwd: string,
+  knownId: string | null,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const ids = new Set<string>();
+  const rollouts = new Map<string, string>();
   for (const file of new Set(files)) {
     const match = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-([a-f0-9-]{36})\.jsonl$/u.exec(
       path.basename(file),
     );
     if (!match) continue;
     const id = match[1]!;
+    if (knownId !== null && knownId !== id) continue;
     const record = yield* Effect.scoped(
       Effect.gen(function* () {
         if ((yield* fs.stat(file)).type !== "File") return undefined;
@@ -88,7 +90,7 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
     if (Option.isNone(meta) || meta.value.payload.id !== id) continue;
     const reportedCwd = path.resolve(meta.value.payload.cwd);
     if (reportedCwd === cwd) {
-      ids.add(id);
+      rollouts.set(id, file);
       continue;
     }
     const canonical = yield* fs.realPath(reportedCwd).pipe(Effect.option);
@@ -98,11 +100,58 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
       Option.isSome(canonicalCwd) &&
       canonical.value === canonicalCwd.value
     ) {
-      ids.add(id);
+      rollouts.set(id, file);
     }
   }
-  return ids.size === 1 ? [...ids][0]! : null;
+  if (rollouts.size !== 1) return null;
+  const [id, file] = [...rollouts][0]!;
+  return { id, file };
 });
+const decodeCodexPrompt = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal("event_msg"),
+      payload: Schema.Struct({ type: Schema.Literal("user_message"), message: Schema.String }),
+    }),
+  ),
+);
+
+export const readCodexTaskTitle = Effect.fn("terminal.readCodexTaskTitle")(function* (
+  file: string,
+  previousSize: bigint | undefined,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const { size } = yield* fs.stat(file);
+  if (size === previousSize) return null;
+  const overlap = 64n * 1024n;
+  const limit = 1024n * 1024n;
+  const recent = size > limit ? size - limit : 0n;
+  const changed =
+    previousSize !== undefined && previousSize < size && previousSize > overlap
+      ? previousSize - overlap
+      : 0n;
+  const offset = recent > changed ? recent : changed;
+  const bytes = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* fs.open(file, { flag: "r" });
+      if (offset > 0) yield* handle.seek(offset, "start");
+      return Option.getOrUndefined(yield* handle.readAlloc(Number(size - offset)));
+    }),
+  );
+  const lines = bytes === undefined ? [] : new TextDecoder().decode(bytes).split("\n");
+  if (offset > 0) lines.shift();
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index]!;
+    if (!line.includes('"user_message"')) continue;
+    const parsed = decodeCodexPrompt(line);
+    if (Option.isSome(parsed)) {
+      const title = parsed.value.payload.message.replace(/\s+/gu, " ").trim();
+      if (title) return { size, title };
+    }
+  }
+  return { size, title: null };
+});
+
 export const dshSessionReporter = `import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 

@@ -115,7 +115,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
-  "/settings/snap-shot": msg("SnapShots"),
+  "/settings/snap-shot": msg("Snapshots"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Chats"),
   "/settings/browser": msg("Browser"),
@@ -1466,7 +1466,7 @@ const SETTINGS_SEARCH_ITEMS = [
   ...KEYBINDING_SEARCH_ITEMS,
   {
     id: "snap-shot-enabled",
-    title: msg("SnapShots"),
+    title: msg("Snapshots"),
     searchTerms: [msg("window capture screenshot")],
     to: "/settings/snap-shot",
   },

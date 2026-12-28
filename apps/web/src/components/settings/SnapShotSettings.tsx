@@ -369,7 +369,7 @@ export function SnapShotSettings() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="snap-shot" title={gt`SnapShots`}>
+      <SettingsSection id="snap-shot" title={gt`Snapshots`}>
         <SettingsUnavailableGroup message={unavailableMessage}>
           <SettingsRow
             {...setting("snap-shot-enabled")}

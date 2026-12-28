@@ -3718,3 +3718,57 @@ it("checks open panes in Split and closes the selected pane", async () => {
   await entry.click();
   await expect.element(pane).not.toBeInTheDocument();
 });
+
+it.each(["standard", "terminal"] as const)(
+  "keeps chat menus and Settings solid in %s look",
+  async (look) => {
+    await import("~/index.css");
+    await page.viewport(1400, 900);
+    const thread = threadWithHistory("opaque-chat-menu", 1);
+    using _environment = installFakeEnvironment([thread]);
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await act(async () => updateClientSettings({ look }));
+
+    const opaque = (element: Element) => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.fillStyle = getComputedStyle(element).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return context.getImageData(0, 0, 1, 1).data[3];
+    };
+    const title = page.getByRole("button", { name: /^Chat actions/ });
+    const button = title.element() as HTMLElement;
+    await userEvent.keyboard("{Shift}");
+    button.focus();
+    if (look === "terminal") expect(getComputedStyle(button).outlineOffset).toBe("-2px");
+    await userEvent.keyboard("{Enter}");
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    expect(opaque(menu.element())).toBe(255);
+    await userEvent.keyboard("{Escape}");
+
+    if (
+      look === "terminal" &&
+      document
+        .querySelector('[data-slot="sidebar-wrapper"]')
+        ?.getAttribute("data-sidebar-state") === "collapsed"
+    ) {
+      await page.getByRole("button", { name: "Chats", exact: true }).click();
+    }
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    if (look === "terminal") {
+      await expect.element(settings).toHaveTextContent("Settings");
+      await expect
+        .element(page.getByRole("button", { name: "Usage", exact: true }))
+        .toHaveTextContent("Usage");
+    }
+    await settings.click();
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    await expect.element(dialog).toBeVisible();
+    expect(opaque(dialog.element())).toBe(255);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="tooltip-popup"][data-open]')?.textContent).not.toBe(
+      "Settings",
+    );
+  },
+);

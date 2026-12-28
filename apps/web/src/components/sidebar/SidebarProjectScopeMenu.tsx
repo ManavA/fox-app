@@ -295,6 +295,7 @@ export function SidebarProjectScopeMenu({
         ref={triggerRef}
         render={
           <SidebarHeaderIconButton
+            data-look-text-control=""
             label={
               filtered
                 ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
@@ -303,37 +304,40 @@ export function SidebarProjectScopeMenu({
           />
         }
       >
-        {scopedProjectGroups.length > 1 ? (
-          <span className="flex shrink-0">
-            {scopedProjectGroups.slice(0, 2).map((project, index) => (
-              <span
-                key={project.projectKey}
-                className={
-                  index === 0 ? "flex" : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
-                }
-              >
-                <ProjectFavicon
-                  project={project}
-                  fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
-                  className="size-3.5"
-                />
-              </span>
-            ))}
-          </span>
-        ) : scopedProjectGroups[0] ? (
-          <span className="flex shrink-0">
-            <ProjectFavicon
-              project={scopedProjectGroups[0]}
-              fallbackProjects={groupIconFallbacks(
-                scopedProjectGroups[0].memberProjects,
-                scopedProjectGroups[0],
-              )}
-              className="size-4"
-            />
-          </span>
-        ) : (
-          <ListFilterIcon className="size-4" />
-        )}
+        <span aria-hidden className="hidden app-terminal-look:inline">{gt`Projects`}</span>
+        <span className="contents app-terminal-look:hidden">
+          {scopedProjectGroups.length > 1 ? (
+            <span className="flex shrink-0">
+              {scopedProjectGroups.slice(0, 2).map((project, index) => (
+                <span
+                  key={project.projectKey}
+                  className={
+                    index === 0 ? "flex" : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
+                  }
+                >
+                  <ProjectFavicon
+                    project={project}
+                    fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
+                    className="size-3.5"
+                  />
+                </span>
+              ))}
+            </span>
+          ) : scopedProjectGroups[0] ? (
+            <span className="flex shrink-0">
+              <ProjectFavicon
+                project={scopedProjectGroups[0]}
+                fallbackProjects={groupIconFallbacks(
+                  scopedProjectGroups[0].memberProjects,
+                  scopedProjectGroups[0],
+                )}
+                className="size-4"
+              />
+            </span>
+          ) : (
+            <ListFilterIcon className="size-4" />
+          )}
+        </span>
         {filtered ? (
           <span
             aria-hidden
@@ -341,7 +345,6 @@ export function SidebarProjectScopeMenu({
           />
         ) : null}
       </ComboboxTrigger>
-      {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup
         maxHeight={showEnvironmentFilter ? "available" : "default"}
         aria-label={gt`Projects`}

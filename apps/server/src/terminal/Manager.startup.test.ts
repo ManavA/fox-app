@@ -40,7 +40,7 @@ function fakePtyProcess(): PtyProcess {
 }
 
 it.layer(services, { excludeTestServices: true })("terminal startup deadlines", (it) => {
-  it.effect("launches a native agent directly and waits for explicit resume after restart", () =>
+  it.effect("resumes a native agent with its model and last task title after restart", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -135,14 +135,11 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         Effect.gen(function* () {
           const terminals = yield* manager;
           expect(yield* attach(terminals)).toMatchObject({
-            status: "exited",
-            pid: null,
+            status: "running",
+            label: "Native test",
             history: expect.stringContaining("native scrollback"),
           });
-          expect(launches).toHaveLength(1);
-          expect((yield* terminals.open({ ...input, nativeAgentAction: "resume" })).status).toBe(
-            "running",
-          );
+          expect(launches).toHaveLength(2);
           expect(launches[1]).toEqual({
             command: "claude",
             args: ["--resume", sessionId, ...modelArgs],
@@ -263,7 +260,15 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
                   JSON.stringify({
                     type: "session_meta",
                     payload: { id: sessionId, cwd, instructions: "x".repeat(30 * 1024) },
-                  }) + "\n",
+                  }) +
+                    "\n" +
+                    JSON.stringify({
+                      type: "event_msg",
+                      payload: { type: "user_message", message: "Find the failing test" },
+                    }) +
+                    "\n" +
+                    JSON.stringify({ type: "tool_output", output: "x".repeat(80 * 1024) }) +
+                    "\n",
                 )
                 .pipe(Effect.orDie);
               return fakePtyProcess();
@@ -277,6 +282,9 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
           yield* terminals.open({ ...input, nativeAgentAction: "start" });
           const stop = yield* terminals.attachStream(input, () => Effect.void);
           stop();
+          expect(yield* terminals.listMetadata).toMatchObject([
+            { terminalId: input.terminalId, label: "Find the failing test" },
+          ]);
           expect(launches[0]).toContain("--no-daemon");
           expect(launches[0]).toContain("gpt-6.2-sol");
           expect(launches[0]).toContain('service_tier="default"');

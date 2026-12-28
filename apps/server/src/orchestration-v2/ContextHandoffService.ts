@@ -179,28 +179,43 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
             }
           : run,
       );
-    const items = yield* projectionStore.getBoundedHandoffItems(source.thread.id, [
-      ...throughRuns.map((run) => run.id),
-      ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
-    ]);
+    const runIds = throughRuns.map((run): RunId | null => run.id);
+    if (source.thread.historyOrigin === "v1_import") runIds.push(null);
+    const items = yield* projectionStore.getBoundedHandoffItems(source.thread.id, runIds, {
+      before: fork.createdAt,
+      throughRunOrdinal: throughRun.ordinal,
+    });
     const { boundary, turnItems } = turnItemsSinceContextBoundary({
       runs: throughRuns,
       turnItems: items.flatMap((item) => ("unread" in item ? [] : [item])),
     });
-    const visible = new Set<HandoffHistoryItem>(
-      visibleConversationItems({ runs: throughRuns, attempts: source.attempts }, turnItems),
+    const clearRun = throughRuns.find((run) => run.ordinal === boundary);
+    const history =
+      clearRun === undefined
+        ? items
+        : yield* projectionStore.getBoundedHandoffItems(source.thread.id, runIds, {
+            after: clearRun.startedAt ?? clearRun.requestedAt,
+            before: fork.createdAt,
+            throughRunOrdinal: throughRun.ordinal,
+          });
+    const visible = new Set(
+      visibleConversationItems({ runs: throughRuns, attempts: source.attempts }, turnItems).map(
+        (item) => item.id,
+      ),
     );
     const clearedRunIds = new Set(
       throughRuns.filter((run) => run.ordinal < boundary).map((run) => run.id),
     );
     return {
       // Tool rows are hidden only with their run, and no run here is rolled back.
-      items: items.filter((item) =>
-        "unread" in item
-          ? item.runId === null
-            ? boundary === 0
-            : !clearedRunIds.has(item.runId)
-          : visible.has(item),
+      items: history.filter((item) =>
+        item.runId === null && item.id.startsWith("native-return:")
+          ? true
+          : "unread" in item
+            ? item.runId === null
+              ? boundary === 0
+              : !clearedRunIds.has(item.runId)
+            : visible.has(item.id),
       ),
       cleared: boundary > 0,
     };

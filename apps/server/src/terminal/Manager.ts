@@ -1,5 +1,6 @@
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -7,7 +8,11 @@ import {
 import { codexTerminalModelArgs } from "../codexModelOptions.ts";
 import { FoxAgents } from "../fox/FoxAgents.ts";
 import { prepareNativeFoxTools, type NativeFoxTools } from "./nativeFoxTools.ts";
-import { readCodexRolloutSession, readNativeProgramReport } from "./nativeProgramReports.ts";
+import {
+  readCodexRolloutSession,
+  readCodexTaskTitle,
+  readNativeProgramReport,
+} from "./nativeProgramReports.ts";
 import { DesktopHandoff } from "../desktopHandoff.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
@@ -469,6 +474,7 @@ interface TerminalSessionState {
   nativeSessionId: string | null;
   nativeReportTime: number;
   nativeSessionHandoffPending: boolean;
+  nativeTitle: string | null;
   /** What the person called this terminal. */
   name: string | null;
   /** Where the shell starts, which is not always the folder the terminal belongs to. */
@@ -511,6 +517,7 @@ type DrainProcessEventAction =
       sequence: number;
       history: BoundedTerminalHistory | null;
       nativeReport: string | null | undefined;
+      nativeTitle: string | null;
       data: string;
     }
   | {
@@ -562,19 +569,25 @@ const hasForegroundWork = (session: TerminalSessionState) =>
 function advertisesOption(help: string, option: string): boolean {
   return new RegExp(`(?:^|\\s)${option}(?:[\\s,=]|$)`, "mu").test(help);
 }
+function nativeTaskTitle(session: TerminalSessionState): string | null {
+  const title = session.programSignals.title;
+  if (!session.command?.nativeAgent || title === null) return null;
+  const directory = session.cwd.replace(/[/\\]+$/u, "");
+  if (
+    title === directory ||
+    title === directory.split(/[/\\]/u).at(-1) ||
+    title.startsWith("~/") ||
+    title.toLowerCase() === session.command.label.toLowerCase()
+  ) {
+    return null;
+  }
+  return truncateTerminalWireLabel(title);
+}
+
 function terminalWireLabel(session: TerminalSessionState): string {
   if (session.name !== null) return truncateTerminalWireLabel(session.name);
+  if (session.command?.nativeAgent) return session.nativeTitle ?? session.command.label;
   const { title } = session.programSignals;
-  if (session.command?.nativeAgent && title !== null) {
-    const directory = session.cwd.replace(/[/\\]+$/u, "");
-    if (
-      title === directory ||
-      title === directory.split(/[/\\]/u).at(-1) ||
-      title.startsWith("~/")
-    ) {
-      return truncateTerminalWireLabel(session.command.label);
-    }
-  }
   if (hasForegroundWork(session) && title !== null) return truncateTerminalWireLabel(title);
   if (session.command !== null) return truncateTerminalWireLabel(session.command.label);
   if (session.hasRunningSubprocess && session.childCommandLabel) {
@@ -3218,12 +3231,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // An append may partially succeed before failing. Retry from a full snapshot,
       // never from an uncertain file offset.
       persistedHistory.delete(request.history);
-      yield* fileSystem
-        .writeFileString(historyPath(threadId, terminalId), update.data, {
-          flag: update.append ? "a" : "w",
-        })
+      const filePath = historyPath(threadId, terminalId);
+      const write =
+        !update.append && readNativeTerminalId(terminalId) !== null
+          ? writeFileStringAtomically({ filePath, contents: update.data }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            )
+          : fileSystem.writeFileString(filePath, update.data, { flag: update.append ? "a" : "w" });
+      yield* historyWrites
+        .withPermits(1)(
+          Effect.suspend(() => (closedHistories.has(request.history) ? Effect.void : write)),
+        )
         .pipe(
-          historyWrites.withPermits(1),
           Effect.tap(() => Effect.sync(() => persistedHistory.set(request.history, update.cursor))),
           Effect.catch((error) =>
             Effect.logWarning("failed to persist terminal history", {
@@ -3392,6 +3412,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     historyPath(threadId, terminalId).replace(/\.log$/, ".native");
   const nativePatchPath = (threadId: string, terminalId: string) =>
     historyPath(threadId, terminalId).replace(/\.log$/, ".np");
+  const nativeTitlePath = (threadId: string, terminalId: string) =>
+    `${nativeRecordPath(threadId, terminalId)}-title`;
   const nativeSessionPath = (threadId: string, terminalId: string) =>
     `${nativeRecordPath(threadId, terminalId)}-session`;
   const readNativeSessionRecord = Effect.fnUntraced(function* (
@@ -3464,34 +3486,91 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               Effect.orElseSucceed(() => []),
             );
           }).pipe(Effect.map((files) => files.flat())));
+  const persistNativeTitle = Effect.fn("terminal.persistNativeTitle")(function* (
+    session: TerminalSessionState,
+    title: string,
+  ) {
+    yield* historyWrites.withPermits(1)(
+      Effect.suspend(() =>
+        closedHistories.has(session.history) || session.nativeTitle !== title
+          ? Effect.void
+          : writeFileStringAtomically({
+              filePath: nativeTitlePath(session.threadId, session.terminalId),
+              contents: title,
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.ignore,
+            ),
+      ),
+    );
+  });
+  const codexRollouts = new WeakMap<
+    PtyAdapter.PtyProcess,
+    {
+      readonly file: string;
+      size?: bigint;
+      title?: string;
+    }
+  >();
   const discoverCodexSession = Effect.fnUntraced(function* (
     session: TerminalSessionState,
     launcherChild?: number,
   ) {
     if (
       readNativeTerminalId(session.terminalId)?.agent !== "codex" ||
-      session.nativeSessionId !== null ||
       session.process === null ||
       session.pid === null
     )
       return;
     const process = session.process;
-    const files = yield* codexRolloutPaths(
-      launcherChild === undefined ? [session.pid] : [session.pid, launcherChild],
-    );
-    const id = yield* readCodexRolloutSession(files, path.resolve(session.cwd)).pipe(
+    let rollout = codexRollouts.get(process);
+    if (rollout === undefined) {
+      const files = yield* codexRolloutPaths(
+        launcherChild === undefined ? [session.pid] : [session.pid, launcherChild],
+      );
+      const discovered = yield* readCodexRolloutSession(
+        files,
+        path.resolve(session.cwd),
+        session.nativeSessionId,
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+      if (discovered === null || session.process !== process) return;
+      if (session.nativeSessionId === null) {
+        const persisted = yield* writeFileStringAtomically({
+          filePath: nativeSessionPath(session.threadId, session.terminalId),
+          contents: discovered.id,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.result,
+        );
+        if (Result.isFailure(persisted) || session.process !== process) return;
+        session.nativeSessionId = discovered.id;
+        enqueueMetadataChange({
+          type: "changed",
+          threadId: session.threadId,
+          terminalId: session.terminalId,
+        });
+      }
+      rollout = { file: discovered.file };
+      codexRollouts.set(process, rollout);
+    }
+    const updated = yield* readCodexTaskTitle(rollout.file, rollout.size).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
+      Effect.orElseSucceed(() => null),
     );
-    if (id === null || session.process !== process || session.nativeSessionId !== null) return;
-    const record = nativeSessionPath(session.threadId, session.terminalId);
-    const persisted = yield* writeFileStringAtomically({ filePath: record, contents: id }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.result,
-    );
-    if (Result.isFailure(persisted) || session.process !== process) return;
-    session.nativeSessionId = id;
+    if (updated === null || session.process !== process) return;
+    rollout.size = updated.size;
+    if (updated.title === null) return;
+    const title = truncateTerminalWireLabel(updated.title);
+    if (title === rollout.title) return;
+    rollout.title = title;
+    if (nativeTaskTitle(session) !== null) return;
+    session.nativeTitle = title;
+    yield* persistNativeTitle(session, title);
     enqueueMetadataChange({
       type: "changed",
       threadId: session.threadId,
@@ -3506,12 +3585,33 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   const nativeHandoffPath = (threadId: string, terminalId: string) =>
     `${nativeRecordPath(threadId, terminalId)}-handoff`;
-  const nativeRecord = (input: TerminalOpenInput) =>
-    JSON.stringify({ cwd: path.resolve(input.cwd), worktreePath: input.worktreePath ?? null });
+  const nativeRecordSchema = Schema.fromJsonString(
+    Schema.Struct({
+      cwd: Schema.String,
+      worktreePath: Schema.NullOr(Schema.String),
+      nativeModelSelection: Schema.optionalKey(ModelSelection),
+    }),
+  );
+  const decodeNativeRecord = Schema.decodeUnknownOption(nativeRecordSchema);
+  const encodeNativeRecord = Schema.encodeEffect(nativeRecordSchema);
+  const matchesNativeRecord = (saved: typeof nativeRecordSchema.Type, input: TerminalOpenInput) =>
+    saved.cwd === path.resolve(input.cwd) && saved.worktreePath === (input.worktreePath ?? null);
   const readNativeRecord = (threadId: string, terminalId: string, pending = false) =>
     fileSystem
       .readFileString((pending ? nativeHandoffPath : nativeRecordPath)(threadId, terminalId))
       .pipe(
+        Effect.flatMap((contents) =>
+          Effect.fromOption(
+            decodeNativeRecord(contents),
+            () =>
+              new TerminalHistoryError({
+                operation: "read",
+                threadId,
+                terminalId,
+                cause: "Invalid native terminal record",
+              }),
+          ),
+        ),
         Effect.catchTags({
           PlatformError: (cause) =>
             cause.reason._tag === "NotFound"
@@ -3522,22 +3622,31 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }),
       );
   const saveNativeRecord = (input: TerminalOpenInput) =>
-    fileSystem
-      .writeFileString(nativeRecordPath(input.threadId, input.terminalId), nativeRecord(input), {
-        mode: 0o600,
-        flag: "wx",
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new TerminalHistoryError({
-              operation: "save",
-              threadId: input.threadId,
-              terminalId: input.terminalId,
-              cause,
-            }),
-        ),
-      );
+    encodeNativeRecord({
+      cwd: path.resolve(input.cwd),
+      worktreePath: input.worktreePath ?? null,
+      ...(input.nativeModelSelection === undefined
+        ? {}
+        : { nativeModelSelection: input.nativeModelSelection }),
+    }).pipe(
+      Effect.flatMap((contents) =>
+        writeFileStringAtomically({
+          filePath: nativeRecordPath(input.threadId, input.terminalId),
+          contents,
+        }),
+      ),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new TerminalHistoryError({
+            operation: "save",
+            threadId: input.threadId,
+            terminalId: input.terminalId,
+            cause,
+          }),
+      ),
+    );
   const namePath = (threadId: string, terminalId: string) =>
     historyPath(threadId, terminalId).replace(/\.log$/, ".tab");
 
@@ -3574,6 +3683,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         nativeRecordPath(threadId, terminalId),
         nativeHandoffPath(threadId, terminalId),
         nativeSessionPath(threadId, terminalId),
+        nativeTitlePath(threadId, terminalId),
         nativePatchPath(threadId, terminalId),
         `${nativePatchPath(threadId, terminalId)}.mjs`,
         `${nativeSessionPath(threadId, terminalId)}.next`,
@@ -3779,6 +3889,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           }
           const nativeReport =
             session.nativeSessionId === previousId ? undefined : session.nativeSessionId;
+          const title = nativeTaskTitle(session);
+          const nativeTitle = title !== null && title !== session.nativeTitle ? title : null;
+          if (nativeTitle !== null) session.nativeTitle = nativeTitle;
           reportSignalChange(session);
           // An answer inside a paste would become part of the pasted text.
           if (!activePastes.has(session.process)) {
@@ -3818,6 +3931,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             sequence: eventStamp.sequence,
             history: sanitized.visibleText.length > 0 ? session.history : null,
             nativeReport,
+            nativeTitle: native === null ? null : nativeTitle,
             data: nextEvent.data,
           } as const;
         }
@@ -3880,6 +3994,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             terminalId: action.terminalId,
           });
         }
+        if (action.nativeTitle !== null) yield* persistNativeTitle(session, action.nativeTitle);
         if (action.history !== null) {
           yield* queuePersist(action.threadId, action.terminalId, action.history);
         }
@@ -3895,6 +4010,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       yield* clearKillFiber(action.process);
+      if (readNativeTerminalId(action.terminalId) !== null) {
+        yield* flushPersist(action.threadId, action.terminalId);
+      }
       yield* unregisterTerminal({
         threadId: action.threadId,
         terminalId: action.terminalId,
@@ -4388,7 +4506,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (deleteHistoryOnClose) {
       // Drain any late write queued before the history was marked closed.
       yield* flushPersist(threadId, terminalId);
-      yield* deleteHistory(threadId, terminalId);
+      yield* historyWrites.withPermits(1)(deleteHistory(threadId, terminalId));
     }
   });
 
@@ -4728,6 +4846,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         nativeReportTime: -1,
         nativeSessionHandoffPending: restoreNative === "handoff",
         name: yield* readName(input.threadId, terminalId),
+        nativeTitle:
+          readNativeTerminalId(terminalId) === null
+            ? null
+            : yield* fileSystem.readFileString(nativeTitlePath(input.threadId, terminalId)).pipe(
+                Effect.map((title) => truncateTerminalWireLabel(title.trim()) || null),
+                Effect.orElseSucceed(() => null),
+              ),
         startDirectory: input.cwd,
         signalReportPending: false,
       };
@@ -4945,9 +5070,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (yield* nativeHandoffExists(threadId, terminalId)) return yield* unavailable;
     const existing = Option.getOrUndefined(yield* getSession(threadId, terminalId));
     const saved = yield* readNativeRecord(threadId, terminalId);
-    if (saved !== null && saved !== nativeRecord(input)) return yield* unavailable;
+    if (saved !== null && !matchesNativeRecord(saved, input)) return yield* unavailable;
     const record = yield* readNativeSessionRecord(native, threadId, terminalId);
     const sessionId = record?.id ?? null;
+    const modelSelection = input.nativeModelSelection ?? saved?.nativeModelSelection;
     if (action === "resume" && sessionId === null) return yield* unavailable;
     if (existing?.process) return snapshot(existing);
     if (
@@ -4969,7 +5095,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ...(resumeToken === undefined ? {} : { OSC7577_TOKEN: resumeToken }),
     };
     const help =
-      native.agent === "opencode" || (native.agent === "deepseek" && input.nativeModelSelection)
+      native.agent === "opencode" || (native.agent === "deepseek" && modelSelection)
         ? yield* processRunner
             .run({
               command: NATIVE_TERMINAL_AGENTS[native.agent].commands[0],
@@ -4992,27 +5118,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (action === "start" && saved === null) yield* saveNativeRecord(input);
-        return yield* openLocked(
+        const opened = yield* openLocked(
           resolved,
           undefined,
-          nativeCommand(
-            native,
-            sessionId,
-            action,
-            standalone,
-            resumeToken,
-            input.nativeModelSelection,
-            help,
-          ),
-        ).pipe(
-          action === "start"
-            ? Effect.onError(() =>
-                fileSystem
-                  .remove(nativeRecordPath(threadId, terminalId), { force: true })
-                  .pipe(Effect.ignore),
-              )
-            : (effect) => effect,
+          nativeCommand(native, sessionId, action, standalone, resumeToken, modelSelection, help),
         );
+        if (
+          action === "start" &&
+          opened.status === "error" &&
+          (yield* readNativeSessionId(native, threadId, terminalId)) === sessionId
+        ) {
+          yield* fileSystem
+            .remove(nativeRecordPath(threadId, terminalId), { force: true })
+            .pipe(Effect.ignore);
+        }
+        return opened;
       }),
     );
   });
@@ -5068,15 +5188,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const launch = { ...input, cwd: input.cwd };
         const available = yield* readNativeRecord(input.threadId, terminalId);
         const saved = available ?? (yield* readNativeRecord(input.threadId, terminalId, true));
-        if (saved === nativeRecord(launch)) {
+        if (saved !== null && matchesNativeRecord(saved, launch)) {
+          const sessionId = yield* readNativeSessionId(native, input.threadId, terminalId);
+          if (
+            available !== null &&
+            sessionId !== null &&
+            !closedSessionKeys.has(toSessionKey(input.threadId, terminalId))
+          ) {
+            yield* openNative({ ...launch, nativeAgentAction: "resume" }, native).pipe(
+              Effect.ignore,
+            );
+            const restored = Option.getOrUndefined(yield* getSession(input.threadId, terminalId));
+            if (restored !== undefined) return snapshotForAttach(restored, input);
+          }
           const session = yield* openWithWorkspaceLease(
             launch,
-            nativeCommand(
-              native,
-              yield* readNativeSessionId(native, input.threadId, terminalId),
-              "start",
-              false,
-            ),
+            nativeCommand(native, sessionId, "start", false),
             available === null ? "handoff" : "available",
           ).pipe(Effect.scoped);
           return snapshotForAttach(session, input);
@@ -5953,7 +6080,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             (key) => persistWorker.flushKey(key).pipe(Effect.andThen(persistWorker.drainKey(key))),
             { discard: true },
           );
-          yield* deleteAllHistoryForThread(input.threadId);
+          yield* historyWrites.withPermits(1)(deleteAllHistoryForThread(input.threadId));
         }
       }),
     );

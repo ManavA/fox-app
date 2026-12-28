@@ -133,6 +133,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   composer: ComposerThreadDraftState | null;
   fallbackLabel: string | null;
   terminalLabel: string | null;
+  singleProject: boolean;
   thread: { environmentId: EnvironmentId; threadId: ThreadId };
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
@@ -281,7 +282,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               <ProjectFavicon
                 project={props.project}
                 fallbackProjects={props.projectIconFallbacks}
-                className="size-4 shrink-0"
+                className={cn("size-4 shrink-0", props.singleProject && "app-terminal-look:hidden")}
               />
             ) : null}
             <span
@@ -462,6 +463,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             composer={composer}
             thread={session}
             terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
+            singleProject={props.projectByKey.size === 1}
             fallbackLabel={pendingOwners.has(draftId) ? gt`API key` : null}
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={

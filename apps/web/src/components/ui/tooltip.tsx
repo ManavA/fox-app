@@ -13,6 +13,7 @@ import {
 import { cn } from "~/lib/utils";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { usePortalContainer } from "./portal-container";
+import { isTooltipTabFocus, useTooltipTabFocus } from "./tooltip-focus";
 
 // Base UI's default, restated because a padding object zeroes the sides it omits.
 const COLLISION_PADDING = 5;
@@ -87,6 +88,7 @@ function TooltipScrollDismissArea({
 }
 
 function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+  useTooltipTabFocus();
   const tracker = useTooltipScrollTracker();
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
@@ -102,6 +104,14 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
           {...props}
           actionsRef={tracker ? actionsRef : props.actionsRef}
           onOpenChange={(open, details) => {
+            if (
+              open &&
+              details.reason === "trigger-focus" &&
+              (details.trigger === undefined || !isTooltipTabFocus(details.trigger))
+            ) {
+              details.cancel();
+              return;
+            }
             props.onOpenChange?.(open, details);
             if (details.isCanceled) return;
             setDescribedTrigger(open ? (details.trigger ?? null) : null);

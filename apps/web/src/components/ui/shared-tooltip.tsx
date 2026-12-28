@@ -16,6 +16,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { cn } from "~/lib/utils";
+import { isTooltipTabFocus, useTooltipTabFocus } from "./tooltip-focus";
 import {
   trackSafePolygon,
   type SafePolygonLeaveEvent,
@@ -126,6 +127,7 @@ const SharedTooltipContext = createContext<SharedTooltipApi | null>(null);
  * link and file chip, and almost none of them are ever hovered.
  */
 export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+  useTooltipTabFocus();
   const popupId = useId();
   const [state, setState] = useState<SharedTooltipState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -517,11 +519,10 @@ export function useSharedTooltip(
         relatedTarget: event.relatedTarget,
       });
     },
-    // Keyboard focus shows it at once, as Base UI does.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
       const focused = event.target instanceof Element ? event.target : event.currentTarget;
-      if (enabled && focused.matches(":focus-visible")) {
+      if (enabled && isTooltipTabFocus(focused)) {
         anchorRef.current = event.currentTarget;
         api.show(event.currentTarget, content, true);
       }

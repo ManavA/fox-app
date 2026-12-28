@@ -699,8 +699,8 @@ html[data-theme-id="fox-hacker"] body {
 }
 
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  @apply glass-backdrop;
+  background-color: var(--background);
+  background-color: oklch(from var(--background) l c h / 1);
   border-color: color-mix(
     in srgb,
     color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
@@ -718,10 +718,6 @@ html[data-theme-id="fox-hacker"] body {
       inset 0 1px rgb(255 255 255 / 4%),
       0 24px 72px -20px rgb(0 0 0 / 90%);
   }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
 }
 
 @utility dialog-backdrop {
@@ -735,27 +731,14 @@ html[data-theme-id="fox-hacker"] body {
 }
 
 @utility dropdown-glass {
-  --dropdown-glass-surface: var(--popover);
-  @supports (color: oklch(from white l c h / 1)) {
-    --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
-  }
-  background: color-mix(
-    in srgb,
-    var(--dropdown-glass-surface) 18%,
-    color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
-  backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
+  background-color: var(--popover);
+  background-color: oklch(from var(--popover) l c h / 1);
   border: 1px solid
     color-mix(
       in srgb,
       color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
       var(--foreground) var(--appearance-contrast-border-boost)
     );
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--dropdown-glass-surface) !important;
-  }
 }
 
 @utility topbar-scroll-fade {
@@ -1662,6 +1645,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --card: var(--app-theme-surface);
   --card-foreground: var(--app-theme-text);
   --popover: var(--app-theme-surface-overlay);
+  --popover: oklch(from var(--app-theme-surface-overlay) l c h / 1);
   --popover-foreground: var(--app-theme-text);
   /* Solid controls (CTAs, switches, sliders, the send button) all share the
      theme's action color so every "act now" affordance reads consistently;

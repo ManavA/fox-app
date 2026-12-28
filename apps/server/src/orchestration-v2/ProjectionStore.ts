@@ -435,6 +435,12 @@ export interface ProjectionInheritedBackgroundTurnItem {
 }
 
 /** `unread` marks history that cannot fit in a handoff, so its payload was never read. */
+export interface NativeReturnHistoryRange {
+  readonly after?: DateTime.Utc;
+  readonly before?: DateTime.Utc;
+  readonly throughRunOrdinal?: number;
+}
+
 export type HandoffHistoryItem =
   | OrchestrationV2TurnItem
   | {
@@ -1167,11 +1173,13 @@ export interface ProjectionStoreV2Shape {
   readonly getHandoffItems: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
+    nativeReturns?: NativeReturnHistoryRange,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
   /** `getHandoffItems` with tool rows too old to fit in a handoff left unread. */
   readonly getBoundedHandoffItems: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
+    nativeReturns?: NativeReturnHistoryRange,
   ) => Effect.Effect<ReadonlyArray<HandoffHistoryItem>, ProjectionStoreV2Error>;
   /** Native occupancy counts full outputs, even when the next handoff only sends their tails. */
   readonly sumTurnStartHistory: (
@@ -1190,6 +1198,7 @@ export interface ProjectionStoreV2Shape {
   readonly getProviderSwitchHistory: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
+    nativeReturns?: NativeReturnHistoryRange,
   ) => Effect.Effect<ReadonlyArray<ProviderSwitchHistoryItem>, ProjectionStoreV2Error>;
   /** One page of a thread's items in `runIds`, newest first; `null` selects imported rows. */
   readonly getTurnItemTail: (
@@ -1426,6 +1435,7 @@ type ProjectionWindow = Omit<
 > & {
   readonly suppressLocal?: boolean | undefined;
   readonly forkRunIdsJson?: string | undefined;
+  readonly forkCreatedAt?: DateTime.Utc | undefined;
   readonly historyAnchor?: { readonly threadId: ThreadId; readonly itemId: TurnItemId } | undefined;
 };
 
@@ -2352,12 +2362,10 @@ function makeForkMarkerTurnItem(input: {
 function isTurnItemAtOrBeforeRun(input: {
   readonly historyOrigin: OrchestrationV2ThreadProjection["thread"]["historyOrigin"];
   readonly itemRunId: OrchestrationV2TurnItem["runId"];
-  readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
+  readonly runOrdinalById: ReadonlyMap<RunId, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
-  if (input.itemRunId === null) {
-    return input.historyOrigin === "v1_import";
-  }
+  if (input.itemRunId === null) return input.historyOrigin === "v1_import";
   const ordinal = input.runOrdinalById.get(input.itemRunId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
 }
@@ -2419,12 +2427,16 @@ function visibleTurnItemsThroughRun(input: {
   readonly sourceProjection: OrchestrationV2ThreadProjection;
   readonly sourceRunId: NonNullable<OrchestrationV2TurnItem["runId"]>;
   readonly inheritedRunIds: ReadonlyArray<RunId>;
+  readonly forkCreatedAt: DateTime.Utc;
 }): Array<Omit<OrchestrationV2ProjectedTurnItem, "position">> {
   const sourceRun = input.sourceProjection.runs.find((run) => run.id === input.sourceRunId);
   if (sourceRun === undefined) {
     return [];
   }
 
+  const nextRunAt = input.sourceProjection.runs.find(
+    (run) => run.ordinal > sourceRun.ordinal,
+  )?.requestedAt;
   const runOrdinalById = forkMemberRunOrdinals(input.sourceProjection.runs, input.inheritedRunIds);
   const isVisible = createInheritedTurnItemVisibility({
     runs: input.sourceProjection.runs,
@@ -2445,12 +2457,15 @@ function visibleTurnItemsThroughRun(input: {
     input.sourceProjection.turnItems.filter(
       (item) =>
         isVisible(item) &&
-        isTurnItemAtOrBeforeRun({
-          historyOrigin: input.sourceProjection.thread.historyOrigin,
-          itemRunId: item.runId,
-          runOrdinalById,
-          sourceRunOrdinal: sourceRun.ordinal,
-        }),
+        (item.runId === null && item.id.startsWith("native-return:")
+          ? DateTime.isLessThanOrEqualTo(item.updatedAt, input.forkCreatedAt) &&
+            (nextRunAt === undefined || DateTime.isLessThan(item.updatedAt, nextRunAt))
+          : isTurnItemAtOrBeforeRun({
+              historyOrigin: input.sourceProjection.thread.historyOrigin,
+              itemRunId: item.runId,
+              runOrdinalById,
+              sourceRunOrdinal: sourceRun.ordinal,
+            })),
     ),
   );
 
@@ -2484,6 +2499,7 @@ function buildVisibleTurnItems(input: {
       : visibleTurnItemsThroughRun({
           sourceProjection: input.sourceProjection,
           sourceRunId: forkedFrom.runId,
+          forkCreatedAt: input.projection.thread.createdAt,
           inheritedRunIds: input.inheritedRunIds ?? [],
         });
   const markerItem = makeForkMarkerTurnItem({
@@ -4777,6 +4793,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                           WHERE source_thread.thread_id = item.thread_id
                             AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
                         )
+                        AND item.turn_item_id NOT GLOB 'native-return:*'
+                      )
+                      OR (
+                        item.run_id IS NULL AND item.turn_item_id GLOB 'native-return:*'
+                        AND item.updated_at <= ${window.forkCreatedAt === undefined ? null : DateTime.formatIso(window.forkCreatedAt)}
+                        AND item.updated_at < COALESCE((
+                          SELECT later.requested_at FROM orchestration_v2_projection_runs AS later
+                          WHERE later.thread_id = item.thread_id
+                            AND later.ordinal > (
+                              SELECT ordinal FROM orchestration_v2_projection_runs
+                              WHERE run_id = ${window.requiredRunId ?? null}
+                            )
+                          ORDER BY later.ordinal LIMIT 1
+                        ), '9999')
                       )
                       OR (
                         run.ordinal <= (
@@ -7522,6 +7552,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             userTurnLimit: window.userTurnLimit,
             deferWork: window.deferWork,
             requiredRunId: forkedFrom.runId,
+            forkCreatedAt: projection.thread.createdAt,
             forkRunIdsJson: yield* encodeForkRunIds(inheritedRunIds),
             suppressLocal: anchor === undefined || anchorIsInDescendant,
             ...(anchor === undefined || anchorIsInDescendant
@@ -8691,6 +8722,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) => void;
             },
         visit: (item: OrchestrationV2TurnItem) => void,
+        nativeReturns?: NativeReturnHistoryRange,
       ) {
         const { mode } = options;
         if (mode !== "turn-start") {
@@ -8698,17 +8730,62 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;
           if (!threads.length) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
-        if (runIds?.length === 0) return;
+        if (runIds?.length === 0 && nativeReturns === undefined) return;
+        const nativeItem = sql`turn_item_id GLOB 'native-return:*'`;
+        const nativeFilter =
+          nativeReturns === undefined
+            ? sql``
+            : sql`
+          AND ${nativeItem}
+          ${nativeReturns.after === undefined ? sql`` : sql`AND updated_at > ${DateTime.formatIso(nativeReturns.after)}`}
+          ${nativeReturns.before === undefined ? sql`` : sql`AND updated_at <= ${DateTime.formatIso(nativeReturns.before)}`}
+          ${
+            nativeReturns.throughRunOrdinal === undefined
+              ? sql``
+              : sql`AND updated_at < COALESCE((
+            SELECT requested_at FROM orchestration_v2_projection_runs
+            WHERE thread_id = ${threadId} AND ordinal > ${nativeReturns.throughRunOrdinal}
+            ORDER BY ordinal LIMIT 1
+          ), '9999')`
+          }`;
+        // Returned rows have no run ID and are stored before the run ordinal ranges.
+        const nativeOrder = sql`COALESCE((
+          SELECT ordinal FROM orchestration_v2_projection_runs AS run
+          WHERE run.thread_id = item.thread_id AND run.requested_at <= item.updated_at
+          ORDER BY ordinal DESC LIMIT 1
+        ), 0) * 1000000 + 999999`;
+        const separateNative = nativeReturns !== undefined && runIds !== undefined;
+        const withoutNative =
+          separateNative && runIds.includes(null)
+            ? sql`AND (run_id IS NOT NULL OR NOT ${nativeItem})`
+            : sql``;
         const eligible = sql`type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)}`;
         if (!("leaveOut" in options)) {
           const keys = yield* sql<{ readonly rowid: number; readonly bytes: number }>`
             SELECT rowid, octet_length(payload_json) AS bytes
+              ${separateNative ? sql`, ordinal, turn_item_id, ordinal AS history_ordinal, '' AS history_at` : sql``}
             FROM orchestration_v2_projection_turn_items
               ${mode === "turn-start" && runIds !== undefined ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx` : sql``}
             WHERE thread_id = ${threadId}
               ${mode === "turn-start" ? sql`AND ${eligible}` : sql``}
-              ${runIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, runIds)}
-            ORDER BY ${runIds === undefined ? sql`ordinal` : sql`+ordinal`} ASC, turn_item_id ASC
+                            ${runIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, runIds)}
+              ${withoutNative}
+              ${
+                separateNative
+                  ? sql`
+                UNION ALL
+                SELECT rowid, octet_length(payload_json), ordinal, turn_item_id,
+                  ${nativeOrder}, updated_at
+                FROM orchestration_v2_projection_turn_items AS item
+                WHERE thread_id = ${threadId} AND run_id IS NULL ${nativeFilter}
+              `
+                  : sql``
+              }
+            ORDER BY ${
+              separateNative
+                ? sql`history_ordinal, history_at, ordinal, turn_item_id`
+                : sql`${runIds === undefined ? sql`ordinal` : sql`+ordinal`} ASC, turn_item_id ASC`
+            }
           `;
           return yield* visitPayloadPages(keys, (_key, payload) =>
             decodeTurnItemPayload(payload).pipe(Effect.map(visit)),
@@ -8728,11 +8805,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }>`
           SELECT rowid, turn_item_id, run_id, type, ordinal,
             ${mode === "switch" ? eligible : sql`1`} AS eligible
+            ${separateNative ? sql`, ordinal AS history_ordinal, '' AS history_at` : sql``}
           FROM orchestration_v2_projection_turn_items
             ${seeksRuns ? sql`INDEXED BY orchestration_v2_projection_turn_items_fold_run_idx` : sql`INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx`}
           WHERE thread_id = ${threadId} AND inline_work_output >= 0
             ${runIds === undefined ? sql`` : sql`AND ${runIdsMatchOnIndex(runIds)}`}
-          ORDER BY ordinal ASC, turn_item_id ASC
+            ${withoutNative}
+            ${
+              separateNative
+                ? sql`
+              UNION ALL
+              SELECT rowid, turn_item_id, run_id, type, ordinal,
+                ${mode === "switch" ? eligible : sql`1`},
+                ${nativeOrder}, updated_at
+              FROM orchestration_v2_projection_turn_items AS item
+                INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+              WHERE thread_id = ${threadId} AND run_id IS NULL AND inline_work_output >= 0
+                ${nativeFilter}
+            `
+                : sql``
+            }
+          ORDER BY ${separateNative ? sql`history_ordinal, history_at, ordinal, turn_item_id` : sql`ordinal ASC, turn_item_id ASC`}
         `;
         const past = toolRowsPastHandoff(rows);
         const wanted = rows.filter((row) => row.eligible === 1 && !past.has(row));
@@ -8784,17 +8877,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getHandoffItems: ProjectionStoreV2Shape["getHandoffItems"] = Effect.fn(
       "ProjectionStore.getHandoffItems",
-    )(function* (threadId, runIds) {
+    )(function* (threadId, runIds, nativeReturns) {
       const items: OrchestrationV2TurnItem[] = [];
-      yield* visitHistory(threadId, runIds, { mode: "all" }, (item) =>
-        items.push(compactHandoffItem(item)),
+      yield* visitHistory(
+        threadId,
+        runIds,
+        { mode: "all" },
+        (item) => items.push(compactHandoffItem(item)),
+        nativeReturns,
       );
       return items;
     });
 
     const getBoundedHandoffItems: ProjectionStoreV2Shape["getBoundedHandoffItems"] = Effect.fn(
       "ProjectionStore.getBoundedHandoffItems",
-    )(function* (threadId, runIds) {
+    )(function* (threadId, runIds, nativeReturns) {
       const items: HandoffHistoryItem[] = [];
       yield* visitHistory(
         threadId,
@@ -8806,6 +8903,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           },
         },
         (item) => items.push(compactHandoffItem(item)),
+        nativeReturns,
       );
       return items;
     });
@@ -8840,13 +8938,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getProviderSwitchHistory: ProjectionStoreV2Shape["getProviderSwitchHistory"] = Effect.fn(
       "ProjectionStore.getProviderSwitchHistory",
-    )(function* (threadId, runIds) {
+    )(function* (threadId, runIds, nativeReturns) {
       const items: ProviderSwitchHistoryItem[] = [];
       yield* visitHistory(
         threadId,
         runIds,
         { mode: "switch", leaveOut: (item) => items.push(item) },
         (item) => items.push(compactHandoffItem(item)),
+        nativeReturns,
       );
       return items;
     });
@@ -11185,6 +11284,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const sourceRun = source.records.runs.find((run) => run.id === fork.runId);
         let inherited: Array<TimelineIndexRow> = [];
         if (sourceRun !== undefined) {
+          const nativeReturns = new Set(
+            (yield* sql<{ readonly turn_item_id: string }>`
+              SELECT turn_item_id FROM orchestration_v2_projection_turn_items
+              WHERE thread_id = ${fork.threadId} AND run_id IS NULL
+                AND turn_item_id GLOB 'native-return:*'
+                AND updated_at <= ${DateTime.formatIso(thread.createdAt)}
+                AND updated_at < COALESCE((
+                  SELECT requested_at FROM orchestration_v2_projection_runs
+                  WHERE thread_id = ${fork.threadId} AND ordinal > ${sourceRun.ordinal}
+                  ORDER BY ordinal LIMIT 1
+                ), '9999')
+            `).map(({ turn_item_id }) => turn_item_id),
+          );
           const ordinals = forkMemberRunOrdinals(
             source.records.runs,
             yield* getForkSourceRunIds(threadId),
@@ -11201,12 +11313,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ...source.local.filter(
               (row) =>
                 isInheritedVisible(row.item) &&
-                isTurnItemAtOrBeforeRun({
-                  historyOrigin: source.records.thread.historyOrigin,
-                  itemRunId: row.item.runId,
-                  runOrdinalById: ordinals,
-                  sourceRunOrdinal: sourceRun.ordinal,
-                }),
+                (row.item.runId === null && row.item.id.startsWith("native-return:")
+                  ? nativeReturns.has(row.item.id)
+                  : isTurnItemAtOrBeforeRun({
+                      historyOrigin: source.records.thread.historyOrigin,
+                      itemRunId: row.item.runId,
+                      runOrdinalById: ordinals,
+                      sourceRunOrdinal: sourceRun.ordinal,
+                    })),
             ),
           ].map((row) => ({ ...row, visibility: "inherited" }));
         }

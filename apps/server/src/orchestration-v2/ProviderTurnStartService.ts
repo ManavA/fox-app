@@ -2426,6 +2426,7 @@ export const layer: Layer.Layer<
             includedRunIds.add(source.id);
             to = Math.max(to, source.ordinal);
           }
+          const boundaryRun = runs.find((source) => source.ordinal === boundary);
           const items = [
             ...(boundary === 0
               ? yield* ContextHandoffService.readInheritedHandoffItems(
@@ -2434,10 +2435,13 @@ export const layer: Layer.Layer<
                 )
               : []),
             ...historyWithPromptReference(
-              (yield* projectionStore.getProviderSwitchHistory(input.threadId, [
-                ...includedRunIds,
-                ...(boundary === 0 ? [null] : []),
-              ])).flatMap((item) => ("skipped" in item ? [] : [item])),
+              (yield* projectionStore.getProviderSwitchHistory(
+                input.threadId,
+                [...includedRunIds, ...(boundary === 0 ? [null] : [])],
+                boundaryRun === undefined
+                  ? {}
+                  : { after: boundaryRun.startedAt ?? boundaryRun.requestedAt },
+              )).flatMap((item) => ("skipped" in item ? [] : [item])),
             ),
           ];
           // Rolling back every earlier run (editing the only message) leaves nothing to carry
