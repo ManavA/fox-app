@@ -2,6 +2,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { useGT } from "gt-react";
 import {
   ArrowLeftIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleDotIcon,
   CircleIcon,
@@ -9,12 +10,15 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  useId,
   useLayoutEffect,
   useRef,
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
+import { useStableCallback } from "../hooks/useStableCallback";
 import { observeResize } from "../lib/observeResize";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -22,6 +26,19 @@ import { textDirection } from "../textDirection";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useQuietThreadShell } from "../state/entities";
 import { useWorkspaceTerminal, WorkspaceTerminalMark } from "./WorkspaceTerminalMark";
+import { Button } from "../components/ui/button";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { readLocalApi } from "../localApi";
 import type { WorkspaceTab } from "./workspaceLayout";
 
@@ -102,6 +119,16 @@ export function WorkspaceChatPane({
   );
 }
 
+function useWorkspaceTabTitle(tab: WorkspaceTab | undefined, selected = false) {
+  const gt = useGT();
+  const shell = useQuietThreadShell(tab?.draftId === undefined ? (tab?.thread ?? null) : null);
+  const terminal = useWorkspaceTerminal(tab?.thread ?? null, tab?.terminalTabId, selected);
+  const chatTitle = tab?.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
+  const title =
+    tab?.terminalTabId === AGENT_TERMINAL_ID ? chatTitle : (terminal?.title ?? chatTitle);
+  return { title, shell, terminal };
+}
+
 function WorkspaceTabItem({
   terminalIndex,
   workspaceId,
@@ -123,11 +150,7 @@ function WorkspaceTabItem({
 }) {
   const gt = useGT();
   const ids = tabIds(workspaceId, tab.id);
-  const shell = useQuietThreadShell(tab.draftId === undefined ? tab.thread : null);
-  const terminal = useWorkspaceTerminal(tab.thread, tab.terminalTabId);
-  const chatTitle = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
-  const title =
-    tab.terminalTabId === AGENT_TERMINAL_ID ? chatTitle : (terminal?.title ?? chatTitle);
+  const { title, shell, terminal } = useWorkspaceTabTitle(tab, selected);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const attention =
@@ -138,6 +161,7 @@ function WorkspaceTabItem({
     <div
       role="presentation"
       data-selected={selected || undefined}
+      ref={terminal?.observeTitle}
       className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
     >
       <button
@@ -235,34 +259,36 @@ export function WorkspaceTabs({
   const gt = useGT();
   const terminal = useClientSettings((settings) => settings.look === "terminal");
   const strip = useRef<HTMLDivElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the scroll viewport aligned with the selected tab and its overflow edges
+  const content = useRef<HTMLDivElement>(null);
+  const fade = useStableCallback(() => {
+    const node = strip.current;
+    const row = content.current;
+    if (!node || !row) return;
+    const viewport = node.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    node.style.setProperty("--tab-fade-left", bounds.left < viewport.left - 1 ? "10px" : "0px");
+    node.style.setProperty("--tab-fade-right", bounds.right > viewport.right + 1 ? "10px" : "0px");
+  });
+  const reveal = useStableCallback((selectedId: string = tabIds(workspaceId, active).tab) => {
+    const node = strip.current;
+    if (!node) return;
+    const selected = node.ownerDocument.getElementById(selectedId)?.parentElement;
+    if (selected) {
+      const viewport = node.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      const inset = node.scrollWidth > node.clientWidth ? 10 : 0;
+      const left = tab.left - viewport.left - inset;
+      const right = tab.right - viewport.right + inset;
+      const delta = left < 0 ? left : Math.max(0, right);
+      if (delta !== 0) node.scrollBy({ left: delta });
+    }
+    fade();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the viewport and total tab width independently of selection
   useLayoutEffect(() => {
     const node = strip.current;
-    if (node === null || tabs.length === 0) return;
-    const selected = node.ownerDocument.getElementById(
-      tabIds(workspaceId, active).tab,
-    )?.parentElement;
-    const fade = () => {
-      const rect = node.getBoundingClientRect();
-      const first = node.firstElementChild?.getBoundingClientRect();
-      const last = node.lastElementChild?.getBoundingClientRect();
-      const left = first && last && Math.min(first.left, last.left) < rect.left - 1;
-      const right = first && last && Math.max(first.right, last.right) > rect.right + 1;
-      node.style.setProperty("--tab-fade-left", left ? "10px" : "0px");
-      node.style.setProperty("--tab-fade-right", right ? "10px" : "0px");
-    };
-    const reveal = () => {
-      if (selected) {
-        const viewport = node.getBoundingClientRect();
-        const tab = selected.getBoundingClientRect();
-        const inset = node.scrollWidth > node.clientWidth ? 10 : 0;
-        const left = tab.left - viewport.left - inset;
-        const right = tab.right - viewport.right + inset;
-        const delta = left < 0 ? left : Math.max(0, right);
-        if (delta !== 0) node.scrollBy({ left: delta });
-      }
-      fade();
-    };
+    const row = content.current;
+    if (!node || !row) return;
     const wheel = (event: WheelEvent) => {
       if (
         event.ctrlKey ||
@@ -277,14 +303,17 @@ export function WorkspaceTabs({
     };
     node.addEventListener("scroll", fade, { passive: true });
     node.addEventListener("wheel", wheel, { passive: false });
-    const stop = observeResize([node, ...node.children], reveal);
-    reveal();
+    const stop = observeResize([node, row], () => reveal());
     return () => {
       stop();
       node.removeEventListener("scroll", fade);
       node.removeEventListener("wheel", wheel);
     };
-  }, [active, tabs, workspaceId]);
+  }, [fade, reveal]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the active tab into view after selection or reorder
+  useLayoutEffect(() => {
+    if (tabs.length > 0) reveal(tabIds(workspaceId, active).tab);
+  }, [active, tabs, workspaceId, reveal]);
 
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key === "Delete") {
@@ -319,21 +348,23 @@ export function WorkspaceTabs({
         data-terminal-tabs={terminal ? tabs.length : undefined}
         aria-label={gt`Workspace tabs`}
         ref={strip}
-        className="workspace-tabs-scroll flex min-w-0 items-end gap-1 overflow-x-auto overflow-y-hidden pt-1"
+        className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden pt-1"
       >
-        {tabs.map((tab, index) => (
-          <WorkspaceTabItem
-            key={tab.id}
-            workspaceId={workspaceId}
-            tab={tab}
-            {...(terminal && tabs.length > 1 ? { terminalIndex: index + 1 } : {})}
-            selected={tab.id === active}
-            onSelect={() => onSelect(tab)}
-            onClose={() => onClose(tab)}
-            onCloseUnused={onCloseUnused}
-            onKeyDown={(event) => handleKey(event, index)}
-          />
-        ))}
+        <div ref={content} className="flex w-max items-end gap-1">
+          {tabs.map((tab, index) => (
+            <WorkspaceTabItem
+              key={tab.id}
+              workspaceId={workspaceId}
+              tab={tab}
+              {...(terminal && tabs.length > 1 ? { terminalIndex: index + 1 } : {})}
+              selected={tab.id === active}
+              onSelect={() => onSelect(tab)}
+              onClose={() => onClose(tab)}
+              onCloseUnused={onCloseUnused}
+              onKeyDown={(event) => handleKey(event, index)}
+            />
+          ))}
+        </div>
       </div>
       {newTab ? (
         <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center">
@@ -350,6 +381,88 @@ export function WorkspaceTabs({
           <Undo2Icon className="size-4" aria-hidden />
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function WorkspaceTabMenuItem({
+  tab,
+  onSelect,
+}: {
+  readonly tab: WorkspaceTab;
+  readonly onSelect: (tab: WorkspaceTab) => void;
+}) {
+  const { title, terminal } = useWorkspaceTabTitle(tab);
+  return (
+    <MenuRadioItem value={tab.id} label={title} closeOnClick onClick={() => onSelect(tab)}>
+      <span ref={terminal?.observeTitle} className="block truncate" dir={textDirection(title)}>
+        {title}
+      </span>
+    </MenuRadioItem>
+  );
+}
+
+export function CompactWorkspaceTabs({
+  tabs,
+  tab,
+  triggerRef,
+  canReopen,
+  onSelect,
+  onClose,
+  onReopen,
+  launchItems,
+}: {
+  readonly tabs: readonly WorkspaceTab[];
+  readonly tab: WorkspaceTab | undefined;
+  readonly triggerRef: Ref<HTMLButtonElement>;
+  readonly canReopen: boolean;
+  readonly onSelect: (tab: WorkspaceTab) => void;
+  readonly onClose: (tab: WorkspaceTab) => void;
+  readonly onReopen: () => void;
+  readonly launchItems: ReactNode;
+}) {
+  const gt = useGT();
+  const titleId = useId();
+  const { title } = useWorkspaceTabTitle(tab, true);
+  return (
+    <div className="workspace-tab-titlebar flex min-w-0 flex-1 items-center self-stretch">
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              ref={triggerRef}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={gt`Workspace tabs`}
+              aria-describedby={titleId}
+            />
+          }
+          className="min-w-0 max-w-full"
+        >
+          <span id={titleId} className="flex min-w-0 gap-1">
+            <span className="truncate" dir={textDirection(title)}>
+              {title}
+            </span>{" "}
+            <span dir="auto">({tabs.length})</span>
+          </span>
+          <ChevronDownIcon aria-hidden />
+        </MenuTrigger>
+        <MenuPopup align="start">
+          <MenuRadioGroup value={tab?.id ?? ""}>
+            {tabs.map((candidate) => (
+              <WorkspaceTabMenuItem key={candidate.id} tab={candidate} onSelect={onSelect} />
+            ))}
+          </MenuRadioGroup>
+          {tabs.length > 0 ? <MenuSeparator /> : null}
+          <MenuSub>
+            <MenuSubTrigger>{gt`New tab`}</MenuSubTrigger>
+            <MenuSubPopup>{launchItems}</MenuSubPopup>
+          </MenuSub>
+          {tab ? <MenuItem onClick={() => onClose(tab)}>{gt`Close ${{ title }}`}</MenuItem> : null}
+          {canReopen ? <MenuItem onClick={onReopen}>{gt`Reopen tab`}</MenuItem> : null}
+        </MenuPopup>
+      </Menu>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import "~/index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useState } from "react";
 import { render } from "../../test/render";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import {
@@ -148,4 +149,33 @@ it("removes the window controls inset when the desktop sidebar returns", async (
   await expect.poll(inset).toBeGreaterThan(90);
   await page.viewport(1280, 720);
   await expect.poll(inset).toBe(0);
+});
+
+it("keeps resize observations stable when selecting a different workspace tab", async () => {
+  const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+  try {
+    function Tabs() {
+      const [active, setActive] = useState(tabs[0]!.id);
+      return (
+        <WorkspaceTabs
+          workspaceId="stable"
+          tabs={tabs}
+          active={active}
+          canReopen={false}
+          onSelect={(tab) => setActive(tab.id)}
+          onClose={() => {}}
+          onReopen={() => {}}
+          onMove={() => {}}
+        />
+      );
+    }
+    await using screen = await render(<Tabs />);
+    expect(observe).toHaveBeenCalled();
+    observe.mockClear();
+    await screen.getByRole("tab").nth(1).click();
+    await expect.element(screen.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+    expect(observe).not.toHaveBeenCalled();
+  } finally {
+    observe.mockRestore();
+  }
 });

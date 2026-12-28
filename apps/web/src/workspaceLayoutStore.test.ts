@@ -129,3 +129,22 @@ it("restores a saved pane width without applying it to other kinds", () => {
   expect(width(reopened, 1200)).toBeCloseTo(460);
   expect(width(reopened, 1800)).toBeCloseTo(460);
 });
+
+it("publishes a remote close read by a local update before the storage event", () => {
+  const storage = createMemoryStorage();
+  const store = createWorkspaceLayoutStore(storage);
+  store.getState().initialize([
+    { project, thread: first },
+    { project, thread: second },
+  ]);
+  const other = createWorkspaceLayoutStore(storage);
+  other.getState().restore();
+  const tab = other.getState().layout.spaces[0]!.tabs[0]!;
+  other.getState().updateLayout((layout) => closeWorkspaceTab(layout, project, tab.id));
+
+  store.getState().updateLayout((layout) => layout);
+  expect(store.getState().layout.spaces[0]!.tabs.map((tab) => tab.thread)).toEqual([second]);
+  expect(store.getState().storageRevision).toBe(1);
+  store.getState().refreshFromStorage();
+  expect(store.getState().storageRevision).toBe(1);
+});
