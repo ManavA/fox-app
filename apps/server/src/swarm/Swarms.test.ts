@@ -1670,7 +1670,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       yield* client[WS_METHODS.swarmStop]({ swarmId: started.group });
       yield* eventually(groupOf(lead), ({ counts }) => counts.stopped === 2);
       const listed = yield* callTool(personScope("full-access"), { action: "list" });
-      expect(listed.swarms[0].counts.stopped).toBe(2);
+      expect(listed.swarms).toMatchObject([{ swarmId: started.group, counts: { stopped: 2 } }]);
     }).pipe(Effect.scoped),
   ),
 );

@@ -20,7 +20,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
@@ -53,6 +52,7 @@ const alwaysOnHistory = new TextEncoder().encode(
   }),
 );
 
+const runningVersion = "1.1.0-beta.1";
 const archiveBytes = new TextEncoder().encode("not really a tarball");
 const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Effect.Effect<void>) =>
   HttpClient.make((request) =>
@@ -171,7 +171,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provide(NodeCrypto.layer),
   );
   yield* secrets.set("environment-uptime", alwaysOnHistory);
-  const selfUpdate = yield* ServerSelfUpdate.make().pipe(
+  const selfUpdate = yield* ServerSelfUpdate.make(runningVersion).pipe(
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
@@ -505,7 +505,9 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
 );
 
 it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
-  const staleVersion = "0.0.1";
+  const staleVersion = "2.0.0-beta.0";
+  const currentVersion = "2.0.0-beta.1";
+  const stagedVersion = "2.0.0-beta.2";
   const otherProcesses = ProcessRunner.ProcessRunner.of({
     run: () =>
       Effect.succeed({
@@ -536,8 +538,8 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     yield* TestClock.setTime(24 * 60 * 60 * 1000);
     for (const version of [
       staleVersion,
-      packageJson.version,
-      ...(input.managed ? ["1.0.0", "1.1.0"] : []),
+      currentVersion,
+      ...(input.managed ? [stagedVersion] : []),
     ]) {
       const directory = path.join(realHome, "runtime", "versions", version);
       yield* fs.makeDirectory(directory, { recursive: true });
@@ -564,10 +566,11 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     // Like `process.execPath`, the running runtime is reported by its real path.
     const executablePath =
       input.executable === "own runtime"
-        ? yield* fs.realPath(path.join(versionsDir, packageJson.version, "t3"))
+        ? yield* fs.realPath(path.join(versionsDir, currentVersion, "t3"))
         : "/usr/local/bin/node";
     const removed = yield* ServerSelfUpdate.pruneRuntimes({
       baseDir,
+      currentVersion,
       managed: input.managed ?? false,
     }).pipe(
       Effect.provideService(HostProcess.ExecutablePath, executablePath),
@@ -584,14 +587,18 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     Effect.gen(function* () {
       const { removed, remaining } = yield* pruneOnStart({ executable: "own runtime" });
       expect(removed).toEqual([staleVersion]);
-      expect(remaining).toEqual([packageJson.version]);
+      expect(remaining).toEqual([currentVersion]);
     }),
   );
 
   it.effect("prunes for a boot-service server wherever it runs from", () =>
     Effect.gen(function* () {
-      const { remaining } = yield* pruneOnStart({ executable: "elsewhere", managed: true });
-      expect(remaining).toEqual([packageJson.version, "1.1.0"].toSorted());
+      const { removed, remaining } = yield* pruneOnStart({
+        executable: "elsewhere",
+        managed: true,
+      });
+      expect(removed).toEqual([staleVersion]);
+      expect(remaining).toEqual([currentVersion, stagedVersion]);
     }),
   );
 
@@ -606,7 +613,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
           servicePlistThroughLink: throughLink,
         });
         expect(removed).toEqual([]);
-        expect(remaining).toEqual([staleVersion, packageJson.version].toSorted());
+        expect(remaining).toEqual([staleVersion, currentVersion].toSorted());
       }),
   );
 
@@ -614,7 +621,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     Effect.gen(function* () {
       const { removed, remaining } = yield* pruneOnStart({ executable: "elsewhere" });
       expect(removed).toEqual([]);
-      expect(remaining).toEqual([staleVersion, packageJson.version].toSorted());
+      expect(remaining).toEqual([staleVersion, currentVersion].toSorted());
     }),
   );
 });

@@ -1737,23 +1737,6 @@ const make = Effect.gen(function* () {
         `Workers here may go ${deepest} deep, and this agent is a worker at depth ${depth - 1}. Do the task yourself.`,
       );
     }
-    const asWorker = yield* stored(store.workerOnThread(hereId, lead.id));
-    const workerGroup =
-      asWorker === undefined ? undefined : yield* stored(store.swarm(asWorker.swarmId));
-    const latest = (yield* stored(store.swarmsOf(hereId, lead.id))).find(
-      (group) => group.race === null,
-    );
-    const joins =
-      input.race !== undefined
-        ? undefined
-        : workerGroup?.race === null
-          ? workerGroup.swarmId
-          : latest !== undefined &&
-              latest.race === null &&
-              latest.stoppedAt === null &&
-              (yield* stored(store.workersOf(latest.swarmId))).some((row) => row.endedAt === null)
-            ? latest.swarmId
-            : undefined;
     const named = input.tasks.some(
       ({ machine }) =>
         machine !== undefined && machine !== "any" && machine !== "local" && machine !== hereId,
@@ -1824,15 +1807,13 @@ const make = Effect.gen(function* () {
         };
       }),
     );
-    const swarmId = joins ?? input.race?.swarmId ?? `swarm-${yield* random.uuidV4()}`;
-    const existing =
-      input.race?.swarmId === undefined ? undefined : yield* stored(store.swarm(swarmId));
+    const candidateId = input.race?.swarmId ?? `swarm-${yield* random.uuidV4()}`;
     if (input.race !== undefined) {
       const { id, task, attachments, context } = input.race.prompt;
       yield* ThreadMessageIntake.dispatchCommand(
         {
           type: "message.dispatch",
-          commandId: CommandId.make(swarmId),
+          commandId: CommandId.make(candidateId),
           threadId: lead.id,
           messageId: id,
           text: task,
@@ -1849,26 +1830,53 @@ const make = Effect.gen(function* () {
         Effect.mapError((error) => invalid(error.message)),
       );
     }
-    if (joins === undefined && existing === undefined) {
-      yield* stored(
-        store.addSwarm({
-          swarmId,
-          leadThreadId: lead.id,
-          title: input.title ?? lead.title,
-          ...(input.race === undefined
-            ? {}
-            : {
-                race: {
-                  base: input.race.base,
-                  messageId: input.race.prompt.id,
-                  kept: null,
-                  undone: false,
-                },
-              }),
-        }),
-      );
-    }
-    yield* stored(store.addWorkers(added.map((worker) => ({ ...worker, swarmId }))));
+    const swarmId = yield* starting.withPermits(1)(
+      Effect.gen(function* () {
+        const asWorker = yield* stored(store.workerOnThread(hereId, lead.id));
+        const workerGroup =
+          asWorker === undefined ? undefined : yield* stored(store.swarm(asWorker.swarmId));
+        const latest = (yield* stored(store.swarmsOf(hereId, lead.id))).find(
+          (group) => group.race === null,
+        );
+        const joins =
+          input.race !== undefined
+            ? undefined
+            : workerGroup?.race === null
+              ? workerGroup.swarmId
+              : latest !== undefined &&
+                  latest.race === null &&
+                  latest.stoppedAt === null &&
+                  (yield* stored(store.workersOf(latest.swarmId))).some(
+                    (row) => row.endedAt === null,
+                  )
+                ? latest.swarmId
+                : undefined;
+        const swarmId = joins ?? candidateId;
+        const existing =
+          input.race?.swarmId === undefined ? undefined : yield* stored(store.swarm(swarmId));
+        if (joins === undefined && existing === undefined) {
+          yield* stored(
+            store.addSwarm({
+              swarmId,
+              leadThreadId: lead.id,
+              title: input.title ?? lead.title,
+              ...(input.race === undefined
+                ? {}
+                : {
+                    race: {
+                      base: input.race.base,
+                      messageId: input.race.prompt.id,
+                      kept: null,
+                      undone: false,
+                    },
+                  }),
+            }),
+          );
+        }
+        yield* stored(store.addWorkers(added.map((worker) => ({ ...worker, swarmId }))));
+        return swarmId;
+      }),
+    );
     yield* stored(fill);
     const ids = new Set(added.map((worker) => worker.workerId));
     const { swarm, rows } = yield* requireSwarm({ ...scope, thread: undefined }, swarmId);
