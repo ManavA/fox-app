@@ -1,0 +1,153 @@
+import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
+import { T, useGT } from "gt-react";
+import { CheckIcon } from "lucide-react";
+import { Button } from "../ui/button";
+
+export function RaceCard({
+  group,
+  canKeep,
+  busy,
+  onAction,
+  onSeeChanges,
+}: {
+  readonly group: Swarm;
+  readonly canKeep: boolean;
+  readonly busy: boolean;
+  readonly onAction: (action: RaceAction["action"]) => void;
+  readonly onSeeChanges: (worker: SwarmWorker) => void;
+}) {
+  const gt = useGT();
+  const { race } = group;
+  if (race === undefined) return null;
+  const states = {
+    queued: gt`Waiting`,
+    working: gt`Working`,
+    blocked: gt`Needs a reply`,
+    done: gt`Done`,
+    failed: gt`Failed`,
+    stopped: gt`Stopped`,
+  };
+  const reasons = {
+    "checks-passed": gt`Passed checks`,
+    "fewer-callers": gt`Fewer callers missed`,
+    "smallest-change": gt`Smallest change`,
+  };
+  return (
+    <section
+      aria-label={gt`Race results`}
+      className="overflow-hidden rounded-lg border bg-background text-sm"
+    >
+      <div className="border-b px-3 py-2 font-medium">
+        <T>Race</T> · {group.title}
+      </div>
+      <ul className="divide-y">
+        {group.workers.map((worker) => {
+          const evidence = race.results[worker.workerId];
+          const selected = race.kept === worker.workerId;
+          const seconds =
+            worker.endedAt !== null && worker.startedAt !== null
+              ? Math.max(
+                  0,
+                  Math.round((Date.parse(worker.endedAt) - Date.parse(worker.startedAt)) / 1000),
+                )
+              : null;
+          const reason =
+            race.suggestion?.workerId === worker.workerId ? race.suggestion.reason : null;
+          return (
+            <li key={worker.workerId} className="space-y-1.5 px-3 py-2">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="font-medium">{worker.model ?? worker.title}</span>
+                <span className="text-muted-foreground">{states[worker.state]}</span>
+                {seconds !== null ? (
+                  <span className="text-muted-foreground">{gt`${{ seconds }} s`}</span>
+                ) : null}
+                {selected && !race.undone ? (
+                  <span>
+                    <T>Kept</T>
+                  </span>
+                ) : reason && race.kept === null && !race.undone ? (
+                  <span className="inline-flex items-center gap-1">
+                    <CheckIcon className="size-3.5" />
+                    {reasons[reason]}
+                  </span>
+                ) : null}
+              </div>
+              {(worker.reason ?? worker.lastLine) ? (
+                <p className="text-muted-foreground [overflow-wrap:anywhere]">
+                  {worker.reason ?? worker.lastLine}
+                </p>
+              ) : null}
+              {evidence ? (
+                <p className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                  <span>
+                    {evidence.checks === "passed"
+                      ? gt`Checks passed`
+                      : evidence.checks === "failed"
+                        ? gt`Checks failed: ${{ names: evidence.failedChecks.join(", ") }}`
+                        : evidence.checks === "none"
+                          ? gt`No checks found`
+                          : gt`Checks unavailable`}
+                  </span>
+                  <span>{gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}</span>
+                  {evidence.callers === null ? null : (
+                    <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>
+                  )}
+                </p>
+              ) : worker.state === "done" ? (
+                <p className="text-muted-foreground">
+                  {evidence === null ? gt`Comparison unavailable` : gt`Waiting for checks`}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-1">
+                {worker.threadId !== null && ((race.kept === null && !race.undone) || selected) ? (
+                  <Button size="xs" variant="outline" onClick={() => onSeeChanges(worker)}>
+                    <T>See changes</T>
+                  </Button>
+                ) : null}
+                {selected && race.cleanupPending && canKeep ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      onAction({ type: "keep", workerId: worker.workerId, discard: false })
+                    }
+                  >
+                    <T>Try cleanup again</T>
+                  </Button>
+                ) : null}
+                {canKeep && evidence && evidence.files > 0 && race.kept === null && !race.undone ? (
+                  <Button
+                    size="xs"
+                    disabled={busy}
+                    onClick={() =>
+                      onAction({ type: "keep", workerId: worker.workerId, discard: false })
+                    }
+                  >
+                    <T>Keep this one</T>
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {race.canUndo || race.undone ? (
+        <div className="border-t px-3 py-2">
+          {race.undone ? (
+            <T>Undone</T>
+          ) : canKeep ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onAction({ type: "undo" })}
+            >
+              <T>Undo</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}

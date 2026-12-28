@@ -53,6 +53,8 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { FoxWorkspace } from "../project/FoxWorkspace.ts";
+import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
@@ -249,11 +251,23 @@ const makeMachine = Effect.fnUntraced(function* (
           : end(providerThread.appThreadId, "interrupted"),
     });
 
+  const noChecks = Layer.effect(
+    FoxWorkspace,
+    Effect.map(FoxWorkspace, (fox) => ({ ...fox, resolve: () => Effect.succeed(cwd) })),
+  ).pipe(
+    Layer.provide(
+      layerFoxWorkspace(
+        cwd,
+        () => Effect.succeed(exited("")),
+        () => undefined,
+      ),
+    ),
+  );
   /** A server on this machine; the next one finds what the last one left. */
   const serverLayer = () =>
     McpHttpServer.layerSwarmToolkit.pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provideMerge(Swarms.layer),
+      Layer.provideMerge(Swarms.layer.pipe(Layer.provide(noChecks))),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
@@ -1004,4 +1018,69 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
     }),
   ),
+);
+
+it.live(
+  "keeps a finished racer and stops and removes the running checkout after confirmation",
+  () =>
+    onMachine((machine) =>
+      Effect.gen(function* () {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-race-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Race",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        yield* machine.end(lead, "completed", "Ready.");
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* eventually(
+          orchestrator.getThreadShell(lead),
+          (shell) => shell?.activeRunId === null,
+        );
+        const service = yield* swarms;
+        const scope = personScope("full-access");
+        const group = yield* service.raceStart(scope, {
+          leadThreadId: lead,
+          task: "Fix the test",
+          agents: [codex, codex],
+        });
+        const [winner, loser] = group.workers;
+        expect(winner?.threadId).not.toBeNull();
+        expect(loser?.threadId).not.toBeNull();
+        yield* working(machine, winner!.threadId!);
+        yield* working(machine, loser!.threadId!);
+
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
+        const other = (yield* orchestrator.getThreadShell(loser!.threadId!))?.worktreePath;
+        expect(selected).toBeTruthy();
+        expect(other).toBeTruthy();
+        yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
+        yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
+        yield* machine.end(winner!.threadId!, "completed", "Fixed.");
+        const compared = yield* eventually(
+          groupOf(lead),
+          (group) => group.race?.results[winner!.workerId] != null,
+        );
+        expect(compared.race?.results[winner!.workerId]).toMatchObject({ files: 1, lines: 1 });
+        expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(1);
+
+        const input = { swarmId: group.swarmId, leadThreadId: lead };
+        const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
+        expect(yield* service.raceAction(scope, { ...input, action: keep })).toBe(
+          "confirm-discard",
+        );
+        expect(
+          yield* service.raceAction(scope, { ...input, action: { ...keep, discard: true } }),
+        ).toBe("done");
+        expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+        expect(yield* fs.exists(other!)).toBe(false);
+        expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
+          "done",
+        );
+        expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+      }),
+    ),
 );

@@ -251,6 +251,8 @@ export interface OrchestratorMcpServiceShape {
     input: OrchestratorMcpDelegateTaskInput & {
       /** The task waited in a queue, so the run that asked for it may have ended. */
       readonly afterParentRun?: true;
+      readonly quiet?: true;
+      readonly worktreeBase?: string;
       readonly saveWorktreeBase?: (commit: string) => Effect.Effect<void, OrchestratorMcpFailure>;
     },
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
@@ -3721,7 +3723,7 @@ const make = Effect.gen(function* () {
         const base = yield* gitDriver
           .resolveCommit({
             cwd: parent.thread.worktreePath ?? project.workspaceRoot,
-            revision: "HEAD",
+            revision: input.worktreeBase ?? "HEAD",
           })
           .pipe(
             Effect.mapError(() =>
@@ -3757,7 +3759,7 @@ const make = Effect.gen(function* () {
         if (input.saveWorktreeBase !== undefined) yield* input.saveWorktreeBase(base.commitSha);
         workspaceStrategy = {
           type: "worktree",
-          baseRef: branchAtBase ? branch : base.commitSha,
+          baseRef: input.worktreeBase === undefined && branchAtBase ? branch : base.commitSha,
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.
@@ -3790,7 +3792,11 @@ const make = Effect.gen(function* () {
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
-              completionWake: input.mode === "wait" ? "settled_only" : "always",
+              completionWake: input.quiet
+                ? "never"
+                : input.mode === "wait"
+                  ? "settled_only"
+                  : "always",
               ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
             })
             .pipe(

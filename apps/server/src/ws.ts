@@ -1341,6 +1341,8 @@ export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
 const SWARM_WS_RPC_TAGS = [
   WS_METHODS.swarmSubscribe,
   WS_METHODS.swarmStart,
+  WS_METHODS.raceStart,
+  WS_METHODS.raceAction,
   WS_METHODS.swarmSend,
   WS_METHODS.swarmTellClash,
   WS_METHODS.swarmStop,
@@ -3497,9 +3499,16 @@ export const layerSwarmWsRpc = (
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly }) =>
+        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly, racesOnly }) =>
           Stream.unwrap(
             Effect.gen(function* () {
+              if (racesOnly === true) {
+                const changes = yield* swarms.subscribeChanges;
+                const list = swarms.list(scope, threadId, true);
+                return Stream.fromEffect(list).pipe(
+                  Stream.concat(changes.pipe(Stream.mapEffect(() => list))),
+                );
+              }
               if (!canReadClashes) {
                 if (clashesOnly === true)
                   return Stream.succeed({ swarms: [], running: 0, limit: 0 });
@@ -3551,6 +3560,8 @@ export const layerSwarmWsRpc = (
             }),
           ),
 
+        [WS_METHODS.raceStart]: (input) => swarms.raceStart(scope, input),
+        [WS_METHODS.raceAction]: (input) => swarms.raceAction(scope, input),
         [WS_METHODS.swarmStart]: (input) => swarms.start(scope, input),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
           workerId === undefined

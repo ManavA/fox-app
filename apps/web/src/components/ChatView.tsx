@@ -205,6 +205,8 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { ThreadRaces } from "./chat/ThreadRaces";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -4490,7 +4492,27 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    <>
+                      {isServerThread && activeThreadRef !== null ? (
+                        <ThreadRaces
+                          key={routeThreadKey}
+                          environmentId={activeThreadRef.environmentId}
+                          threadId={activeThreadRef.threadId}
+                          onSeeChanges={(worker) => {
+                            if (worker.threadId === null) return;
+                            const ref = scopeThreadRef(worker.environmentId, worker.threadId);
+                            rightPanelStore.getState().open(ref, "diff");
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(ref),
+                            });
+                          }}
+                        />
+                      ) : null}
+                      {timelineFooter}
+                    </>
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />

@@ -613,7 +613,15 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
-import { Swarm, SwarmListResult, SwarmSendResult, SwarmTask } from "./swarm.ts";
+import {
+  RaceAction,
+  RaceActionResult,
+  RaceStart,
+  Swarm,
+  SwarmListResult,
+  SwarmSendResult,
+  SwarmTask,
+} from "./swarm.ts";
 
 export const WS_METHODS = {
   foxRead: "fox.read",
@@ -633,6 +641,8 @@ export const WS_METHODS = {
   projectsMutate: "projects.mutate",
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
+  raceStart: "race.start",
+  raceAction: "race.action",
   swarmSend: "swarm.send",
   swarmTellClash: "swarm.tellClash",
   swarmStop: "swarm.stop",
@@ -2976,6 +2986,7 @@ const SwarmTarget = {
 const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
   payload: Schema.Struct({
     threadId: Schema.optionalKey(ThreadId),
+    racesOnly: Schema.optionalKey(Schema.Boolean),
     clashesOnly: Schema.optionalKey(Schema.Boolean),
   }),
   success: SwarmListResult,
@@ -2992,6 +3003,16 @@ const WsSwarmStartRpc = Rpc.make(WS_METHODS.swarmStart, {
     ),
   }),
   success: Swarm,
+  error: SwarmRpcError,
+});
+const WsRaceStartRpc = Rpc.make(WS_METHODS.raceStart, {
+  payload: RaceStart,
+  success: Swarm,
+  error: SwarmRpcError,
+});
+const WsRaceActionRpc = Rpc.make(WS_METHODS.raceAction, {
+  payload: RaceAction,
+  success: RaceActionResult,
   error: SwarmRpcError,
 });
 const WsSwarmSendRpc = Rpc.make(WS_METHODS.swarmSend, {
@@ -3626,6 +3647,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeActivityLinesRpc,
   WsSwarmSubscribeRpc,
   WsSwarmStartRpc,
+  WsRaceStartRpc,
+  WsRaceActionRpc,
   WsSwarmSendRpc,
   WsSwarmTellClashRpc,
   WsSwarmStopRpc,
