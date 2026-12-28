@@ -2,9 +2,9 @@
 set -euo pipefail
 
 module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version=1.0.2
-revision=573c4a21e02311ae87844af26b6a7a179f82858e
-sha256=15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6
+version=1.1.0
+revision=58deb5fb92503433c9da25047f9e7932b0ef1a2c
+sha256=b5f38b438b152a9814ecb17b97b8303e61a56533613034f4486af4395def236a
 [[ "$(cat "${module_dir}/../../../../native/libghostty-vt/VERSION")" == "$revision" ]]
 
 scratch="$(mktemp -d)"

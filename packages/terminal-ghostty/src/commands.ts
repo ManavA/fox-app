@@ -4,7 +4,10 @@ const TERMINAL_DATA_CURSOR_X = 3;
 const TERMINAL_DATA_CURSOR_Y = 4;
 const POINT_ACTIVE = 0;
 const POINT_SCREEN = 2;
-const POINTER_BYTES = 4;
+// Holds a pointer or one row value.
+const SLOT_BYTES = 8;
+const ROW_DATA_SEMANTIC_PROMPT = 6;
+const ROW_SEMANTIC_NONE = 0;
 // Each reference is updated as rows scroll out, so an endless loop of commands must not add up.
 const MAX_COMMANDS = 1_000;
 
@@ -41,19 +44,22 @@ export class TerminalCommands {
   private readonly isAlternateScreen: () => boolean;
   private readonly point: number;
   private readonly slot: number;
+  private readonly gridRef: number;
 
   constructor(runtime: GhosttyRuntime, terminal: number, isAlternateScreen: () => boolean) {
     this.runtime = runtime;
     this.terminal = terminal;
     this.isAlternateScreen = isAlternateScreen;
     this.point = runtime.alloc(runtime.layout("GhosttyPoint").size);
-    this.slot = runtime.alloc(POINTER_BYTES);
+    this.slot = runtime.alloc(SLOT_BYTES);
+    this.gridRef = runtime.alloc(runtime.layout("GhosttyGridRef").size);
     runtime.attachSemanticPrompt(terminal, this.onReport);
   }
 
   private readonly onReport = ({ kind, exitCode }: GhosttySemanticPrompt) => {
     if (this.isAlternateScreen()) return;
     this.version += 1;
+    if (kind === "end" || kind === "prompt") this.forgetErased();
     const last = this.commands.at(-1);
     switch (kind) {
       case "prompt":
@@ -86,6 +92,27 @@ export class TerminalCommands {
     }
   };
 
+  /** Erasing the screen leaves references in place, on rows that no longer hold a prompt. */
+  private forgetErased(): void {
+    const kept = this.commands.filter((command) => this.isOnPrompt(command.prompt));
+    if (kept.length === this.commands.length) return;
+    for (const command of this.commands) if (!kept.includes(command)) this.free(command);
+    this.commands = kept;
+  }
+
+  private isOnPrompt(ref: number): boolean {
+    const { runtime, gridRef, slot, terminal } = this;
+    const place = this.position(ref);
+    if (!place) return false;
+    this.setPoint(POINT_SCREEN, place);
+    if (runtime.call("ghostty_terminal_grid_ref", terminal, this.point, gridRef) !== 0)
+      return false;
+    if (runtime.call("ghostty_grid_ref_row", gridRef, slot) !== 0) return false;
+    const row = runtime.memoryDataView().getBigUint64(slot, true);
+    if (runtime.call("ghostty_row_get", row, ROW_DATA_SEMANTIC_PROMPT, slot) !== 0) return false;
+    return runtime.memoryDataView().getUint32(slot, true) !== ROW_SEMANTIC_NONE;
+  }
+
   clear(): void {
     this.version += 1;
     for (const command of this.commands) this.free(command);
@@ -96,7 +123,8 @@ export class TerminalCommands {
     this.runtime.detachSemanticPrompt(this.terminal);
     this.clear();
     this.runtime.free(this.point, this.runtime.layout("GhosttyPoint").size);
-    this.runtime.free(this.slot, POINTER_BYTES);
+    this.runtime.free(this.slot, SLOT_BYTES);
+    this.runtime.free(this.gridRef, this.runtime.layout("GhosttyGridRef").size);
   }
 
   /** The marks of the commands whose typed line is on one of `count` rows from `firstRow`. */
@@ -166,14 +194,18 @@ export class TerminalCommands {
     const x = runtime.view(slot, 2).getUint16(0, true);
     runtime.call("ghostty_terminal_get", terminal, TERMINAL_DATA_CURSOR_Y, slot);
     const y = runtime.view(slot, 2).getUint16(0, true);
-    runtime.setField(this.point, "GhosttyPoint", "tag", POINT_ACTIVE);
-    const value = this.point + runtime.layout("GhosttyPoint").fields.value!.offset;
-    const view = runtime.memoryDataView();
-    view.setUint16(value, x, true);
-    view.setUint32(value + 4, y, true);
-    view.setUint32(slot, 0, true);
+    this.setPoint(POINT_ACTIVE, { x, y });
+    runtime.memoryDataView().setUint32(slot, 0, true);
     runtime.call("ghostty_terminal_grid_ref_track", terminal, this.point, slot);
     return runtime.readPointer(slot);
+  }
+
+  private setPoint(tag: number, { x, y }: TerminalPoint): void {
+    this.runtime.setField(this.point, "GhosttyPoint", "tag", tag);
+    const value = this.point + this.runtime.layout("GhosttyPoint").fields.value!.offset;
+    const view = this.runtime.memoryDataView();
+    view.setUint16(value, x, true);
+    view.setUint32(value + 4, y, true);
   }
 
   private position(ref: number): TerminalPoint | null {
