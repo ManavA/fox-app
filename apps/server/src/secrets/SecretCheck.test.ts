@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SecretProviderId, type SecretReference } from "@t3tools/contracts/secretReference";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -12,6 +13,7 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
 import { defineSecretProvider } from "@t3tools/secret-provider-core/shared/definition";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -61,6 +63,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
   const reads: Array<string> = [];
   const created: Array<{ instanceId: ProviderInstanceId; secrets: ReadonlyArray<unknown> }> = [];
   const refreshed: Array<ProviderInstanceId> = [];
+  const allowSecretReads = yield* Deferred.make<void>();
 
   const secretDriver = defineSecretProviderDriver({
     kind: FAKE_KIND,
@@ -73,12 +76,16 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
       invalidReferenceMessage: "Use fake://item.",
     }),
     read: (_config, references) =>
-      Effect.forEach(references, (reference) =>
-        Effect.sync(() => {
-          reads.push(reference);
-          const answers = vault.get(reference) ?? [];
-          return answers.length > 1 ? answers.shift() : answers[0];
-        }),
+      Deferred.await(allowSecretReads).pipe(
+        Effect.andThen(
+          Effect.forEach(references, (reference) =>
+            Effect.sync(() => {
+              reads.push(reference);
+              const answers = vault.get(reference) ?? [];
+              return answers.length > 1 ? answers.shift() : answers[0];
+            }),
+          ),
+        ),
       ),
   });
 
@@ -146,8 +153,9 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
       [unrelated]: instanceConfig(other),
     },
   }).pipe(Effect.provide(resolverContext));
-  // Secrets are read after startup, so wait for the change that applies them.
+  // Wait for the startup reconciliation without missing its change notification.
   const changes = yield* registry.subscribeChanges;
+  yield* Deferred.succeed(allowSecretReads, undefined);
   yield* PubSub.take(changes);
 
   const services = yield* Layer.build(
@@ -177,7 +185,10 @@ const layerTest = Layer.mergeAll(
       Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }))),
     ),
   ),
-).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Layer.succeed(HostProcess.Platform, "freebsd")),
+);
 
 it.layer(layerTest)("SecretCheck", (it) => {
   it.effect(

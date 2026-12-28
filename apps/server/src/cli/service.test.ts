@@ -143,26 +143,35 @@ it.layer(layerTest)("service commands", (it) => {
   );
 
   it.effect.each([
-    { label: "this home's service", otherHome: false, removed: [true] },
-    { label: "another home's service", otherHome: true, removed: [] },
-  ])("uninstall removes only $label", (input) =>
+    { label: "removes this home's service", otherHome: false, removed: [true] },
+    { label: "refuses another home's service", otherHome: true, removed: [] },
+  ])("uninstall $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-cli-test-" });
+      const otherBaseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-other-home-" });
       const { service, uninstalls } = makeTestService({
         ...status,
-        installedBaseDir: input.otherHome ? "/home/me/.t3" : baseDir,
-        ...(input.otherHome ? { otherBaseDir: "/home/me/.t3" } : {}),
+        installedBaseDir: input.otherHome ? otherBaseDir : baseDir,
+        ...(input.otherHome ? { otherBaseDir } : {}),
       });
+      const uninstall = input.otherHome
+        ? Effect.fail(
+            new BootService.BootServiceOtherBaseDirError({
+              baseDir,
+              installedBaseDir: otherBaseDir,
+            }),
+          )
+        : service.uninstall;
 
-      const output = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
+      const result = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
         "uninstall",
         "--base-dir",
         baseDir,
       ]).pipe(
         Effect.andThen(TestConsole.logLines),
         Effect.map((lines) => lines.join("\n")),
-        Effect.provideService(BootService.BootService, service),
+        Effect.provideService(BootService.BootService, { ...service, uninstall }),
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(
           Layer.mergeAll(
@@ -170,9 +179,23 @@ it.layer(layerTest)("service commands", (it) => {
             Layer.fresh(TestConsole.layer),
           ),
         ),
+        Effect.result,
       );
       expect(uninstalls).toEqual(input.removed);
-      expect(output).toContain(input.otherHome ? "--base-dir '/home/me/.t3'" : "Removed");
+      if (input.otherHome) {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: {
+            _tag: "BootServiceOtherBaseDirError",
+            installedBaseDir: otherBaseDir,
+            message: expect.stringContaining(
+              BootService.formatBootServiceBaseDirOption(otherBaseDir),
+            ),
+          },
+        });
+      } else {
+        expect(result).toMatchObject({ _tag: "Success", success: "Removed the Fox service." });
+      }
     }),
   );
 });
