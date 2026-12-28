@@ -10,6 +10,7 @@ import {
   type TerminalProgram,
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { closingTerminalsAtom } from "../components/terminal/closingTerminals";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { formatEnvironmentQueryError } from "./query";
 import { terminalEnvironment } from "./terminal";
@@ -214,9 +216,14 @@ const knownTerminalSessionsFamily = Atom.family((key: string) => {
   const [environmentId, threadId] = Option.getOrThrow(decodeKnownSessionsKey(key));
   return Atom.make((get) => {
     const metadata = get(terminalEnvironment.metadata({ environmentId, input: null }));
-    return metadata._tag === "Success"
-      ? selectKnownTerminalSessions(metadata.value, environmentId, threadId)
-      : null;
+    if (metadata._tag !== "Success") return null;
+    const sessions = selectKnownTerminalSessions(metadata.value, environmentId, threadId);
+    const closing = get(closingTerminalsAtom);
+    const isClosing = ({ target }: KnownTerminalSession) =>
+      closing.get(scopedThreadKey(target))?.has(target.terminalId) === true;
+    return closing.size > 0 && sessions.some(isClosing)
+      ? sessions.filter((session) => !isClosing(session))
+      : sessions;
   }).pipe(Atom.withLabel(`web-known-terminal-sessions:${key}`));
 });
 

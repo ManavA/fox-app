@@ -34,6 +34,7 @@ import {
 } from "../../threadNotifications";
 import { revealThreadPopout } from "../../threadPopoutStore";
 import { toastManager } from "../ui/toast";
+import { closingTerminalIds } from "./closingTerminals";
 import {
   newTerminalAlerts,
   terminalEventTimes,
@@ -111,6 +112,7 @@ export function startTerminalNotifications(
     const { terminal } = alert;
     const { terminalId } = terminal;
     const threadRef = { environmentId, threadId: ThreadId.make(terminal.threadId) };
+    if (closingTerminalIds(threadRef).includes(terminalId)) return;
     if (isTerminalOnScreen(threadRef, terminalId)) return;
     const m = await getMessages();
     const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
