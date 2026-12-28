@@ -27,6 +27,7 @@ import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
 const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
+import type { CloseTerminal } from "./ThreadTerminalDrawer";
 export const preloadThreadTerminalDrawer = ThreadTerminalDrawer.preload;
 
 /** Where a drawer or panel opens new terminals when a script run overrides the thread's own. */
@@ -186,10 +187,14 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (visible) focusTerminal(threadRef, terminalId);
   };
 
-  const closeTerminal = useStableCallback((terminalId: string) => {
+  const closeTerminal: CloseTerminal = useStableCallback((terminalId, _threadRef, options) => {
     if (!terminalActions.canWrite()) return;
-    terminalActions.closeTerminalSession(terminalId);
-    storeCloseTerminal(threadRef, terminalId);
+    terminalActions.closeTerminals(
+      threadRef,
+      [terminalId],
+      () => storeCloseTerminal(threadRef, terminalId),
+      options,
+    );
     if (visible) focusActiveDrawerTerminal(threadRef);
   });
 
@@ -270,7 +275,7 @@ export interface PersistentThreadTerminalPanelProps {
   onNewTerminal: () => void;
   onActiveTerminalChange: (terminalId: string) => void;
   onRenameTerminal: (terminalId: string, name: string) => void;
-  onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
+  onCloseTerminal: CloseTerminal;
   splitShortcutLabel?: string | undefined;
   splitVerticalShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;

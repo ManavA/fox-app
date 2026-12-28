@@ -1,3 +1,5 @@
+import type { CloseTerminal } from "../ThreadTerminalDrawer";
+import { canCloseStopProgram } from "../../state/terminalSessions";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -203,8 +205,9 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const createNewTerminalStable = useStableCallback(createNewTerminal);
   const closeTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess() || !activeThreadRef) return;
-    terminalActions.closeTerminalSession(terminalId, activeThreadRef);
-    storeCloseTerminal(activeThreadRef, terminalId);
+    terminalActions.closeTerminals(activeThreadRef, [terminalId], () =>
+      storeCloseTerminal(activeThreadRef, terminalId),
+    );
     focusActiveDrawerTerminal(activeThreadRef);
   };
   /** Resolves to the terminal that took the command, or null when none did. */
@@ -393,23 +396,35 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusTerminal(activeThreadRef, terminalId);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
-  const closePanelTerminal = (terminalId: string, target = activeThreadRef) => {
+  const closePanelTerminal: CloseTerminal = (
+    terminalId,
+    target = activeThreadRef ?? undefined,
+    options,
+  ) => {
     if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
     const store = useRightPanelStore.getState();
     const surface = selectThreadRightPanelState(store.byThreadKey, target).surfaces.find(
       (entry) => entry.kind === "terminal" && entry.terminalIds.includes(terminalId),
     );
     if (!surface) return;
-    terminalActions.closeTerminalSession(terminalId, target);
-    storeCloseTerminal(target, terminalId);
-    store.closeTerminal(target, surface.id, terminalId);
+    terminalActions.closeTerminals(
+      target,
+      [terminalId],
+      () => {
+        storeCloseTerminal(target, terminalId);
+        store.closeTerminal(target, surface.id, terminalId);
+      },
+      options,
+    );
     focusActivePanelTerminal(target);
   };
   const closePanelTerminalStable = useStableCallback(closePanelTerminal);
+  const canStopProgram = (terminalId: string) =>
+    activeThreadRef !== null && canCloseStopProgram(activeThreadRef, [terminalId]);
   const requestCloseTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess()) return;
     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
-    void confirmTerminalClose([label], view).then((confirmed) => {
+    void confirmTerminalClose([label], view, canStopProgram(terminalId)).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closeTerminal(terminalId);
       }
@@ -419,7 +434,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const requestClosePanelTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess()) return;
     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
-    void confirmTerminalClose([label], view).then((confirmed) => {
+    void confirmTerminalClose([label], view, canStopProgram(terminalId)).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closePanelTerminal(terminalId);
       }

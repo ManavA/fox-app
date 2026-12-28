@@ -135,4 +135,27 @@ describe("terminalUiStateStore actions", () => {
       expect(layout().terminalIds).toEqual([DEFAULT_THREAD_TERMINAL_ID]);
     },
   );
+
+  it("brings a closed terminal back into its split, beside terminals opened since", () => {
+    const store = useTerminalUiStateStore.getState();
+    const read = () =>
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        THREAD_REF,
+      );
+    store.newTerminal(THREAD_REF, "undo-1");
+    store.splitTerminalVertical(THREAD_REF, "undo-2");
+    store.newTerminal(THREAD_REF, "undo-3");
+    const before = read();
+    store.closeTerminal(THREAD_REF, "undo-1");
+    store.newTerminal(THREAD_REF, "undo-4");
+
+    store.restoreTerminal(THREAD_REF, before, "undo-1");
+    expect(read().terminalGroups).toEqual([
+      { id: "group-undo-1", terminalIds: ["undo-1", "undo-2"], splitDirection: "vertical" },
+      { id: "group-undo-3", terminalIds: ["undo-3"] },
+      { id: "group-undo-4", terminalIds: ["undo-4"] },
+    ]);
+    expect(read().activeTerminalId).toBe("undo-1");
+  });
 });

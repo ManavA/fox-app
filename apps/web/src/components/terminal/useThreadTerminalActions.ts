@@ -11,10 +11,11 @@ import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPane
 import { useProject, useThreadWorkspace } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
-import { useKnownTerminalSessions } from "../../state/terminalSessions";
+import { readTerminalRunState, useKnownTerminalSessions } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { closingTerminalIds, holdTerminalIdWhileClosing } from "./closingTerminals";
+import { hideTerminalsWithUndo } from "./terminalCloseUndo";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminalInputWriter";
 
 /** Where a new terminal starts. Omitted fields fall back to the thread's project and worktree. */
@@ -120,23 +121,49 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
   };
 
   /** Ends a session and deletes its history. A failed close falls back to typing `exit`. */
-  const closeTerminalSession = (terminalId: string, target = threadRef) => {
-    if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
-    const environmentId = target.environmentId;
-    const threadId = target.threadId;
-    void holdTerminalIdWhileClosing(target, terminalId, async () => {
-      const closeResult = await closeTerminalCommand({
-        environmentId,
-        input: { threadId, terminalId, deleteHistory: true },
-      });
-      if (
-        closeResult._tag === "Failure" &&
-        !isAtomCommandInterrupted(closeResult) &&
-        readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-      ) {
-        await writeTerminal({ environmentId, input: { threadId, terminalId, data: "exit\n" } });
-      }
+  const endTerminalSession = async (
+    { environmentId, threadId }: ScopedThreadRef,
+    terminalId: string,
+  ) => {
+    if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
+    const closeResult = await closeTerminalCommand({
+      environmentId,
+      input: { threadId, terminalId, deleteHistory: true },
     });
+    if (
+      closeResult._tag === "Failure" &&
+      !isAtomCommandInterrupted(closeResult) &&
+      readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+    ) {
+      await writeTerminal({ environmentId, input: { threadId, terminalId, data: "exit\n" } });
+    }
+  };
+
+  /**
+   * Takes terminals out of view through `hide` and ends their sessions. Live ones keep running
+   * while the person can still undo the close.
+   */
+  const closeTerminals = (
+    target: ScopedThreadRef,
+    terminalIds: readonly string[],
+    hide: () => void,
+    options?: { readonly exited?: boolean },
+  ) => {
+    const live = options?.exited
+      ? []
+      : terminalIds.filter((terminalId) => {
+          const state = readTerminalRunState(target, terminalId);
+          return state === "busy" || state === "idle";
+        });
+    let closing: Promise<readonly string[]> = Promise.resolve([]);
+    if (live.length > 0) closing = hideTerminalsWithUndo(target, live, hide);
+    else hide();
+    for (const terminalId of terminalIds) {
+      void holdTerminalIdWhileClosing(target, terminalId, async () => {
+        if (live.includes(terminalId) && !(await closing).includes(terminalId)) return;
+        await endTerminalSession(target, terminalId);
+      });
+    }
   };
 
   /** An empty name goes back to the automatic one. */
@@ -184,7 +211,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     allocateTerminalId: useStableCallback(allocateTerminalId),
     launchTerminal: useStableCallback(launchTerminal),
     renameTerminal: useStableCallback(renameTerminal),
-    closeTerminalSession: useStableCallback(closeTerminalSession),
+    closeTerminals: useStableCallback(closeTerminals),
     writeToTerminal: useStableCallback(writeToTerminal),
   };
 }

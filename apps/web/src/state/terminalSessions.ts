@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/terminal";
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { TerminalAttachInput, type TerminalSummary } from "@t3tools/contracts/terminal";
 
 import * as Option from "effect/Option";
@@ -19,11 +20,13 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { formatEnvironmentQueryError } from "./query";
 import { terminalEnvironment } from "./terminal";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 import {
   environmentSession,
+  readEnvironmentScope,
   sessionHasScope,
   useEnvironmentScope,
   useEnvironmentsWithScope,
@@ -234,6 +237,31 @@ export function useKnownTerminalSessions(input: {
       ? NO_KNOWN_TERMINAL_SESSIONS_ATOM
       : knownTerminalSessionsAtom(input.environmentId, input.threadId),
   );
+}
+
+/** "unknown" when this client cannot see the terminal's state. */
+export function readTerminalRunState(
+  { environmentId, threadId }: ScopedThreadRef,
+  terminalId: string,
+): "busy" | "idle" | "ended" | "unknown" {
+  if (!readEnvironmentScope(environmentId, AuthTerminalReadScope)) return "unknown";
+  const state = appAtomRegistry
+    .get(knownTerminalSessionsAtom(environmentId, threadId))
+    ?.find((session) => session.target.terminalId === terminalId)?.state;
+  if (!state) return "unknown";
+  if (state.status !== "running" && state.status !== "starting") return "ended";
+  return state.hasRunningSubprocess ? "busy" : "idle";
+}
+
+/** Whether closing these terminals could stop a program. */
+export function canCloseStopProgram(
+  threadRef: ScopedThreadRef,
+  terminalIds: readonly string[],
+): boolean {
+  return terminalIds.some((terminalId) => {
+    const state = readTerminalRunState(threadRef, terminalId);
+    return state === "busy" || state === "unknown";
+  });
 }
 
 interface TerminalDrawerSessions {

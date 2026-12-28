@@ -32,14 +32,21 @@ describe("terminal close confirmation", () => {
     const view = {} as Window;
     settingsMock.confirmTerminalClose = false;
 
-    await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(true);
-    await expect(confirmTerminalClose(["Terminal 1", "Terminal 2"], view)).resolves.toBe(true);
+    await expect(confirmTerminalClose(["Terminal 1"], view, true)).resolves.toBe(true);
+    await expect(confirmTerminalClose(["Terminal 1", "Terminal 2"], view, true)).resolves.toBe(
+      true,
+    );
     expect(confirmMock).not.toHaveBeenCalled();
     expect(isTerminalCloseConfirmPending(view)).toBe(false);
 
     settingsMock.confirmTerminalClose = true;
     confirmMock.mockResolvedValue(false);
-    await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(false);
+    await expect(confirmTerminalClose(["Terminal 1"], view, true)).resolves.toBe(false);
     expect(confirmMock).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing when no program would stop", async () => {
+    await expect(confirmTerminalClose(["Terminal 1"], {} as Window, false)).resolves.toBe(true);
+    expect(confirmMock).not.toHaveBeenCalled();
   });
 });

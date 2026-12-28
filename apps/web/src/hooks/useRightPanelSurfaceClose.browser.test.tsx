@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useRightPanelSurfaceClose } from "./useRightPanelSurfaceClose";
@@ -12,8 +12,17 @@ const fixture = vi.hoisted(() => ({
   allowed: new Set<string>(),
   sessions: new Map<string, string>(),
   failClose: false,
+  runState: "unknown",
   previewSessions: {} as Record<string, unknown>,
   shells: new Map<string, unknown>(),
+}));
+const toasts = vi.hoisted((): Array<{ actionProps: { onClick: () => void } }> => []);
+vi.mock("../components/ui/toast", () => ({
+  stackedThreadToast: (toast: unknown) => toast,
+  toastManager: {
+    add: (toast: (typeof toasts)[number]) => String(toasts.push(toast)),
+    close: () => {},
+  },
 }));
 vi.mock("../lib/terminalCloseConfirm", () => ({
   confirmTerminalClose: (labels: readonly string[]) => fixture.confirm(labels),
@@ -43,7 +52,11 @@ vi.mock("../state/entities", () => ({
   readThreadShell: (ref: ScopedThreadRef) => fixture.shells.get(ref.threadId) ?? null,
   waitForThreadShellRemoval: async () => true,
 }));
-vi.mock("../state/terminalSessions", () => ({ useKnownTerminalSessions: () => null }));
+vi.mock("../state/terminalSessions", () => ({
+  useKnownTerminalSessions: () => null,
+  readTerminalRunState: () => fixture.runState,
+  canCloseStopProgram: () => true,
+}));
 vi.mock("../composerDraftStore", async () => {
   const Schema = await import("effect/Schema");
   return {
@@ -77,6 +90,7 @@ function setup(mode: "single" | "all") {
   fixture.allowed = new Set(["environment-a", "environment-b"]);
   fixture.sessions = new Map();
   fixture.failClose = false;
+  fixture.runState = "unknown";
   useRightPanelStore.setState({ byThreadKey: {} });
   useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   const original: ScopedThreadRef = {
@@ -159,3 +173,45 @@ it.each([
     ).toHaveLength(1);
   },
 );
+
+const terminalSurfaces = (ref: ScopedThreadRef) =>
+  selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces.flatMap(
+    (surface) => (surface.kind === "terminal" ? [surface.terminalIds] : []),
+  );
+
+async function closeLiveTerminals() {
+  const fixtures = setup("all");
+  const { original, Harness, resolve } = fixtures;
+  fixture.runState = "idle";
+  const store = useRightPanelStore.getState();
+  store.openTerminal(original, "term-2");
+  store.splitTerminal(original, "terminal:term-1", "term-3");
+  const screen = await render(<Harness threadRef={original} />);
+  await screen.getByRole("button").click();
+  const timers = fakeTimers();
+  toasts.length = 0;
+  await act(async () => resolve(true));
+  await vi.waitFor(() => expect(toasts).toHaveLength(1));
+  return { original, screen, timers };
+}
+
+it("keeps closed terminals running until the undo offer ends", async () => {
+  const { original, screen, timers } = await closeLiveTerminals();
+  await using _screen = screen;
+  using _timers = timers;
+  const key = `${original.environmentId}/${original.threadId}/term-1`;
+  expect(terminalSurfaces(original)).toEqual([]);
+  expect(fixture.sessions.has(key)).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(fixture.sessions.has(key)).toBe(false);
+});
+
+it("puts closed terminals back in their tabs and splits on undo", async () => {
+  const { original, screen, timers } = await closeLiveTerminals();
+  await using _screen = screen;
+  using _timers = timers;
+  toasts[0]!.actionProps.onClick();
+  expect(terminalSurfaces(original)).toEqual([["term-1", "term-3"], ["term-2"]]);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(fixture.sessions.has(`${original.environmentId}/${original.threadId}/term-1`)).toBe(true);
+});

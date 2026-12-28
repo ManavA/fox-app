@@ -78,6 +78,10 @@ Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for 
 
 A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
 
+When you close a terminal, T3 Code offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload T3 Code in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
+
+T3 Code asks before closing only when a program runs in the terminal, or when it cannot tell. To turn the question off, use the terminal close confirmation in **Settings → General**.
+
 A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
 
 ## Paste, drop and the Option key

@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { restoreOrder } from "./lib/restoreOrder";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -289,6 +290,12 @@ interface RightPanelStoreState {
   ) => void;
   activateTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
   closeTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
+  /** Undoes a close of terminals; `before` is the thread's state from before the close. */
+  restoreTerminals: (
+    ref: ScopedThreadRef,
+    before: ThreadRightPanelState,
+    terminalIds: readonly string[],
+  ) => void;
   activateSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   /** Agent-driven activation. Not a user action, so it does not move keyboard focus. */
   revealSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
@@ -812,6 +819,47 @@ const activated = (current: ThreadRightPanelState, surfaceId: string): ThreadRig
   current.surfaces.some((surface) => surface.id === surfaceId)
     ? { ...current, isOpen: true, activeSurfaceId: surfaceId }
     : current;
+
+const withRestoredTerminals = (
+  current: ThreadRightPanelState,
+  before: ThreadRightPanelState,
+  terminalIds: readonly string[],
+): ThreadRightPanelState => {
+  const surfacesById = new Map<string, RightPanelSurface>(
+    current.surfaces.map((surface) => [surface.id, surface]),
+  );
+  const restoredIds: string[] = [];
+  for (const surface of before.surfaces) {
+    if (surface.kind !== "terminal") continue;
+    const restored = surface.terminalIds.filter((id) => terminalIds.includes(id));
+    if (restored.length === 0) continue;
+    const open = surfacesById.get(surface.id);
+    const remaining = open?.kind === "terminal" ? open : null;
+    surfacesById.set(surface.id, {
+      ...surface,
+      terminalIds: restoreOrder(surface.terminalIds, remaining?.terminalIds ?? [], restored),
+      activeTerminalId:
+        remaining === null || restored.includes(surface.activeTerminalId)
+          ? surface.activeTerminalId
+          : remaining.activeTerminalId,
+    });
+    restoredIds.push(surface.id);
+  }
+  if (restoredIds.length === 0) return current;
+  return {
+    ...current,
+    isOpen: true,
+    surfaces: restoreOrder<string>(
+      before.surfaces.map((surface) => surface.id),
+      current.surfaces.map((surface) => surface.id),
+      restoredIds,
+    ).map((id) => surfacesById.get(id)!),
+    activeSurfaceId:
+      before.activeSurfaceId !== null && restoredIds.includes(before.activeSurfaceId)
+        ? before.activeSurfaceId
+        : restoredIds[0]!,
+  };
+};
 
 const closeAction = (
   state: RightPanelStoreState,
@@ -1539,6 +1587,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         set((state) =>
           closeAction(state, scopedThreadKey(ref), (current) =>
             withoutTerminal(current, surfaceId, terminalId),
+          ),
+        ),
+      restoreTerminals: (ref, before, terminalIds) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            withRestoredTerminals(current, before, terminalIds),
           ),
         ),
       activateSurface: (ref, surfaceId) =>

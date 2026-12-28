@@ -2,6 +2,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { restoreOrder } from "./lib/restoreOrder";
 import { resolveStorage } from "./lib/storage";
 import {
   DEFAULT_THREAD_TERMINAL_HEIGHT,
@@ -10,7 +11,7 @@ import {
   type ThreadTerminalGroup,
 } from "./types";
 
-interface ThreadTerminalUiState {
+export interface ThreadTerminalUiState {
   terminalOpen: boolean;
   terminalHeight: number;
   terminalIds: string[];
@@ -449,6 +450,36 @@ function closeThreadTerminal(
   });
 }
 
+function restoreThreadTerminal(
+  state: ThreadTerminalUiState,
+  before: ThreadTerminalUiState,
+  terminalId: string,
+): ThreadTerminalUiState {
+  const group = before.terminalGroups.find((entry) => entry.terminalIds.includes(terminalId));
+  if (!group || state.terminalIds.includes(terminalId)) return state;
+  const remaining = state.terminalGroups.find((entry) => entry.id === group.id)?.terminalIds ?? [];
+  if (remaining.length >= MAX_TERMINALS_PER_GROUP) {
+    return upsertTerminalIntoGroups(state, terminalId, "new");
+  }
+  const groupsById = new Map(state.terminalGroups.map((entry) => [entry.id, entry]));
+  groupsById.set(group.id, {
+    ...group,
+    terminalIds: restoreOrder(group.terminalIds, remaining, [terminalId]),
+  });
+  return normalizeThreadTerminalUiState({
+    ...state,
+    terminalOpen: true,
+    terminalIds: restoreOrder(before.terminalIds, state.terminalIds, [terminalId]),
+    activeTerminalId: terminalId,
+    terminalGroups: restoreOrder(
+      before.terminalGroups.map((entry) => entry.id),
+      state.terminalGroups.map((entry) => entry.id),
+      [group.id],
+    ).map((id) => groupsById.get(id)!),
+    activeTerminalGroupId: group.id,
+  });
+}
+
 function reconcileThreadTerminalSessionIds(
   state: ThreadTerminalUiState,
   serverIds: string[],
@@ -600,6 +631,12 @@ interface TerminalUiStateStoreState {
   ) => void;
   setActiveTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
   closeTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
+  /** Undoes `closeTerminal`; `before` is the thread's state from before the close. */
+  restoreTerminal: (
+    threadRef: ScopedThreadRef,
+    before: ThreadTerminalUiState,
+    terminalId: string,
+  ) => void;
   reconcileTerminalIds: (
     threadRef: ScopedThreadRef,
     serverIds: string[],
@@ -753,6 +790,11 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           updateTerminal(threadRef, (state) => closeThreadTerminal(state, terminalId), {
             terminalId,
             suppressed: true,
+          }),
+        restoreTerminal: (threadRef, before, terminalId) =>
+          updateTerminal(threadRef, (state) => restoreThreadTerminal(state, before, terminalId), {
+            terminalId,
+            suppressed: false,
           }),
         reconcileTerminalIds: (threadRef, serverIds, snapshotId) => {
           if (threadRef.threadId.length === 0) return;
