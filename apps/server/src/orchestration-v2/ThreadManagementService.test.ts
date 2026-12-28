@@ -318,7 +318,8 @@ const startRunningTurn = Effect.fn(function* (threadId: ThreadId) {
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
   { label: "still steers a running turn", running: true },
-])("sendToThread with an unrecoverable missing worktree $label", ({ running }) => {
+  { label: "queues a clash notice without restoring it", running: false, notice: true },
+])("sendToThread with an unrecoverable missing worktree $label", ({ running, notice }) => {
   const projectId = ProjectId.make(`project:worktree-gone:${running}`);
   const threadId = ThreadId.make(`thread:worktree-gone:${running}`);
   const layer = makeLayer({
@@ -370,14 +371,18 @@ it.effect.each([
         messageId: MessageId.make(`${threadId}:send`),
         text: "Reply with ok.",
         attachments: [],
-        mode: "auto",
+        mode: notice ? "queue" : "auto",
+        ...(notice ? { requiredWorktreePath: "/worktrees/gone" } : {}),
         createdBy: "agent",
         creationSource: "mcp",
       }),
     );
 
-    if (running) {
+    if (running || notice) {
       expect(result._tag).toBe("Success");
+      if (notice && result._tag === "Success") {
+        expect(result.success.run.requiredWorktreePath).toBe("/worktrees/gone");
+      }
     } else {
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") {

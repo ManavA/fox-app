@@ -15,6 +15,7 @@ import {
   AuthPreviewOperateScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   EnvironmentAuthorizationError,
@@ -387,6 +388,9 @@ const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  if (method === WS_METHODS.raceStart || method === WS_METHODS.raceAction) {
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
+  }
   if (method === WS_METHODS.swarmTellClash) {
     return [AuthOrchestrationOperateScope, AuthFilesystemReadScope];
   }

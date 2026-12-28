@@ -1,3 +1,4 @@
+import { resolveTelemetryStatus } from "@t3tools/shared/otelEnvironment";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { FOX_SERVICE_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -15,6 +16,7 @@ import * as Random from "effect/Random";
 import * as Schedule from "effect/Schedule";
 import * as CliError from "effect/cli/CliError";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
@@ -96,7 +98,11 @@ function quoteSystemdValue(value: string): string {
 /** Windows paths cannot contain `"`; only backslashes before the closing quote need doubling. */
 const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, "$1$1")}"`;
 
-const persistedServiceEnvironment = ["FOXDB_HOME", "T3CODE_TELEMETRY_ENABLED"] as const;
+const persistedServiceEnvironment = [
+  "FOXDB_HOME",
+  "T3CODE_TELEMETRY_ENABLED",
+  "DO_NOT_TRACK",
+] as const;
 type PersistedServiceEnvironment = Partial<
   Record<(typeof persistedServiceEnvironment)[number], string>
 >;
@@ -836,7 +842,7 @@ export class BootServiceOtherBaseDirError extends Schema.TaggedError<BootService
   },
 ) {
   override get message(): string {
-    return `The Fox service on this machine serves ${this.installedBaseDir}, not ${this.baseDir}. Pass ${formatBootServiceBaseDirOption(this.installedBaseDir)} to manage it, or run \`fox-app service uninstall ${formatBootServiceBaseDirOption(this.installedBaseDir)}\` first to move it; both data directories are kept.`;
+    return `Another Fox copy owns the background service. It uses ${this.installedBaseDir}. Pass ${formatBootServiceBaseDirOption(this.installedBaseDir)} to manage it, or run \`fox-app service uninstall ${formatBootServiceBaseDirOption(this.installedBaseDir)}\` first to move it; both data directories are kept.`;
   }
 
   // A refusal the user fixes by rerunning, so the CLI prints the message, not a stack trace.
@@ -957,6 +963,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   for (const name of persistedServiceEnvironment) {
     const value = yield* Config.String(name).pipe(Config.option);
     if (Option.isSome(value)) installerEnvironment[name] = value.value;
+  }
+  const tier = yield* Config.String("T3CODE_TELEMETRY_TIER").pipe(Config.option);
+  const telemetry = resolveTelemetryStatus({
+    env: { ...installerEnvironment, T3CODE_TELEMETRY_TIER: Option.getOrUndefined(tier) },
+  });
+  if (telemetry.lockedBy === "environment" && telemetry.effectiveTier === "off") {
+    installerEnvironment.DO_NOT_TRACK = "1";
   }
   const xdgRuntimeDir = yield* Config.String("XDG_RUNTIME_DIR").pipe(Config.withDefault(""));
   // Root under sudo must not reach or start a separate root service.
@@ -1481,16 +1494,21 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     if (remaining[0]) return yield* new BootServicePrerequisiteError({ problem: remaining[0] });
   });
 
+  const acquireLock = (selectionPath: string) =>
+    Effect.tryPromise({
+      try: () => acquireServiceSelectionLock(selectionPath),
+      catch: (cause) => new BootServiceInstallError({ cause }),
+    });
   const withSelectionLock = <A, E, R>(selectionPath: string, operation: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
-      Effect.tryPromise({
-        try: () => acquireServiceSelectionLock(selectionPath),
-        catch: (cause) => new BootServiceInstallError({ cause }),
-      }),
+      acquireLock(selectionPath),
       () => operation,
       (release) => Effect.sync(release),
     );
-
+  // A launcher can need the selection lock while its manager waits for it to stop.
+  const lockManagement = Effect.suspend(() =>
+    Effect.acquireRelease(acquireLock(unitPath + ".management"), (release) => Effect.sync(release)),
+  );
   // Running means the launcher holds its lock: a task can stay running after the
   // launcher exits, while agents it left behind hold the console host open.
   const readSchtasksProblems = Effect.fn("cloud.boot_service.read_schtasks_problems")(function* (
@@ -1674,6 +1692,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           : error,
       ),
     );
+    yield* lockManagement;
+    yield* refuseOtherBaseDir;
     const installed = yield* fs
       .exists(unitPath)
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
@@ -1856,10 +1876,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ),
     );
     return handoff !== undefined ? { ...installedPlan, handedOff: true } : installedPlan;
-  });
+  }, Effect.scoped);
 
   const restart: BootService["Service"]["restart"] = Effect.gen(function* () {
     const manager = yield* requireManager;
+    if (!runningInsideService) yield* lockManagement;
     const unit = yield* readUnit().pipe(Effect.option);
     if (Option.isNone(unit)) return "skipped" as const;
     const installedBaseDir = bootServiceBaseDirOf(unit.value);
@@ -1900,6 +1921,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     yield* fs.remove(restartPendingPath, { force: true });
     return "restarted" as const;
   }).pipe(
+    Effect.scoped,
     Effect.mapError((cause) =>
       cause._tag === "PlatformError" ? new BootServiceInstallError({ cause }) : cause,
     ),
@@ -1908,8 +1930,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
 
   const withStopped = Effect.fn("cloud.boot_service.with_stopped")(function* <A, E, R>(
     operation: Effect.Effect<A, E, R>,
-  ): Effect.fn.Return<A, E | BootServiceError, R> {
+  ): Effect.fn.Return<A, E | BootServiceError, R | Scope.Scope> {
     if (detectedManager === undefined) return yield* operation;
+    yield* lockManagement;
     const manager = detectedManager;
     const unit = yield* readUnit().pipe(Effect.option);
     if (Option.isNone(unit)) return yield* operation;
@@ -1955,16 +1978,29 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         return Exit.isFailure(exit) ? Effect.ignore(start) : start;
       },
     );
-  });
+  }, Effect.scoped);
 
   const uninstall: BootService["Service"]["uninstall"] = Effect.gen(function* () {
     const manager = yield* requireManager;
+    yield* lockManagement;
     if (
       !(yield* fs
         .exists(unitPath)
         .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause }))))
     )
       return false;
+    const unit = yield* readUnit().pipe(
+      Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+    );
+    const installedBaseDir = bootServiceBaseDirOf(unit);
+    if (installedBaseDir === undefined) {
+      return yield* new BootServiceInstallError({
+        cause: new Error("Could not identify the data directory of the background service."),
+      });
+    }
+    if (!(yield* isThisHome(installedBaseDir))) {
+      return yield* new BootServiceOtherBaseDirError({ installedBaseDir, baseDir: input.baseDir });
+    }
     yield* runSteps(manager.deactivate);
     yield* fs.remove(unitPath).pipe(
       Effect.andThen(
@@ -1976,7 +2012,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
     yield* runSteps(manager.finalize);
     return true;
-  }).pipe(Effect.withSpan("cloud.boot_service.uninstall"));
+  }).pipe(Effect.scoped, Effect.withSpan("cloud.boot_service.uninstall"));
 
   const status: BootService["Service"]["status"] = Effect.gen(function* () {
     const manager = detectedManager;

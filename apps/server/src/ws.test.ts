@@ -14,6 +14,8 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   type AuthAccessStreamEvent,
@@ -101,6 +103,9 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
+import * as Swarms from "./swarm/Swarms.ts";
+import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import type { Swarm } from "@t3tools/contracts/swarm";
 import type * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMessage from "effect/rpc/RpcMessage";
@@ -408,6 +413,89 @@ const provideServiceOverride =
     Effect.flatMap(tag, (base) =>
       Effect.provideService(effect, tag, tag.of({ ...base, ...overrides })),
     );
+
+it.effect("projects clash previews consistently across Swarm responses", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("swarm-env");
+    const leadThreadId = ThreadId.make("lead");
+    const side = {
+      threadIds: [leadThreadId],
+      title: "Example",
+      path: "example.ts",
+      before: "before",
+      after: "after",
+    };
+    const clash = {
+      id: "clash",
+      kind: "both",
+      symbol: "example",
+      path: side.path,
+      left: side,
+      right: side,
+    } as const;
+    const swarm: Swarm = {
+      swarmId: "swarm",
+      title: "Example",
+      leadThreadId,
+      environmentId,
+      createdAt: "2026-01-01T00:00:00Z",
+      stoppedAt: null,
+      counts: { queued: 0, working: 0, blocked: 0, done: 0, failed: 0, stopped: 0 },
+      waitingFor: null,
+      workers: [],
+      clashes: [clash],
+    };
+    const services = Layer.merge(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Exercise the wire projection with synthetic clashes.
+      Layer.mock(Swarms.Swarms, {
+        start: () => Effect.succeed(swarm),
+        stop: () => Effect.succeed(swarm),
+        list: () => Effect.succeed({ swarms: [swarm], running: 0, limit: 4 }),
+        subscribeChanges: () => Effect.succeed(Stream.empty),
+        sendAll: () => Effect.die("unexpected send"),
+      }),
+      Layer.succeed(CollisionGuard.CollisionGuardService, {
+        snapshot: Effect.succeed({ clashes: [clash], pendingThreadIds: [leadThreadId] }),
+        changes: Effect.succeed(Stream.empty),
+        tell: () => Effect.void,
+      }),
+    );
+    const rpcs = pickWsRpcs([
+      WS_METHODS.swarmStart,
+      WS_METHODS.swarmStop,
+      WS_METHODS.swarmSubscribe,
+    ]);
+    for (const scopes of [
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+    ]) {
+      const client = yield* RpcTest.makeClient(rpcs).pipe(
+        Effect.provide(
+          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("swarm-test"), scopes).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+          ),
+        ),
+      );
+      const expected = scopes.includes(AuthFilesystemReadScope) ? [clash] : undefined;
+      const started = yield* client[WS_METHODS.swarmStart]({
+        leadThreadId,
+        tasks: [{ task: "Example" }],
+      });
+      const stopped = yield* client[WS_METHODS.swarmStop]({ swarmId: swarm.swarmId });
+      const groups = yield* Stream.runHead(client[WS_METHODS.swarmSubscribe]({}));
+      assert.deepEqual(started.clashes, expected);
+      assert.deepEqual(stopped.clashes, expected);
+      assert(Option.isSome(groups));
+      assert.deepEqual(groups.value.clashes, expected);
+      assert.deepEqual(
+        groups.value.clashScanPendingThreadIds,
+        expected ? [leadThreadId] : undefined,
+      );
+      assert.deepEqual(groups.value.swarms[0]?.clashes, expected);
+    }
+  }),
+);
 
 const makeServerConfigRpcLayer = (id: string, scopes: ReadonlyArray<AuthEnvironmentScope> = []) =>
   Ws.layerServerConfigWsRpc({

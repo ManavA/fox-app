@@ -524,6 +524,16 @@ export const captureScreenshot = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const captureProofImage = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CAPTURE_PROOF_IMAGE_CHANNEL,
+  payload: DesktopPreviewTabInputSchema,
+  result: Schema.NullOr(Schema.Uint8Array),
+  handler: Effect.fn("desktop.ipc.preview.captureProofImage")(function* ({ tabId }) {
+    const manager = yield* PreviewManager.PreviewManager;
+    return yield* manager.captureProofImage(tabId).pipe(Effect.orElseSucceed(() => null));
+  }),
+});
+
 const revealArtifact = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_REVEAL_ARTIFACT_CHANNEL,
   payload: DesktopPreviewArtifactInputSchema,
@@ -601,6 +611,7 @@ export const methods = [
   pickElement,
   cancelPickElement,
   captureScreenshot,
+  captureProofImage,
   revealArtifact,
   copyArtifactToClipboard,
   readArtifact,

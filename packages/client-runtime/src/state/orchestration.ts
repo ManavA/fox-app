@@ -208,6 +208,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       }),
     }),
     swarm: {
+      raceStart: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:race:start",
+        tag: WS_METHODS.raceStart,
+      }),
+      raceAction: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:race:action",
+        tag: WS_METHODS.raceAction,
+      }),
       subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:swarm",
         tag: WS_METHODS.swarmSubscribe,

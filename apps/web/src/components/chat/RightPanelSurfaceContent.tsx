@@ -1,3 +1,4 @@
+import { useChatRightPanelStore } from "./ChatRightPanelContext";
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -215,6 +216,7 @@ function FilePanel(
   },
 ) {
   const { surface, files, threadRef, shown } = props;
+  const rightPanelStore = useChatRightPanelStore();
   const attachment = surface.kind === "file" ? surface.attachment : undefined;
   // A panel nobody sees does not refetch on every workspace change; it catches up when shown.
   const [workspaceMutationId, setWorkspaceMutationId] = useState(props.workspaceMutationId);
@@ -240,7 +242,7 @@ function FilePanel(
       onOpenFile={files.onOpenFile}
       onAttachFile={files.onAttachFile}
       onNavigateFolder={(relativePath, folderTrail, keepSource) =>
-        useRightPanelStore
+        rightPanelStore
           .getState()
           .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
       }

@@ -1,6 +1,7 @@
+import { AwayThreads } from "./proof/AwayThreads";
 import { readThreadPreviewState } from "../previewStateStore";
 import { createPortal } from "react-dom";
-import { WORKSPACE_SPLIT_PANES } from "../workspace/SplitMenu";
+import { WORKSPACE_SPLIT_PANES, workspacePaneShowsSurface } from "../workspace/SplitMenu";
 import {
   useChatRightPanelStore,
   useChatRightPanelState,
@@ -211,6 +212,8 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { ThreadRaces } from "./chat/ThreadRaces";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -1948,6 +1951,7 @@ export default function ChatView(props: ChatViewProps) {
   const openFileAttachment = (attachment: ChatFileAttachment) => {
     if (activeThreadRef) {
       rightPanelStore.getState().openAttachment(activeThreadRef, attachment);
+      workspacePanel?.showFiles();
       return;
     }
   };
@@ -3722,7 +3726,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
+  const { onSend, onRaceSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3814,6 +3818,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const onRaceSendStable = useStableCallback(onRaceSend);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4062,7 +4067,13 @@ export default function ChatView(props: ChatViewProps) {
     const panel = selectThreadRightPanelState(state.byThreadKey, activeThreadRef);
     const expected = WORKSPACE_SPLIT_PANES[workspacePanelKind].surface;
     if (expected === null) return;
-    const existing = panel.surfaces.findLast((surface) => surface.kind === expected);
+    const existing =
+      panel.surfaces.find(
+        (surface) =>
+          surface.id === panel.activeSurfaceId &&
+          workspacePaneShowsSurface(workspacePanelKind, surface),
+      ) ??
+      panel.surfaces.findLast((surface) => workspacePaneShowsSurface(workspacePanelKind, surface));
     if (existing) {
       if (!panel.isOpen || panel.activeSurfaceId !== existing.id) {
         state.activateSurface(activeThreadRef, existing.id);
@@ -4193,6 +4204,20 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
+  const foxWorkspace =
+    activeThreadRef && activeProject && foxSurfaceAvailable
+      ? {
+          threadRef: activeThreadRef,
+          project: {
+            id: activeProject.id,
+            workspaceRoot: activeProject.workspaceRoot,
+            gitRoot: activeProject.repositoryIdentity?.rootPath,
+          },
+          threadId: isServerThread ? activeThreadRef.threadId : null,
+          worktreePath: isServerThread ? activeThread.worktreePath : null,
+          onRunCommand: runFoxCommandStable,
+        }
+      : null;
   const rightPanelContent = activeThreadRef ? (
     <ThreadRightPanelSurfaceContent
       surface={renderedRightPanelSurface}
@@ -4249,22 +4274,7 @@ export default function ChatView(props: ChatViewProps) {
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onPendingChange: handleFilePendingChangeStable,
       }}
-      fox={
-        activeProject && foxSurfaceAvailable
-          ? {
-              threadRef: activeThreadRef,
-              project: {
-                id: activeProject.id,
-                workspaceRoot: activeProject.workspaceRoot,
-                gitRoot: activeProject.repositoryIdentity?.rootPath,
-              },
-              threadId: isServerThread ? activeThreadRef.threadId : null,
-              worktreePath: isServerThread ? activeThread.worktreePath : null,
-              onInsertText: insertFoxText,
-              onRunCommand: runFoxCommandStable,
-            }
-          : null
-      }
+      fox={foxWorkspace === null ? null : { ...foxWorkspace, onInsertText: insertFoxText }}
     />
   ) : null;
   const panelToggleControlProps = {
@@ -4462,6 +4472,7 @@ export default function ChatView(props: ChatViewProps) {
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
                   entriesInput={timelineEntriesInput}
+                  proofWorkspace={isServerThread && !runsOutsideHostCheckout ? foxWorkspace : null}
                   draftEntries={isServerThread ? null : draftTimelineEntries}
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
@@ -4512,7 +4523,27 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    <>
+                      {isServerThread && activeThreadRef !== null ? (
+                        <ThreadRaces
+                          key={routeThreadKey}
+                          environmentId={activeThreadRef.environmentId}
+                          threadId={activeThreadRef.threadId}
+                          onSeeChanges={(worker) => {
+                            if (worker.threadId === null) return;
+                            const ref = scopeThreadRef(worker.environmentId, worker.threadId);
+                            rightPanelStore.getState().open(ref, "diff");
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(ref),
+                            });
+                          }}
+                        />
+                      ) : null}
+                      {timelineFooter}
+                    </>
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />
@@ -4625,6 +4656,8 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
+                  {isDraftHeroState ? <AwayThreads /> : null}
+
                   <div
                     ref={draftHeroComposerAnchorRef}
                     className="relative z-10"
@@ -4813,6 +4846,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onPageScrollRelease={onComposerPageScrollReleaseStable}
                                 onCompactContext={onComposerCompactContextStable}
                                 onSend={onComposerSendStable}
+                                onRaceSend={onRaceSendStable}
                                 onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}
@@ -5077,8 +5111,17 @@ export default function ChatView(props: ChatViewProps) {
 
       {workspacePanel?.mount &&
       workspacePanelKind !== null &&
-      renderedRightPanelSurface?.kind === WORKSPACE_SPLIT_PANES[workspacePanelKind].surface
-        ? createPortal(rightPanelContent, workspacePanel.mount)
+      workspacePaneShowsSurface(workspacePanelKind, renderedRightPanelSurface)
+        ? createPortal(
+            <div
+              className="contents"
+              onFocusCapture={workspacePanel.focus}
+              onPointerDownCapture={workspacePanel.focus}
+            >
+              {rightPanelContent}
+            </div>,
+            workspacePanel.mount,
+          )
         : null}
 
       {rightPanelPresent && activeThreadRef && !embedded ? (

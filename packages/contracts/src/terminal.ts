@@ -752,7 +752,17 @@ export class TerminalProcessChangedError extends Schema.TaggedError<TerminalProc
   {},
 ) {}
 
+export class TerminalHandoffError extends Schema.TaggedError<TerminalHandoffError>()(
+  "TerminalHandoffError",
+  {},
+) {
+  override get message() {
+    return "Fox is switching servers. Try again in a moment.";
+  }
+}
+
 export const TerminalError = Schema.Union([
+  TerminalHandoffError,
   TerminalCwdError,
   TerminalHistoryError,
   TerminalSessionLookupError,

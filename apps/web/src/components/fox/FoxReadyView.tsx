@@ -1,20 +1,9 @@
-import {
-  foxCallersPrompt,
-  foxVerdictReason,
-  foxTestEvidence,
-  foxTestRecheckMs,
-  foxTestRunState,
-} from "@t3tools/client-runtime/state/fox";
-import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { foxCallersPrompt, foxVerdictReason } from "@t3tools/client-runtime/state/fox";
 import type { FoxReadyResult } from "@t3tools/contracts/fox";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { part, plural, T, useGT, Var } from "gt-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
-import { useFoxPanelStore } from "../../foxPanelStore";
 import { filesystemEnvironment } from "../../state/filesystem";
-import { useEnvironmentScope } from "../../state/session";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { RelativeTime } from "../RelativeTime";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -25,6 +14,7 @@ import { FoxRadarSection } from "./FoxRadarSection";
 import { FoxRefreshButton } from "./FoxRefreshButton";
 import { FoxAskAgent, FoxSection } from "./FoxSection";
 import { foxTarget, type FoxWorkspace } from "./foxWorkspace";
+import { useReadyChecks } from "./runReadyChecks";
 import { useFoxQuery } from "./useFoxQuery";
 
 export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }) {
@@ -256,46 +246,15 @@ function TestsSection({
   readonly refresh: () => void;
 }) {
   const gt = useGT();
-  const { threadRef, visible, onRunCommand } = workspace;
+  const { visible } = workspace;
   const { tests } = ready;
   const selected = tests.selected ?? 0;
-  const canRun = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
-  const request = useFoxPanelStore(
-    (state) => state.testRequests[scopedThreadKey(threadRef)] ?? null,
-  );
-  const evidence = foxTestEvidence(ready);
-  const runState = foxTestRunState({
-    request,
-    evidence,
-    runningTerminalIds: useThreadRunningTerminalIds(threadRef),
-    answeredAt,
-    isPending,
-  });
+  const {
+    canRun,
+    state: runState,
+    run,
+  } = useReadyChecks(workspace, ready, answeredAt, isPending, visible, refresh);
   const isRunning = runState === "running";
-  const wasRunning = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the fox CLI for the new evidence when the terminal's test process ends
-  useEffect(() => {
-    if (wasRunning.current && !isRunning && visible) refresh();
-    wasRunning.current = isRunning;
-  }, [isRunning, visible, refresh]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a short run can end before the terminal reports its process, so nothing else asks for its evidence
-  useEffect(() => {
-    if (!visible) return;
-    const wait = foxTestRecheckMs({ request, state: runState, now: Date.now(), isPending });
-    if (wait === null) return;
-    const timer = setTimeout(refresh, wait);
-    return () => clearTimeout(timer);
-  }, [visible, request, runState, isPending, refresh]);
-
-  const run = async () => {
-    const { setTestRequest } = useFoxPanelStore.getState();
-    const sent = { evidence, sentAt: Date.now() };
-    setTestRequest(threadRef, { ...sent, terminalId: null });
-    const terminalId = await onRunCommand(gt`Fox tests`, "fox tests diff --run");
-    setTestRequest(threadRef, terminalId === null ? null : { ...sent, terminalId });
-  };
-
   const runnable = selected > 0 && tests.status !== "passed";
   return (
     <FoxSection title={gt`Tests`} status={tests.status}>
@@ -335,7 +294,7 @@ function TestsSection({
           size="xs"
           variant="outline"
           disabled={isPending || runState === "waiting" || isRunning}
-          onClick={() => void run()}
+          onClick={() => void run().catch(() => undefined)}
         >
           {gt({ context: "verb, runs the tests" })`Run them`}
         </Button>

@@ -230,6 +230,8 @@
     "./state/thread-order": "./src/state/threadOrder.ts",
     "./state/thread-relationships": "./src/state/threadRelationships.ts",
     "./state/thread-checkpoints": "./src/state/threadCheckpoints.ts",
+    "./state/turn-proof": "./src/state/turnProof.ts",
+    "./state/away-threads": "./src/state/awayThreads.ts",
     "./state/thread-repositories": "./src/state/threadRepositories.ts",
     "./state/thread-execution": "./src/state/threadExecution.ts",
     "./state/pending-user-input": "./src/state/pendingUserInput.ts",

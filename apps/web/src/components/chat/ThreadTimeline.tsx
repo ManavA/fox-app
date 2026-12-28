@@ -1,3 +1,6 @@
+import { deriveRecordedTurnProofs, type TurnProof } from "@t3tools/client-runtime/state/turn-proof";
+import { ThreadProofContext, ThreadProofRow, type ProofWorkspace } from "../proof/ThreadProofs";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
@@ -23,6 +26,7 @@ export function ThreadTimeline({
   threadDetailRef,
   entriesInput,
   draftEntries,
+  proofWorkspace,
   activeThreadKey,
   syncing,
   detailLoading,
@@ -34,6 +38,7 @@ export function ThreadTimeline({
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems" | "nodes">;
   /** A local draft's optimistic rows; null for a server thread. */
   draftEntries: ReadonlyArray<TimelineEntry> | null;
+  proofWorkspace?: ProofWorkspace | null;
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
@@ -64,9 +69,62 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
+  const { latestRun, runningRunId, turnDiffSummaries, footer } = timelineProps;
+  const proofs: ReadonlyMap<RunId, TurnProof> =
+    threadDetailRef === null || detailLoading
+      ? new Map()
+      : deriveRecordedTurnProofs(turnDiffSummaries, visibleTurnItems);
+  const currentRunId =
+    latestRun?.completedAt != null && runningRunId == null ? latestRun.runId : null;
+  const byMessage = new Map(
+    [...proofs].flatMap(([runId, proof]) =>
+      proof.assistantMessageId === null || runId === runningRunId
+        ? []
+        : [[proof.assistantMessageId, { runId, proof }] as const],
+    ),
+  );
+  const unanchored =
+    threadDetailRef === null
+      ? []
+      : [...proofs].flatMap(([runId, proof]) =>
+          proof.assistantMessageId !== null || runId !== currentRunId
+            ? []
+            : [
+                <ThreadProofRow
+                  key={runId}
+                  runId={runId}
+                  proof={proof}
+                  threadRef={threadDetailRef}
+                  workspace={proofWorkspace ?? null}
+                />,
+              ],
+        );
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <ThreadProofContext
+        value={{
+          byMessage,
+          threadRef: threadDetailRef,
+          currentRunId,
+          workspace: proofWorkspace ?? null,
+        }}
+      >
+        <MessagesTimeline
+          {...timelineProps}
+          syncing={syncing}
+          timelineEntries={displayedEntries}
+          footer={
+            unanchored.length === 0 ? (
+              footer
+            ) : (
+              <>
+                <div className="chat-content-lane">{unanchored}</div>
+                {footer}
+              </>
+            )
+          }
+        />
+      </ThreadProofContext>
     </FileLinkOpenerContext>
   );
 }

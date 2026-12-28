@@ -40,7 +40,7 @@ import * as Repositories from "../../../sourceControl/SourceControlRepositorySer
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
-import { PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
+import { incomingWorkersDisabled, PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -437,7 +437,9 @@ const launchesThread = McpToolAccess.startsThreads(
             yield* context.threads
               .dispatch({
                 type: "thread.stop",
-                commandId: CommandId.make(`${commandId}:swarm-stop`),
+                commandId: CommandId.make(
+                  `${commandId}:swarm-stop:${thread.latestRunId ?? "idle"}`,
+                ),
                 threadId,
               })
               .pipe(Effect.mapError(unavailable));
@@ -526,12 +528,7 @@ const launchesThread = McpToolAccess.startsThreads(
             Effect.flatMap((service) => service.getSettings),
             Effect.mapError(unavailable),
           );
-          if (!settings.acceptRemoteSwarmWorkers) {
-            return yield* new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "This machine is not accepting swarm workers.",
-            });
-          }
+          if (!settings.acceptRemoteSwarmWorkers) return yield* incomingWorkersDisabled;
         }
       }
       if (launched !== null && replaying && launched.projectId !== projectId)

@@ -272,17 +272,6 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
       flags,
       Effect.gen(function* () {
         const service = yield* BootService.BootService;
-        // An unreadable unit stays removable; only a unit known to serve another home is kept.
-        const otherBaseDir = yield* service.status.pipe(
-          Effect.map((status) => status.otherBaseDir),
-          Effect.orElseSucceed(() => undefined),
-        );
-        if (otherBaseDir !== undefined) {
-          yield* Console.log(
-            `The Fox service serves ${otherBaseDir}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(otherBaseDir)}\` to remove it.`,
-          );
-          return;
-        }
         const removed = yield* service.uninstall;
         yield* Console.log(removed ? "Removed the Fox service." : "Fox service is not installed.");
       }),

@@ -1,6 +1,7 @@
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
+import { DesktopHandoff } from "../desktopHandoff.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -2040,6 +2041,7 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
   );
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
+  const handoff = yield* DesktopHandoff;
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
@@ -8807,6 +8809,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (command.racePrompt === true && projection.runs.length !== 0) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The chat already has a first message.",
+      });
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -10068,6 +10077,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.requiredWorktreePath === undefined
+          ? {}
+          : { requiredWorktreePath: command.requiredWorktreePath }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -10488,7 +10500,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* ensureProviderCanChange(command, projection.thread);
       }
       const checkpointScope =
-        dispatchMode.type === "defer_start"
+        dispatchMode.type === "defer_start" || command.racePrompt === true
           ? null
           : yield* resolveCheckpointCwd(projection.thread, modelSelection).pipe(
               mapDispatchError(command),
@@ -10514,11 +10526,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
-        status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+        status:
+          command.racePrompt === true
+            ? "completed"
+            : dispatchMode.type === "defer_start"
+              ? "preparing"
+              : "starting",
         queuePosition: null,
         requestedAt: now,
-        startedAt: null,
-        completedAt: null,
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
         checkpointId: null,
         contextHandoffId: legacyImportHandoff?.id ?? null,
         ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
@@ -10537,6 +10554,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.requiredWorktreePath === undefined
+          ? {}
+          : { requiredWorktreePath: command.requiredWorktreePath }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -10548,9 +10568,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId,
         providerTurnId: null,
         reason: "initial",
-        status: "pending",
-        startedAt: null,
-        completedAt: null,
+        status: command.racePrompt === true ? "completed" : "pending",
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
       };
       const rootNode: OrchestrationV2ExecutionNode = {
         id: rootNodeId,
@@ -10559,15 +10579,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         parentNodeId: null,
         rootNodeId,
         kind: "root_turn",
-        status: "pending",
+        status: command.racePrompt === true ? "completed" : "pending",
         countsForRun: true,
         providerThreadId,
         providerTurnId: null,
         nativeItemRef: null,
         runtimeRequestId: null,
         checkpointScopeId: checkpointScope?.id ?? null,
-        startedAt: null,
-        completedAt: null,
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
       };
       const message: OrchestrationV2ConversationMessage = {
         createdBy: command.createdBy,
@@ -10788,7 +10808,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         request: { type: "provider-turn.start", runId },
       } satisfies PendingOrchestrationEffectV2;
-      if (dispatchMode.type !== "defer_start") {
+      if (dispatchMode.type !== "defer_start" && command.racePrompt !== true) {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
       return;
@@ -18042,6 +18062,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const cohort = input.parentRun?.delegatedCompletion;
     if (
+      input.task.completionWake === "never" ||
       input.parentRun === undefined ||
       input.parentProjection.thread.archivedAt !== null ||
       input.parentProjection.thread.deletedAt !== null ||
@@ -20446,7 +20467,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+  const dispatchCommand = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -20518,6 +20539,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : dispatch;
   });
 
+  const dispatchWithReceipt: OrchestratorV2Shape["dispatch"] = (command) => {
+    const dispatch = dispatchCommand(command);
+    if (handoff === undefined) return dispatch;
+    switch (command.type) {
+      case "message.dispatch":
+      case "thread.metadata.update":
+      case "queued-run.start":
+      case "queue.resume":
+      case "runtime-request.respond":
+      case "prepared-run.retry":
+      case "delegated_task.request":
+      case "delegated_task.remote.request":
+      case "checkpoint.rollback":
+        return handoff.admit(
+          dispatch,
+          new OrchestratorCommandRejectedError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Fox is switching servers. Try again in a moment.",
+          }),
+        );
+      default:
+        return dispatch;
+    }
+  };
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =
     Effect.fn("Orchestrator.interruptRunFollowingRestart")(function* (command) {
       return yield* threadDispatch.withLock(

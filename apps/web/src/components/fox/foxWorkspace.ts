@@ -19,7 +19,10 @@ export interface FoxWorkspace {
   readonly onRunCommand: (name: string, command: string) => Promise<string | null>;
 }
 
-export function foxTarget({ threadRef, project, threadId }: FoxWorkspace, fresh: boolean) {
+export function foxTarget(
+  { threadRef, project, threadId }: Pick<FoxWorkspace, "threadRef" | "project" | "threadId">,
+  fresh: boolean,
+) {
   return {
     environmentId: threadRef.environmentId,
     input: {

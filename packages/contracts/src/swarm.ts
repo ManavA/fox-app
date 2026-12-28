@@ -1,11 +1,19 @@
+import { ProviderInstanceId } from "./providerInstance.ts";
 import * as Schema from "effect/Schema";
 import { CollisionClashes } from "./collisionGuard.ts";
 
-import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  MessageId,
+  NodeId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 import {
   OrchestrationV2ActivityLine,
   OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2ThreadLaunchInput,
 } from "./orchestrationV2.ts";
 
 export const SwarmMachine = Schema.Struct({
@@ -17,9 +25,22 @@ export type SwarmCapacity = typeof SwarmCapacity.Type;
 export const SwarmGitCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
 );
-export const SwarmCommitBundle = Schema.Struct({
+const SwarmCommit = {
   commit: SwarmGitCommit,
   relativeUrl: Schema.NullOr(Schema.String),
+  uncommitted: Schema.optional(Schema.Literal(true)),
+};
+export const SwarmCommitBundle = Schema.Struct({
+  ...SwarmCommit,
+  repositoryKey: Schema.optional(TrimmedNonEmptyString),
+  repositories: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        ...SwarmCommit,
+        repositoryKey: TrimmedNonEmptyString,
+      }),
+    ),
+  ),
 });
 export type SwarmCommitBundle = typeof SwarmCommitBundle.Type;
 
@@ -84,6 +105,30 @@ export const SwarmCounts = Schema.Struct({
 });
 export type SwarmCounts = typeof SwarmCounts.Type;
 
+export const RaceEvidence = Schema.Struct({
+  checks: Schema.Literals(["passed", "failed", "none", "unavailable"]),
+  failedChecks: Schema.Array(Schema.String),
+  callers: Schema.NullOr(Schema.Int),
+  files: Schema.Int,
+  lines: Schema.Int,
+});
+export type RaceEvidence = typeof RaceEvidence.Type;
+
+export const RaceView = Schema.Struct({
+  results: Schema.Record(Schema.String, Schema.NullOr(RaceEvidence)),
+  suggestion: Schema.NullOr(
+    Schema.Struct({
+      workerId: Schema.String,
+      reason: Schema.Literals(["checks-passed", "fewer-callers", "smallest-change"]),
+    }),
+  ),
+  kept: Schema.NullOr(Schema.String),
+  canUndo: Schema.Boolean,
+  cleanupPending: Schema.Boolean,
+  undone: Schema.Boolean,
+});
+export type RaceView = typeof RaceView.Type;
+
 export const Swarm = Schema.Struct({
   swarmId: TrimmedNonEmptyString,
   title: Schema.String,
@@ -97,6 +142,7 @@ export const Swarm = Schema.Struct({
   waitingFor: Schema.NullOr(SwarmWaitReason),
   workers: Schema.Array(SwarmWorker),
   clashes: Schema.optionalKey(CollisionClashes),
+  race: Schema.optionalKey(RaceView),
 });
 export type Swarm = typeof Swarm.Type;
 
@@ -123,6 +169,7 @@ export const SwarmTask = Schema.Struct({
 export type SwarmTask = typeof SwarmTask.Type;
 
 export const SwarmListResult = Schema.Struct({
+  clashScanPendingThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   swarms: Schema.Array(Swarm),
   clashes: Schema.optionalKey(CollisionClashes),
   running: Schema.Int,
@@ -132,3 +179,53 @@ export const SwarmSendResult = Schema.Struct({
   workers: Schema.Array(SwarmWorker),
   failures: Schema.Array(SwarmSendFailure),
 });
+
+export const RaceStart = Schema.Struct({
+  leadThreadId: ThreadId,
+  task: SwarmTask.fields.task,
+  messageId: Schema.optional(MessageId),
+  createThread: Schema.optional(
+    OrchestrationV2ThreadLaunchInput.mapFields(
+      ({
+        projectId,
+        title,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceStrategy,
+        group,
+      }) => ({
+        projectId,
+        title,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceStrategy,
+        group,
+      }),
+    ),
+  ),
+  agents: Schema.Array(
+    Schema.Struct({
+      instanceId: ProviderInstanceId,
+      model: TrimmedNonEmptyString,
+    }),
+  ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+});
+export type RaceStart = typeof RaceStart.Type;
+
+export const RaceAction = Schema.Struct({
+  leadThreadId: ThreadId,
+  swarmId: TrimmedNonEmptyString,
+  action: Schema.Union([
+    Schema.Struct({
+      type: Schema.Literal("keep"),
+      workerId: TrimmedNonEmptyString,
+      discard: Schema.Boolean,
+    }),
+    Schema.Struct({ type: Schema.Literal("undo") }),
+  ]),
+});
+export type RaceAction = typeof RaceAction.Type;
+
+export const RaceActionResult = Schema.Literals(["done", "confirm-discard"]);

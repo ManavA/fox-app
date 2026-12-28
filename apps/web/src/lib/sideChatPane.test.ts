@@ -1,3 +1,5 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { __setClientSettingsForTests } from "../hooks/useSettings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
@@ -54,4 +56,23 @@ it("opens a side thread beside the thread the click was in, or in its place", ()
   expect(open({ threadRef: sideChatRef, panelRef: null, intent: "panel" })).toBe("main");
   expect(navigated).toEqual([sideChatRef, mainRef, elsewhere, sideChatRef]);
   expect(surfaces()).toHaveLength(1);
+});
+
+it("routes a side-chat alert to the chat itself in workspace tabs", () => {
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, windowLayout: "tabs" });
+  try {
+    expect(
+      resolveThreadOpenRoute(
+        sideChatRef,
+        { lineage: { sideChat: true, parentThreadId: mainRef.threadId } as never },
+        false,
+      ),
+    ).toEqual(sideChatRef);
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, mainRef),
+    ).toBeNull();
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
 });

@@ -1,3 +1,5 @@
+import { AwayThreads } from "../proof/AwayThreads";
+import { useTrackFoxActivity } from "../proof/foxActivity";
 import { useAtomValue } from "@effect/atom-react";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -155,6 +157,7 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
   });
   const selected = rows.find(({ key }) => key === selection) ?? rows[0];
   const view = useOwnerWindow();
+  useTrackFoxActivity(view);
   const environmentId = selected?.item.environmentId;
   const threadId = selected?.item.id;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the notification coordinator checks which native panel is focused
@@ -186,6 +189,7 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
           <XIcon />
         </Button>
       </header>
+      <AwayThreads onOpen={open} />
       {selected === undefined ? (
         <p className="p-3 text-sm text-muted-foreground">
           <T>No agent updates</T>

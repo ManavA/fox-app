@@ -1584,6 +1584,7 @@ export interface DesktopPreviewBridge {
   captureScreenshot: (
     tabId: string,
   ) => Promise<DesktopPreviewScreenshotArtifact | PreviewCaptureFailureEncoded>;
+  captureProofImage?: (tabId: string) => Promise<Uint8Array | null>;
   revealArtifact: (path: string) => Promise<void>;
   copyArtifactToClipboard: (path: string) => Promise<void>;
   /** Reads a capture this app saved, by its artifact id; rejects files over `maxBytes`. */

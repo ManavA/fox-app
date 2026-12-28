@@ -20,14 +20,19 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DelegatedFrom,
+  OrchestrationV2ProviderCapabilities,
+} from "@t3tools/contracts/orchestrationV2";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { CALM_HOST_PRESSURE, type HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { SwarmTask } from "@t3tools/contracts/swarm";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -41,6 +46,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
@@ -49,6 +56,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as ServerHttp from "../http.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
+import { ASSET_ROUTE_PREFIX } from "../assets/AssetAccess.ts";
 import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -58,11 +66,14 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { FoxWorkspace } from "../project/FoxWorkspace.ts";
+import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
@@ -150,7 +161,11 @@ const personScope = (access: "full-access" | "approval-required"): McpInvocation
 
 /** Agents that only do what the test says, on a database that outlives one server. */
 const makeMachine = Effect.fnUntraced(function* (
-  settings: { readonly swarmWorkerLimit?: number; readonly swarmDepthLimit?: number } = {},
+  settings: {
+    readonly swarmWorkerLimit?: number;
+    readonly swarmDepthLimit?: number;
+    readonly acceptRemoteSwarmWorkers?: boolean;
+  } = {},
   providerSnapshots = [provider(claude), provider(codex)],
   descriptor = descriptorOf(environmentId, "Swarm"),
   checkout?: string,
@@ -261,9 +276,22 @@ const makeMachine = Effect.fnUntraced(function* (
           : end(providerThread.appThreadId, "interrupted"),
     });
 
+  const noChecks = Layer.effect(
+    FoxWorkspace,
+    Effect.map(FoxWorkspace, (fox) => ({ ...fox, resolve: () => Effect.succeed(cwd) })),
+  ).pipe(
+    Layer.provide(
+      layerFoxWorkspace(
+        cwd,
+        () => Effect.succeed(exited("")),
+        () => undefined,
+      ),
+    ),
+  );
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
+      Layer.provide(noChecks),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
@@ -338,29 +366,52 @@ const working = (machine: Machine, threadId: ThreadId, times = 1) =>
     (count) => count >= times,
   );
 
-const openLead = (
+const createLead = (
   machine: Machine,
   runtimeMode: RuntimeMode = "full-access",
+  delegatedFrom?: OrchestrationV2DelegatedFrom,
+  threadId = lead,
   worktreePath: string | null = machine.cwd,
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
       type: "thread.create",
-      commandId: CommandId.make("create-lead"),
-      threadId: lead,
+      commandId: CommandId.make(`create:${threadId}`),
+      threadId,
       projectId: ProjectId.make("project:swarm"),
       title: "Lead",
       modelSelection: { instanceId: claude.instanceId, model: claude.model },
       runtimeMode,
+      ...(delegatedFrom === undefined
+        ? {}
+        : {
+            delegatedFrom,
+            linkOrigin: {
+              sessionId: "session:original-lead",
+              label: "Original computer",
+              access: "full-access" as const,
+            },
+          }),
       interactionMode: "default",
       branch: null,
       worktreePath,
       createdBy: "user",
       creationSource: "web",
     });
-    yield* say(lead, "Lead a group");
-    yield* working(machine, lead);
+  });
+
+const openLead = (
+  machine: Machine,
+  runtimeMode: RuntimeMode = "full-access",
+  delegatedFrom?: OrchestrationV2DelegatedFrom,
+  threadId = lead,
+  worktreePath: string | null = machine.cwd,
+) =>
+  Effect.gen(function* () {
+    yield* createLead(machine, runtimeMode, delegatedFrom, threadId, worktreePath);
+    yield* say(threadId, "Lead a group");
+    yield* working(machine, threadId);
   });
 
 const swarms = Swarms.Swarms;
@@ -636,11 +687,42 @@ it.live.each(["Box", "any"] as const)(
           });
           yield* fs.writeFileString(path.join(machine.cwd, "draft.txt"), "Untracked lead notes.\n");
         }
+        const localNested = path.join(machine.cwd, "nested");
+        const boxNested = path.join(clone, "different-folder");
+        if (machineChoice === "Box") {
+          yield* fs.makeDirectory(localNested);
+          for (const [cwd, args] of [
+            [localNested, ["init", "-b", "main"]],
+            [
+              localNested,
+              [
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "Start nested repository",
+              ],
+            ],
+            [clone, ["clone", "--local", "--", localNested, boxNested]],
+            [localNested, ["remote", "add", "origin", "https://example.invalid/team/nested.git"]],
+            [boxNested, ["remote", "set-url", "origin", "https://example.invalid/team/nested.git"]],
+          ] as const) {
+            yield* git.execute({ operation: "test.swarm.nested", cwd, args });
+          }
+        }
         const descriptor = {
           ...descriptorOf("swarm-box", "Box"),
           platform: { os: "darwin", arch: "arm64" } as const,
         };
-        const box = yield* makeMachine({ swarmWorkerLimit: 1 }, undefined, descriptor, clone);
+        const box = yield* makeMachine(
+          { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: true },
+          undefined,
+          descriptor,
+          clone,
+        );
         const boxContext = yield* Layer.build(
           Layer.mergeAll(
             AssetSigner.layer,
@@ -661,24 +743,78 @@ it.live.each(["Box", "any"] as const)(
           );
         yield* createProject(machine.cwd);
         yield* createProject(clone).pipe(Effect.provide(boxRuntime));
+        const busyAttempts = yield* Ref.make(machineChoice === "any" ? 2 : 0);
+        const admission = Swarms.Swarms.pipe(
+          Effect.map((service) => ({
+            ...service,
+            acceptPeer: ((...args) =>
+              Ref.getAndUpdate(busyAttempts, (left) => Math.max(0, left - 1)).pipe(
+                Effect.flatMap((busy) =>
+                  busy > 0
+                    ? Effect.fail(
+                        new OrchestratorMcpFailure({
+                          code: "swarm_at_capacity",
+                          message: "The receiving computer is busy.",
+                        }),
+                      )
+                    : service.acceptPeer(...args),
+                ),
+              )) as typeof service.acceptPeer,
+          })),
+        );
+        const launch = McpHttpServer.layerProjectRegistration.pipe(
+          Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, admission)),
+        );
+        const holdResult = yield* Ref.make(false);
+        const exportRequested = yield* Deferred.make<void>();
+        const releaseExport = yield* Deferred.make<void>();
+        yield* Effect.addFinalizer(() => Deferred.succeed(releaseExport, undefined));
+        const holdBundleDownload = HttpRouter.middleware(
+          (handler) =>
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              if (
+                request.url.startsWith(`${ASSET_ROUTE_PREFIX}/`) &&
+                (yield* Ref.get(holdResult))
+              ) {
+                yield* Deferred.succeed(exportRequested, undefined);
+                yield* Deferred.await(releaseExport);
+              }
+              return yield* handler;
+            }),
+          { global: true },
+        );
         const peer = yield* servePeer(
           descriptor,
           Layer.mergeAll(
-            McpHttpServer.layerProjectWithSwarmAdmission,
-            McpHttpServer.layerOrchestratorToolkit,
+            launch,
+            McpHttpServer.layerOrchestratorWithSwarmAdmission,
             McpHttpServer.layerThreadToolkit,
             McpHttpServer.layerSwarmToolkit,
             McpHttpServer.layerAttachmentToolkit,
           ).pipe(Layer.provide(boxRuntime)),
           Layer.mergeAll(ServerHttp.layerAttachmentUploadRoute, ServerHttp.layerAssetRoute).pipe(
             Layer.provide(boxRuntime),
+            Layer.provide(holdBundleDownload),
           ),
         ).pipe(Effect.provide(boxRuntime));
+        yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: true });
         yield* linkTo(yield* PeerLinks.PeerLinks, peer, "full-access");
 
-        yield* openLead(machine, "approval-required");
+        yield* openLead(
+          machine,
+          "approval-required",
+          machineChoice === "any"
+            ? {
+                environmentId: EnvironmentId.make("another-computer"),
+                threadId: ThreadId.make("thread:original-lead"),
+                title: "Original lead",
+                swarmWorker: true,
+              }
+            : undefined,
+        );
         const service = yield* swarms;
-        const { workers } = yield* service.start(scopeOf(lead), {
+        const started = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
           tasks: [
             {
@@ -691,6 +827,16 @@ it.live.each(["Box", "any"] as const)(
             { task: "Review tests.", machine: machineChoice, system: "darwin" },
           ],
         });
+        if (machineChoice === "any") {
+          expect(started.workers[0]).toMatchObject({
+            state: "queued",
+            environmentId: descriptor.environmentId,
+          });
+        }
+        const { workers } = yield* eventually(
+          groupOf(lead),
+          ({ workers }) => workers[0]?.threadId != null && workers[1]?.state === "queued",
+        );
         const first = workers[0]!.threadId!;
         const remoteThread = yield* Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
           service.getThreadShell(first),
@@ -709,6 +855,18 @@ it.live.each(["Box", "any"] as const)(
         ).toEqual(["working", "queued"]);
         expect(workers[0]?.environmentId).toBe(descriptor.environmentId);
         yield* working(box, first).pipe(Effect.provide(boxRuntime));
+        if (machineChoice === "any") {
+          const child = yield* Effect.flatMap(swarms, (service) =>
+            service.start(scopeOf(first), {
+              leadThreadId: first,
+              tasks: [read("One level too far.")],
+            }),
+          ).pipe(Effect.provide(boxRuntime), Effect.result);
+          expect(child).toMatchObject({
+            _tag: "Failure",
+            failure: { code: "invalid_request", message: expect.stringContaining("depth 2") },
+          });
+        }
         expect(remoteThread).toMatchObject({
           runtimeMode: "approval-required",
           providerInstanceId: codex.instanceId,
@@ -740,6 +898,30 @@ it.live.each(["Box", "any"] as const)(
             "Record worker result",
           ],
         });
+        let nestedTip: string | null = null;
+        if (machineChoice === "Box") {
+          const cwd = path.join(worktree, "different-folder");
+          yield* fs.writeFileString(path.join(cwd, "nested-result.txt"), "Nested worker result.\n");
+          yield* git.execute({
+            operation: "test.swarm.nested.add",
+            cwd,
+            args: ["add", "nested-result.txt"],
+          });
+          yield* git.execute({
+            operation: "test.swarm.nested.commit",
+            cwd,
+            args: [
+              "-c",
+              "user.name=Test",
+              "-c",
+              "user.email=test@example.com",
+              "commit",
+              "-m",
+              "Record nested result",
+            ],
+          });
+          nestedTip = (yield* git.resolveCommit({ cwd, revision: "HEAD" })).commitSha;
+        }
         const resultTip = yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" });
         if (machineChoice === "Box") {
           yield* Ref.set(peer.offline, true);
@@ -756,6 +938,9 @@ it.live.each(["Box", "any"] as const)(
         yield* Ref.set(peer.offline, false);
         yield* eventually(statesOf(lead), (states) => states === "done working");
         const after = yield* groupOf(lead);
+        if (machineChoice === "any") {
+          expect(after.workers[0]?.reason).toBe("Swarm: Runs linux, but this worker needs darwin.");
+        }
         expect((yield* service.read(scopeOf(lead), after.workers[0]!.workerId)).result).toBe(
           "Peer tests pass.",
         );
@@ -765,10 +950,148 @@ it.live.each(["Box", "any"] as const)(
           Option.isSome,
         );
         expect(yield* git.resolveCommit({ cwd: machine.cwd, revision: branch })).toEqual(resultTip);
+        if (nestedTip !== null) {
+          const imported = yield* eventually(
+            git.resolveCommit({ cwd: localNested, revision: branch }).pipe(Effect.option),
+            Option.isSome,
+          );
+          expect(Option.getOrNull(imported)?.commitSha).toBe(nestedTip);
+        }
         expect(yield* git.resolveCommit({ cwd: machine.cwd, revision: "HEAD" })).toEqual(leadBase);
         expect(box.turns.filter(({ turn }) => turn.threadId === first)).toHaveLength(1);
-        yield* service.stop(scopeOf(lead), {});
+        const ready = yield* eventually(
+          groupOf(lead),
+          ({ workers }) => workers[1]?.threadId != null,
+        );
+        const running = ready.workers[1]!;
+        yield* working(box, running.threadId!).pipe(Effect.provide(boxRuntime));
+        const resume = yield* Effect.result(
+          service.send(scopeOf(lead), {
+            workerId: after.workers[0]!.workerId,
+            message: "Run another round.",
+          }),
+        );
+        expect(resume).toMatchObject({
+          _tag: "Failure",
+          failure: { code: "swarm_at_capacity" },
+        });
+        yield* Ref.set(peer.offline, true);
+        const stopping = yield* service.stop(scopeOf(lead), { workerId: running.workerId });
+        expect(stopping.workers[0]).toMatchObject({
+          state: "working",
+          reason: "Stop not confirmed",
+        });
+        const sendWhileStopping = yield* Effect.flip(
+          service.send(scopeOf(lead), {
+            workerId: running.workerId,
+            message: "This must wait for Stop.",
+          }),
+        );
+        expect(sendWhileStopping.message).toBe("Stop not confirmed");
+        yield* Ref.set(peer.offline, false);
         yield* eventually(statesOf(lead), (states) => states === "done stopped");
+        expect(
+          yield* Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
+            service.getThreadShell(running.threadId!),
+          ).pipe(Effect.provide(boxRuntime)),
+        ).toMatchObject({ latestRunStopRequested: true });
+        if (machineChoice === "Box") {
+          yield* eventually(
+            Effect.flatMap(Orchestrator.OrchestratorV2, (service) =>
+              service.getThreadShell(running.threadId!),
+            ).pipe(Effect.provide(boxRuntime)),
+            (thread) => thread?.activeRunId === null,
+          );
+          yield* service.send(scopeOf(lead), {
+            workerId: after.workers[0]!.workerId,
+            message: "Record the follow-up changes.",
+          });
+          yield* working(box, first, 2).pipe(Effect.provide(boxRuntime));
+          yield* fs.writeFileString(
+            path.join(worktree, "peer-result.txt"),
+            "Updated worker result.\n",
+          );
+          expect(yield* fs.exists(worktree)).toBe(true);
+          yield* git.execute({
+            operation: "test.swarm.peer.followup",
+            cwd: worktree,
+            args: [
+              "-c",
+              "user.name=Test",
+              "-c",
+              "user.email=test@example.com",
+              "commit",
+              "-m",
+              "Update worker result",
+              "--",
+              "peer-result.txt",
+            ],
+          });
+          const updated = yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" });
+          yield* fs.writeFileString(
+            path.join(worktree, "different-folder", "draft-result.txt"),
+            "Uncommitted edits.\n",
+          );
+          yield* Ref.set(holdResult, true);
+          yield* box.end(first, "completed", "Follow-up done.");
+          yield* Deferred.await(exportRequested).pipe(Effect.timeout("20 seconds"));
+          const wait = service.wait(scopeOf(lead), { until: "all" });
+          const early = yield* wait.pipe(Effect.timeoutOption("250 millis"));
+          yield* Deferred.succeed(releaseExport, undefined);
+          expect(Option.isNone(early)).toBe(true);
+          const waited = yield* wait;
+          expect(waited.timedOut).toBe(false);
+          expect(waited.swarm.workers[0]?.branch).toBe(branch);
+          expect(waited.swarm.workers[0]?.reason).toBe("The worker has uncommitted changes.");
+          expect(yield* git.resolveCommit({ cwd: machine.cwd, revision: branch })).toEqual(updated);
+
+          const otherLead = ThreadId.make("thread:another-lead");
+          yield* openLead(machine, "approval-required", undefined, otherLead);
+          const otherGroup = yield* service.start(scopeOf(otherLead), {
+            leadThreadId: otherLead,
+            tasks: [{ task: "Occupy the paired slot.", machine: "Box" }],
+          });
+          const otherWorker = otherGroup.workers[0]!;
+          yield* working(box, otherWorker.threadId!).pipe(Effect.provide(boxRuntime));
+          const refused = yield* Effect.flip(
+            service.send(scopeOf(lead), {
+              workerId: after.workers[0]!.workerId,
+              message: "This must wait for the other lead's worker.",
+            }),
+          );
+          expect(refused.code).toBe("swarm_at_capacity");
+          const receiver = yield* swarms.pipe(Effect.provide(boxRuntime));
+          const manualResume = yield* ThreadMessageIntake.dispatchCommand(
+            {
+              type: "message.dispatch",
+              commandId: CommandId.make("resume-worker-from-chat"),
+              threadId: first,
+              messageId: MessageId.make("message:resume-worker-from-chat"),
+              text: "This also needs a free worker slot.",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            },
+            { managesProviders: false },
+          ).pipe(
+            Effect.provideService(Swarms.PeerSwarmAdmission, receiver),
+            Effect.provide(boxRuntime),
+            Effect.flip,
+          );
+          expect(manualResume).toMatchObject({ code: "swarm_at_capacity" });
+          yield* service.stop(scopeOf(otherLead), { workerId: otherWorker.workerId });
+        } else {
+          yield* Ref.set(peer.offline, true);
+          const queued = yield* service.start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [{ task: "Use a Mac.", machine: "any", system: "darwin" }],
+          });
+          expect(queued.workers[0]?.reason?.split("\n")).toEqual([
+            "Swarm: Runs linux, but this worker needs darwin.",
+            "Box: Could not reach this computer.",
+          ]);
+        }
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -1090,6 +1413,7 @@ it.live("the tool gives agents short rows, and only a full-access client directs
             worker: expect.stringMatching(/^worker-/),
             title: "Review it",
             state: "working",
+            taskId: expect.any(String),
             threadId: expect.any(String),
           },
         ],
@@ -1156,7 +1480,9 @@ it.live("delivers a clash discovered after both workers have finished", () =>
       undefined,
       undefined,
       {
-        list: SubscriptionRef.get(detected),
+        snapshot: SubscriptionRef.get(detected).pipe(
+          Effect.map((clashes) => ({ clashes, pendingThreadIds: [] })),
+        ),
         changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
         tell: () => Effect.void,
       },
@@ -1185,7 +1511,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       } as const;
       let told: string | undefined;
       const collisionLayer = Layer.succeed(CollisionGuard.CollisionGuardService, {
-        list: Effect.succeed([clash]),
+        snapshot: Effect.succeed({ clashes: [clash], pendingThreadIds: [] }),
         changes: Effect.succeed(Stream.empty),
         tell: (id: string) =>
           Effect.sync(() => {
@@ -1254,7 +1580,7 @@ it.live("starts local workers in the same folder when there is no Git repository
           title: "Plain project",
           workspaceRoot: root,
         });
-        yield* openLead(machine, "full-access", null);
+        yield* openLead(machine, "full-access", undefined, lead, null);
         const service = yield* swarms;
         const { workers } = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
@@ -1388,6 +1714,86 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
       expect(after[0]!.changedFiles).toEqual({ count: 2, paths: ["README.md", "draft.txt"] });
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
+    }),
+  ),
+);
+
+it.live("races the first message and keeps one result with a working loser", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-race-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Race",
+        workspaceRoot: machine.cwd,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* swarms;
+      const scope = personScope("full-access");
+      const request = {
+        leadThreadId: lead,
+        task: "Fix the test",
+        createThread: {
+          projectId: ProjectId.make("project:swarm"),
+          title: "Fix the test",
+          modelSelection: { instanceId: claude.instanceId, model: claude.model },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          workspaceStrategy: { type: "root" },
+        },
+        agents: [codex, codex],
+      } as const;
+      const group = yield* service.raceStart(scope, request);
+      const replayed = yield* service.raceStart(scope, request);
+      expect(replayed.swarmId).toBe(group.swarmId);
+      expect(replayed.workers.map(({ workerId }) => workerId)).toEqual(
+        group.workers.map(({ workerId }) => workerId),
+      );
+      const [winner, loser] = group.workers;
+      expect(winner?.threadId).not.toBeNull();
+      expect(loser?.threadId).not.toBeNull();
+      yield* working(machine, winner!.threadId!);
+      yield* working(machine, loser!.threadId!);
+
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
+      const other = (yield* orchestrator.getThreadShell(loser!.threadId!))?.worktreePath;
+      expect(selected).toBeTruthy();
+      expect(other).toBeTruthy();
+      yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
+      yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
+      yield* machine.end(winner!.threadId!, "completed", "Fixed.");
+      const compared = yield* eventually(
+        groupOf(lead),
+        (group) => group.race?.results[winner!.workerId] != null,
+      );
+      expect(compared.race?.results[winner!.workerId]).toMatchObject({ files: 1, lines: 1 });
+      expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(0);
+      expect((yield* orchestrator.getThreadProjection(lead)).messages).toEqual(
+        expect.arrayContaining([expect.objectContaining({ role: "user", text: "Fix the test" })]),
+      );
+
+      const input = { swarmId: group.swarmId, leadThreadId: lead };
+      const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
+      const dirtyFile = path.join(machine.cwd, "my-edit.txt");
+      yield* fs.writeFileString(dirtyFile, "keep my edit");
+      const confirmed = { ...input, action: { ...keep, discard: true } };
+      expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe("Failure");
+      expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
+      expect((yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId).not.toBeNull();
+      yield* fs.remove(dirtyFile);
+      expect(yield* service.raceAction(scope, { ...input, action: keep })).toBe("confirm-discard");
+      expect(
+        yield* Effect.all(
+          [service.raceAction(scope, confirmed), service.raceAction(scope, confirmed)],
+          { concurrency: 2 },
+        ),
+      ).toEqual(["done", "done"]);
+      expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+      expect(yield* fs.exists(other!)).toBe(false);
+      expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe("done");
+      expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
     }),
   ),
 );

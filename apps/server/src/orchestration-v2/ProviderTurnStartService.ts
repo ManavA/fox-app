@@ -1451,7 +1451,28 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
+      if (
+        run.requiredWorktreePath !== undefined &&
+        (projection.thread.worktreePath !== run.requiredWorktreePath ||
+          !(yield* fileSystem
+            .exists(run.requiredWorktreePath)
+            .pipe(Effect.orElseSucceed(() => false))) ||
+          Option.isSome(yield* findRemovedWorktree(projection.thread)))
+      ) {
+        yield* settleStartFailure({
+          signal: "clash-worktree-missing",
+          title: "The clash worktree is no longer available",
+          error: new Error(missingWorkspaceMessage(run.requiredWorktreePath)),
+          code: WORKSPACE_MISSING_ERROR_CODE,
+          message: missingWorkspaceMessage(run.requiredWorktreePath),
+        });
+        return;
+      }
+      const recreateResult = yield* Effect.result(
+        run.requiredWorktreePath === undefined
+          ? restoreMissingWorktree(projection.thread)
+          : Effect.undefined,
+      );
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
         const { worktreePath } = projection.thread;

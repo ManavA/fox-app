@@ -65,7 +65,7 @@ import {
   MAX_REPORTED_DEPTH,
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
-import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { advertisedJsonSchema, pairedAdvertisementName } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -841,7 +841,7 @@ const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.U
  * lenient: the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
-  const { properties } = advertisedJsonSchema(tool);
+  const { properties } = advertisedJsonSchema(tool, "paired");
   const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
   const acceptedText = [...accepted].join(", ") || "none";
   const targetSchema =
@@ -1711,19 +1711,31 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
   const tools: Record<string, Tool.Any> = toolkit.tools;
   const advertisingServer = McpServer.McpServer.of({
     ...server,
-    addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
+    addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function* (options) {
       const tool = tools[options.tool.name];
-      return server.addTool(
-        tool === undefined
-          ? options
-          : {
-              ...options,
-              tool: new McpSchema.Tool({
-                ...options.tool,
-                inputSchema: advertisedJsonSchema(tool),
-              }),
-            },
-      );
+      if (tool === undefined) return yield* server.addTool(options);
+      yield* server.addTool({
+        ...options,
+        tool: new McpSchema.Tool({
+          ...options.tool,
+          inputSchema: advertisedJsonSchema(tool),
+        }),
+      });
+      const pairedName = pairedAdvertisementName(tool);
+      if (pairedName === undefined) return;
+      yield* server.addTool({
+        ...options,
+        tool: new McpSchema.Tool({
+          ...options.tool,
+          name: pairedName,
+          inputSchema: advertisedJsonSchema(tool, "paired"),
+        }),
+        annotations: Context.add(
+          options.annotations,
+          McpSchema.EnabledWhen,
+          McpInvocationContext.linkedCallersOnly,
+        ),
+      });
     }),
   });
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, advertisingServer));
@@ -1814,6 +1826,9 @@ export const layerOrchestratorToolkit = servedToolkitRegistration(
   OrchestratorHandlers.layer,
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 
+export const layerOrchestratorWithSwarmAdmission = layerOrchestratorToolkit.pipe(
+  Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms)),
+);
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
@@ -1940,7 +1955,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
-  layerOrchestratorToolkit,
+  layerOrchestratorWithSwarmAdmission,
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,

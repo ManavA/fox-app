@@ -1,6 +1,6 @@
 import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
-import { SwarmTask } from "@t3tools/contracts/swarm";
+import { RaceEvidence, SwarmTask } from "@t3tools/contracts/swarm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,7 +13,37 @@ import type * as SqlError from "effect/sql/SqlError";
 export type WorkerRowState = "queued" | "starting" | "running" | "done" | "failed" | "stopped";
 export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
 
+const RaceState = Schema.Struct({
+  base: Schema.String,
+  kept: Schema.NullOr(
+    Schema.Struct({
+      workerId: Schema.String,
+      tree: Schema.String,
+      lastMessageAt: Schema.NullOr(Schema.String),
+      cleanup: Schema.Array(Schema.String),
+      discard: Schema.Boolean,
+    }),
+  ),
+  undone: Schema.Boolean,
+});
+export type RaceState = typeof RaceState.Type;
+const RaceResult = Schema.NullOr(
+  Schema.Struct({
+    tree: Schema.String,
+    evidence: RaceEvidence,
+  }),
+);
+export type RaceResult = typeof RaceResult.Type;
+const RaceJson = Schema.fromJsonString(RaceState);
+const RaceResultJson = Schema.fromJsonString(RaceResult);
+
+const decodeRace = Schema.decodeSync(RaceJson);
+const encodeRace = Schema.encodeSync(RaceJson);
+const decodeRaceResult = Schema.decodeSync(RaceResultJson);
+const encodeRaceResult = Schema.encodeSync(RaceResultJson);
+
 export interface SwarmRow {
+  readonly race: RaceState | null;
   readonly swarmId: string;
   readonly leadThreadId: ThreadId;
   readonly title: string;
@@ -22,6 +52,8 @@ export interface SwarmRow {
 }
 
 export interface WorkerRow {
+  readonly raceTarget: OrchestratorMcpTarget | null;
+  readonly raceResult: RaceResult | undefined;
   readonly workerId: string;
   readonly swarmId: string;
   readonly parentThreadId: ThreadId;
@@ -30,10 +62,12 @@ export interface WorkerRow {
   readonly task: SwarmTask;
   readonly state: WorkerRowState;
   readonly reason: string | null;
+  readonly placementReason: string | null;
   /** The parent has seen how it ended. */
   readonly told: boolean;
   readonly pendingStop: boolean;
   readonly returnedBranch: string | null;
+  readonly resultChecked: boolean;
   readonly threadId: ThreadId | null;
   readonly taskId: NodeId | null;
   readonly baseCommit: string | null;
@@ -44,6 +78,7 @@ export interface WorkerRow {
 }
 
 interface SwarmRecord {
+  readonly race_json: string | null;
   readonly swarm_id: string;
   readonly lead_thread_id: string;
   readonly title: string;
@@ -51,6 +86,8 @@ interface SwarmRecord {
   readonly stopped_at: string | null;
 }
 interface WorkerRecord {
+  readonly race_target_json: string | null;
+  readonly race_result_json: string | null;
   readonly worker_id: string;
   readonly swarm_id: string;
   readonly parent_thread_id: string;
@@ -59,9 +96,11 @@ interface WorkerRecord {
   readonly task_json: string;
   readonly state: WorkerRowState;
   readonly reason: string | null;
+  readonly placement_reason: string | null;
   readonly told: number | bigint;
   readonly pending_stop: number | bigint;
   readonly returned_branch: string | null;
+  readonly result_checked: number | bigint;
   readonly thread_id: string | null;
   readonly task_id: string | null;
   readonly base_commit: string | null;
@@ -79,6 +118,7 @@ const encodeTask = Schema.encodeSync(TaskJson);
 const decodeTask = Schema.decodeUnknownSync(TaskJson);
 
 const swarmOf = (row: SwarmRecord): SwarmRow => ({
+  race: row.race_json == null ? null : decodeRace(row.race_json),
   swarmId: row.swarm_id,
   leadThreadId: ThreadId.make(row.lead_thread_id),
   title: row.title,
@@ -86,6 +126,8 @@ const swarmOf = (row: SwarmRecord): SwarmRow => ({
   stoppedAt: row.stopped_at,
 });
 const workerOf = (row: WorkerRecord): WorkerRow => ({
+  raceTarget: row.race_target_json == null ? null : decodeTarget(row.race_target_json),
+  raceResult: row.race_result_json == null ? undefined : decodeRaceResult(row.race_result_json),
   workerId: row.worker_id,
   swarmId: row.swarm_id,
   parentThreadId: ThreadId.make(row.parent_thread_id),
@@ -94,9 +136,11 @@ const workerOf = (row: WorkerRecord): WorkerRow => ({
   task: decodeTask(row.task_json),
   state: row.state,
   reason: row.reason,
+  placementReason: row.placement_reason,
   told: Number(row.told) === 1,
   pendingStop: Number(row.pending_stop) === 1,
   returnedBranch: row.returned_branch,
+  resultChecked: Number(row.result_checked) === 1,
   threadId: row.thread_id === null ? null : ThreadId.make(row.thread_id),
   taskId: row.task_id === null ? null : NodeId.make(row.task_id),
   baseCommit: row.base_commit,
@@ -114,12 +158,14 @@ const make = Effect.gen(function* () {
   const workers = (rows: ReadonlyArray<WorkerRecord>) => rows.map(workerOf);
 
   return {
-    addSwarm: (swarm: Pick<SwarmRow, "swarmId" | "leadThreadId" | "title">) =>
+    addSwarm: (
+      swarm: Pick<SwarmRow, "swarmId" | "leadThreadId" | "title"> & { readonly race?: RaceState },
+    ) =>
       Effect.flatMap(
         now,
         (at) => sql`
-          INSERT INTO swarms (swarm_id, lead_thread_id, title, created_at)
-          VALUES (${swarm.swarmId}, ${swarm.leadThreadId}, ${swarm.title}, ${at})
+          INSERT INTO swarms (swarm_id, lead_thread_id, title, created_at, race_json)
+          VALUES (${swarm.swarmId}, ${swarm.leadThreadId}, ${swarm.title}, ${at}, ${swarm.race === undefined ? null : encodeRace(swarm.race)})
         `,
       ).pipe(Effect.asVoid),
     addWorkers: (
@@ -127,7 +173,7 @@ const make = Effect.gen(function* () {
         Pick<
           WorkerRow,
           "workerId" | "swarmId" | "parentThreadId" | "depth" | "environmentId" | "task"
-        >
+        > & { readonly raceTarget?: OrchestratorMcpTarget }
       >,
     ) =>
       Effect.flatMap(now, (at) =>
@@ -137,16 +183,30 @@ const make = Effect.gen(function* () {
             (worker) => sql`
               INSERT INTO swarm_workers (
                 worker_id, swarm_id, parent_thread_id, depth, environment_id, task_json, state,
-                created_at
+                created_at, race_target_json
               ) VALUES (
                 ${worker.workerId}, ${worker.swarmId}, ${worker.parentThreadId}, ${worker.depth},
-                ${worker.environmentId}, ${encodeTask(worker.task)}, 'queued', ${at}
+                ${worker.environmentId}, ${encodeTask(worker.task)}, 'queued', ${at},
+                ${worker.raceTarget === undefined ? null : encodeTarget(worker.raceTarget)}
               )
             `,
             { discard: true },
           ),
         ),
       ),
+    updateRace: (swarmId: string, race: RaceState) =>
+      sql`UPDATE swarms SET race_json = ${encodeRace(race)} WHERE swarm_id = ${swarmId}`.pipe(
+        Effect.asVoid,
+      ),
+    raceResult: (workerId: string, result: RaceResult) =>
+      sql`UPDATE swarm_workers SET race_result_json = ${encodeRaceResult(result)} WHERE worker_id = ${workerId}`.pipe(
+        Effect.asVoid,
+      ),
+    uncheckedRacers: sql<WorkerRecord>`
+      SELECT w.* FROM swarm_workers AS w JOIN swarms AS s ON s.swarm_id = w.swarm_id
+      WHERE s.race_json IS NOT NULL AND s.stopped_at IS NULL AND w.state = 'done' AND w.race_result_json IS NULL
+      ORDER BY w.position
+    `.pipe(Effect.map(workers)),
     swarm: (swarmId: string) =>
       sql<SwarmRecord>`SELECT * FROM swarms WHERE swarm_id = ${swarmId}`.pipe(
         Effect.map((rows) => rows.map(swarmOf)[0]),
@@ -181,7 +241,14 @@ const make = Effect.gen(function* () {
     open: sql<WorkerRecord>`
       SELECT * FROM swarm_workers WHERE state IN ('queued', 'starting', 'running') ORDER BY position
     `.pipe(Effect.map(workers)),
-    incoming: sql<{ readonly count: number | bigint }>`
+    isIncoming: (threadId: ThreadId) =>
+      sql`
+        SELECT thread_id FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId} AND deleted_at IS NULL AND archived_at IS NULL
+          AND json_extract(payload_json, '$.delegatedFrom.swarmWorker') = 1
+      `.pipe(Effect.map((rows) => rows.length > 0)),
+    incoming: (threadId?: ThreadId) =>
+      sql<{ readonly count: number | bigint }>`
       SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads AS thread
       WHERE thread.deleted_at IS NULL AND thread.archived_at IS NULL
         AND thread.thread_id IN (
@@ -189,6 +256,7 @@ const make = Effect.gen(function* () {
           WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
         )
         AND json_extract(thread.payload_json, '$.delegatedFrom.swarmWorker') = 1
+        ${threadId === undefined ? sql`` : sql`AND thread.thread_id = ${threadId}`}
     `.pipe(Effect.map((rows) => Number(rows[0]?.count ?? 0))),
     stopIncoming: (threadId: ThreadId) =>
       sql`INSERT OR IGNORE INTO swarm_cancelled_launches (thread_id) VALUES (${threadId})`.pipe(
@@ -201,20 +269,34 @@ const make = Effect.gen(function* () {
     pendingStops: sql<WorkerRecord>`SELECT * FROM swarm_workers WHERE pending_stop = 1`.pipe(
       Effect.map(workers),
     ),
-    recordStop: (workerId: string, reason: string | null) =>
-      sql`
-        UPDATE swarm_workers SET pending_stop = 0, reason = COALESCE(${reason}, reason)
-        WHERE worker_id = ${workerId}
-      `.pipe(Effect.asVoid),
+    requestStop: (workerId: string) =>
+      sql`UPDATE swarm_workers SET pending_stop = 1 WHERE worker_id = ${workerId}`.pipe(
+        Effect.asVoid,
+      ),
+    recordStop: (workerId: string, reason: string) =>
+      Effect.flatMap(
+        now,
+        (at) => sql`
+          UPDATE swarm_workers
+          SET pending_stop = 0, state = 'stopped', reason = ${reason},
+              ended_at = COALESCE(ended_at, ${at}), told = 1
+          WHERE worker_id = ${workerId} AND pending_stop = 1
+        `,
+      ).pipe(Effect.asVoid),
     pendingResults: (here: EnvironmentId) =>
       sql<WorkerRecord>`
         SELECT * FROM swarm_workers
         WHERE state = 'done' AND result_checked = 0 AND environment_id <> ${here}
       `.pipe(Effect.map(workers)),
-    recordResult: (workerId: string, branch: string | null, reason: string | null) =>
+    recordResult: (
+      workerId: string,
+      taskId: NodeId | null,
+      branch: string | null,
+      reason: string | null,
+    ) =>
       sql`
         UPDATE swarm_workers SET result_checked = 1, returned_branch = ${branch}, reason = ${reason}
-        WHERE worker_id = ${workerId}
+        WHERE worker_id = ${workerId} AND task_id IS ${taskId} AND state = 'done'
       `.pipe(Effect.asVoid),
     stopQueued: (environmentId: EnvironmentId, workerId: string, reason: string) =>
       Effect.flatMap(
@@ -243,9 +325,9 @@ const make = Effect.gen(function* () {
         UPDATE swarm_workers SET state = 'queued', reason = ${reason}
         WHERE worker_id = ${workerId} AND state = 'starting'
       `.pipe(Effect.asVoid),
-    place: (workerId: string, environmentId: EnvironmentId) =>
+    place: (workerId: string, environmentId: EnvironmentId, reason: string | null) =>
       sql`
-        UPDATE swarm_workers SET environment_id = ${environmentId}
+        UPDATE swarm_workers SET environment_id = ${environmentId}, placement_reason = ${reason}
         WHERE worker_id = ${workerId} AND state = 'starting'
       `.pipe(Effect.asVoid),
     setAutomaticTarget: (workerId: string, target: OrchestratorMcpTarget) =>
@@ -257,6 +339,11 @@ const make = Effect.gen(function* () {
       sql`
         UPDATE swarm_workers SET base_commit = ${baseCommit}
         WHERE worker_id = ${workerId} AND state = 'starting'
+      `.pipe(Effect.asVoid),
+    placementReason: (workerId: string, reason: string | null) =>
+      sql`
+        UPDATE swarm_workers SET placement_reason = ${reason}
+        WHERE worker_id = ${workerId} AND state = 'queued' AND placement_reason IS NOT ${reason}
       `.pipe(Effect.asVoid),
     started: (
       workerId: string,
@@ -277,15 +364,16 @@ const make = Effect.gen(function* () {
         now,
         (at) => sql`
           UPDATE swarm_workers SET state = ${state}, reason = ${reason}, ended_at = ${at}
-          WHERE worker_id = ${workerId} AND state IN ('queued', 'starting', 'running')
+          WHERE worker_id = ${workerId} AND pending_stop = 0 AND state IN ('queued', 'starting', 'running')
         `,
       ).pipe(Effect.asVoid),
     /** A follow-up made a finished worker work again, as a new task of its parent. */
     resumed: (workerId: string, taskId: NodeId) =>
       sql`
         UPDATE swarm_workers
-        SET state = 'running', task_id = ${taskId}, reason = NULL, ended_at = NULL, told = 0
-        WHERE worker_id = ${workerId}
+        SET state = 'running', task_id = ${taskId}, reason = NULL, ended_at = NULL,
+            told = 0, result_checked = 0, returned_branch = NULL
+        WHERE worker_id = ${workerId} AND pending_stop = 0 AND task_id IS NOT ${taskId}
       `.pipe(Effect.asVoid),
     setTask: (workerId: string, task: SwarmTask) =>
       sql<{ readonly worker_id: string }>`

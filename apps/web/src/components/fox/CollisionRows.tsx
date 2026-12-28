@@ -4,7 +4,7 @@ import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import { useAtomValue } from "@effect/atom-react";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -42,9 +42,23 @@ export function CollisionRows({
             left.threadIds.some((id) => workerThreadIds.has(id)) ||
             right.threadIds.some((id) => workerThreadIds.has(id)),
         );
-  return current.map((clash) => (
-    <CollisionRow key={clash.id} environmentId={environmentId} threadId={threadId} clash={clash} />
-  ));
+  return (
+    <>
+      {data?.clashScanPendingThreadIds?.includes(threadId) ? (
+        <p className="px-2 text-xs text-muted-foreground">
+          <T>Clash scan incomplete</T>
+        </p>
+      ) : null}
+      {current.map((clash) => (
+        <CollisionRow
+          key={clash.id}
+          environmentId={environmentId}
+          threadId={threadId}
+          clash={clash}
+        />
+      ))}
+    </>
+  );
 }
 
 export function CollisionRow({

@@ -23,24 +23,14 @@ import { getCachedNativeReviewDiffData } from "../review/nativeReviewDiffAdapter
 import { ReviewDiffView } from "../review/ReviewDiffView.tsx";
 import { buildReviewParsedDiff } from "../review/reviewModel.ts";
 
-function useClashes(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  group: boolean,
-  workerThreadIds?: ReadonlyArray<ThreadId>,
-) {
+function useClashSnapshot(environmentId: EnvironmentId, threadId: ThreadId, group: boolean) {
   const result = useAtomValue(
     orchestrationEnvironment.swarm.subscribe({
       environmentId,
       input: group ? { threadId } : { clashesOnly: true },
     }),
   );
-  return clashesForThread(
-    AsyncResult.getOrElse(result, () => null),
-    threadId,
-    group,
-    workerThreadIds,
-  );
+  return AsyncResult.getOrElse(result, () => null);
 }
 
 export function CollisionRows({
@@ -57,29 +47,46 @@ export function CollisionRows({
   const m = useMessages();
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  return useClashes(environmentId, threadId, group, workerThreadIds).map((clash) => (
-    <Pressable
-      key={clash.id}
-      layout={{
-        paddingLeft: 20,
-        paddingRight: 12,
-        paddingVertical: 4,
-        gap: 6,
-        flexDirection: "row",
-        alignItems: "center",
-      }}
-      onPress={() =>
-        navigation.navigate("ThreadCollision", { environmentId, threadId, id: clash.id, group })
-      }
-    >
-      <Icon name="user.exclamation" size={12} color={theme.warningForeground} />
-      <Text fontSize={12} color={theme.warningForeground} numberOfLines={1} layout={{ flex: 1 }}>
-        {m(
-          msg`Clashes with ${{ agent: otherClashAgent(clash, threadId) }}: ${{ symbol: clash.symbol }}`,
-        )}
-      </Text>
-    </Pressable>
-  ));
+  const data = useClashSnapshot(environmentId, threadId, group);
+  return (
+    <>
+      {data?.clashScanPendingThreadIds?.includes(threadId) ? (
+        <View layout={{ paddingLeft: 20, paddingRight: 12, paddingVertical: 4 }}>
+          <Text fontSize={12} color={theme.muted}>
+            {m(msg("Clash scan incomplete"))}
+          </Text>
+        </View>
+      ) : null}
+      {clashesForThread(data, threadId, group, workerThreadIds).map((clash) => (
+        <Pressable
+          key={clash.id}
+          layout={{
+            paddingLeft: 20,
+            paddingRight: 12,
+            paddingVertical: 4,
+            gap: 6,
+            flexDirection: "row",
+            alignItems: "center",
+          }}
+          onPress={() =>
+            navigation.navigate("ThreadCollision", { environmentId, threadId, id: clash.id, group })
+          }
+        >
+          <Icon name="user.exclamation" size={12} color={theme.warningForeground} />
+          <Text
+            fontSize={12}
+            color={theme.warningForeground}
+            numberOfLines={1}
+            layout={{ flex: 1 }}
+          >
+            {m(
+              msg`Clashes with ${{ agent: otherClashAgent(clash, threadId) }}: ${{ symbol: clash.symbol }}`,
+            )}
+          </Text>
+        </Pressable>
+      ))}
+    </>
+  );
 }
 
 export function ThreadCollisionSheet() {
@@ -89,7 +96,8 @@ export function ThreadCollisionSheet() {
   const theme = useTheme();
   const [telling, setTelling] = useState(false);
   const [told, setTold] = useState(false);
-  const clash = useClashes(environmentId, threadId, group).find((entry) => entry.id === id);
+  const data = useClashSnapshot(environmentId, threadId, group);
+  const clash = clashesForThread(data, threadId, group).find((entry) => entry.id === id);
   const allowed = useAtomValue(
     orchestrationEnvironment.swarm.tellClash.permissionAtom(environmentId),
   );

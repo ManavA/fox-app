@@ -161,14 +161,62 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
   });
 };
 
+const pairedAdvertisements = new Map<
+  string,
+  {
+    readonly name: string;
+    readonly fields: ReadonlyArray<string>;
+    readonly actions?: ReadonlyArray<string>;
+  }
+>([
+  [
+    "t3_thread_launch",
+    {
+      name: "t3_peer_thread_launch",
+      fields: [
+        "delegatedFrom",
+        "swarmTarget",
+        "swarmBundle",
+        "swarmSystem",
+        "swarmCancel",
+        "workflowRun",
+      ],
+    },
+  ],
+  [
+    "t3_swarm",
+    {
+      name: "t3_peer_swarm",
+      fields: ["projectId", "target", "base"],
+      actions: ["capacity", "export-branch"],
+    },
+  ],
+]);
+
+export const pairedAdvertisementName = (tool: Tool.Any) =>
+  pairedAdvertisements.get(tool.name)?.name;
+
 /**
- * The input schema T3 advertises for a tool, without JSON noise every thread pays for. Optional
- * properties lose their `null` branch unless annotated `advertiseNull`. Tagged unions become one
- * object, array-or-object maps the object map. Decoding still uses the full schema.
+ * The input schema T3 advertises for a tool. Decoding uses the full schema.
+ * Optional fields lose their null branch unless annotated `advertiseNull`.
  */
-export const advertisedJsonSchema = (tool: Tool.Any) => {
+export const advertisedJsonSchema = (
+  tool: Tool.Any,
+  audience: "local" | "paired" = "local",
+): ReturnType<typeof Tool.getJsonSchema> => {
   const keepsNull = new Set(advertiseNullPaths(tool.parametersSchema.ast));
-  return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
+  const schema = compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
     typeof Tool.getJsonSchema
   >;
+  const paired = pairedAdvertisements.get(tool.name);
+  if (audience === "paired" || paired === undefined || !Predicate.isObject(schema.properties))
+    return schema;
+  const properties = { ...schema.properties };
+  for (const field of paired.fields) delete properties[field];
+  const action = properties.action;
+  if (paired.actions !== undefined && Predicate.isObject(action) && Array.isArray(action.enum)) {
+    const actions = new Set<unknown>(paired.actions);
+    properties.action = { ...action, enum: action.enum.filter((value) => !actions.has(value)) };
+  }
+  return { ...schema, properties };
 };

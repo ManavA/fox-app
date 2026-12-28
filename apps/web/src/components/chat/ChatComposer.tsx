@@ -39,7 +39,11 @@ import {
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import {
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSourceControlWriteScope,
+} from "@t3tools/contracts/auth";
 import type {
   EnvironmentId,
   ProjectId,
@@ -412,6 +416,9 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import type { RaceStart } from "@t3tools/contracts/swarm";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -629,6 +636,7 @@ export interface ChatComposerProps {
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
+  onRaceSend: (agents: RaceStart["agents"], onStarted: () => void) => Promise<void>;
   onSteerNextQueuedMessage: () => boolean;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
@@ -818,6 +826,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPageScrollRelease,
     onCompactContext,
     onSend,
+    onRaceSend,
     onSteerNextQueuedMessage,
     threadOwesWork,
     captureDetachedSend,
@@ -1420,6 +1429,42 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   }
 
+  const startRace = useAtomCommand(orchestrationEnvironment.swarm.raceStart);
+  const canRace = useAtomValue(
+    orchestrationEnvironment.swarm.raceStart.permissionAtom(environmentId),
+  );
+  const canWriteRace = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
+  const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [raceSelection, setRaceSelection] = useState<{
+    threadId: ThreadId;
+    agents: RaceStart["agents"];
+  } | null>(null);
+  const raceStarting = useRef(false);
+  const raceAgents = raceSelection?.threadId === activeThreadId ? raceSelection.agents : [];
+  const currentRaceAgent = { instanceId: selectedInstanceId, model: selectedModel };
+  const currentRaceKey = raceAgentKey(currentRaceAgent);
+  const raceOptions = racePickerOpen
+    ? providerInstanceEntries
+        .flatMap((entry) => {
+          if (!entry.enabled || !entry.installed || !entry.isAvailable || entry.status !== "ready")
+            return [];
+          return (modelOptionsByInstance.get(entry.instanceId) ?? [])
+            .filter((option) => !option.isUnavailable && !option.isLegacy)
+            .map((model) => ({
+              instanceId: entry.instanceId,
+              model: model.slug,
+              name: `${entry.displayName} · ${model.name}`,
+              preferred:
+                entry.driverKind === "codex" &&
+                /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
+            }));
+        })
+        .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
+    : [];
+  const defaultRaceAgents = [
+    raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
+    raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
+  ].flatMap((option) => (option ? [option] : []));
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)
@@ -3164,6 +3209,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onResume();
       return true;
     }
+    if (
+      raceAgents.length >= 2 &&
+      activeThreadId !== null &&
+      !activePendingProgress &&
+      !isEditingQueuedMessage
+    ) {
+      event?.preventDefault();
+      const task = promptRef.current.trim();
+      if (raceStarting.current || task === "") return false;
+      if (composerFiles.length + composerImages.length + composerTerminalContexts.length > 0) {
+        setComposerSubmissionError(gt`Remove attachments to race this task.`);
+        return false;
+      }
+      raceStarting.current = true;
+      if (routeKind === "draft") {
+        void onRaceSend(raceAgents, () => {
+          setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
+        }).finally(() => {
+          raceStarting.current = false;
+        });
+        return true;
+      }
+      void startRace({
+        environmentId,
+        input: { leadThreadId: activeThreadId, task, agents: raceAgents },
+      })
+        .then((result) => {
+          if (result._tag !== "Success") return;
+          setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
+          if (promptRef.current.trim() === task) setPrompt("");
+          setComposerSubmissionError(null);
+        })
+        .finally(() => {
+          raceStarting.current = false;
+        });
+      return true;
+    }
     const submission = submitComposerDraft({
       resolve: m,
       prompt: promptRef.current,
@@ -3501,8 +3583,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : expandedControlsIconOnlyBlockCount;
   const composerControls = (
     <SuperAgentEnvironmentContext value={environmentId}>
+      {racePickerOpen && activeThreadId !== null ? (
+        <RacePicker
+          key={activeThreadId}
+          options={raceOptions}
+          initial={raceAgents.length > 0 ? raceAgents : defaultRaceAgents}
+          onClose={() => setRacePickerOpen(false)}
+          onChoose={(agents) => {
+            setRaceSelection(agents.length === 0 ? null : { threadId: activeThreadId, agents });
+            setRacePickerOpen(false);
+          }}
+        />
+      ) : null}
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar
+          onRace={
+            canRace && canWriteRace && activeThreadId !== null
+              ? () => setRacePickerOpen(true)
+              : undefined
+          }
+          raceCount={raceAgents.length}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
           routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
