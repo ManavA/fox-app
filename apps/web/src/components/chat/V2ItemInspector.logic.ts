@@ -4,7 +4,8 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { turnItemHasDetail } from "@t3tools/client-runtime/work-log/item-detail";
 import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
-import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { collectToolFilePaths, fileChangeOperation } from "@t3tools/shared/toolActivity";
+import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 
 export function fileReadNotFoundText(
   item: OrchestrationV2TurnItem,
@@ -32,7 +33,7 @@ export function fileReadNotFoundText(
 }
 
 function editPath(path: string, workspaceRoot: string | undefined): string {
-  return workspaceRoot ? resolveWorkspaceFilePath(path, workspaceRoot) : path;
+  return formatWorkspaceRelativePath(path, workspaceRoot);
 }
 
 function formatFileChangeLine(
@@ -50,7 +51,7 @@ function formatFileChangeLine(
 }
 
 export function fileChangeInspectorPaths(
-  item: Pick<Extract<OrchestrationV2TurnItem, { type: "file_change" }>, "fileName" | "changes">,
+  item: Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
   workspaceRoot: string | undefined,
 ) {
   const changes = item.changes ?? [];
@@ -58,12 +59,13 @@ export function fileChangeInspectorPaths(
   if (changes.length === 0) {
     return { filePath: editPath(item.fileName, workspaceRoot), lines: [] };
   }
+  const operation = fileChangeOperation(item);
   if (
     change &&
     !change.oldPath &&
     !change.fileType &&
     !change.mimeType &&
-    (change.operation === "update" || change.operation === "modify")
+    (operation === "create" || operation === "edit")
   ) {
     return { filePath: editPath(change.path, workspaceRoot), lines: [] };
   }

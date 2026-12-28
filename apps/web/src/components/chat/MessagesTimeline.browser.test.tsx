@@ -15,7 +15,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId, type ResponseContextRecord } from "@t3tools/contracts/composerContext";
-import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -71,6 +74,8 @@ const environmentQuery = vi.hoisted(() => ({
   data: null as unknown,
   titles: null as Atom.Atom<AsyncResult.AsyncResult<Record<ThreadId, string>, never>> | null,
   titleEnvironments: [] as EnvironmentId[],
+  swarmAtoms: new WeakSet<object>(),
+  swarmData: undefined as unknown,
 }));
 vi.mock(import("~/state/orchestration"), async (original) => {
   const actual = await original();
@@ -78,6 +83,14 @@ vi.mock(import("~/state/orchestration"), async (original) => {
     ...actual,
     orchestrationEnvironment: {
       ...actual.orchestrationEnvironment,
+      swarm: {
+        ...actual.orchestrationEnvironment.swarm,
+        subscribe: (target) => {
+          const atom = actual.orchestrationEnvironment.swarm.subscribe(target);
+          environmentQuery.swarmAtoms.add(atom);
+          return atom;
+        },
+      },
       threadTitles: (target) => {
         if (environmentQuery.titles === null)
           return actual.orchestrationEnvironment.threadTitles(target);
@@ -106,8 +119,10 @@ vi.mock(import("~/state/presentation"), async (original) => {
 });
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({
-    data: environmentQuery.data,
+  useEnvironmentQuery: ((atom: object) => ({
+    data: environmentQuery.swarmAtoms.has(atom)
+      ? environmentQuery.swarmData
+      : environmentQuery.data,
     dataUpdatedAt: 0,
     error: environmentQuery.error,
     failure: null,
@@ -548,7 +563,7 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.text()).toContain("Done");
   });
 
-  it("shows what the chat is waiting for before any model activity arrives", async () => {
+  it("shows thinking while the model has sent no text", async () => {
     const runId = RunId.make("waiting-for-model");
     await using screen = await renderElement(
       <MessagesTimeline
@@ -560,7 +575,7 @@ describe("MessagesTimeline work rows", () => {
         timelineEntries={[message("Check the services", { runId }, "waiting-prompt")]}
       />,
     );
-    await expect.element(screen.getByText(/^Waiting for the model,/)).toBeVisible();
+    await expect.element(screen.getByText(/^Thinking,/)).toBeVisible();
   });
 
   it("folds a finished thought to its first sentence and can open it again", async () => {
@@ -915,6 +930,200 @@ describe("MessagesTimeline work rows", () => {
       }
     },
   );
+
+  it("keeps one row per worker as group progress gives way to results", async () => {
+    setup();
+    using threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    environmentQuery.swarmData = {
+      swarms: [
+        {
+          workers: [
+            {
+              threadId: "worker-a-thread",
+              environmentId: ENVIRONMENT_ID,
+              taskId: "worker-a",
+              lastLine: "Reading the migration",
+              state: "working",
+            },
+          ],
+        },
+      ],
+    };
+    onTestFinished(() => {
+      environmentQuery.swarmData = undefined;
+    });
+    const runId = RunId.make("run-1");
+    const worker = (id: string, completed: boolean): Entry =>
+      ({
+        id,
+        kind: "event",
+        createdAt: CREATED_AT,
+        projectedItem: v2Item("subagent", {
+          id,
+          status: completed ? "completed" : "running",
+          subagentId: id,
+          origin: "app_owned",
+          driver: "codex",
+          providerInstanceId: "codex",
+          childThreadId: `${id}-thread`,
+          title: id,
+          progress: `Checking ${id}`,
+          result: completed ? `Finished ${id}` : null,
+          prompt: `Inspect ${id}`,
+        }),
+      }) as Entry;
+    const timeline = (completed: boolean) => (
+      <MessagesTimeline
+        {...baseProps()}
+        isWorking={!completed}
+        runningRunId={completed ? null : runId}
+        timelineEntries={[
+          work("start-group", {
+            runId,
+            label: "Directed an agent group",
+            tone: "tool",
+            itemType: "dynamic_tool",
+            toolLifecycleStatus: "completed",
+            projectedItem: v2Item("dynamic_tool", {
+              id: "start-group",
+              toolName: "t3-code.t3_swarm",
+              input: { action: "start" },
+              output: { workers: [{ taskId: "worker-a" }, { taskId: "worker-b" }] },
+            }),
+          }),
+          worker("worker-a", completed),
+          worker("worker-b", completed),
+          ...(completed
+            ? [
+                work("worker-notice", {
+                  label: "Worker a completed",
+                  tone: "info",
+                  itemType: "notification",
+                  projectedItem: v2Item("notification", {
+                    id: "worker-notice",
+                    runId: "worker-wake",
+                    source: {
+                      kind: "delegated_task",
+                      taskIds: ["worker-a"],
+                      childThreadId: "worker-a-thread",
+                    },
+                    outcome: "completed",
+                    summary: "Worker a completed",
+                  }),
+                }),
+              ]
+            : []),
+        ]}
+      />
+    );
+    await using screen = await renderElement(timeline(false));
+    expect(screen.buttons("Open worker-a")).toHaveLength(1);
+    expect(screen.buttons("Open worker-b")).toHaveLength(1);
+    expect(screen.text()).toContain("Reading the migration");
+    expect(screen.text()).not.toContain("Checking worker-a");
+    expect(screen.text()).toContain("Checking worker-b");
+    expect(screen.text()).not.toContain("Directed an agent group");
+
+    const now = DateTime.makeUnsafe(CREATED_AT);
+    threadAtom.mockReturnValue(
+      Atom.make({
+        projection: {
+          subagents: [
+            {
+              id: "worker-a",
+              origin: "app_owned",
+              driver: "codex",
+              providerInstanceId: "codex",
+              childThreadId: "worker-a-thread",
+              title: "worker-a",
+              prompt: "Inspect worker-a",
+              model: null,
+              status: "completed",
+              result: "Finished worker-a",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          ],
+        },
+      }) as never,
+    );
+    await screen.rerender(timeline(true));
+    expect(screen.buttons("Open worker-a")).toHaveLength(1);
+    expect(screen.buttons("Open worker-b")).toHaveLength(1);
+    expect(screen.text()).toContain("Finished worker-a");
+    expect(screen.text()).not.toContain("Reading the migration");
+    expect(screen.text()).not.toContain("Checking worker-a");
+    expect(screen.text()).not.toContain("Worker a completed");
+  });
+
+  it("folds orchestration lookups in Normal and shows them in Everything", async () => {
+    const entries = ["orchestrator_capabilities", "task_status"].map((toolName) => {
+      const projectedItem = v2Item("dynamic_tool", {
+        id: toolName,
+        toolName: `t3-code.${toolName}`,
+        input: {},
+      }) as OrchestrationV2ProjectedTurnItem;
+      return work(toolName, {
+        runId: RunId.make("run-1"),
+        label: toolName,
+        tone: "tool",
+        itemType: "dynamic_tool",
+        toolLifecycleStatus: "completed",
+        projectedItem,
+        structuredPayload: projectedItem.item,
+      });
+    });
+    await using screen = await renderTimeline(entries);
+    expect(screen.text()).not.toContain("Got orchestration capabilities");
+    expect(screen.text()).not.toContain("Got delegated task status");
+    await screen.getByRole("button", { name: /Tool calls/ }).click();
+    expect(screen.text()).toContain("Got orchestration capabilities");
+    expect(screen.text()).toContain("Got delegated task status");
+
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "everything" });
+    try {
+      await screen.rerender(<MessagesTimeline {...baseProps()} timelineEntries={entries} />);
+      expect(screen.text()).toContain("Got orchestration capabilities");
+      expect(screen.text()).toContain("Got delegated task status");
+    } finally {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  });
+
+  it("shows each short command and changed path once in Everything", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "everything" });
+    try {
+      await using screen = await renderTimeline(
+        deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [
+            v2Item("command_execution", {
+              id: "command",
+              input: "/bin/zsh -lc 'echo hello'",
+              output: "hello",
+              updatedAt: DateTime.makeUnsafe(CREATED_AT),
+            }),
+            v2Item("file_change", {
+              id: "add",
+              fileName: "/repo/src/main.ts",
+              changes: [{ operation: "add", path: "/repo/src/main.ts" }],
+              updatedAt: DateTime.makeUnsafe(CREATED_AT),
+            }),
+          ],
+          optimisticMessages: [],
+        }),
+        { workspaceRoot: "/repo", onOpenToolDiff: vi.fn() },
+      );
+      expect(screen.text().match(/echo hello/g)).toHaveLength(1);
+      expect(screen.text().match(/src\/main\.ts/g)).toHaveLength(1);
+      expect(screen.text()).not.toContain("/repo/src/main.ts");
+      expect(screen.text()).toContain("Open diff");
+    } finally {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  });
 
   it("keeps the work disclosure per thread when a fork shares its agents", async () => {
     setup();

@@ -528,10 +528,10 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     (live ? (
       row.createdAt ? (
         <T>
-          Waiting for the model, <WorkingTimer createdAt={row.createdAt} />
+          Thinking, <WorkingTimer createdAt={row.createdAt} />
         </T>
       ) : (
-        gt`Waiting for the model`
+        gt`Thinking`
       )
     ) : (
       gt`Waiting for approval`

@@ -1,10 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as DateTime from "effect/DateTime";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { Pressable } from "react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { swarmWorkerLiveLine } from "@t3tools/client-runtime/state/orchestration";
+import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
 import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
@@ -20,6 +23,8 @@ import { subagentThreadTarget } from "@t3tools/client-runtime/state/thread-subag
 import { useLinkedThreadReach } from "../../state/linkedThread";
 import { WorkLogBlock, WorkLogIconSlot, WorkLogPressable } from "./work-log-layout";
 
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { CollisionRows } from "./CollisionRows";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
@@ -54,9 +59,17 @@ export function ThreadSubagentGroup(props: {
   const members = activities.flatMap(({ projectedItem }) =>
     projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
   );
+  const threadId = members[0]!.threadId;
   const liveAgents = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, members[0]!.threadId)),
+    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, threadId)),
     (thread) => thread?.projection.subagents,
+  );
+  const swarm = useAtomValue(
+    orchestrationEnvironment.swarm.subscribe({
+      environmentId: props.environmentId,
+      input: { threadId },
+    }),
+    (result) => AsyncResult.getOrElse(result, () => null),
   );
   const agents = members.map((item) => {
     const live = liveAgents?.find((agent) => agent.id === item.subagentId);
@@ -74,6 +87,14 @@ export function ThreadSubagentGroup(props: {
     <WorkLogBlock continues={props.entry.continuesWorkLog}>
       {agents.map((agent) => {
         const presentation = resolveSubagentRowPresentation(agent, false, messages);
+        const liveLine = presentation.live
+          ? swarmWorkerLiveLine(
+              swarm,
+              agent.remoteChild?.environmentId ?? props.environmentId,
+              agent.remoteChild?.threadId ?? agent.childThreadId,
+            )
+          : null;
+        const detail = subagentCardDetail(liveLine) ?? presentation.detail;
         // A task in a linked environment opens there, if this app is connected to it.
         const target = subagentThreadTarget(
           agent,
@@ -132,6 +153,7 @@ export function ThreadSubagentGroup(props: {
               className="min-w-0 flex-1 font-t3-medium text-sm text-foreground"
             >
               {presentation.title}
+              {detail ? <Text className="text-xs text-foreground-muted"> {detail}</Text> : null}
             </Text>
             <AgentElapsed agent={agent} />
             <Text className="text-xs text-foreground-muted">{presentation.statusLabel}</Text>
@@ -139,6 +161,14 @@ export function ThreadSubagentGroup(props: {
           </WorkLogPressable>
         );
       })}
+      <CollisionRows
+        environmentId={props.environmentId}
+        threadId={threadId}
+        group
+        workerThreadIds={agents.flatMap((agent) =>
+          agent.childThreadId === null ? [] : [agent.childThreadId],
+        )}
+      />
       {toggle ? (
         <Pressable
           accessibilityRole="button"

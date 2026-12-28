@@ -5028,7 +5028,7 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
     "retains Codex reasoning parts when the turn is %s",
     (terminalStatus) =>
       Effect.gen(function* () {
-        const { harness, thread } = yield* openCodexHarness({
+        const { harness, thread, controller } = yield* openCodexHarness({
           scenario: `codex-reasoning-${terminalStatus}`,
           client: {
             onTurnStart: ({ threadId, turnId, controller }) =>
@@ -5111,6 +5111,8 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
           },
         });
         yield* thread.turn("Explain the check.");
+        const start = controller.requests().find(({ method }) => method === "turn/start");
+        assert.include(start?.params, { summary: "auto" });
         const latest = new Map(
           harness
             .turnItems()

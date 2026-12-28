@@ -11,7 +11,13 @@ import {
   CommandOutputPanel,
   useCommandOutputStreaming,
 } from "../components/chat/CommandOutputPanel";
-import { useQuietThreadVisibleTurnItemsValue } from "../state/entities";
+import {
+  useProject,
+  useQuietThreadVisibleTurnItemsValue,
+  useThreadWorkspace,
+} from "../state/entities";
+import { useWorkspaceMutationId } from "../hooks/useWorkspaceRevision";
+import { useChangesFileCount } from "../components/diffs/useChangesFileCount";
 import { observeResize } from "../lib/observeResize";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { registerCommands } from "../shortcuts/dispatcher";
@@ -113,15 +119,6 @@ export function WorkspaceView({
           item.type === "command_execution" && sourceThreadId === threadId,
       )?.sourceItemId ?? null,
   );
-  const changedFiles = useQuietThreadVisibleTurnItemsValue(thread, (rows) => {
-    const files = new Set<string>();
-    for (const { item } of rows) {
-      if (item.type !== "file_change" || item.status !== "completed") continue;
-      for (const change of item.changes ?? []) files.add(change.path);
-      if (!item.changes?.length) files.add(item.fileName);
-    }
-    return files.size;
-  });
   const plan = useQuietThreadVisibleTurnItemsValue(thread, (rows) => {
     const item = rows.findLast(
       ({ item }) => item.type === "proposed_plan" || item.type === "todo_list",
@@ -136,6 +133,18 @@ export function WorkspaceView({
     previewAvailable &&
     Object.values(previewState.sessions).some((session) => session.navStatus._tag !== "Idle");
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const threadWorkspace = useThreadWorkspace(thread);
+  const workspaceProject = useProject(project);
+  const workspaceRevision = useWorkspaceMutationId(thread);
+  const changedFiles = useChangesFileCount({
+    thread,
+    cwd: canReadFiles
+      ? (threadWorkspace?.worktreePath ?? workspaceProject?.workspaceRoot)
+      : undefined,
+    project: workspaceProject,
+    worktreePath: threadWorkspace?.worktreePath ?? null,
+    workspaceRevision,
+  });
   const available: SplitPaneKind[] = [
     ...(canOperateTerminal ? ["terminal" as const] : []),
     ...(canReadFiles ? ["changes" as const, "files" as const, "ready" as const] : []),

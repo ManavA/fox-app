@@ -4612,6 +4612,7 @@ export const OrchestrationV2ActivityLine = Schema.Struct({
   threadId: ThreadId,
   kind: Schema.Literals(["output", "command", "thinking", "edit", "tool"]),
   text: Schema.String,
+  output: Schema.optional(Schema.String),
   /** A line from before the thread's present turn is out of date. */
   at: IsoDateTime,
 });

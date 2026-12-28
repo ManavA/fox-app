@@ -14,16 +14,19 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { UserAlertFilledIcon } from "../Icons";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 
 export function CollisionRows({
   environmentId,
   threadId,
   group = false,
+  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
+  readonly workerThreadIds?: ReadonlySet<string>;
 }) {
   const { data } = useEnvironmentQuery(
     orchestrationEnvironment.swarm.subscribe({
@@ -31,13 +34,20 @@ export function CollisionRows({
       input: group ? { threadId } : { clashesOnly: true },
     }),
   );
-  const current = clashesForThread(data, threadId, group);
+  const current =
+    workerThreadIds === undefined
+      ? clashesForThread(data, threadId, group)
+      : (data?.clashes ?? []).filter(
+          ({ left, right }) =>
+            left.threadIds.some((id) => workerThreadIds.has(id)) ||
+            right.threadIds.some((id) => workerThreadIds.has(id)),
+        );
   return current.map((clash) => (
     <CollisionRow key={clash.id} environmentId={environmentId} threadId={threadId} clash={clash} />
   ));
 }
 
-function CollisionRow({
+export function CollisionRow({
   environmentId,
   threadId,
   clash,
@@ -61,8 +71,11 @@ function CollisionRow({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant="ghost-muted" size="micro" className="max-w-full justify-start" />}
+        render={
+          <Button variant="ghost-warning" size="micro" className="max-w-full justify-start" />
+        }
       >
+        <UserAlertFilledIcon aria-hidden data-testid="clash-needs-you" />
         <span className="truncate">{label}</span>
       </DialogTrigger>
       <DialogPopup className="sm:max-w-5xl">

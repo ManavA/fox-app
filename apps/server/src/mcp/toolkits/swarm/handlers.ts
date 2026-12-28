@@ -20,6 +20,7 @@ const workerRow = (worker: SwarmWorker, here: SwarmWorker["environmentId"]) => (
   title: worker.title,
   state: worker.state,
   ...(worker.threadId === null ? {} : { threadId: worker.threadId }),
+  ...(worker.taskId === null ? {} : { taskId: worker.taskId }),
   ...(worker.environmentId === here ? {} : { environmentId: worker.environmentId }),
   ...(worker.disconnected === true ? { disconnected: true as const } : {}),
   ...(worker.branch === null ? {} : { branch: worker.branch }),
@@ -43,12 +44,7 @@ const groupResult = (
     ...(swarm.clashes === undefined
       ? {}
       : {
-          clashes: swarm.clashes.map(({ kind, symbol, path, left, right }) => ({
-            kind,
-            symbol,
-            path,
-            agents: [left.title, right.title],
-          })),
+          clashes: swarm.clashes.map(Swarms.swarmClashText),
         }),
     workers: swarm.workers.map((worker) => {
       const result = results.find(({ workerId }) => workerId === worker.workerId);

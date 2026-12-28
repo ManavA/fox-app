@@ -92,6 +92,7 @@ export function V2LifecycleRow(props: {
   readonly item: OrchestrationV2TurnItem;
   readonly environmentId: EnvironmentId;
   readonly resourceSummary?: boolean | undefined;
+  readonly liveProgress?: string | undefined;
   readonly runs: ReadonlyArray<HandoffTimelineRun>;
   readonly onRetryWorkspacePreparation?: (() => void) | undefined;
   /** The thread whose agent stopped the run, when a person did not. */
@@ -222,6 +223,7 @@ export function V2LifecycleRow(props: {
       <SubagentTurnItemLink
         parentRef={scopeThreadRef(props.environmentId, item.threadId)}
         item={item}
+        liveProgress={props.liveProgress}
         onOpenThread={props.onOpenThread}
       />
     );
@@ -470,11 +472,13 @@ export function SubagentNotificationLink(props: {
 export function SubagentTurnItemLink({
   parentRef,
   item,
+  liveProgress,
   onOpenThread,
   background,
 }: {
   parentRef: ScopedThreadRef;
   item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
+  liveProgress?: string | undefined;
   onOpenThread: Parameters<typeof SubagentTimelineLink>[0]["onOpenThread"];
   background?: {
     childThreadId: ThreadId | null | undefined;
@@ -495,6 +499,7 @@ export function SubagentTurnItemLink({
       title={formatSubagentDisplayTitle(item.title || background?.fallbackTitle || gt`Subagent`)}
       result={item.result}
       progress={item.progress}
+      liveProgress={liveProgress}
       startedAt={item.startedAt}
       completedAt={item.completedAt}
       threadId={background?.childThreadId ?? item.childThreadId}
@@ -523,6 +528,7 @@ function SubagentTimelineLink(props: {
   readonly title: string;
   readonly result: string | null;
   readonly progress: string | undefined;
+  readonly liveProgress?: string | undefined;
   readonly status: OrchestrationV2TurnItem["status"];
   readonly startedAt: DateTime.Utc | null;
   readonly completedAt: DateTime.Utc | null;
@@ -566,8 +572,9 @@ function SubagentTimelineLink(props: {
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
   const result = (agent?.result ?? props.result)?.trim();
-  const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
+  const reportedProgress = (agent?.progress ?? props.progress)?.trim();
+  const progress = (!settled ? props.liveProgress?.trim() : undefined) || reportedProgress;
   const rawDetail = settled ? result || progress : progress || result;
   const detail = subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
   const failed = status === "failed";
@@ -587,7 +594,7 @@ function SubagentTimelineLink(props: {
       modelSelection={agent?.modelSelection}
       status={liveStatus}
       result={agent?.result ?? props.result}
-      progress={agent?.progress ?? props.progress}
+      progress={progress}
     />
   );
   if (props.background) {

@@ -6,7 +6,9 @@ import { textDirection } from "~/textDirection";
 import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { T } from "gt-react";
+import { T, useMessages } from "gt-react";
+import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
+import { dynamicToolTitle } from "@t3tools/shared/toolActivityCopy";
 
 import { cn } from "../lib/utils";
 import { orchestrationEnvironment } from "../state/orchestration";
@@ -47,14 +49,38 @@ export function AgentActivityLine(props: {
   return <AgentActivityText line={current} className={props.className} />;
 }
 
+type Activity = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
+export function agentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
+  if (line.kind === "command") {
+    return `$ ${commandDisplayText(line.text)}${line.output ? ` · ${line.output}` : ""}`;
+  }
+  if (line.kind === "tool") {
+    return (
+      resolveWorkEntryToolPresentation(
+        {
+          label: line.text,
+          toolTitle: line.text,
+          toolLifecycleStatus: "inProgress",
+        },
+        "inProgress",
+        m,
+      )?.displayName ??
+      dynamicToolTitle(line.text, undefined, undefined, m) ??
+      line.text
+    );
+  }
+  return line.text;
+}
+
 export function AgentActivityText({
   line,
   className,
 }: {
-  readonly line: Pick<OrchestrationV2ActivityLine, "kind" | "text"> | null;
+  readonly line: Activity | null;
   readonly className?: string | undefined;
 }) {
-  const text = line?.kind === "command" ? commandDisplayText(line.text) : line?.text;
+  const m = useMessages();
+  const text = line === null ? undefined : agentActivityText(line, m);
   return (
     <span
       data-testid="agent-activity-line"
@@ -65,7 +91,11 @@ export function AgentActivityText({
         <T>No output yet</T>
       ) : (
         <>
-          {line.kind === "command" ? "$ " : null}
+          {line.kind === "output" ? (
+            <>
+              <T>Running command</T> ·{" "}
+            </>
+          ) : null}
           {text}
         </>
       )}

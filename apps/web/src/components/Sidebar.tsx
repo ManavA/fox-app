@@ -23,6 +23,7 @@ import {
   useListHold,
 } from "../state/agentList";
 import { AgentSectionHeader, agentSectionRowId, AgentSubagentRow } from "./sidebar/AgentListRows";
+import { CollisionRows } from "./fox/CollisionRows";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -4417,6 +4418,21 @@ export default function Sidebar({
                                   isActive={routeThreadKey === threadShellKey(child)}
                                   onOpen={navigateToThread}
                                 />,
+                              );
+                            }
+                            const workers = section.groupWorkers.get(threadShellKey(thread));
+                            if (workers !== undefined) {
+                              items.push(
+                                <li
+                                  key={`clashes:${threadShellKey(thread)}`}
+                                  className="list-none ps-5 empty:hidden"
+                                >
+                                  <CollisionRows
+                                    environmentId={thread.environmentId}
+                                    threadId={thread.id}
+                                    workerThreadIds={workers}
+                                  />
+                                </li>,
                               );
                             }
                           }

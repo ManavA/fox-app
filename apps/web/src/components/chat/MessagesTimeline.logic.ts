@@ -30,6 +30,8 @@ import {
   commandProgramName,
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
+  agentNotificationRepeatsWorkerRow,
+  agentWorkHasWorkerRows,
   commandlessCommandLabel,
   workEntryCommandDescription,
   genericCommandStatusLabel,
@@ -50,6 +52,7 @@ import {
   liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
   workEntryIsFoldableTrailingActivity,
+  workEntryIsOrchestrationLookup,
 } from "@t3tools/client-runtime/work-log/presentation";
 import {
   deriveRevertTurnCountByUserMessageId,
@@ -84,8 +87,6 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ChatDetail, ToolCallVisibility } from "@t3tools/contracts/settings";
-import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -1733,35 +1734,25 @@ function attachTrailingToolGroupsToAssistant(
   return result;
 }
 
-// Hide delegation rows only when task ids identify durable child cards; prompts can repeat.
 function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
   const childrenByRun = new Map<RunId, Set<string>>();
   for (const entry of entries) {
     if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") continue;
     const item = entry.projectedItem.item;
     if (item.origin !== "app_owned" || item.runId === null) continue;
-    const children = childrenByRun.get(item.runId) ?? new Set<string>();
-    children.add(item.subagentId);
-    childrenByRun.set(item.runId, children);
+    const children = childrenByRun.get(item.runId);
+    if (children) children.add(item.subagentId);
+    else childrenByRun.set(item.runId, new Set([item.subagentId]));
   }
   if (childrenByRun.size === 0) return entries;
 
   return entries.filter((entry) => {
-    if (entry.kind !== "work" || workEntryDisplayIndicatesToolFailure(entry.entry)) return true;
+    if (entry.kind !== "work") return true;
     const item = entry.entry.projectedItem?.item ?? entry.entry.structuredPayload;
-    if (
-      item?.type !== "dynamic_tool" ||
-      item.runId === null ||
-      (item.status !== "running" && item.status !== "completed") ||
-      resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "delegate"
-    )
-      return true;
-    const output = compactDynamicToolOutput(item.output);
-    if (output?.isError) return true;
-    if (output?.taskId !== undefined) {
-      return !childrenByRun.get(item.runId)?.has(output.taskId);
-    }
-    return true;
+    return (
+      !agentWorkHasWorkerRows(item, childrenByRun) ||
+      workEntryDisplayIndicatesToolFailure(entry.entry)
+    );
   });
 }
 
@@ -2011,7 +2002,15 @@ export function deriveMessagesTimelineRows(
       : input.collapsedRunIds?.has(runId) !== true;
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
+  const appOwnedChildIds = new Set<string>();
   for (const entry of timelineEntries) {
+    if (
+      entry.kind === "event" &&
+      entry.projectedItem.item.type === "subagent" &&
+      entry.projectedItem.item.origin === "app_owned"
+    ) {
+      appOwnedChildIds.add(entry.projectedItem.item.subagentId);
+    }
     if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
       embeddedResultRunIds.add(entry.runId);
     }
@@ -2576,6 +2575,14 @@ export function deriveMessagesTimelineRows(
 
     if (timelineEntry.kind === "work") {
       if (
+        agentNotificationRepeatsWorkerRow(
+          timelineEntry.entry.projectedItem?.item ?? timelineEntry.entry.structuredPayload,
+          appOwnedChildIds,
+        )
+      ) {
+        continue;
+      }
+      if (
         isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.itemType === "error" &&
           timelineEntry.entry.toolLifecycleStatus === "failed") ||
@@ -2596,14 +2603,21 @@ export function deriveMessagesTimelineRows(
         continue;
       }
       const groupedEntries = [timelineEntry.entry];
+      const foldedLookup =
+        detail === "normal" && workEntryIsOrchestrationLookup(timelineEntry.entry);
       let cursor = index + 1;
-      if (detail === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
+      if (
+        foldedLookup ||
+        (detail === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id))
+      ) {
         while (cursor < timelineEntries.length && cursor !== activeTurnHeaderIndex) {
           const nextEntry = timelineEntries[cursor];
           if (
             !nextEntry ||
             nextEntry.kind !== "work" ||
-            standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
+            (foldedLookup
+              ? !workEntryIsOrchestrationLookup(nextEntry.entry)
+              : standaloneTrailingWorkEntryIds.has(nextEntry.id)) ||
             isHiddenDeferredTurnAnchor(nextEntry.entry) ||
             nextEntry.entry.sourceActivityKind === "context-compaction" ||
             (nextEntry.entry.itemType === "error" &&
@@ -2643,7 +2657,7 @@ export function deriveMessagesTimelineRows(
         const latestActiveToolEntry = latestRunningWork(visibleGroupedEntries, (entry) =>
           workEntryIsInActiveRun(entry) ? entry : null,
         );
-        if (detail !== undefined) {
+        if (detail !== undefined && !foldedLookup) {
           nextRows.push({
             kind: "work",
             id: timelineEntry.id,
@@ -2673,6 +2687,7 @@ export function deriveMessagesTimelineRows(
             );
           }
         } else if (
+          !foldedLookup &&
           visibleGroupedEntries.length === 1 &&
           (workLogEntryIsToolLike(visibleGroupedEntries[0]!) ||
             visibleGroupedEntries[0]!.itemType === "notification")
@@ -2722,8 +2737,9 @@ export function deriveMessagesTimelineRows(
             groupId,
             hiddenCount: visibleGroupedEntries.length,
             expanded,
-            summary:
-              singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
+            summary: foldedLookup
+              ? resolve(msg`Tool calls`)
+              : singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
                 ? singleEntry.label
                 : summarizeToolGroup(visibleGroupedEntries, resolve, input.locale).summary,
             summaryKind,

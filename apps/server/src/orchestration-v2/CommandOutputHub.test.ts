@@ -235,6 +235,7 @@ layer("CommandOutputHub", (it) => {
       const hub = yield* CommandOutputHub.CommandOutputHub;
       const early = yield* seedThread;
       const later = yield* seedThread;
+      yield* writeCommandItem(early, { status: "running" });
       yield* hub.append({
         threadId: early,
         itemId: ITEM_ID,
@@ -249,10 +250,12 @@ layer("CommandOutputHub", (it) => {
         Effect.map((frame) =>
           frame
             .filter(({ threadId }) => threadId === early || threadId === later)
-            .map(({ threadId, kind, text }) => ({ threadId, kind, text })),
+            .map(({ at: _at, ...line }) => line),
         ),
       );
-      assert.deepEqual(yield* nextLines, [{ threadId: early, kind: "output", text: "two" }]);
+      assert.deepEqual(yield* nextLines, [
+        { threadId: early, kind: "command", text: "yes | head -n 1000000", output: "two" },
+      ]);
 
       yield* writeCommandItem(later, { status: "running" });
       for (let index = 0; index < 5_000; index += 1) {
@@ -262,7 +265,7 @@ layer("CommandOutputHub", (it) => {
       yield* TestClock.adjust("1 second");
       assert.sameDeepMembers(yield* nextLines, [
         { threadId: later, kind: "command", text: "yes | head -n 1000000" },
-        { threadId: early, kind: "output", text: "line 4999" },
+        { threadId: early, kind: "command", text: "yes | head -n 1000000", output: "line 4999" },
       ]);
       yield* TestClock.adjust("5 seconds");
       assert.equal(yield* Queue.size(frames), 0);

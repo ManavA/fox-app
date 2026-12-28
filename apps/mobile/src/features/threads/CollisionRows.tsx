@@ -8,6 +8,7 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -26,10 +27,12 @@ export function CollisionRows({
   environmentId,
   threadId,
   group = false,
+  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
+  readonly workerThreadIds?: ReadonlyArray<ThreadId>;
 }) {
   const { data } = useEnvironmentQuery(
     orchestrationEnvironment.swarm.subscribe({
@@ -37,7 +40,7 @@ export function CollisionRows({
       input: group ? { threadId } : { clashesOnly: true },
     }),
   );
-  return clashesForThread(data, threadId, group).map((clash) => (
+  return clashesForThread(data, threadId, group, workerThreadIds).map((clash) => (
     <CollisionRow key={clash.id} environmentId={environmentId} threadId={threadId} clash={clash} />
   ));
 }
@@ -63,8 +66,19 @@ function CollisionRow({
   const close = () => setOpen(false);
   return (
     <>
-      <Pressable accessibilityRole="button" className="px-5 py-1" onPress={() => setOpen(true)}>
-        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+      <Pressable
+        accessibilityRole="button"
+        className="flex-row items-center gap-1.5 px-5 py-1"
+        onPress={() => setOpen(true)}
+      >
+        <SymbolView
+          name="user.exclamation"
+          size={12}
+          tintColorClassName="accent-warning-foreground"
+          type="monochrome"
+          accessible={false}
+        />
+        <Text className="min-w-0 flex-1 text-xs text-warning-foreground" numberOfLines={1}>
           {label}
         </Text>
       </Pressable>

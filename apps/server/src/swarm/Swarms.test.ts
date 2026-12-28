@@ -37,6 +37,8 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
@@ -336,7 +338,11 @@ const working = (machine: Machine, threadId: ThreadId, times = 1) =>
     (count) => count >= times,
   );
 
-const openLead = (machine: Machine, runtimeMode: RuntimeMode = "full-access") =>
+const openLead = (
+  machine: Machine,
+  runtimeMode: RuntimeMode = "full-access",
+  worktreePath: string | null = machine.cwd,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
@@ -349,7 +355,7 @@ const openLead = (machine: Machine, runtimeMode: RuntimeMode = "full-access") =>
       runtimeMode,
       interactionMode: "default",
       branch: null,
-      worktreePath: machine.cwd,
+      worktreePath,
       createdBy: "user",
       creationSource: "web",
     });
@@ -380,13 +386,21 @@ const onMachine = <E, R>(
   test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything> | R>,
   settings?: Parameters<typeof makeMachine>[0],
   providerSnapshots?: ReadonlyArray<ServerProvider>,
+  guard?: CollisionGuard.CollisionGuardService["Service"],
 ) =>
   Effect.gen(function* () {
     const machine = yield* makeMachine(
       settings,
       providerSnapshots === undefined ? undefined : [...providerSnapshots],
     );
-    yield* test(machine).pipe(Effect.provide(machine.serverLayer()));
+    const server = machine.serverLayer();
+    yield* test(machine).pipe(
+      Effect.provide(
+        guard === undefined
+          ? server
+          : server.pipe(Layer.provide(Layer.succeed(CollisionGuard.CollisionGuardService, guard))),
+      ),
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 it.live("different agents work in one group and their results come back once", () =>
@@ -1101,6 +1115,55 @@ it.live("the tool gives agents short rows, and only a full-access client directs
   ),
 );
 
+it.live("delivers a clash discovered after both workers have finished", () =>
+  Effect.gen(function* () {
+    const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+    yield* onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* openLead(machine);
+          const service = yield* swarms;
+          const group = yield* service.start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [read("Worker A"), read("Worker B")],
+          });
+          const [a, b] = group.workers;
+          for (const worker of group.workers) {
+            yield* working(machine, worker.threadId!);
+            yield* machine.end(worker.threadId!, "completed", "Done.");
+          }
+          yield* eventually(statesOf(lead), (states) => states === "done done");
+          const side = { path: "greet.ts", before: "return 0;", after: "return 1;" };
+          const clash = {
+            id: "greet-clash",
+            kind: "both",
+            symbol: "greet",
+            path: side.path,
+            left: { ...side, threadIds: [a!.threadId!], title: "Worker A" },
+            right: { ...side, threadIds: [b!.threadId!], title: "Worker B" },
+          } as const;
+          yield* SubscriptionRef.set(detected, [clash]);
+          const orch = yield* Orchestrator.OrchestratorV2;
+          yield* eventually(orch.getThreadRecords(lead, ["messages"]), ({ messages }) =>
+            messages.some(
+              ({ text }) => text === "Worker A and Worker B both changed greet in greet.ts.",
+            ),
+          );
+          expect((yield* groupOf(lead)).clashes).toEqual([clash]);
+          yield* SubscriptionRef.set(detected, []);
+          expect((yield* groupOf(lead)).clashes).toBeUndefined();
+        }),
+      undefined,
+      undefined,
+      {
+        list: SubscriptionRef.get(detected),
+        changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
+        tell: () => Effect.void,
+      },
+    );
+  }),
+);
+
 it.live("the window sees groups created by an agent and can stop them", () =>
   onMachine((machine) =>
     Effect.gen(function* () {
@@ -1177,6 +1240,39 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       expect(listed.swarms[0].counts.stopped).toBe(2);
     }).pipe(Effect.scoped),
   ),
+);
+
+it.live("starts local workers in the same folder when there is no Git repository", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "swarm-plain-" });
+    yield* onMachine((machine) =>
+      Effect.gen(function* () {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-plain-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Plain project",
+          workspaceRoot: root,
+        });
+        yield* openLead(machine, "full-access", null);
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Read the notes." }, { task: "Summarize the files." }],
+        });
+        expect(workers.map(({ state }) => state)).toEqual(["working", "working"]);
+        const leadCwd = machine.turns.find(({ turn }) => turn.threadId === lead)?.turn.runtimePolicy
+          .cwd;
+        for (const worker of workers) {
+          yield* working(machine, worker.threadId!);
+          expect(
+            machine.turns.find(({ turn }) => turn.threadId === worker.threadId)?.turn.runtimePolicy
+              .cwd,
+          ).toBe(leadCwd);
+        }
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("counts changed files relative to the task folder across nested repositories", () =>
