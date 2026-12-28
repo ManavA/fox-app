@@ -939,6 +939,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("fox-dev plugin workflow skills superpowers Claude Codex dsh OpenCode")],
   },
   {
+    id: "native-terminal-fox-tools",
+    title: msg("Fox tools in native tabs"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("native terminal fox-db fox-dev")],
+  },
+  {
     id: "saved-skills",
     title: msg("Saved skills"),
     to: "/settings/providers",

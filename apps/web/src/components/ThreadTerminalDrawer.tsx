@@ -620,6 +620,15 @@ function TerminalSessionViewport({
   const containerRef = useRef<HTMLDivElement>(null);
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
+  const copyModeRef = useRef(false);
+  const [copyMode, setCopyMode] = useState(false);
+  const startCopyMode = () => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    copyModeRef.current = true;
+    setCopyMode(true);
+    if (!terminal.hasSelection()) terminal.selectHistoryRows("current");
+  };
   const visibleRef = useRef(visible);
   const clearRef = useRef<(() => void) | null>(null);
   const environmentId = threadRef.environmentId;
@@ -951,7 +960,9 @@ function TerminalSessionViewport({
         theme: terminalThemeFromApp(mount),
         historyLines: readHistoryLines(),
         font: terminalFontOptions(setupFont.family, setupFont.size),
-        onData: (data) => handleData(data),
+        onData: (data) => {
+          if (!copyModeRef.current) handleData(data);
+        },
         onBinary: (data) =>
           void sendTerminalInput(data, readMessages()(msg("Terminal write failed")), "binary"),
         onReply: (data) =>
@@ -1363,6 +1374,48 @@ function TerminalSessionViewport({
       };
 
       function handleBeforeKey(event: KeyboardEvent): boolean {
+        if (copyModeRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          const terminal = terminalRef.current;
+          switch (event.key) {
+            case "Escape":
+              copyModeRef.current = false;
+              setCopyMode(false);
+              terminal?.clearSelection();
+              break;
+            case "/":
+              openFind();
+              break;
+            case "Enter": {
+              const text = terminal?.getSelection();
+              if (text) void copySelection(text, ++selectionActionRequestIdRef.current);
+              copyModeRef.current = false;
+              setCopyMode(false);
+              terminal?.clearSelection();
+              break;
+            }
+            case "ArrowUp":
+              terminal?.selectHistoryRows("previous", event.shiftKey);
+              break;
+            case "ArrowDown":
+              terminal?.selectHistoryRows("next", event.shiftKey);
+              break;
+            case "PageUp":
+              terminal?.selectHistoryRows("page-up", event.shiftKey);
+              break;
+            case "PageDown":
+              terminal?.selectHistoryRows("page-down", event.shiftKey);
+              break;
+            case "Home":
+              terminal?.selectHistoryRows("first", event.shiftKey);
+              break;
+            case "End":
+              terminal?.selectHistoryRows("last", event.shiftKey);
+              break;
+          }
+          return false;
+        }
         const currentKeybindings = readKeybindings();
         const options = { context: { ...readThreadShortcutContext(), terminalFocus: true } };
         if (preventTerminalCloseShortcut(event, currentKeybindings)) {
@@ -1599,6 +1652,7 @@ function TerminalSessionViewport({
       focus,
       actions: {
         find: showFind,
+        copyMode: startCopyMode,
         clear: () => clearRef.current?.(),
         selectAll: () => terminalRef.current?.selectAll(),
         scrollToBottom: () => terminalRef.current?.scrollToBottom(),
@@ -1712,6 +1766,14 @@ function TerminalSessionViewport({
             {gt`Drop to insert the path`}
           </span>
         </div>
+      ) : null}
+      {copyMode && !find.open ? (
+        <span
+          role="status"
+          className="pointer-events-none absolute end-2 top-1 rounded-sm bg-card px-1.5 text-xs"
+        >
+          {gt`Copy mode`}
+        </span>
       ) : null}
       {find.open ? (
         <FindBar

@@ -1,10 +1,73 @@
 import * as Schema from "effect/Schema";
-import { NonBlankString, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
 /** The terminal that continues a thread's own agent session. Only the server starts it. */
 export const AGENT_TERMINAL_ID = "agent-session";
+export const NATIVE_TERMINAL_AGENTS = {
+  claude: { label: "Claude Code", commands: ["claude"] },
+  codex: { label: "Codex", commands: ["codex"] },
+  opencode: { label: "OpenCode", commands: ["opencode"] },
+  deepseek: { label: "DeepSeek", commands: ["dsh", "deepseek"] },
+  antigravity: { label: "Antigravity", commands: ["agy", "antigravity"] },
+} as const;
+
+export const NativeTerminalAgent = Schema.Literals([
+  "claude",
+  "codex",
+  "opencode",
+  "deepseek",
+  "antigravity",
+] satisfies ReadonlyArray<keyof typeof NATIVE_TERMINAL_AGENTS>);
+export type NativeTerminalAgent = typeof NativeTerminalAgent.Type;
+
+export function nativeTerminalId(agent: NativeTerminalAgent, id: string): string {
+  return `native-${agent}-${id}`;
+}
+
+export function readNativeTerminalId(terminalId: string) {
+  const match =
+    /^native-([a-z]+)-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(
+      terminalId,
+    );
+  if (!match?.[1] || !match[2] || !Object.hasOwn(NATIVE_TERMINAL_AGENTS, match[1])) return null;
+  return { agent: match[1] as NativeTerminalAgent, id: match[2] };
+}
+
+export function nativeProgramResumeArgs(agent: NativeTerminalAgent, id: string) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,127}$/iu.test(id)) return null;
+  switch (agent) {
+    case "claude":
+      return ["--resume", id];
+    case "codex":
+      return ["resume", id, "--no-daemon"];
+    case "opencode":
+      return ["--session", id];
+    case "deepseek":
+      return ["--profile", "tui", "--resume", id];
+    case "antigravity":
+      return null;
+  }
+}
+
+export function nativeAgentMatchesProvider(
+  agent: NativeTerminalAgent,
+  provider: {
+    readonly driver: string;
+    readonly instanceId: string;
+    readonly vendor?: string | undefined;
+    readonly enabled: boolean;
+    readonly installed: boolean;
+    readonly adoptsNativeTab?: boolean | undefined;
+  },
+): boolean {
+  if (!provider.enabled || !provider.installed || provider.adoptsNativeTab !== true) return false;
+  if (agent === "deepseek") return provider.driver === "acpRegistry" && provider.vendor === "dsh";
+  const driver = agent === "claude" ? "claudeAgent" : agent;
+  return agent !== "antigravity" && provider.driver === driver && provider.instanceId === driver;
+}
+
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 export const DEFAULT_TERMINAL_HISTORY_LINES = 5_000;
 
@@ -266,6 +329,7 @@ export const TerminalOpenInput = Schema.Struct({
   stopOnSettle: Schema.optional(Schema.Boolean),
   /** Start in this terminal's current folder, or in `cwd` when it has none. */
   startIn: Schema.optional(TerminalIdSchema),
+  nativeAgentAction: Schema.optional(Schema.Literals(["start", "resume"])),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -375,6 +439,13 @@ export type TerminalContinueThreadInput = typeof TerminalContinueThreadInput.Typ
 export const TerminalReturnThreadInput = Schema.Struct({ threadId: ThreadId });
 export type TerminalReturnThreadInput = typeof TerminalReturnThreadInput.Type;
 
+export const TerminalAdoptNativeInput = Schema.Struct({
+  threadId: ThreadId,
+  terminalId: TerminalIdSchema,
+  projectId: ProjectId,
+});
+export type TerminalAdoptNativeInput = typeof TerminalAdoptNativeInput.Type;
+
 export const TerminalSessionStatus = Schema.Literals(["starting", "running", "exited", "error"]);
 export type TerminalSessionStatus = typeof TerminalSessionStatus.Type;
 
@@ -451,6 +522,8 @@ export const TerminalSummary = Schema.Struct({
   finishedCommand: Schema.optionalKey(TerminalFinishedCommand),
   /** Absent while the program reports nothing, and from older servers. */
   programStatus: Schema.optionalKey(TerminalProgramStatus),
+  nativeSessionAvailable: Schema.optionalKey(Schema.Boolean),
+  nativeSessionHandoffPending: Schema.optionalKey(Schema.Boolean),
   notice: Schema.optionalKey(TerminalNotice),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;
@@ -610,7 +683,7 @@ export type TerminalCwdError = typeof TerminalCwdError.Type;
 export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryError>()(
   "TerminalHistoryError",
   {
-    operation: Schema.Literals(["read", "truncate", "migrate", "rename"]),
+    operation: Schema.Literals(["read", "truncate", "migrate", "rename", "save"]),
     threadId: Schema.String,
     terminalId: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -724,13 +797,13 @@ export class ThreadTerminalUnavailableError extends Schema.TaggedError<ThreadTer
   override get message(): string {
     switch (this.reason) {
       case "unsupported":
-        return "Only Claude threads on macOS and Linux can continue in a terminal.";
+        return "This session cannot open in its program.";
       case "turn-running":
         return "Wait for the running turn to finish, or stop it first.";
       case "background-work":
         return "Background work is still running in this thread. Wait for it or stop it first.";
       case "no-session":
-        return "Claude has no saved conversation for this thread yet. Send a message first.";
+        return "This thread has no saved session.";
       case "rewound":
         return "This thread was rewound. Send a message here before continuing in a terminal.";
       case "already-open":
@@ -740,9 +813,9 @@ export class ThreadTerminalUnavailableError extends Schema.TaggedError<ThreadTer
       case "managed-policy":
         return "Your organization limits permission levels, which a terminal session could change.";
       case "start-failed":
-        return "Claude did not start in the terminal.";
+        return "The program did not start.";
       case "still-closing":
-        return "The previous Claude process has not exited yet. Try again in a moment.";
+        return "The program is still closing.";
     }
   }
 }
@@ -761,7 +834,13 @@ export class TerminalHandoffError extends Schema.TaggedError<TerminalHandoffErro
   }
 }
 
+export class TerminalProgramBusyError extends Schema.TaggedError<TerminalProgramBusyError>()(
+  "TerminalProgramBusyError",
+  { threadId: Schema.String, terminalId: Schema.String },
+) {}
+
 export const TerminalError = Schema.Union([
+  TerminalProgramBusyError,
   TerminalHandoffError,
   TerminalCwdError,
   TerminalHistoryError,

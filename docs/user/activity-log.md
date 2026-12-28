@@ -24,7 +24,7 @@ To go back to the plain look, turn off **Settings → Appearance → Terminal lo
 
 To see one thread as a full terminal transcript, choose **Terminal view** in the menu beside the thread title. It opens every step and lasts until you turn it off or reload Fox.
 
-For a Claude Code thread, **Continue in terminal** in the same menu opens the session in Claude Code itself. Fox first ends its own process for that thread, and you cannot send from Fox until you choose **Return to Fox**. So two programs never write to one session at the same time. Other agents do not offer this yet.
+**Open in program** opens a saved session in its agent’s terminal. Use **Continue in Fox view** to switch back. Wait for the current reply to finish or stop it before switching. Claude Code, local Codex, and compatible OpenCode and DeepSeek sessions can switch.
 
 ## Inspect tool calls
 

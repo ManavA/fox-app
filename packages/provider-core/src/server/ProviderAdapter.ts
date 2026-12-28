@@ -42,6 +42,7 @@ import {
   ProviderUserInputAnswers,
   RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
+import type { NativeTerminalAgent } from "@t3tools/contracts/terminal";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import type { ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
@@ -1144,6 +1145,7 @@ export interface ProviderAdapterSessionRuntime {
 }
 
 export interface ProviderAdapterTerminalCommand {
+  readonly nativeAgent?: NativeTerminalAgent;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly label: string;

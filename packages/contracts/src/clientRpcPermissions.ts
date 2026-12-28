@@ -118,6 +118,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Starts the thread's agent in a terminal, and ends it.
   [WS_METHODS.terminalContinueThread]: AuthTerminalOperateScope,
   [WS_METHODS.terminalReturnThread]: AuthTerminalOperateScope,
+  [WS_METHODS.terminalAdoptNative]: AuthOrchestrationOperateScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.

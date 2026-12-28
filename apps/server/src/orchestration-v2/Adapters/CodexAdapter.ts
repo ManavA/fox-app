@@ -1,3 +1,7 @@
+import {
+  nativeProgramResumeArgs,
+  ThreadTerminalUnavailableError,
+} from "@t3tools/contracts/terminal";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { makeCodexFoxSkills } from "./codexFoxSkills.ts";
 import {
@@ -194,7 +198,7 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import { codexMcpListLaunchArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -2708,6 +2712,39 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     needsOwnTurn: Effect.fn("CodexAdapter.needsOwnTurn")(function ({ text, providerThreadId }) {
       const skillNames = skillNamesByCwd.get(threadCwds.get(providerThreadId) ?? "");
       return Effect.succeed(skillNames !== undefined && mentionsCodexSkill(text, skillNames));
+    }),
+    terminalCommand: Effect.fn("CodexAdapter.terminalCommand")(function* ({
+      threadId,
+      providerThread,
+    }) {
+      if (adapterOptions.resolveRuntime !== undefined) {
+        return yield* new ThreadTerminalUnavailableError({ threadId, reason: "unsupported" });
+      }
+      if (providerThread.nativeConversationHeadRef !== null) {
+        return yield* new ThreadTerminalUnavailableError({ threadId, reason: "rewound" });
+      }
+      const sessionId = providerThread.nativeThreadRef?.nativeId;
+      const args = sessionId == null ? null : nativeProgramResumeArgs("codex", sessionId);
+      if (args === null) {
+        return yield* new ThreadTerminalUnavailableError({ threadId, reason: "no-session" });
+      }
+      const { settings, environment } = adapterOptions;
+      return {
+        nativeAgent: "codex" as const,
+        command: settings.binaryPath || "codex",
+        args: [
+          ...args,
+          ...codexMcpListLaunchArgs(resolveCodexLaunchArgs(settings.launchArgs, environment)),
+        ],
+        label: "Codex",
+        env: {
+          ...(settings.homePath ? { CODEX_HOME: settings.homePath } : {}),
+          ...(environment.CODEX_SQLITE_HOME
+            ? { CODEX_SQLITE_HOME: environment.CODEX_SQLITE_HOME }
+            : {}),
+        },
+        unsetEnv: [],
+      };
     }),
     openSession: Effect.fn("CodexAdapter.openSession")(
       function* (input) {
