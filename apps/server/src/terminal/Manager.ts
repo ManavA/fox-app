@@ -62,6 +62,8 @@ import {
   type TerminalCloseInput,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
+  type TerminalInspectTabInput,
+  type TerminalTabInfo,
   type TerminalOpenInput,
   type TerminalObserveInput,
   type TerminalResizeInput,
@@ -364,6 +366,7 @@ export class TerminalManager extends Context.Service<
       registerCleanup?: (stop: () => void) => void,
     ) => Effect.Effect<() => void>;
 
+    readonly inspectTab: (input: TerminalInspectTabInput) => Effect.Effect<TerminalTabInfo>;
     readonly listMetadata: Effect.Effect<ReadonlyArray<TerminalSummary>>;
 
     readonly subscribeMetadata: (
@@ -3656,6 +3659,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.orElseSucceed(() => null),
     );
 
+  const readNativeTitle = (threadId: string, terminalId: string) =>
+    fileSystem.readFileString(nativeTitlePath(threadId, terminalId)).pipe(
+      Effect.map((title) => truncateTerminalWireLabel(title.trim()) || null),
+      Effect.orElseSucceed(() => null),
+    );
+
   /** Undefined when that terminal is gone, never told its folder, or the folder no longer exists. */
   const currentDirectoryOf = Effect.fn("terminal.currentDirectoryOf")(function* (
     threadId: string,
@@ -4849,10 +4858,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         nativeTitle:
           readNativeTerminalId(terminalId) === null
             ? null
-            : yield* fileSystem.readFileString(nativeTitlePath(input.threadId, terminalId)).pipe(
-                Effect.map((title) => truncateTerminalWireLabel(title.trim()) || null),
-                Effect.orElseSucceed(() => null),
-              ),
+            : yield* readNativeTitle(input.threadId, terminalId),
         startDirectory: input.cwd,
         signalReportPending: false,
       };
@@ -5276,6 +5282,63 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
     return snapshotForAttach(session, input);
   });
+
+  const inspectTab: TerminalManager["Service"]["inspectTab"] = ({
+    threadId,
+    terminalId,
+    checkUnused,
+  }) =>
+    withThreadLock(
+      threadId,
+      Effect.gen(function* () {
+        const existing = yield* getSession(threadId, terminalId);
+        if (Option.isSome(existing)) {
+          return {
+            title: terminalWireLabel(existing.value),
+            ...(checkUnused ? { unused: false } : {}),
+          };
+        }
+        const native = readNativeTerminalId(terminalId);
+        const title =
+          (yield* readName(threadId, terminalId)) ??
+          (native === null ? null : yield* readNativeTitle(threadId, terminalId));
+        if (!checkUnused) return { title };
+        if (title !== null) return { title, unused: false };
+
+        const savedSessionFiles = [
+          namePath(threadId, terminalId),
+          ...(native === null
+            ? []
+            : [
+                nativeTitlePath(threadId, terminalId),
+                nativeRecordPath(threadId, terminalId),
+                nativeSessionPath(threadId, terminalId),
+                nativeHandoffPath(threadId, terminalId),
+              ]),
+        ];
+        // Older scrollback has no input marker. Keep it whenever there are bytes to recover.
+        const hasHistory = (file: string) =>
+          historyExists(file).pipe(
+            Effect.flatMap((exists) =>
+              exists
+                ? fileSystem.stat(file).pipe(Effect.map(({ size }) => size > 0n))
+                : Effect.succeed(false),
+            ),
+          );
+        const saved = yield* Effect.findFirst(savedSessionFiles, historyExists).pipe(
+          Effect.flatMap((session) =>
+            Option.isSome(session)
+              ? Effect.succeed(true)
+              : Effect.map(
+                  Effect.findFirst(historyPaths(threadId, terminalId), hasHistory),
+                  Option.isSome,
+                ),
+          ),
+          Effect.orElseSucceed(() => true),
+        );
+        return { title, unused: !saved };
+      }),
+    );
 
   const listMetadata = readManagerState.pipe(
     Effect.map((state) =>
@@ -6276,6 +6339,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     ),
     hasActiveSubprocess,
     subscribe,
+    inspectTab,
     listMetadata,
     subscribeMetadata,
   });

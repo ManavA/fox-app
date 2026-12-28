@@ -6,6 +6,7 @@ import { layoutPanes, paneIds } from "./panes/paneTree";
 import {
   addWorkspacePalettePane,
   closeWorkspaceTab,
+  openWorkspaceTab,
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
@@ -41,6 +42,21 @@ describe("workspace layout storage", () => {
     reopened.getState().initialize([{ project, thread: first }]);
     expect(reopened.getState().layout).toEqual(read);
     expect(storage.getItem(classicKey)).toBe('{"classic":true}');
+  });
+
+  it("flushes the selected tab before restart", () => {
+    const storage = createMemoryStorage();
+    const disk = createMemoryStorage();
+    const store = createWorkspaceLayoutStore(storage, () => {
+      const raw = storage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+      if (typeof raw === "string") disk.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, raw);
+    });
+    store.getState().initialize([
+      { project, thread: first },
+      { project, thread: second },
+    ]);
+    store.getState().updateLayout((layout) => openWorkspaceTab(layout, project, first));
+    expect(readWorkspaceStartupTab(disk)?.thread).toEqual(first);
   });
 
   it("recovers the selected host and split when a side chat had the address", () => {

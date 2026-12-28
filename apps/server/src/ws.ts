@@ -1371,6 +1371,7 @@ const TERMINAL_WS_RPC_TAGS = [
   WS_METHODS.terminalContinueThread,
   WS_METHODS.terminalReturnThread,
   WS_METHODS.terminalObserve,
+  WS_METHODS.terminalInspectTab,
   WS_METHODS.subscribeTerminalMetadata,
 ] as const;
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
@@ -3475,6 +3476,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
       [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
       [WS_METHODS.terminalContinueThread]: (input) => threadTerminal.continueInTerminal(input),
       [WS_METHODS.terminalReturnThread]: (input) => threadTerminal.returnToFox(input.threadId),
+      [WS_METHODS.terminalInspectTab]: (input) => terminalManager.inspectTab(input),
       [WS_METHODS.terminalObserve]: (input) =>
         terminalOutputStream(
           (listener, registerCleanup) =>

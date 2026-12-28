@@ -1,4 +1,4 @@
-import { ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
+import { DEFAULT_TERMINAL_ID, ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import type {
   TerminalAdoptNativeInput,
   TerminalOpenInput,
@@ -8,6 +8,8 @@ import { layoutIssues } from "../../test/layoutIssues";
 import { removePane } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
+  openWorkspaceTab,
+  openWorkspaceTerminalTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
   type WorkspacePaneKind,
@@ -2798,6 +2800,76 @@ it("turns a sent draft into a chat in the same tab", async () => {
   );
   expect(chat.element().id).toBe(tabId);
   expect(strip.getByRole("tab").all()).toHaveLength(2);
+});
+
+it("shows a saved native title and closes only unused terminal tabs from the tab menu", async () => {
+  await page.viewport(1400, 900);
+  const chat = threadWithHistory("saved-terminal-tabs", 1);
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  const host = scopeThreadRef(ENVIRONMENT_ID, chat.id);
+  const terminals = (
+    [
+      ["saved-native", "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d"],
+      ["unused-shell", DEFAULT_TERMINAL_ID],
+      ["unused-native", "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d"],
+    ] as const
+  ).map(([name, terminalId]) => ({
+    thread: scopeThreadRef(ENVIRONMENT_ID, ThreadId.make(name)),
+    draftId: DraftId.make(`draft-${name}`),
+    terminalId,
+  }));
+  using _environment = installFakeEnvironment([chat]);
+  using _info = answerRpc(
+    WS_METHODS.terminalInspectTab,
+    (input: { threadId: string; checkUnused?: boolean }) =>
+      Effect.succeed({
+        title: input.threadId === "saved-native" ? "Saved task title" : null,
+        ...(input.checkUnused ? { unused: input.threadId !== "saved-native" } : {}),
+      }),
+  );
+  const attach = vi.fn(() => Stream.empty);
+  const open = vi.fn(() => Effect.die("Inactive terminal tabs must stay stopped"));
+  using _attach = answerRpc(WS_METHODS.terminalAttach, attach);
+  using _open = answerRpc(WS_METHODS.terminalOpen, open);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await expect.element(strip.getByRole("tab", { name: chat.title })).toBeVisible();
+
+  await act(() => {
+    const drafts = useComposerDraftStore.getState();
+    for (const { draftId, thread } of terminals) {
+      drafts.setLogicalProjectDraftThreadId(`terminal:${draftId}`, project, draftId, {
+        threadId: thread.threadId,
+      });
+    }
+    workspaceLayoutStore.getState().updateLayout((layout) =>
+      openWorkspaceTab(
+        terminals.reduce(
+          (current, { thread, terminalId, draftId }) =>
+            openWorkspaceTerminalTab(current, project, thread, terminalId, draftId),
+          layout,
+        ),
+        project,
+        host,
+      ),
+    );
+  });
+
+  const unusedTab = strip.getByRole("tab", { name: "Terminal", exact: true });
+  const unusedNative = strip.getByRole("tab", { name: "Codex", exact: true });
+  await expect.element(unusedTab).toBeVisible();
+  await expect.element(unusedNative).toBeVisible();
+  await expect.element(strip.getByRole("tab", { name: "Saved task title" })).toBeVisible();
+  await expect
+    .element(page.getByTestId("sidebar-draft-row").filter({ hasText: "Saved task title" }))
+    .toBeVisible();
+  await unusedTab.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close unused tabs" }).click();
+  await expect.element(unusedTab).not.toBeInTheDocument();
+  await expect.element(unusedNative).not.toBeInTheDocument();
+  await expect.element(strip.getByRole("tab", { name: "Saved task title" })).toBeVisible();
+  expect(attach).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
 });
 
 it("keeps workspace tabs in the project and closes and reopens them without changing threads", async () => {

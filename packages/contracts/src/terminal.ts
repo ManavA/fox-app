@@ -531,6 +531,18 @@ export const TerminalSummary = Schema.Struct({
 });
 export type TerminalSummary = typeof TerminalSummary.Type;
 
+export const TerminalInspectTabInput = Schema.Struct({
+  ...TerminalSessionInput.fields,
+  checkUnused: Schema.optionalKey(Schema.Boolean),
+});
+export type TerminalInspectTabInput = typeof TerminalInspectTabInput.Type;
+
+export const TerminalTabInfo = Schema.Struct({
+  title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  unused: Schema.optionalKey(Schema.Boolean),
+});
+export type TerminalTabInfo = typeof TerminalTabInfo.Type;
+
 const TerminalMetadataSnapshotEvent = Schema.Struct({
   type: Schema.Literal("snapshot"),
   terminals: Schema.Array(TerminalSummary),

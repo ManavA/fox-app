@@ -134,6 +134,12 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
       yield* Effect.scoped(
         Effect.gen(function* () {
           const terminals = yield* manager;
+          expect(yield* terminals.inspectTab(input)).toEqual({ title: "Native test" });
+          expect(yield* terminals.inspectTab({ ...input, checkUnused: true })).toEqual({
+            title: "Native test",
+            unused: false,
+          });
+          expect(launches).toHaveLength(1);
           expect(yield* attach(terminals)).toMatchObject({
             status: "running",
             label: "Native test",
@@ -147,6 +153,28 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
           });
         }),
       );
+    }),
+  );
+
+  it.effect("keeps running terminals and saved scrollback out of unused-tab cleanup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "unused-terminal-" });
+      const manager = yield* makeWithOptions({
+        logsDir: cwd,
+        shellResolver: () => "fallback-shell",
+        ptyAdapter: { spawn: () => Effect.succeed(fakePtyProcess()) },
+      });
+      const input = { cwd, threadId: "shell", terminalId: DEFAULT_TERMINAL_ID, checkUnused: true };
+      expect(yield* manager.inspectTab(input)).toEqual({ title: null, unused: true });
+      yield* fs.writeFileString(path.join(cwd, "shell.log"), "$ echo kept\r\nkept\r\n");
+      expect(yield* manager.inspectTab(input)).toMatchObject({ unused: false });
+
+      const empty = { ...input, threadId: "running" };
+      expect(yield* manager.inspectTab(empty)).toMatchObject({ unused: true });
+      yield* manager.open(empty);
+      expect(yield* manager.inspectTab(empty)).toMatchObject({ unused: false });
     }),
   );
 

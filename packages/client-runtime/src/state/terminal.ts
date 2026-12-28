@@ -24,6 +24,7 @@ import {
   type AtomCommand,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -291,6 +292,14 @@ export function createTerminalEnvironmentAtoms<R, E>(
           },
         );
       },
+    }),
+    inspectTab: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:terminal:inspect-tab",
+      tag: WS_METHODS.terminalInspectTab,
+    }),
+    recheckTab: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:recheck-tab",
+      tag: WS_METHODS.terminalInspectTab,
     }),
     metadataFeed,
     metadata: (target: { readonly environmentId: EnvironmentId; readonly input: null }) =>

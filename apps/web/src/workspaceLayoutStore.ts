@@ -211,7 +211,7 @@ interface WorkspaceLayoutState {
   updateLayout: (update: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
 }
 
-export function createWorkspaceLayoutStore(storage?: StateStorage) {
+export function createWorkspaceLayoutStore(storage?: StateStorage, flush?: () => void) {
   const persistent = resolveStorage(storage);
   return createStore<WorkspaceLayoutState>()((set, get) => {
     let seen: string | null = null;
@@ -239,6 +239,7 @@ export function createWorkspaceLayoutStore(storage?: StateStorage) {
         const layout = seedLayout(tabs);
         set({ layout, initialized: true });
         save(layout);
+        flush?.();
       },
       updateLayout: (update) => {
         const current = get();
@@ -246,17 +247,35 @@ export function createWorkspaceLayoutStore(storage?: StateStorage) {
         const latest = read() ?? current.layout;
         const layout = update(latest);
         if (layout !== current.layout) set({ layout });
-        if (layout !== latest) save(layout);
+        if (layout === latest) return;
+        save(layout);
+        const activeTab = (value: WorkspaceLayout) =>
+          value.spaces.find((space) => scopedProjectKey(space.project) === value.activeSpace)
+            ?.activeTab;
+        if (
+          layout.activeSpace !== latest.activeSpace ||
+          activeTab(layout) !== activeTab(latest) ||
+          layout.closedTab !== latest.closedTab
+        ) {
+          flush?.();
+        }
       },
     };
   });
 }
 
-export const workspaceLayoutStore = createWorkspaceLayoutStore({
-  getItem: (key) => window.localStorage.getItem(key),
-  setItem: (key, value) => window.localStorage.setItem(key, value),
-  removeItem: (key) => window.localStorage.removeItem(key),
-});
+export const workspaceLayoutStore = createWorkspaceLayoutStore(
+  {
+    getItem: (key) => window.localStorage.getItem(key),
+    setItem: (key, value) => window.localStorage.setItem(key, value),
+    removeItem: (key) => window.localStorage.removeItem(key),
+  },
+  () => {
+    if (typeof window !== "undefined") {
+      void window.desktopBridge?.flushLocalStorage?.().catch(() => undefined);
+    }
+  },
+);
 
 function workspacePanelsEnabled(): boolean {
   return typeof window !== "undefined" && getClientSettings().windowLayout === "tabs";

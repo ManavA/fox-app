@@ -21,6 +21,7 @@ import { textDirection } from "../textDirection";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useQuietThreadShell } from "../state/entities";
 import { useWorkspaceTerminal, WorkspaceTerminalMark } from "./WorkspaceTerminalMark";
+import { readLocalApi } from "../localApi";
 import type { WorkspaceTab } from "./workspaceLayout";
 
 function tabIds(workspaceId: string, tabId: string) {
@@ -107,6 +108,7 @@ function WorkspaceTabItem({
   selected,
   onSelect,
   onClose,
+  onCloseUnused,
   onKeyDown,
 }: {
   readonly terminalIndex?: number;
@@ -115,6 +117,7 @@ function WorkspaceTabItem({
   readonly selected: boolean;
   readonly onSelect: () => void;
   readonly onClose: () => void;
+  readonly onCloseUnused?: (() => void) | undefined;
   readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const gt = useGT();
@@ -144,6 +147,29 @@ function WorkspaceTabItem({
         tabIndex={selected ? 0 : -1}
         onClick={onSelect}
         onKeyDown={onKeyDown}
+        onContextMenu={
+          terminal && onCloseUnused
+            ? (event) => {
+                const api = readLocalApi();
+                if (!api) return;
+                event.preventDefault();
+                const keyboard = event.clientX === 0 && event.clientY === 0;
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const position = keyboard
+                  ? { x: bounds.left, y: bounds.bottom }
+                  : { x: event.clientX, y: event.clientY };
+                void api.contextMenu
+                  .show(
+                    [{ id: "close-unused", label: gt`Close unused tabs` }],
+                    position,
+                    keyboard ? "keyboard" : "mouse",
+                  )
+                  .then((action) => {
+                    if (action === "close-unused") onCloseUnused();
+                  });
+              }
+            : undefined
+        }
         className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         {terminal ? (
@@ -188,6 +214,7 @@ export function WorkspaceTabs({
   canReopen,
   onSelect,
   onClose,
+  onCloseUnused,
   onReopen,
   onMove,
   newTab,
@@ -199,6 +226,7 @@ export function WorkspaceTabs({
   readonly newTab?: ReactNode;
   readonly onSelect: (tab: WorkspaceTab) => void;
   readonly onClose: (tab: WorkspaceTab) => void;
+  readonly onCloseUnused?: (() => void) | undefined;
   readonly onReopen: () => void;
   readonly onMove: (tab: WorkspaceTab, by: -1 | 1) => void;
 }) {
@@ -300,6 +328,7 @@ export function WorkspaceTabs({
             selected={tab.id === active}
             onSelect={() => onSelect(tab)}
             onClose={() => onClose(tab)}
+            onCloseUnused={onCloseUnused}
             onKeyDown={(event) => handleKey(event, index)}
           />
         ))}

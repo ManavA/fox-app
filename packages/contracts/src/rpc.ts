@@ -377,6 +377,8 @@ import {
 import {
   TerminalAttachInput,
   TerminalObserveInput,
+  TerminalInspectTabInput,
+  TerminalTabInfo,
   TerminalAttachStreamEvent,
   TerminalClearInput,
   TerminalRenameInput,
@@ -727,6 +729,7 @@ export const WS_METHODS = {
   reviewGetDiffFileContents: "review.getDiffFileContents",
 
   terminalOpen: "terminal.open",
+  terminalInspectTab: "terminal.inspectTab",
   terminalAttach: "terminal.attach",
   terminalObserve: "terminal.observe",
   terminalWrite: "terminal.write",
@@ -2515,6 +2518,12 @@ const WsTerminalAttachRpc = Rpc.make(WS_METHODS.terminalAttach, {
   stream: true,
 });
 
+const WsTerminalInspectTabRpc = Rpc.make(WS_METHODS.terminalInspectTab, {
+  payload: TerminalInspectTabInput,
+  success: TerminalTabInfo,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsTerminalObserveRpc = Rpc.make(WS_METHODS.terminalObserve, {
   payload: TerminalObserveInput,
   success: TerminalAttachStreamEvent,
@@ -3608,6 +3617,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,
+  WsTerminalInspectTabRpc,
   WsTerminalWriteRpc,
   WsTerminalResizeRpc,
   WsTerminalClearRpc,

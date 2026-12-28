@@ -13902,9 +13902,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         CASE WHEN i.type = 'subagent'
           AND json_extract(i.payload_json, '$.raceWorker') IS NULL
           AND EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_subagents task
-            WHERE task.thread_id = i.thread_id AND task.subagent_id = i.node_id
-              AND json_extract(task.payload_json, '$.completionWake') = 'never'
+            SELECT 1 FROM orchestration_v2_projection_subagents race_task
+            WHERE race_task.thread_id = i.thread_id AND race_task.subagent_id = i.node_id
+              AND json_extract(race_task.payload_json, '$.completionWake') = 'never'
           )
           THEN json_set(i.payload_json, '$.raceWorker', json('true'))
           ELSE i.payload_json END AS payload_json,

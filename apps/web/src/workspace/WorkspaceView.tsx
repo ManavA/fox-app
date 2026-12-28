@@ -2,7 +2,11 @@ import { confirmNativeReturn, useAgentTerminal } from "../state/agentTerminal";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+  type DraftId,
+} from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
 import { closeOpenPopups } from "../components/ui/open-popups";
@@ -62,6 +66,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  AuthTerminalReadScope,
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
 import { msg, useGT, useMessages } from "gt-react";
@@ -112,6 +117,7 @@ import {
   updateWorkspaceTab,
   workspacePaneForSurface,
   workspaceTabFocus,
+  type WorkspaceLayout,
   type WorkspaceTab,
 } from "./workspaceLayout";
 import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./WorkspaceTabs";
@@ -154,6 +160,7 @@ export function WorkspaceView({
   const [returningToFox, setReturningToFox] = useState(false);
   const tabLaunch = useWorkspaceTabLaunch(project);
   const adoptNative = useAtomCommand(terminalEnvironment.adoptNative, "adopt native session");
+  const recheckTerminalTab = useAtomCommand(terminalEnvironment.recheckTab, "inspect terminal tab");
   const resumeTerminal = useAtomCommand(terminalEnvironment.open, "resume terminal");
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
@@ -267,6 +274,7 @@ export function WorkspaceView({
     return item?.type === "proposed_plan" || item?.type === "todo_list" ? item : null;
   });
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canReadTerminal = useEnvironmentScope(environmentId, AuthTerminalReadScope);
   const canOperateOrchestration = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const previewState = useThreadPreviewState(canOperatePreview ? thread : null);
@@ -698,12 +706,28 @@ export function WorkspaceView({
     } else if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
       focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
     }
+    workspaceLayoutStore.getState().updateLayout((layout) => {
+      const target = layout.spaces.find((space) => space.tabs.some((tab) => tab.id === nextTab.id));
+      return target
+        ? openWorkspaceTab(layout, target.project, nextTab.thread, nextTab.draftId)
+        : layout;
+    });
     navigateToTab(nextTab);
   };
-  const close = (tab: WorkspaceTab) => {
+  const closeTabs = (tabIds: readonly string[], inspectedLayout?: WorkspaceLayout) => {
+    if (tabIds.length === 0) return;
     const store = workspaceLayoutStore.getState();
-    store.updateLayout((current) => closeWorkspaceTab(current, project, tab.id));
-    if (tab.id !== active) return;
+    let closedActiveTab = false;
+    store.updateLayout((current) => {
+      if (inspectedLayout && current !== inspectedLayout) return current;
+      const selected = current.spaces.find(
+        (space) => scopedProjectKey(space.project) === key,
+      )?.activeTab;
+      closedActiveTab =
+        current.activeSpace === key && selected != null && tabIds.includes(selected);
+      return tabIds.reduce((layout, id) => closeWorkspaceTab(layout, project, id), current);
+    });
+    if (!closedActiveTab) return;
     const nextSpace = workspaceLayoutStore
       .getState()
       .layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
@@ -717,6 +741,50 @@ export function WorkspaceView({
       if (next) select(next);
       else void navigate({ to: "/", state: { workspaceEmpty: true } });
     }
+  };
+  const close = (tab: WorkspaceTab) => closeTabs([tab.id]);
+  const unusedTabTarget = (tab: WorkspaceTab) => {
+    const { draftId, terminalTabId, thread } = tab;
+    if (
+      draftId === undefined ||
+      terminalTabId === undefined ||
+      readTerminalRunState(thread, terminalTabId) !== "unknown" ||
+      Object.entries(tab.panes).some(
+        ([id, pane]) =>
+          id !== "chat" &&
+          (pane.kind !== "terminal" ||
+            pane.terminalId !== terminalTabId ||
+            scopedThreadKey(pane.thread) !== tab.id),
+      ) ||
+      composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))
+    ) {
+      return null;
+    }
+    return {
+      environmentId: thread.environmentId,
+      input: { threadId: thread.threadId, terminalId: terminalTabId, checkUnused: true },
+    };
+  };
+  const closeUnused = async () => {
+    const store = workspaceLayoutStore.getState();
+    const tabs =
+      store.layout.spaces.find((space) => scopedProjectKey(space.project) === key)?.tabs ?? [];
+    const checked = await Promise.all(
+      tabs.map(async (tab) => {
+        const target = unusedTabTarget(tab);
+        if (!target) return null;
+        const result = await recheckTerminalTab(target);
+        return result._tag === "Success" && result.value.unused ? tab : null;
+      }),
+    );
+    const { layout } = workspaceLayoutStore.getState();
+    closeTabs(
+      checked.flatMap((tab) =>
+        tab && findWorkspaceTab(layout, project, tab.id) === tab && unusedTabTarget(tab)
+          ? [tab.id]
+          : [],
+      ),
+    );
   };
   const reopen = () => {
     const store = workspaceLayoutStore.getState();
@@ -925,6 +993,7 @@ export function WorkspaceView({
             canReopen={layout.closedTab !== null}
             onSelect={select}
             onClose={close}
+            onCloseUnused={canReadTerminal ? () => void closeUnused() : undefined}
             onReopen={reopen}
             onMove={(tab, by) =>
               workspaceLayoutStore

@@ -205,6 +205,7 @@
   "cf3b5702e6f5eed7": "Start the window title with the chat's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
   "cff9b6fa3825937e": "无法检查 Fox Connect",
   "d0bc71729ba2f93a": "Fox Connect 登录状态未能加载",
+  "d44b387ece6c6b0a": "关闭未使用的标签页",
   "d50cacff5c206ad5": "已启用 Fox Connect",
   "d52775d3ff94cebe": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar chat status order working approval",
   "d5b60b1aa8422433": "Sidebar chats with no activity for this long settle automatically.",
