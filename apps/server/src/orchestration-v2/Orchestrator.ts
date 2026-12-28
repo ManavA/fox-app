@@ -8828,11 +8828,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
-    if (command.racePrompt === true && projection.runs.length !== 0) {
+    if (command.racePrompt === true && hasLiveRun(projection)) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "The chat already has a first message.",
+        cause: "Wait for this chat to finish before starting a race.",
       });
     }
     // An answer declined as a steer comes back as a follow-up of its stored message.
@@ -12144,6 +12144,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
         type: "subagent",
         subagentId: taskNodeId,
+        ...(command.completionWake === "never" ? { raceWorker: true as const } : {}),
         origin: "app_owned",
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,

@@ -185,6 +185,7 @@ const makeMachine = Effect.fnUntraced(function* (
     threadId: ThreadId,
     status: "completed" | "interrupted",
     text?: string,
+    checkedCheckout?: string,
   ) {
     const { turn, events } = turns.findLast((entry) => entry.turn.threadId === threadId)!;
     const now = yield* DateTime.now;
@@ -246,6 +247,34 @@ const makeMachine = Effect.fnUntraced(function* (
                 completedAt: now,
                 type: "assistant_message" as const,
                 messageId,
+              },
+            },
+          ]),
+      ...(checkedCheckout === undefined
+        ? []
+        : [
+            {
+              type: "turn_item.updated" as const,
+              driver,
+              turnItem: {
+                id: TurnItemId.make(`item:check:${turn.attemptId}`),
+                threadId,
+                runId: turn.runId,
+                nodeId: turn.rootNodeId,
+                providerThreadId: turn.providerThread.id,
+                providerTurnId: providerTurn.id,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 4,
+                status: "completed" as const,
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "command_execution" as const,
+                input: "/bin/zsh -lc 'npm test'",
+                cwd: checkedCheckout,
+                exitCode: 0,
               },
             },
           ]),
@@ -1758,82 +1787,198 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
   ),
 );
 
-it.live("races the first message and keeps one result with a working loser", () =>
-  onMachine((machine) =>
+it.live.each(["working", "locked"] as const)(
+  "keeps a race result with a %s alternative",
+  (alternative) =>
     Effect.gen(function* () {
-      yield* (yield* ProjectService.ProjectService).create({
-        commandId: CommandId.make("create-race-project"),
-        projectId: ProjectId.make("project:swarm"),
-        title: "Race",
-        workspaceRoot: machine.cwd,
-      });
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const service = yield* swarms;
-      const scope = personScope("full-access");
-      const request = {
-        leadThreadId: lead,
-        task: "Fix the test",
-        createThread: {
-          projectId: ProjectId.make("project:swarm"),
-          title: "Fix the test",
-          modelSelection: { instanceId: claude.instanceId, model: claude.model },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          workspaceStrategy: { type: "root" },
+      const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+      yield* onMachine(
+        (machine) =>
+          Effect.gen(function* () {
+            yield* (yield* ProjectService.ProjectService).create({
+              commandId: CommandId.make("create-race-project"),
+              projectId: ProjectId.make("project:swarm"),
+              title: "Race",
+              workspaceRoot: machine.cwd,
+            });
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const service = yield* swarms;
+            const scope = personScope("full-access");
+            const request = {
+              leadThreadId: lead,
+              task: "Fix the test",
+              createThread: {
+                projectId: ProjectId.make("project:swarm"),
+                title: "Fix the test",
+                modelSelection: { instanceId: claude.instanceId, model: claude.model },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                workspaceStrategy: { type: "root" },
+              },
+              agents: [codex, codex],
+            } as const;
+            const group = yield* service.raceStart(scope, request);
+            const replayed = yield* service.raceStart(scope, request);
+            expect(replayed.swarmId).toBe(group.swarmId);
+            expect(replayed.workers.map(({ workerId }) => workerId)).toEqual(
+              group.workers.map(({ workerId }) => workerId),
+            );
+            const [winner, loser] = group.workers;
+            expect(winner?.threadId).not.toBeNull();
+            expect(loser?.threadId).not.toBeNull();
+            yield* working(machine, winner!.threadId!);
+            yield* working(machine, loser!.threadId!);
+
+            const side = { path: "fix.txt", before: "before", after: "after", title: "Racer" };
+            yield* SubscriptionRef.set(detected, [
+              {
+                id: "racer-clash",
+                kind: "both",
+                symbol: "fix",
+                path: side.path,
+                left: { ...side, threadIds: [winner!.threadId!] },
+                right: { ...side, threadIds: [loser!.threadId!] },
+              },
+            ]);
+            expect((yield* groupOf(lead)).clashes).toBeUndefined();
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
+            const other = (yield* orchestrator.getThreadShell(loser!.threadId!))?.worktreePath;
+            expect(selected).toBeTruthy();
+            expect(other).toBeTruthy();
+            yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
+            yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
+            yield* machine.end(winner!.threadId!, "completed", "Fixed.", selected!);
+            const compared = yield* eventually(
+              groupOf(lead),
+              (group) => group.race?.results[winner!.workerId] != null,
+            );
+            expect(compared.race?.results[winner!.workerId]).toMatchObject({
+              files: 1,
+              lines: 1,
+              checks: "passed",
+              checkCommands: ["npm test"],
+              callers: null,
+            });
+            expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(0);
+            expect(
+              (yield* orchestrator.getThreadRecords(lead, ["messages"])).messages.map(
+                ({ text }) => text,
+              ),
+            ).toEqual(["Fix the test"]);
+            expect((yield* orchestrator.getThreadProjection(lead)).messages).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({ role: "user", text: "Fix the test" }),
+              ]),
+            );
+
+            const input = { swarmId: group.swarmId, leadThreadId: lead };
+            const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
+            const dirtyFile = path.join(machine.cwd, "my-edit.txt");
+            yield* fs.writeFileString(dirtyFile, "keep my edit");
+            const confirmed = {
+              ...input,
+              action: { ...keep, discard: true, discardWorkerIds: [loser!.workerId] },
+            };
+            expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe(
+              "Failure",
+            );
+            expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
+            expect(
+              (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,
+            ).not.toBeNull();
+            yield* fs.remove(dirtyFile);
+            expect(yield* service.raceAction(scope, { ...input, action: keep })).toEqual({
+              discardWorkerIds: [loser!.workerId],
+            });
+            expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+              "another attempt\n",
+            );
+            expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+
+            const git = yield* GitVcsDriver.GitVcsDriver;
+            if (alternative === "locked") {
+              yield* machine.end(loser!.threadId!, "completed", "Alternative ready.", other!);
+              yield* eventually(
+                groupOf(lead),
+                (group) => group.race?.results[loser!.workerId] != null,
+              );
+              yield* git.execute({
+                operation: "test.race.lock",
+                cwd: machine.cwd,
+                args: ["worktree", "lock", other!],
+              });
+              expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("The result was kept") },
+              });
+              expect(yield* fs.exists(other!)).toBe(true);
+              expect(yield* service.raceAction(scope, { ...input, action: keep })).toEqual({
+                discardWorkerIds: [loser!.workerId],
+              });
+            } else {
+              expect(
+                yield* Effect.all(
+                  [service.raceAction(scope, confirmed), service.raceAction(scope, confirmed)],
+                  { concurrency: 2 },
+                ),
+              ).toEqual(["done", "done"]);
+              expect(yield* fs.exists(other!)).toBe(false);
+            }
+
+            expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
+              "done",
+            );
+            expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+            const undone = yield* groupOf(lead);
+            if (alternative === "locked") {
+              expect(undone.race?.availableWorkerIds).toEqual([winner!.workerId, loser!.workerId]);
+              const keepOther = { ...keep, workerId: loser!.workerId };
+              expect(yield* service.raceAction(scope, { ...input, action: keepOther })).toEqual({
+                discardWorkerIds: [winner!.workerId],
+              });
+              expect(
+                yield* service.raceAction(scope, {
+                  ...input,
+                  action: { ...keepOther, discard: true, discardWorkerIds: [winner!.workerId] },
+                }),
+              ).toBe("done");
+              expect(yield* fs.readFileString(path.join(machine.cwd, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+            } else {
+              expect(undone.race?.availableWorkerIds).toEqual([winner!.workerId]);
+              expect(yield* service.raceAction(scope, { ...input, action: keep })).toBe("done");
+            }
+
+            expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
+              "done",
+            );
+            yield* service.raceStart(scope, {
+              leadThreadId: lead,
+              messageId: MessageId.make("message:race:follow-up"),
+              task: "Try a second approach",
+              agents: [codex, codex],
+            });
+            expect(
+              (yield* orchestrator.getThreadRecords(lead, ["messages"])).messages.map(
+                ({ text }) => text,
+              ),
+            ).toEqual(["Fix the test", "Try a second approach"]);
+          }),
+        undefined,
+        undefined,
+        {
+          snapshot: Effect.map(SubscriptionRef.get(detected), (clashes) => ({
+            clashes,
+            pendingThreadIds: [],
+          })),
+          refresh: Effect.succeed(true),
+          changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
+          tell: () => Effect.void,
         },
-        agents: [codex, codex],
-      } as const;
-      const group = yield* service.raceStart(scope, request);
-      const replayed = yield* service.raceStart(scope, request);
-      expect(replayed.swarmId).toBe(group.swarmId);
-      expect(replayed.workers.map(({ workerId }) => workerId)).toEqual(
-        group.workers.map(({ workerId }) => workerId),
       );
-      const [winner, loser] = group.workers;
-      expect(winner?.threadId).not.toBeNull();
-      expect(loser?.threadId).not.toBeNull();
-      yield* working(machine, winner!.threadId!);
-      yield* working(machine, loser!.threadId!);
-
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
-      const other = (yield* orchestrator.getThreadShell(loser!.threadId!))?.worktreePath;
-      expect(selected).toBeTruthy();
-      expect(other).toBeTruthy();
-      yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
-      yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
-      yield* machine.end(winner!.threadId!, "completed", "Fixed.");
-      const compared = yield* eventually(
-        groupOf(lead),
-        (group) => group.race?.results[winner!.workerId] != null,
-      );
-      expect(compared.race?.results[winner!.workerId]).toMatchObject({ files: 1, lines: 1 });
-      expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(0);
-      expect((yield* orchestrator.getThreadProjection(lead)).messages).toEqual(
-        expect.arrayContaining([expect.objectContaining({ role: "user", text: "Fix the test" })]),
-      );
-
-      const input = { swarmId: group.swarmId, leadThreadId: lead };
-      const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
-      const dirtyFile = path.join(machine.cwd, "my-edit.txt");
-      yield* fs.writeFileString(dirtyFile, "keep my edit");
-      const confirmed = { ...input, action: { ...keep, discard: true } };
-      expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe("Failure");
-      expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
-      expect((yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId).not.toBeNull();
-      yield* fs.remove(dirtyFile);
-      expect(yield* service.raceAction(scope, { ...input, action: keep })).toBe("confirm-discard");
-      expect(
-        yield* Effect.all(
-          [service.raceAction(scope, confirmed), service.raceAction(scope, confirmed)],
-          { concurrency: 2 },
-        ),
-      ).toEqual(["done", "done"]);
-      expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
-      expect(yield* fs.exists(other!)).toBe(false);
-      expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe("done");
-      expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
     }),
-  ),
 );

@@ -108,6 +108,7 @@ export type SwarmCounts = typeof SwarmCounts.Type;
 export const RaceEvidence = Schema.Struct({
   checks: Schema.Literals(["passed", "failed", "none", "unavailable"]),
   failedChecks: Schema.Array(Schema.String),
+  checkCommands: Schema.optionalKey(Schema.Array(Schema.String)),
   callers: Schema.NullOr(Schema.Int),
   files: Schema.Int,
   lines: Schema.Int,
@@ -126,6 +127,7 @@ export const RaceView = Schema.Struct({
   canUndo: Schema.Boolean,
   cleanupPending: Schema.Boolean,
   undone: Schema.Boolean,
+  availableWorkerIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type RaceView = typeof RaceView.Type;
 
@@ -222,10 +224,15 @@ export const RaceAction = Schema.Struct({
       type: Schema.Literal("keep"),
       workerId: TrimmedNonEmptyString,
       discard: Schema.Boolean,
+      discardWorkerIds: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
     Schema.Struct({ type: Schema.Literal("undo") }),
   ]),
 });
 export type RaceAction = typeof RaceAction.Type;
 
-export const RaceActionResult = Schema.Literals(["done", "confirm-discard"]);
+export const RaceActionResult = Schema.Union([
+  Schema.Literals(["done", "confirm-discard"]),
+  Schema.Struct({ discardWorkerIds: Schema.Array(Schema.String) }),
+]);
+export type RaceActionResult = typeof RaceActionResult.Type;

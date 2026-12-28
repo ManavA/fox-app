@@ -2715,6 +2715,7 @@ export function threadShellFromProjection(
     latestRun,
     providerThreads: projection.providerThreads,
     turnItems: projection.turnItems,
+    subagents: projection.subagents,
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
     pullRequests: projection.thread.pullRequests,
@@ -13774,8 +13775,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       threadIds?: ReadonlyArray<ThreadId>,
       activeRunIds: ReadonlyArray<string> = [],
     ) => sql<ShellPendingTurnItemRow>`
-      SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
-        0 AS owed_delivery
+      SELECT i.thread_id,
+        CASE WHEN i.type = 'subagent'
+          AND json_extract(i.payload_json, '$.raceWorker') IS NULL
+          AND EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_subagents task
+            WHERE task.thread_id = i.thread_id AND task.subagent_id = i.node_id
+              AND json_extract(task.payload_json, '$.completionWake') = 'never'
+          )
+          THEN json_set(i.payload_json, '$.raceWorker', json('true'))
+          ELSE i.payload_json END AS payload_json,
+        p.provider_instance_id AS owning_provider_instance_id, 0 AS owed_delivery
       FROM orchestration_v2_projection_turn_items i
         INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
       LEFT JOIN orchestration_v2_projection_provider_threads p

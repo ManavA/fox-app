@@ -2517,6 +2517,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("subagent"),
       subagentId: NodeId,
+      raceWorker: Schema.optionalKey(Schema.Literal(true)),
       origin: Schema.Literals(["provider_native", "app_owned"]),
       driver: ProviderDriverKind,
       providerInstanceId: ProviderInstanceId,
