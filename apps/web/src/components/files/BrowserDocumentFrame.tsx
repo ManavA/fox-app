@@ -22,7 +22,6 @@ import {
   htmlRenderShortcutsMessage,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   HTML_RENDER_INERT_LINKS_FRAGMENT,
-  htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
   htmlRenderResult,
@@ -58,6 +57,7 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { useHtmlRenderReveal } from "~/hooks/useHtmlRenderReveal";
+import { useHtmlRenderNavigation } from "~/hooks/useHtmlRenderNavigation";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { resolveShortcutCommand, shortcutConflictKey } from "~/keybindings";
 import { normalizeModifierKey } from "~/shortcutModifierState";
@@ -182,6 +182,7 @@ export function BrowserDocumentFrame(props: {
   readonly pdf: boolean;
   readonly isLocalFile?: boolean;
   readonly htmlRender?: boolean;
+  readonly renewHtmlRenderUrl?: (() => Promise<string | null>) | undefined;
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
   readonly documentKey?: string | undefined;
@@ -212,6 +213,7 @@ export function BrowserDocumentFrame(props: {
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
+      renewUrl={props.renewHtmlRenderUrl}
       className="min-h-0 flex-1"
       {...(props.onComplete ? { onComplete: props.onComplete } : {})}
     />
@@ -373,6 +375,7 @@ export function HtmlRenderDocument(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly src: string;
+  readonly renewUrl?: (() => Promise<string | null>) | undefined;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
   readonly className?: string;
@@ -409,20 +412,40 @@ export function HtmlRenderDocument(props: {
     });
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${HTML_RENDER_INERT_LINKS_FRAGMENT}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+  const navigation = useHtmlRenderNavigation(
+    frameRef,
+    props.src.split("#", 1)[0] ?? props.src,
+    theme,
+    HTML_RENDER_INERT_LINKS_FRAGMENT +
+      (props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""),
+    props.renewUrl,
   );
   const [loaded, setLoaded] = useState(false);
   const reveal = useHtmlRenderReveal(frameRef, props.awaitingHeight !== true || loaded);
-  const progress = useRef({ hasHeight: false, hasLoaded: false });
-  const report = (step: "hasHeight" | "hasLoaded") => {
-    if (progress.current[step]) return;
-    progress.current[step] = true;
-    if (progress.current.hasHeight && progress.current.hasLoaded) props.onComplete?.();
+  const page = useRef<{
+    frame: HTMLIFrameElement;
+    hasHeight: boolean;
+    hasLoaded: boolean;
+    followHeight: ReturnType<typeof htmlRenderHeightFollower>;
+  } | null>(null);
+  const pageFor = (frame: HTMLIFrameElement) => {
+    if (page.current?.frame !== frame) {
+      page.current = {
+        frame,
+        hasHeight: false,
+        hasLoaded: false,
+        followHeight: htmlRenderHeightFollower(),
+      };
+    }
+    return page.current;
+  };
+  const report = (frame: HTMLIFrameElement, step: "hasHeight" | "hasLoaded") => {
+    const current = pageFor(frame);
+    if (current[step]) return;
+    current[step] = true;
+    if (current.hasHeight && current.hasLoaded) props.onComplete?.();
   };
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
-  const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
   };
@@ -521,8 +544,8 @@ export function HtmlRenderDocument(props: {
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     const size = readHtmlRenderContentSize(event.data);
     if (size !== undefined) {
-      report("hasHeight");
-      props.onContentHeight?.(followHeight(size.height, event.timeStamp), size);
+      report(frame, "hasHeight");
+      props.onContentHeight?.(pageFor(frame).followHeight(size.height, event.timeStamp), size);
       return;
     }
     const active = frame.ownerDocument.activeElement;
@@ -575,7 +598,9 @@ export function HtmlRenderDocument(props: {
     const frame = frameRef.current;
     if (frame === null) return;
     const onMessage = (event: MessageEvent) => {
-      if (event.source === frame.contentWindow) onFrameMessage(frame, event);
+      const current = frameRef.current;
+      if (current !== null && event.source === current.contentWindow)
+        onFrameMessage(current, event);
     };
     // A frame in a thread pop-out posts to the pop-out's window.
     const view = frame.ownerDocument.defaultView ?? window;
@@ -585,8 +610,9 @@ export function HtmlRenderDocument(props: {
   return (
     <>
       <iframe
+        key={navigation.colors}
         ref={frameRef}
-        src={src}
+        src={navigation.src}
         title={props.title}
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
         sandbox="allow-scripts allow-forms"
@@ -596,8 +622,8 @@ export function HtmlRenderDocument(props: {
         onLoad={(event) => {
           setLoaded(true);
           setSelection(null);
-          report("hasLoaded");
           const frame = event.currentTarget;
+          report(frame, "hasLoaded");
           // A navigation can leave the frame element focused while keys still go to the old document.
           if (
             props.onUnhandledEscape !== undefined &&

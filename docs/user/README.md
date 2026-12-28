@@ -27,7 +27,7 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through Fox servers.
 - **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Git is optional but unlocks the best features**: Branching, isolated worktrees, turn diffs, and one-click PRs require a Git repository (and a signed-in host CLI or token for PRs/issues).
-- **No local-model focus**: Fox is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
+- **Local models for supporting work**: Speech can run on your computer, and OpenAI-compatible local endpoints such as Ollama can write [titles and commit messages](./text-generation.md). The coding agents use the models of their providers.
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
 ## Quickstart

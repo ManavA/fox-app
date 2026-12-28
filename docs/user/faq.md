@@ -59,7 +59,7 @@ Yes. In **Settings → Providers → Add provider**, choose **OpenRouter** or **
 
 ## Does Fox support local models?
 
-No. Fox focuses on frontier coding agents.
+Yes, for some work. Speech can run on your computer, and [text generation](./text-generation.md) can use Ollama or LM Studio for titles, commit messages and pull request text. The coding agents themselves use the models of their providers.
 
 ## Does my code go to T3 servers?
 

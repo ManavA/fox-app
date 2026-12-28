@@ -19,6 +19,7 @@ export function HtmlRenderDialog(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly src: string;
+  readonly renewUrl?: (() => Promise<string | null>) | undefined;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onComplete?: () => void;
@@ -70,6 +71,7 @@ export function HtmlRenderDialog(props: {
                   key={props.src}
                   frameRef={previewRef}
                   src={props.src}
+                  renewUrl={props.renewUrl}
                   title={title}
                   threadRef={props.threadRef}
                   className="block size-full outline-none"
