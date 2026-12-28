@@ -1,7 +1,7 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -12,7 +12,7 @@ import {
   useClientSettings,
   useClientSettingsHydrationStatus,
 } from "../../hooks/useSettings";
-import { completeOnboarding } from "../../onboarding/firstRun";
+import { completeOnboarding, hasSeenMacPermissions } from "../../onboarding/firstRun";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
   isFreshFirstRunWorkspace,
@@ -26,6 +26,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/s
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { Button } from "../ui/button";
+import { macPermissionCount, openMacPermissionCard } from "./useMacPermissions";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
 
@@ -148,6 +149,48 @@ export function FirstRunGate({
     stalled: false,
   }));
   const { decision, stalled } = gateState;
+  const router = useRouter();
+  const atHome = useLocation({ select: (location) => location.href === "/" });
+  const [offerMacPermissions] = useState(
+    () =>
+      atHome && window.desktopBridge?.readMacPermissions !== undefined && !hasSeenMacPermissions(),
+  );
+  const [checkedMacPermissions, setCheckedMacPermissions] = useState(false);
+  const checkingMacPermissions =
+    enabled &&
+    !hostedStatic &&
+    hydrated &&
+    decision === "app" &&
+    atHome &&
+    offerMacPermissions &&
+    !checkedMacPermissions;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- checks the packaged Mac bridge once, before bootstrap navigation
+  useEffect(() => {
+    if (!checkingMacPermissions) return;
+    const bridge = window.desktopBridge;
+    let active = true;
+    void (async () => {
+      try {
+        const status = await bridge?.readMacPermissions?.();
+        if (
+          active &&
+          router.history.location.href === "/" &&
+          status != null &&
+          macPermissionCount(status).next !== null &&
+          !hasSeenMacPermissions()
+        ) {
+          void openMacPermissionCard(null).catch(() => undefined);
+        }
+      } catch {
+        // A failed permission check cannot prevent the workspace from opening.
+      } finally {
+        if (active) setCheckedMacPermissions(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [checkingMacPermissions, router]);
   const settingsReadFailed = hydrationStatus === "failed" || hydrationStatus === "retrying";
   // The server's sole cwd-bootstrap project/thread still counts as fresh so npx t3 users see onboarding.
   const serverCwd = serverConfig?.cwd ?? null;
@@ -227,6 +270,7 @@ export function FirstRunGate({
   if (decision !== "app") {
     return stalled ? <FirstRunRecovery reason="connection" /> : null;
   }
+  if (checkingMacPermissions) return null;
   return children;
 }
 

@@ -2,7 +2,14 @@ import type { RaceStart } from "@t3tools/contracts/swarm";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 
 type RaceAgent = RaceStart["agents"][number];
 export interface RaceAgentOption extends RaceAgent {
@@ -33,31 +40,35 @@ export function RacePicker({
       }}
     >
       <DialogPopup className="max-w-sm">
-        <DialogTitle>
-          <T>Race this task</T>
-        </DialogTitle>
-        <div className="max-h-56 space-y-1 overflow-y-auto">
-          {options.map((option) => {
-            const key = raceAgentKey(option);
-            return (
-              <label key={key} className="flex items-center gap-2 px-1 py-1 text-sm">
-                <input
-                  type="checkbox"
-                  checked={ids.has(key)}
-                  disabled={ids.size >= 4 && !ids.has(key)}
-                  onChange={(event) => {
-                    const next = new Set(ids);
-                    if (event.currentTarget.checked) next.add(key);
-                    else next.delete(key);
-                    setIds(next);
-                  }}
-                />
-                {option.name}
-              </label>
-            );
-          })}
-        </div>
-        <div className="flex items-center justify-end gap-2">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Race this task</T>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="max-h-56 space-y-1 overflow-y-auto">
+            {options.map((option) => {
+              const key = raceAgentKey(option);
+              return (
+                <label key={key} className="flex items-center gap-2 px-1 py-1 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={ids.has(key)}
+                    disabled={ids.size >= 4 && !ids.has(key)}
+                    onChange={(event) => {
+                      const next = new Set(ids);
+                      if (event.currentTarget.checked) next.add(key);
+                      else next.delete(key);
+                      setIds(next);
+                    }}
+                  />
+                  {option.name}
+                </label>
+              );
+            })}
+          </div>
+        </DialogPanel>
+        <DialogFooter className="sm:items-center">
           <span className="me-auto text-sm text-muted-foreground">{gt`${{ count: ids.size }} selected`}</span>
           <Button size="sm" variant="outline" onClick={() => onChoose([])}>
             <T>Clear race</T>
@@ -75,7 +86,7 @@ export function RacePicker({
           >
             <T>Done</T>
           </Button>
-        </div>
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );

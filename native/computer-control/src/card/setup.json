@@ -62,6 +62,7 @@
   "text": {
     "title": "Allow Fox on this Mac",
     "grant": "Grant",
+    "notNow": "Not now",
     "granted": "Granted",
     "drag": "Drag this icon into the list",
     "plus": "Press + below the list, then drag this icon into the window that opens",
