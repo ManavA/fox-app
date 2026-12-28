@@ -1457,31 +1457,36 @@ it.effect("starts a queued remote worker once after its lead turn ends", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("the receiving owner can turn off new swarm workers", () =>
+it.effect("the receiving owner must turn on new swarm workers", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { a, b, thread } = yield* setupDelegation();
-      yield* b.settings.updateSettings({ acceptRemoteSwarmWorkers: false });
 
       const scope = { ...parentScope, thread: parentScope.thread! };
-      const worker = yield* Effect.result(
-        a.remote.delegate(scope, {
-          task: "Run the group's tests.",
-          target: { environmentId: box.environmentId },
-          mode: "async",
-          clientRequestId: "incoming-swarm",
-          swarmWorker: true,
-        } as const),
-      );
+      const request = {
+        task: "Run the group's tests.",
+        target: { environmentId: box.environmentId },
+        mode: "async",
+        clientRequestId: "incoming-swarm",
+        swarmWorker: true,
+      } as const;
+      const worker = yield* Effect.result(a.remote.delegate(scope, request));
       expect(worker).toMatchObject({
         _tag: "Failure",
         failure: {
           code: "capability_denied",
-          message: "This machine is not accepting swarm workers.",
+          message:
+            "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired machines”.",
         },
       });
       expect(yield* Ref.get(thread.launched)).toBeNull();
 
+      yield* b.settings.updateSettings({ acceptRemoteSwarmWorkers: true });
+      const enabled = yield* Effect.result(a.remote.delegate(scope, request));
+      expect(enabled).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "invalid_request" },
+      });
       const ordinary = yield* delegateToBox(a);
       expect(ordinary.remoteChild.environmentId).toBe(box.environmentId);
     }),

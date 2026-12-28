@@ -25,9 +25,22 @@ export type SwarmCapacity = typeof SwarmCapacity.Type;
 export const SwarmGitCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
 );
-export const SwarmCommitBundle = Schema.Struct({
+const SwarmCommit = {
   commit: SwarmGitCommit,
   relativeUrl: Schema.NullOr(Schema.String),
+  uncommitted: Schema.optional(Schema.Literal(true)),
+};
+export const SwarmCommitBundle = Schema.Struct({
+  ...SwarmCommit,
+  repositoryKey: Schema.optional(TrimmedNonEmptyString),
+  repositories: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        ...SwarmCommit,
+        repositoryKey: TrimmedNonEmptyString,
+      }),
+    ),
+  ),
 });
 export type SwarmCommitBundle = typeof SwarmCommitBundle.Type;
 

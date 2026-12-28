@@ -20,7 +20,7 @@ const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
 export const stage = Effect.fn("PeerBranchTransfer.stage")(
-  function* (cwd: string, base: string) {
+  function* (cwd: string, base: string, exclude: ReadonlyArray<string> = []) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const config = yield* ServerConfig.ServerConfig;
@@ -29,7 +29,27 @@ export const stage = Effect.fn("PeerBranchTransfer.stage")(
     const { commitSha: commit } = yield* git
       .resolveCommit({ cwd, revision: "HEAD" })
       .pipe(Effect.mapError(() => invalid("The worker checkout has no commit to return.")));
-    if (commit === base) return { commit, relativeUrl: null };
+    const status = yield* git
+      .execute({
+        operation: "swarm.return.status",
+        cwd,
+        args: [
+          "status",
+          "--porcelain=v1",
+          "--untracked-files=all",
+          "--ignore-submodules=dirty",
+          "--",
+          ".",
+          ...exclude.map((relative) => `:(top,exclude,literal)${relative}`),
+        ],
+      })
+      .pipe(
+        Effect.mapError(() =>
+          invalid("Could not check the worker repository for uncommitted changes."),
+        ),
+      );
+    const workingTree = status.stdout.length === 0 ? {} : { uncommitted: true as const };
+    if (commit === base) return { commit, relativeUrl: null, ...workingTree };
     const outDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-swarm-result-" });
     const { bundlePath } = yield* bundles
       .packCommit({ cwd, commit, outDir, base })
@@ -42,7 +62,7 @@ export const stage = Effect.fn("PeerBranchTransfer.stage")(
       Effect.tapError(() => fs.remove(asset, { force: true }).pipe(Effect.ignore)),
       Effect.mapError(() => unavailable("Could not sign the worker's Git bundle for download.")),
     );
-    return { commit, relativeUrl } satisfies SwarmCommitBundle;
+    return { commit, relativeUrl, ...workingTree } satisfies SwarmCommitBundle;
   },
   Effect.scoped,
   (effect) =>
@@ -67,7 +87,12 @@ export const receive = Effect.fn("PeerBranchTransfer.receive")(
     const git = yield* HandoffGit.HandoffGit;
     if (input.bundle.relativeUrl === null) {
       return yield* git
-        .importCommit({ cwd: input.cwd, branch: input.branch, commit: input.bundle.commit })
+        .importCommit({
+          cwd: input.cwd,
+          branch: input.branch,
+          commit: input.bundle.commit,
+          allowFastForward: true,
+        })
         .pipe(Effect.mapError((error) => invalid(error.message)));
     }
     const peer = yield* links
@@ -108,6 +133,7 @@ export const receive = Effect.fn("PeerBranchTransfer.receive")(
       .importCommit({
         cwd: input.cwd,
         branch: input.branch,
+        allowFastForward: true,
         commit: input.bundle.commit,
         bundlePath,
       })

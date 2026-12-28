@@ -5,6 +5,7 @@ import * as Tool from "effect/ai/Tool";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import { SwarmToolkit } from "./toolkits/swarm/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 
@@ -148,4 +149,24 @@ it("advertises null for the nested model selection ids t3_thread_import accepts 
     },
     required: ["model"],
   });
+});
+
+it("advertises computer-to-computer inputs only to paired callers", () => {
+  const launch = ProjectToolkit.tools.t3_thread_launch;
+  expect(advertisedJsonSchema(launch).properties).not.toHaveProperty("swarmBundle");
+  expect(advertisedJsonSchema(launch).properties).not.toHaveProperty("delegatedFrom");
+  expect(advertisedJsonSchema(launch, "paired").properties).toHaveProperty("swarmBundle");
+  expect(advertisedJsonSchema(launch, "paired").properties).toHaveProperty("delegatedFrom");
+
+  const swarm = SwarmToolkit.tools.t3_swarm;
+  expect(advertisedJsonSchema(swarm).properties).not.toHaveProperty("base");
+  expect(advertisedJsonSchema(swarm).properties).toHaveProperty(
+    "action",
+    expect.objectContaining({ enum: ["list", "start", "wait", "send", "read", "stop"] }),
+  );
+  expect(advertisedJsonSchema(swarm, "paired").properties).toHaveProperty("base");
+  expect(advertisedJsonSchema(swarm, "paired").properties).toHaveProperty(
+    "action",
+    expect.objectContaining({ enum: expect.arrayContaining(["capacity", "export-branch"]) }),
+  );
 });

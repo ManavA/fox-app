@@ -255,6 +255,7 @@ export interface OrchestratorMcpServiceShape {
       readonly quiet?: true;
       readonly worktreeBase?: string;
       readonly swarmWorker?: true;
+      readonly swarmDepth?: number;
       readonly swarmBase?: { readonly cwd: string; readonly commit: string };
       readonly swarmSystem?: import("@t3tools/contracts/swarm").SwarmTask["system"];
       readonly saveWorktreeBase?: (commit: string) => Effect.Effect<void, OrchestratorMcpFailure>;

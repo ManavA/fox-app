@@ -451,7 +451,7 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
         start: () => Effect.succeed(swarm),
         stop: () => Effect.succeed(swarm),
         list: () => Effect.succeed({ swarms: [swarm], running: 0, limit: 4 }),
-        subscribeChanges: Effect.succeed(Stream.empty),
+        subscribeChanges: () => Effect.succeed(Stream.empty),
         sendAll: () => Effect.die("unexpected send"),
       }),
       Layer.succeed(CollisionGuard.CollisionGuardService, {

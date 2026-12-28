@@ -154,6 +154,7 @@ export const OrchestrationV2DelegatedFrom = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
   swarmWorker: Schema.optional(Schema.Literal(true)),
+  swarmDepth: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });
 export type OrchestrationV2DelegatedFrom = typeof OrchestrationV2DelegatedFrom.Type;
 
