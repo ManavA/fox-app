@@ -456,6 +456,7 @@ export function AppSidebarLayout({
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
+  const workspaceTabs = useClientSettings((settings) => settings.windowLayout === "tabs");
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
@@ -512,7 +513,7 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <ThreadSidebar routeReveal={sidebarRouteReveal} workspaceTabs={workspaceTabs} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

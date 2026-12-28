@@ -1,3 +1,14 @@
+import {
+  addWorkspacePalettePane,
+  findWorkspaceTab,
+  setWorkspaceSecondPane,
+  updateWorkspaceTab,
+  type WorkspaceTab,
+} from "../workspace/workspaceLayout";
+import { WORKSPACE_SPLIT_PANES, type SplitPaneKind } from "../workspace/SplitMenu";
+import { MAX_PANES_PER_TAB, paneIds } from "../panes/paneTree";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
+import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { openImport } from "../importDialogStore";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
 import { toggleTerminalView } from "../terminalViewStore";
@@ -54,6 +65,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+  AuthPreviewOperateScope,
   AuthTerminalOperateScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -570,6 +582,8 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
+  const workspaceLayout = useStore(workspaceLayoutStore, (state) => state.layout);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
@@ -1670,6 +1684,108 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+
+  if (workspaceEnabled && activeThread) {
+    const { environmentId, projectId } = activeThread;
+    const project = scopeProjectRef(environmentId, projectId);
+    const thread = scopeThreadRef(environmentId, activeThread.id);
+    const tabId = scopedThreadKey(thread);
+    const workspaceTab = findWorkspaceTab(workspaceLayout, project, tabId);
+    if (workspaceTab) {
+      const updateTab = (update: (tab: WorkspaceTab) => WorkspaceTab) =>
+        workspaceLayoutStore
+          .getState()
+          .updateLayout((layout) => updateWorkspaceTab(layout, project, tabId, update));
+      const available: SplitPaneKind[] = [
+        ...(readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+          ? ["terminal" as const]
+          : []),
+        ...(readEnvironmentScope(environmentId, AuthFilesystemReadScope)
+          ? ["changes" as const, "files" as const, "ready" as const]
+          : []),
+        ...(readEnvironmentScope(environmentId, AuthPreviewOperateScope) &&
+        isPreviewAvailableFor(environmentId)
+          ? ["preview" as const]
+          : []),
+      ];
+      for (const kind of available) {
+        const { label, icon: Icon } = WORKSPACE_SPLIT_PANES[kind];
+        const title = gt`Open ${{ pane: messages(label) }} beside`;
+        actionItems.push({
+          kind: "action",
+          value: `action:workspace-split:${kind}`,
+          title,
+          searchTerms: [title, "split", "pane"],
+          icon: <Icon className={ITEM_ICON_CLASS} />,
+          run: async () => updateTab((tab) => setWorkspaceSecondPane(tab, { kind, thread })),
+        });
+      }
+      const nearbyThreads = readVisibleThreadShells()
+        .filter(
+          (candidate) =>
+            candidate.id !== activeThread.id &&
+            candidate.environmentId === environmentId &&
+            candidate.projectId === projectId &&
+            candidate.deletedAt === null,
+        )
+        .slice(0, 8);
+      if (paneIds(workspaceTab.root).length < MAX_PANES_PER_TAB) {
+        for (const candidate of nearbyThreads) {
+          const ref = scopeThreadRef(candidate.environmentId, candidate.id);
+          const title = gt`Open ${{ pane: candidate.title }} beside`;
+          const paneId = `chat:${scopedThreadKey(ref)}`;
+          if (workspaceTab.panes[paneId]) continue;
+          actionItems.push({
+            kind: "action",
+            value: `action:workspace-open:${paneId}`,
+            title,
+            searchTerms: [title, candidate.title, "chat", "agent", "split"],
+            icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              updateTab((tab) =>
+                addWorkspacePalettePane(tab, paneId, { kind: "chat", thread: ref }, "horizontal"),
+              );
+              await navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(ref),
+                state: { workspacePrimary: thread },
+                replace: true,
+              });
+            },
+          });
+        }
+      }
+      if (workspaceTab.panes.beside) {
+        actionItems.push({
+          kind: "action",
+          value: "action:workspace-zoom",
+          title: gt`Zoom pane`,
+          searchTerms: ["zoom", "pane", "full size"],
+          icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+          run: async () => updateTab((tab) => ({ ...tab, zoomed: !tab.zoomed })),
+        });
+      }
+      if (workspaceTab.panes.beside || available[0]) {
+        actionItems.push({
+          kind: "action",
+          value: "action:workspace-split-down",
+          title: gt`Split down`,
+          searchTerms: ["vertical split", "split down", "pane"],
+          icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+          run: async () =>
+            updateTab((tab) => {
+              const next =
+                tab.panes.beside || available[0] === undefined
+                  ? tab
+                  : setWorkspaceSecondPane(tab, { kind: available[0], thread });
+              return typeof next.root === "string"
+                ? next
+                : { ...next, root: { ...next.root, direction: "vertical" } };
+            }),
+        });
+      }
+    }
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

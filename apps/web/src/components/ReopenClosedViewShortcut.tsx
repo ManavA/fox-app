@@ -13,11 +13,15 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useMessages, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { useStore } from "zustand";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useClosedViewStore } from "../closedViewStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentCatalog } from "../connection/catalog";
+import { getClientSettings, useClientSettings } from "../hooks/useSettings";
+import { reopenWorkspaceTab } from "../workspace/workspaceLayout";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { effectiveShortcutsForCommand, resolveShortcutCommand } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -144,7 +148,18 @@ export function ReopenClosedViewShortcut() {
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef ?? pagePanelRef).isOpen,
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const hasHistory = useClosedViewStore((state) => state.entries.length > 0);
+  const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
+  const hasWorkspaceHistory = useStore(
+    workspaceLayoutStore,
+    (state) => state.layout.closedTab !== null,
+  );
+  const hasClosedViews = useClosedViewStore((state) => state.entries.length > 0);
+  const hasHistory = hasClosedViews || (workspaceEnabled && hasWorkspaceHistory);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores saved workspace undo even when no thread route is mounted
+  useEffect(() => {
+    if (workspaceEnabled) workspaceLayoutStore.getState().restore();
+  }, [workspaceEnabled]);
   const openPreview = useAtomCommand(previewEnvironment.open);
   const pending = useRef(Promise.resolve());
   type ReopenNavigation = { location: typeof router.history.location };
@@ -356,6 +371,13 @@ export function ReopenClosedViewShortcut() {
   });
 
   const enqueueReopen = useEffectEvent(() => {
+    const workspace = workspaceLayoutStore.getState();
+    if (getClientSettings().windowLayout === "tabs" && workspace.layout.closedTab !== null) {
+      const thread = workspace.layout.closedTab.tab.thread;
+      workspace.updateLayout(reopenWorkspaceTab);
+      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
+      return;
+    }
     const location = router.history.location;
     const previous = reopenNavigation.current;
     const request = previous?.location === location ? previous : { location };
@@ -377,7 +399,9 @@ export function ReopenClosedViewShortcut() {
       if (
         event.defaultPrevented ||
         isCommandPaletteOpen() ||
-        useClosedViewStore.getState().entries.length === 0 ||
+        (useClosedViewStore.getState().entries.length === 0 &&
+          (getClientSettings().windowLayout !== "tabs" ||
+            workspaceLayoutStore.getState().layout.closedTab === null)) ||
         (event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]"))
       )
         return;

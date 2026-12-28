@@ -3957,6 +3957,7 @@
   "7998b80e7bd5c098": [["host"], " a envoyé une mise à jour de la configuration du serveur que ce client n’a pas pu lire."],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
+  "cb099d20f71fcfaf": "Le terminal attend une réponse",
   "72b24a3b837e5d07": "Un sous-agent demande une approbation",
   "3fc8c515c2b7173c": ["Veut exécuter ", ["command"]],
   "46c9e1aa01f68fb5": ["Approbation requise : ", ["request"]],

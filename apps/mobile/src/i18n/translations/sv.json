@@ -3958,6 +3958,7 @@
   "7998b80e7bd5c098": [["host"], " skickade en uppdatering av serverkonfigurationen som den här klienten inte kunde läsa."],
   "0c2ec130fcde3ee4": [["host"], " skickade en inkompatibel serverkonfiguration."],
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
+  "cb099d20f71fcfaf": "Terminalen behöver ett svar",
   "72b24a3b837e5d07": "En subagent behöver godkännande",
   "3fc8c515c2b7173c": ["Vill köra ", ["command"]],
   "46c9e1aa01f68fb5": ["Behöver godkännande: ", ["request"]],

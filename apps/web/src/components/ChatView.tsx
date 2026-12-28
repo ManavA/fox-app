@@ -1,3 +1,11 @@
+import { readThreadPreviewState } from "../previewStateStore";
+import { createPortal } from "react-dom";
+import { WORKSPACE_SPLIT_PANES } from "../workspace/SplitMenu";
+import {
+  useChatRightPanelStore,
+  useChatRightPanelState,
+  useWorkspaceRightPanel,
+} from "./chat/ChatRightPanelContext";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -47,6 +55,7 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
+import { RunningThreadStatusLine } from "./chat/ThreadStatusLine";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -243,7 +252,6 @@ import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   withoutConversationSurfaces,
-  useRightPanelStore,
 } from "../rightPanelStore";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { ThreadPreviewMiniPlayerHost } from "./preview/ThreadPreviewMiniPlayerHost";
@@ -631,6 +639,11 @@ const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
 
 export default function ChatView(props: ChatViewProps) {
+  const rightPanelStore = useChatRightPanelStore();
+  const workspacePanel = useWorkspaceRightPanel();
+  const workspacePanelKind = workspacePanel?.kind ?? null;
+  const workspaceTerminalId = workspacePanel?.terminalId;
+
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1325,7 +1338,7 @@ export default function ChatView(props: ChatViewProps) {
   if (anchorRunSettled) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
-  const storedRightPanelState = useRightPanelStore((state) =>
+  const storedRightPanelState = useChatRightPanelState((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
   const rightPanelState = poppedOut
@@ -1347,7 +1360,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
+  const rightPanelOpen =
+    rightPanelState.isOpen && (workspacePanel === null || workspacePanelKind !== null);
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -1355,11 +1369,11 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelPresence = usePanelPresence(
     rightPanelOpen && activeThreadRef !== null,
     storedRightPanelState,
-    panelAnimationsActive,
+    panelAnimationsActive && workspacePanel === null,
     activeThreadKey,
     panelAnimationDurationMs,
   );
-  const rightPanelPresent = rightPanelPresence.present;
+  const rightPanelPresent = workspacePanel === null && rightPanelPresence.present;
   const rightPanelControlsInPanel =
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
@@ -1492,8 +1506,8 @@ export default function ChatView(props: ChatViewProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops file surfaces from the right panel store once bootstrap shows the thread has no workspace
   useEffect(() => {
     if (!activeThreadRef || !activeEnvironmentBootstrapComplete) return;
-    useRightPanelStore.getState().reconcileFileSurfaces(activeThreadRef, activeProject !== null);
-  }, [activeEnvironmentBootstrapComplete, activeProject, activeThreadRef]);
+    rightPanelStore.getState().reconcileFileSurfaces(activeThreadRef, activeProject !== null);
+  }, [activeEnvironmentBootstrapComplete, activeProject, activeThreadRef, rightPanelStore]);
 
   const activeEnvironment =
     activeThread == null ? null : (environmentById.get(activeThread.environmentId) ?? null);
@@ -1926,7 +1940,7 @@ export default function ChatView(props: ChatViewProps) {
   const downloadFileAttachmentStable = useStableCallback(downloadFileAttachment);
   const openFileAttachment = (attachment: ChatFileAttachment) => {
     if (activeThreadRef) {
-      useRightPanelStore.getState().openAttachment(activeThreadRef, attachment);
+      rightPanelStore.getState().openAttachment(activeThreadRef, attachment);
       return;
     }
   };
@@ -2170,19 +2184,16 @@ export default function ChatView(props: ChatViewProps) {
   const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
+  const activeModel = reportedModelSelection?.model ?? activeThread?.modelSelection.model;
   const providerSubagentModelSlug = selectedProviderEntry
-    ? resolveSelectableModel(
-        selectedProviderEntry.driverKind,
-        activeThread?.modelSelection.model,
-        providerSubagentModels,
-      )
+    ? resolveSelectableModel(selectedProviderEntry.driverKind, activeModel, providerSubagentModels)
     : null;
   const providerSubagentCatalogModel = providerSubagentModels.find(
     (model) => model.slug === providerSubagentModelSlug,
   );
   const providerSubagentModelLabel = providerSubagentCatalogModel
     ? getTriggerDisplayModelName(providerSubagentCatalogModel, selectedProviderEntry?.driverKind)
-    : formatModelSlugName(activeThread?.modelSelection.model ?? "");
+    : formatModelSlugName(activeModel ?? "");
   const providerSubagentEffortLabel =
     activeThread === undefined
       ? null
@@ -2379,7 +2390,7 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded ? null : activeThreadRef;
-  const threadPanelInlineOpen = useRightPanelStore((state) =>
+  const threadPanelInlineOpen = useChatRightPanelState((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
@@ -2395,7 +2406,7 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardInlineOpen: threadPanelInlineOpen,
       }).detailsCardMode,
   );
-  const threadPanelOpen = useRightPanelStore((state) =>
+  const threadPanelOpen = useChatRightPanelState((state) =>
     selectThreadPanelOpen(
       state.threadPanelVisibilityByThreadKey,
       activeThreadRef,
@@ -2531,10 +2542,10 @@ export default function ChatView(props: ChatViewProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consumes a pending maximize request from the right panel store once the panel can maximize
   useEffect(() => {
     if (!canMaximizeRightPanel) return;
-    if (useRightPanelStore.getState().consumeMaximizeRequest(routeThreadRef)) {
-      useRightPanelStore.getState().setMaximized(routeThreadRef, true);
+    if (rightPanelStore.getState().consumeMaximizeRequest(routeThreadRef)) {
+      rightPanelStore.getState().setMaximized(routeThreadRef, true);
     }
-  }, [canMaximizeRightPanel, routeThreadRef]);
+  }, [canMaximizeRightPanel, rightPanelStore, routeThreadRef]);
   const {
     closeSurface: closeRightPanelSurface,
     closeSelectedSurfaces: closeSelectedRightPanelSurfaces,
@@ -2553,7 +2564,7 @@ export default function ChatView(props: ChatViewProps) {
       (composerRef.current?.insertTextAtEnd(`\n${text}\n`) ?? false);
     // On a narrow window the panel covers the composer.
     if (inserted && prefersPlanSidebarSheet)
-      closeRightPanel(routeThreadRef, activeRightPanelSurface);
+      closeRightPanel(routeThreadRef, activeRightPanelSurface, rightPanelStore);
     return inserted;
   });
   const persistThreadSettingsForNextTurn = async (input: {
@@ -3560,7 +3571,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded && (activeThread?.worktreePath ?? null) !== panelHostWorktreePath;
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {
-    if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
+    if (activeThreadRef) rightPanelStore.getState().setMaximized(activeThreadRef, false);
     runShellCommandStable(command);
   });
   // Main-thread surfaces show this reason; `/side` sent anyway gets it as a toast.
@@ -4004,10 +4015,67 @@ export default function ChatView(props: ChatViewProps) {
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
+  const runningStatusLine =
+    isWorking && activeThread ? (
+      <div className="chat-content-lane">
+        <RunningThreadStatusLine
+          startedAt={activeWorkStartedAt}
+          environmentId={activeThread.environmentId}
+          model={providerSubagentModelLabel}
+          usedTokens={activeThreadLiveTokenUsage?.usedTokens}
+          stopShortcut={
+            canInterruptRunningThread && !backgroundThread
+              ? shortcutLabelForCommand(keybindings, "thread.stop", {
+                  context: { composerEmpty: true, turnRunning: true },
+                })
+              : null
+          }
+        />
+      </div>
+    ) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes panel content with the workspace pane the user selected
+  useLayoutEffect(() => {
+    if (!activeThreadRef || workspacePanelKind === null) return;
+    const state = rightPanelStore.getState();
+    const panel = selectThreadRightPanelState(state.byThreadKey, activeThreadRef);
+    const expected = WORKSPACE_SPLIT_PANES[workspacePanelKind].surface;
+    if (expected === null) return;
+    const existing = panel.surfaces.findLast((surface) => surface.kind === expected);
+    if (existing) {
+      if (!panel.isOpen || panel.activeSurfaceId !== existing.id) {
+        state.activateSurface(activeThreadRef, existing.id);
+      }
+      return;
+    }
+    switch (workspacePanelKind) {
+      case "terminal":
+        if (workspaceTerminalId) state.openTerminal(activeThreadRef, workspaceTerminalId);
+        else addTerminalSurfaceStable();
+        break;
+      case "preview": {
+        const previews = readThreadPreviewState(activeThreadRef);
+        state.openBrowser(
+          activeThreadRef,
+          previews.activeTabId ?? Object.keys(previews.sessions).at(-1) ?? null,
+        );
+        break;
+      }
+      default:
+        if (expected !== "terminal") state.open(activeThreadRef, expected);
+    }
+  }, [
+    activeThreadRef,
+    addTerminalSurfaceStable,
+    rightPanelStore,
+    workspacePanelKind,
+    workspaceTerminalId,
+  ]);
+
   const timelineFooter =
     !mergeBackPending &&
     !hasThreadNow &&
     threadStatusLine === null &&
+    runningStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? (
@@ -4022,6 +4090,7 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
         <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
+        {runningStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
             threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
@@ -4230,6 +4299,8 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
+  const timelineShellAction = parentPanel ? parentPanel.runShellCommand : runShellCommandStable;
+  const timelineDiffAction = parentPanel ? parentPanel.openToolDiff : onOpenToolDiffStable;
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4277,7 +4348,9 @@ export default function ChatView(props: ChatViewProps) {
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+            {workspacePanel === null && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
+              ? panelLayoutControls
+              : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
@@ -4379,8 +4452,8 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
-                  {...(activeProject && !runsOutsideHostCheckout
-                    ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
+                  {...(activeProject && !runsOutsideHostCheckout && timelineShellAction
+                    ? { onRunShellCommand: timelineShellAction }
                     : {})}
                   isWorking={isWorking}
                   runlessWorkActive={runlessWorkStartedAt !== null}
@@ -4439,7 +4512,7 @@ export default function ChatView(props: ChatViewProps) {
                   routeThreadKey={displayedTimelineKey}
                   displayThreadKey={displayedTimelineKey}
                   announceTurnStatus={!isProviderSubagent}
-                  onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                  {...(timelineDiffAction ? { onOpenToolDiff: timelineDiffAction } : {})}
                   {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
                   onOpenThread={onOpenRelatedThreadStable}
                   subagentRequests={subagentRequests}
@@ -4975,6 +5048,12 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
+      {workspacePanel?.mount &&
+      workspacePanelKind !== null &&
+      renderedRightPanelSurface?.kind === WORKSPACE_SPLIT_PANES[workspacePanelKind].surface
+        ? createPortal(rightPanelContent, workspacePanel.mount)
+        : null}
+
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
@@ -5020,7 +5099,7 @@ export default function ChatView(props: ChatViewProps) {
               renameTerminal(surface.activeTerminalId, name);
               return;
             }
-            useRightPanelStore
+            rightPanelStore
               .getState()
               .renameDevice(
                 activeThreadRef,

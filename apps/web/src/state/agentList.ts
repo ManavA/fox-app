@@ -1,3 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import * as Atom from "effect/reactivity/Atom";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
+import { knownTerminalSessionsAtom } from "./terminalSessions";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "./session";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   activeSubagentsByParent,
@@ -33,10 +42,45 @@ const DEFAULT_COLLAPSED: readonly string[] = ["idle"];
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+type BlockedTerminal = Pick<TerminalProgramStatus, "state" | "message">;
+
+const blockedTerminals = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const sessions = get(knownTerminalSessionsAtom(environmentId, null)) ?? [];
+    const entries = new Map<string, BlockedTerminal>();
+    for (const { target, state } of sessions) {
+      const program = state.summary?.programStatus;
+      if (
+        (state.status === "running" || state.status === "starting") &&
+        program?.state === "blocked" &&
+        target.threadId !== null
+      ) {
+        const key = scopedThreadKey(scopeThreadRef(environmentId, target.threadId));
+        if (!entries.has(key)) entries.set(key, { state: program.state, message: program.message });
+      }
+    }
+    return entries.size === 0 ? "" : JSON.stringify([...entries]);
+  }),
+);
+
+const terminalBlocksByEnvironment = environmentAtomList(
+  "agent-list-terminal-blocks",
+  blockedTerminals,
+);
+
+function readBlockedTerminal(thread: EnvironmentThreadShell): BlockedTerminal | undefined {
+  if (!readEnvironmentScope(thread.environmentId, AuthTerminalReadScope)) return undefined;
+  const raw = appAtomRegistry.get(blockedTerminals(thread.environmentId));
+  return raw === ""
+    ? undefined
+    : new Map(JSON.parse(raw) as Array<[string, BlockedTerminal]>).get(keyOf(thread));
+}
+
 export function agentEntry(
   thread: EnvironmentThreadShell,
   localVisits: Readonly<Record<string, string>>,
   now: string,
+  terminalProgram?: BlockedTerminal,
 ): AgentListEntry<EnvironmentThreadShell> {
   const key = keyOf(thread);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
@@ -44,7 +88,7 @@ export function agentEntry(
   const woke =
     wokeAt !== null &&
     (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt));
-  const state = resolveAgentListState({ ...thread, lastVisitedAt }, { woke });
+  const state = resolveAgentListState({ ...thread, lastVisitedAt, terminalProgram }, { woke });
   return { key, state, since: agentStateSince(thread, state), item: thread };
 }
 
@@ -71,6 +115,20 @@ export function useAgentSections(input: {
   readonly now: string;
 }): readonly AgentSection[] | null {
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const environmentIds = input.enabled
+    ? [...new Set(input.allThreads.map((thread) => thread.environmentId))]
+    : [];
+  const allowed = useEnvironmentsWithScope(
+    environmentIds.map((environmentId) => ({ environmentId })),
+    AuthTerminalReadScope,
+  );
+  const readableIds = environmentIds.filter((id) => allowed.has(id));
+  const terminalPrograms = new Map(
+    useAtomValue(terminalBlocksByEnvironment(environmentIdsKey(readableIds))).flatMap((raw) =>
+      raw === "" ? [] : (JSON.parse(raw) as Array<[string, BlockedTerminal]>),
+    ),
+  );
+
   const [collapsed, setCollapsed] = useLocalStorage(
     COLLAPSED_KEY,
     DEFAULT_COLLAPSED,
@@ -79,7 +137,9 @@ export function useAgentSections(input: {
   const [previous, setPrevious] = useState(NO_PLACEMENT);
   const placed = placeAgentList({
     entries: input.enabled
-      ? input.threads.map((thread) => agentEntry(thread, localVisits, input.now))
+      ? input.threads.map((thread) =>
+          agentEntry(thread, localVisits, input.now, terminalPrograms.get(keyOf(thread))),
+        )
       : [],
     previous,
     hold: input.hold,
@@ -159,7 +219,7 @@ export function describeAgentRow(
   thread: EnvironmentThreadShell,
   m: ReturnType<typeof useMessages>,
 ): string | null {
-  const request = describeAgentRequest(thread);
+  const request = describeAgentRequest({ ...thread, terminalProgram: readBlockedTerminal(thread) });
   return request === null ? null : m(request);
 }
 
@@ -185,7 +245,9 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
   });
   const place = (threads: readonly EnvironmentThreadShell[]) =>
     placeAgentList({
-      entries: threads.map((thread) => agentEntry(thread, localVisits, now)),
+      entries: threads.map((thread) =>
+        agentEntry(thread, localVisits, now, readBlockedTerminal(thread)),
+      ),
       previous: NO_PLACEMENT,
       hold: false,
       openKey: null,

@@ -1,10 +1,14 @@
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { formatContextWindowTokens } from "../../lib/contextWindow";
+import { tickTextContent } from "../../lib/tickTextContent";
+import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 import { InlineButton } from "../ui/button";
 
 export function ThreadStatusLine(props: {
@@ -87,5 +91,36 @@ export function SettledThreadStatusLine(props: {
       actionDisabled={props.actionDisabled}
       onAction={props.onAction}
     />
+  );
+}
+
+export function RunningThreadStatusLine({
+  startedAt,
+  environmentId,
+  model,
+  usedTokens,
+  stopShortcut,
+}: {
+  readonly startedAt: string | null;
+  readonly environmentId: EnvironmentId;
+  readonly model: string;
+  readonly usedTokens: number | undefined;
+  readonly stopShortcut: string | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const tokens = usedTokens === undefined ? null : formatContextWindowTokens(usedTokens, locale);
+  return (
+    <div className="flex min-w-0 flex-wrap gap-x-2 px-1 pb-2 font-mono text-xs text-muted-foreground tabular-nums">
+      {startedAt ? (
+        <span
+          ref={tickTextContent(() => formatWorkingTimerNow(startedAt, environmentId, m), true)}
+        />
+      ) : null}
+      {model ? <span>{model}</span> : null}
+      {tokens === null ? null : <span>{gt`${{ tokens }} tokens`}</span>}
+      {stopShortcut ? <span>{gt`${{ shortcut: stopShortcut }} to stop`}</span> : null}
+    </div>
   );
 }

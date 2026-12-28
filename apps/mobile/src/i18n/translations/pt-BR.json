@@ -3964,6 +3964,7 @@
   "7998b80e7bd5c098": [["host"], " enviou uma atualização da configuração do servidor que este cliente não conseguiu ler."],
   "0c2ec130fcde3ee4": [["host"], " enviou uma configuração de servidor incompatível."],
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
+  "cb099d20f71fcfaf": "O terminal precisa de uma resposta",
   "72b24a3b837e5d07": "Um subagente precisa de aprovação",
   "3fc8c515c2b7173c": ["Quer executar ", ["command"]],
   "46c9e1aa01f68fb5": ["Precisa de aprovação: ", ["request"]],

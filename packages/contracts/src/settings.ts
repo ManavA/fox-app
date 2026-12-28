@@ -500,6 +500,18 @@ export const chosenTelemetryTier = (saved: {
 export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
 export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
 
+const WindowLayout = Schema.Literals(["classic", "tabs"]);
+export const PinnedWorkspacePane = Schema.Literals([
+  "none",
+  "terminal",
+  "changes",
+  "files",
+  "preview",
+  "ready",
+  "output",
+  "plan",
+]);
+
 export const AlertMode = Schema.Literals(["off", "quiet", "sound"]);
 export type AlertMode = typeof AlertMode.Type;
 
@@ -516,6 +528,10 @@ export const DEFAULT_ALERT_MODES: AlertModes = {
 };
 
 const ClientSettingsFields = Schema.Struct({
+  windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("classic" as const))),
+  pinnedWorkspacePane: PinnedWorkspacePane.pipe(
+    Schema.withDecodingDefault(Effect.succeed("none" as const)),
+  ),
   needsYouAlert: AlertMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ALERT_MODES.needsYouAlert)),
   ),

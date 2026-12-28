@@ -13,6 +13,12 @@ import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { useClientSettings } from "../hooks/useSettings";
+import { WorkspaceView } from "../workspace/WorkspaceView";
+import {
+  ClassicRightPanelProvider,
+  WorkspaceSideChatPanelProvider,
+} from "./chat/ChatRightPanelContext";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -84,13 +90,22 @@ export function useThreadLoadFailure(
  * `background` keeps the thread mounted, inert and in place under Settings or Usage.
  */
 export function ThreadRouteView({
-  target,
+  target: routeTarget,
   background = false,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
 }) {
   const navigate = useNavigate();
+  const windowLayout = useClientSettings((settings) => settings.windowLayout);
+  const workspacePrimary = useRouterState({
+    select: (state) => state.location.state.workspacePrimary,
+  });
+  const target =
+    windowLayout === "tabs" && routeTarget.kind === "server" && workspacePrimary
+      ? { kind: "server" as const, threadRef: workspacePrimary }
+      : routeTarget;
+
   // Matches still name the thread being left while a navigation away from it loads.
   const navigating = useRouterState({ select: (state) => state.isLoading });
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -274,6 +289,31 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
+    if (windowLayout === "tabs" && serverThreadShell) {
+      view = (
+        <WorkspaceView
+          thread={target.threadRef}
+          background={background}
+          addressThread={routeTarget.kind === "server" ? routeTarget.threadRef : target.threadRef}
+          project={{
+            environmentId: target.threadRef.environmentId,
+            projectId: serverThreadShell.projectId,
+          }}
+          renderChat={(thread, host) => (
+            <WorkspaceSideChatPanelProvider>
+              <ChatView
+                environmentId={thread.environmentId}
+                threadId={thread.threadId}
+                routeKind="server"
+                embedded={{ hostRef: host }}
+              />
+            </WorkspaceSideChatPanelProvider>
+          )}
+        >
+          {view}
+        </WorkspaceView>
+      );
+    }
   }
 
   return (
@@ -282,7 +322,9 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <ClassicRightPanelProvider>{view}</ClassicRightPanelProvider>
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

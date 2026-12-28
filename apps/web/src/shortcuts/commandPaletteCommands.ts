@@ -9,6 +9,8 @@ import {
 import { overlayModeForCommand } from "../components/CommandPalette.logic";
 import { APPEARANCE_OPTIONS, notifyThemeSaveFailure } from "../components/CommandPaletteThemeItems";
 import { toggleThemeEditorForTheme } from "../components/settings/themeEditorStore";
+import { isTerminalFocused } from "../lib/terminalFocus";
+import { eventDocument } from "../lib/ownerWindow";
 import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
@@ -69,6 +71,38 @@ export function installCommandPaletteCommands(
     },
   );
 
+  const readContext = () => {
+    const target = readRouteTarget();
+    const threadRef = target?.kind === "server" ? target.threadRef : null;
+    return {
+      terminalOpen: threadRef
+        ? selectThreadTerminalUiState(
+            useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+            threadRef,
+          ).terminalOpen
+        : false,
+      rightPanelOpen: isRightPanelOpen(
+        threadRef ?? readPagePanelRef(router.state.location.pathname),
+      ),
+      previewOpen: threadRef
+        ? selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, threadRef) === "preview"
+        : false,
+      usagePageOpen: router.state.location.pathname === "/usage",
+      draftThreadRoute: target?.kind === "draft",
+    };
+  };
+  const togglePalette = toggleOverlay("commandPalette.toggle");
+  // The terminal handles keydowns before they can reach the window's bubble listener.
+  const disposeTerminalPalette = registerCommands(
+    { "commandPalette.toggle": togglePalette },
+    {
+      ...options,
+      capture: true,
+      when: (event) =>
+        isCommandPaletteShortcutEvent(event) && isTerminalFocused(eventDocument(event)),
+      context: readContext,
+    },
+  );
   const disposeCommands = registerCommands(
     {
       "appearance.cycle": (event) => {
@@ -113,39 +147,20 @@ export function installCommandPaletteCommands(
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
       },
-      "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
+      "commandPalette.toggle": togglePalette,
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
       "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),
     },
     {
       ...options,
       when: isCommandPaletteShortcutEvent,
-      context: () => {
-        const target = readRouteTarget();
-        const threadRef = target?.kind === "server" ? target.threadRef : null;
-        return {
-          terminalOpen: threadRef
-            ? selectThreadTerminalUiState(
-                useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-                threadRef,
-              ).terminalOpen
-            : false,
-          rightPanelOpen: isRightPanelOpen(
-            threadRef ?? readPagePanelRef(router.state.location.pathname),
-          ),
-          previewOpen: threadRef
-            ? selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, threadRef) ===
-              "preview"
-            : false,
-          usagePageOpen: router.state.location.pathname === "/usage",
-          draftThreadRoute: target?.kind === "draft",
-        };
-      },
+      context: readContext,
     },
   );
 
   return () => {
     disposeEscape();
+    disposeTerminalPalette();
     disposeCommands();
   };
 }

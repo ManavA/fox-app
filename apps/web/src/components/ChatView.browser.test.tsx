@@ -1771,6 +1771,131 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
+it("keeps workspace tabs in the project and closes and reopens them without changing threads", async () => {
+  await page.viewport(1400, 900);
+  const first = threadWithHistory("workspace-first", 1);
+  const second = threadWithHistory("workspace-second", 1);
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${first.id}`, () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      windowLayout: "tabs",
+    });
+  });
+  await expect.element(page.getByRole("list", { name: "Spaces" })).toBeVisible();
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  const firstTab = strip.getByRole("tab", { name: first.title });
+  const secondTab = strip.getByRole("tab", { name: second.title });
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Split" }).click();
+  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
+
+  await app.router.navigate({
+    to: "/$environmentId/$threadId",
+    params: {
+      environmentId: ENVIRONMENT_ID,
+      threadId: second.id,
+    },
+  });
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  app.router.history.back();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  app.router.history.forward();
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: `Close ${second.title}` }).click();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await expect.element(secondTab).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Reopen tab" }).click();
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
+});
+
+it("keeps the main composer usable while two workspace chats receive large updates", async () => {
+  const running = (name: string) => {
+    const history = threadWithHistory(name, 1);
+    return {
+      ...history,
+      runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+    };
+  };
+  const first = running("workspace-busy-first");
+  const second = running("workspace-busy-second");
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  await page.viewport(1400, 900);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${first.id}`, () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      windowLayout: "tabs",
+    });
+  });
+  await expect.element(page.getByRole("tab", { name: first.title })).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill(second.title);
+  await palette.getByRole("option", { name: new RegExp(`^Open ${second.title} beside`) }).click();
+  const side = page.getByRole("region", { name: "Another chat" });
+  const sideComposer = side.getByTestId("composer-editor");
+  await expect.element(sideComposer).toBeVisible();
+  await sideComposer.click();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
+  );
+  const main = page
+    .getByRole("region", { name: "Chat", exact: true })
+    .getByTestId("composer-editor");
+  await main.click();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`),
+  );
+
+  const sendOutput = (index: number) => {
+    for (const thread of [first, second]) {
+      const source = thread.items[0]!;
+      pushThreadEvent({
+        id: EventId.make(`workspace-stream-${thread.id}-${index}`),
+        type: "turn-item.updated",
+        threadId: thread.id,
+        occurredAt: source.updatedAt,
+        payload: {
+          ...source,
+          id: TurnItemId.make(`workspace-command-${thread.id}`),
+          ordinal: 3,
+          status: "running",
+          completedAt: null,
+          type: "command_execution",
+          input: `printf ${thread.id}`,
+          output: `Prefix ${index}\n${"streamed output line\n".repeat(1600)}tail ${index}`,
+        },
+      } as never);
+    }
+  };
+  sendOutput(0);
+  const typed = userEvent.keyboard("keep typing");
+  for (let index = 1; index < 8; index += 1) {
+    sendOutput(index);
+    await vi.waitFor(() => {
+      for (const thread of [first, second]) {
+        const rows = appAtomRegistry.get(
+          environmentThreadDetails.quietVisibleTurnItemsAtom(
+            scopeThreadRef(ENVIRONMENT_ID, thread.id),
+          ),
+        );
+        const command = rows.findLast(({ item }) => item.type === "command_execution")?.item;
+        expect(command?.type === "command_execution" ? command.output : null).toContain(
+          `tail ${index}`,
+        );
+      }
+    });
+  }
+  await typed;
+  await expect.element(main).toHaveTextContent("keep typing");
+  await expect.element(side.getByText(`printf ${second.id}`, { exact: true })).toBeVisible();
+});
+
 it("moves a Claude thread to its terminal, blocks sending there, and returns", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
@@ -1791,6 +1916,12 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
     .element(page.getByRole("button", { name: "This conversation continues in the terminal" }))
     .toBeDisabled();
 
+  await returnButton.click();
+  await expect.element(returnButton).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: /^Chat detail/ }).click();
+  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
+  await expect.element(returnButton).toBeVisible();
   await returnButton.click();
   await expect.element(returnButton).not.toBeInTheDocument();
 

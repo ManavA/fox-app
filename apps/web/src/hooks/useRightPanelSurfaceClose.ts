@@ -1,4 +1,8 @@
 import {
+  useChatRightPanelStore,
+  useChatRightPanelState,
+} from "../components/chat/ChatRightPanelContext";
+import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
@@ -20,7 +24,6 @@ import { readThreadPreviewState, setActivePreviewTab } from "../previewStateStor
 import {
   selectActiveRightPanelSurface,
   selectThreadRightPanelState,
-  useRightPanelStore,
   type RightPanelSurface,
 } from "../rightPanelStore";
 import { readThreadShell, waitForThreadShellRemoval } from "../state/entities";
@@ -40,6 +43,7 @@ export function useRightPanelSurfaceClose(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly terminalLabelsById: ReadonlyMap<string, string>;
 }) {
+  const rightPanelStore = useChatRightPanelStore();
   const m = useMessages();
   const { threadRef, terminalLabelsById } = input;
   const view = useOwnerWindow();
@@ -51,7 +55,7 @@ export function useRightPanelSurfaceClose(input: {
   );
   const terminalActions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
-  const surfaces = useRightPanelStore(
+  const surfaces = useChatRightPanelState(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
 
@@ -110,7 +114,7 @@ export function useRightPanelSurfaceClose(input: {
   };
   const finishClose = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
-    const store = useRightPanelStore.getState();
+    const store = rightPanelStore.getState();
     const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
     const openIds = new Set(surfaces.map((surface) => surface.id));
     const closingSurfaces = toClose.filter((surface) => openIds.has(surface.id));
@@ -139,7 +143,7 @@ export function useRightPanelSurfaceClose(input: {
       releaseSurfaceResources(threadRef, surface);
     }
     const nextActiveSurface = selectActiveRightPanelSurface(
-      useRightPanelStore.getState().byThreadKey,
+      rightPanelStore.getState().byThreadKey,
       threadRef,
     );
     if (nextActiveSurface?.kind === "preview" && nextActiveSurface.resourceId) {

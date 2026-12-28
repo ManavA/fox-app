@@ -1,3 +1,5 @@
+import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { ChatDetail } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -44,7 +46,13 @@ export function cycleChatDetail(): void {
 }
 
 /** Chooses how much of the agent's work every chat shows. */
-export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
+export function ChatDetailMenu({
+  threadRef,
+  shortcut,
+}: {
+  threadRef: ScopedThreadRef;
+  shortcut: string | null;
+}) {
   const gt = useGT();
   const m = useMessages();
   const detail = useClientSettings((settings) => settings.chatDetail);
@@ -57,6 +65,7 @@ export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
             type="button"
             variant="ghost"
             size="sm"
+            aria-description={shortcut ?? undefined}
             aria-label={gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`}
           />
         }
@@ -65,8 +74,14 @@ export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
         <span aria-hidden className="@max-2xl:hidden">
           {m(CHAT_DETAIL_LABELS[detail])}
         </span>
+        {shortcut ? (
+          <kbd className="text-xs text-muted-foreground @max-2xl:hidden">{shortcut}</kbd>
+        ) : null}
       </MenuTrigger>
       <MenuPopup align="end" className="max-w-72">
+        {shortcut ? (
+          <kbd className="px-2 text-xs text-muted-foreground @min-2xl:hidden">{shortcut}</kbd>
+        ) : null}
         <MenuRadioGroup
           aria-label={gt`Chat detail`}
           value={detail}
@@ -111,12 +126,24 @@ export function ChatDetailMenu({ threadRef }: { threadRef: ScopedThreadRef }) {
 function ContinueInProgramItem({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const thread = useQuietThreadShell(threadRef);
   const { continueInTerminal } = useAgentTerminal();
+  const workspace = useWorkspaceRightPanel();
+  const panels = useChatRightPanelStore();
   if (thread === null || !readCanContinueInTerminal(thread)) return null;
   const working = !threadRuntimeCanArchive(thread.runtime);
   return (
     <MenuItem
       disabled={working || thread.activeProviderThreadId === null}
-      onClick={() => void continueInTerminal(threadRef)}
+      onClick={() =>
+        void continueInTerminal(
+          threadRef,
+          workspace === null
+            ? undefined
+            : (ref) => {
+                panels.getState().openTerminal(ref, AGENT_TERMINAL_ID);
+                workspace.showAgentTerminal(AGENT_TERMINAL_ID);
+              },
+        )
+      }
     >
       <span className="flex min-w-0 flex-col">
         <span>

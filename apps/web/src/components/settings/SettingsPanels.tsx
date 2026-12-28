@@ -1,4 +1,6 @@
 import { changedAlertModeLabels } from "../../alertSettings";
+import { PinnedWorkspacePane } from "@t3tools/contracts/settings";
+import { WORKSPACE_SPLIT_PANES } from "../../workspace/SplitMenu";
 import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1331,6 +1333,7 @@ export function GeneralSettingsPanel() {
 
 export function ChatSettingsPanel() {
   const setting = useSearchableSetting();
+  const messages = useMessages();
   const gt = useGT();
   const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const sendShortcutOptions = [
@@ -1620,6 +1623,59 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
+      <SettingsSection id="window" title={gt`Window`}>
+        <SettingsRow
+          {...setting("window-layout")}
+          control={
+            <Select
+              value={settings.windowLayout}
+              onValueChange={(value) => {
+                if (value === "classic" || value === "tabs")
+                  updateSettings({ windowLayout: value });
+              }}
+            >
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Window layout`}>
+                <SelectValue>
+                  {settings.windowLayout === "classic" ? gt`Classic` : gt`Tabs`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="classic">{gt`Classic`}</SelectItem>
+                <SelectItem value="tabs">{gt`Tabs`}</SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        {settings.windowLayout === "tabs" ? (
+          <SettingsRow
+            {...setting("pin-workspace-pane")}
+            control={
+              <Select
+                value={settings.pinnedWorkspacePane}
+                onValueChange={(value) => {
+                  if (isPinnedWorkspacePane(value)) updateSettings({ pinnedWorkspacePane: value });
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Pin a pane`}>
+                  <SelectValue>
+                    {settings.pinnedWorkspacePane === "none"
+                      ? gt`None`
+                      : messages(WORKSPACE_SPLIT_PANES[settings.pinnedWorkspacePane].label)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {PinnedWorkspacePane.literals.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value === "none" ? gt`None` : messages(WORKSPACE_SPLIT_PANES[value].label)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+        ) : null}
+      </SettingsSection>
+
       <SettingsSection id="opening-threads" title={gt`Opening threads`}>
         <SettingsRow
           {...setting("open-threads-at-last-user-message")}
@@ -1664,6 +1720,7 @@ export function ChatSettingsPanel() {
 }
 
 const isChatDetail = Schema.is(ChatDetail);
+const isPinnedWorkspacePane = Schema.is(PinnedWorkspacePane);
 
 export function ChatDetailRow() {
   const messages = useMessages();

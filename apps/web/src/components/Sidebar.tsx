@@ -1,3 +1,4 @@
+import { SpaceList } from "../workspace/SpaceList";
 import { SidebarListSwitch } from "./sidebar/SidebarListSwitch";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -1039,7 +1040,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+export default function Sidebar({
+  routeReveal,
+  workspaceTabs = false,
+}: {
+  routeReveal: SidebarRouteReveal;
+  workspaceTabs?: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
@@ -1129,7 +1136,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const storedAgentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const [showPersonalList, setShowPersonalList] = useState(false);
+  const agentsByState = workspaceTabs ? !showPersonalList : storedAgentsByState;
   const boringSidebarEnabled =
     useClientSettings((settings) => settings.boringSidebarEnabled) && !agentsByState;
   const listHold = useListHold();
@@ -3866,7 +3875,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
-              listSwitch={<SidebarListSwitch />}
+              listSwitch={
+                workspaceTabs ? (
+                  <SidebarListSwitch
+                    workspace={{
+                      agentsByState,
+                      toggle: () => setShowPersonalList((current) => !current),
+                    }}
+                  />
+                ) : (
+                  <SidebarListSwitch />
+                )
+              }
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}
@@ -4634,6 +4654,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </DndContext>
           ) : null}
         </SidebarGroup>
+        {workspaceTabs && agentsByState ? (
+          <SpaceList
+            projects={projects}
+            environmentLabels={environmentLabelById}
+            onOpenEmpty={(ref) => void handleNewThread(ref)}
+          />
+        ) : null}
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>

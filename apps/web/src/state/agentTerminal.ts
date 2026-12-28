@@ -61,9 +61,12 @@ export function useAgentTerminal() {
     ensureTerminal(threadRef, AGENT_TERMINAL_ID, { open: true, active: true });
     focusTerminal(threadRef, AGENT_TERMINAL_ID);
   };
-  const continueInTerminal = async ({ environmentId, threadId }: ScopedThreadRef) => {
+  const continueInTerminal = async (
+    { environmentId, threadId }: ScopedThreadRef,
+    show: (thread: ScopedThreadRef) => void = showTerminal,
+  ) => {
     const result = await continueThread({ environmentId, input: { threadId } });
-    if (result._tag === "Success") showTerminal({ environmentId, threadId });
+    if (result._tag === "Success") show({ environmentId, threadId });
     else report(m(msg("Could not continue in the terminal")), result);
   };
   const returnToFox = async ({ environmentId, threadId }: ScopedThreadRef) => {

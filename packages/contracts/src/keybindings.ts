@@ -83,6 +83,7 @@ export type TerminalKeybindingCommand = (typeof TERMINAL_KEYBINDING_COMMANDS)[nu
 
 export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
+  "workspace.split",
   "workspace.focusPrevious",
   "sidebar.toggle",
   "agent.nextNeedsYou",

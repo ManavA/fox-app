@@ -3994,6 +3994,7 @@
   "7998b80e7bd5c098": [["host"], " hat ein Update der Serverkonfiguration gesendet, das dieser Client nicht lesen konnte."],
   "0c2ec130fcde3ee4": [["host"], " hat eine inkompatible Serverkonfiguration gesendet."],
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
+  "cb099d20f71fcfaf": "Eingabe im Terminal erforderlich",
   "72b24a3b837e5d07": "Ein Subagent braucht eine Genehmigung",
   "3fc8c515c2b7173c": ["Möchte ", ["command"], " ausführen"],
   "46c9e1aa01f68fb5": ["Genehmigung nötig: ", ["request"]],

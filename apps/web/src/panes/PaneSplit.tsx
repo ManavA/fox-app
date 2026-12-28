@@ -32,11 +32,13 @@ export function PaneSplit({
   active,
   renderPane,
   onLayoutChange,
+  minimumHorizontalPaneWidth = MIN_PANE_PX,
 }: {
   readonly layout: PaneLayout;
   readonly active: string;
   readonly renderPane: (pane: string, isShown: boolean) => ReactNode;
   readonly onLayoutChange: (layout: PaneLayout) => void;
+  readonly minimumHorizontalPaneWidth?: number;
 }) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
@@ -71,6 +73,7 @@ export function PaneSplit({
               key={divider.path}
               divider={divider}
               container={container}
+              minimumHorizontalPaneWidth={minimumHorizontalPaneWidth}
               label={
                 divider.direction === "horizontal" ? gt`Resize pane width` : gt`Resize pane height`
               }
@@ -92,6 +95,7 @@ export function PaneSplit({
 function PaneSplitDivider({
   divider: { direction, ratio, area },
   container,
+  minimumHorizontalPaneWidth,
   label,
   onResize,
   onResizeEnd,
@@ -99,6 +103,7 @@ function PaneSplitDivider({
   readonly divider: PaneDivider;
   readonly container: { readonly current: HTMLDivElement | null };
   readonly label: string;
+  readonly minimumHorizontalPaneWidth: number;
   readonly onResize: (ratio: number) => void;
   /** Null when the drag was cancelled or went nowhere. */
   readonly onResizeEnd: (ratio: number | null) => void;
@@ -111,7 +116,7 @@ function PaneSplitDivider({
     const [start, size] = isHorizontal
       ? [bounds.left + area.x * bounds.width, area.width * bounds.width]
       : [bounds.top + area.y * bounds.height, area.height * bounds.height];
-    const min = Math.min(0.5, MIN_PANE_PX / size);
+    const min = Math.min(0.5, (isHorizontal ? minimumHorizontalPaneWidth : MIN_PANE_PX) / size);
     const at = ((isHorizontal ? event.clientX : event.clientY) - start) / size;
     return Math.min(1 - min, Math.max(min, at));
   };

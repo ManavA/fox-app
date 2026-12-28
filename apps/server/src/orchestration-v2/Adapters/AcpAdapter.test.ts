@@ -3097,6 +3097,15 @@ describe("AcpAdapter", () => {
       assert.isAtLeast(outputs.length, 2);
       assert.isAtMost(Math.max(...outputs.map((o) => o.length)), 320 * 1024);
       assert.equal(outputs.at(-1), full.slice(-320 * 1024));
+      const deltas = acp.eventsOf("command_output.delta");
+      assert.isNotEmpty(deltas);
+      assert.equal(deltas[0]?.chunk, full.slice(0, 64 * 64));
+      assert.isTrue(deltas.every((event) => event.itemId === acp.items().at(-1)?.id));
+      const liveOutput = deltas.reduce(
+        (output, event) => (event.replace ? event.chunk : output + event.chunk),
+        "",
+      );
+      assert.isTrue(full.endsWith(liveOutput));
     }).pipe(Effect.provide(layerTest)),
   );
 
