@@ -6,6 +6,7 @@
     "./work-log/command-approvals": "./src/work-log/commandApprovals.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
+    "./html-render-theme": "./src/htmlRenderTheme.ts",
     "./access-matrix": "./src/accessMatrix.ts",
     "./access-settings": "./src/accessSettings.ts",
     "./scoped-switch": "./src/scopedSwitch.ts",

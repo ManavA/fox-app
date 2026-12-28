@@ -3,6 +3,10 @@ import {
   htmlRenderCitation,
   htmlRenderCiteTop,
 } from "@t3tools/client-runtime/html-render-citation";
+import {
+  HTML_RENDER_THEME_SETTLE_MS,
+  htmlRenderPaletteKey,
+} from "@t3tools/client-runtime/html-render-theme";
 import { insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import type { AssetResource } from "@t3tools/contracts/assets";
@@ -19,11 +23,12 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, useRootContext, View, type ViewRef } from "nitro-ui-renderer";
 
 import { currentFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { refreshAssetUrl, useAssetUrlState, useNewSession } from "../../state/assets.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
@@ -41,6 +46,10 @@ const ACTION_ROW_HEIGHT = 32;
 const FULL_SCREEN_GUTTER = 16;
 
 const OVERFLOW_MESSAGE_TYPE = "t3-html-render-overflow";
+export const HtmlRenderViewportContext = createContext<{
+  readonly getFrame: () => ReturnType<ViewRef["getFrameInWindow"]> | undefined;
+  readonly subscribe: (listener: () => void) => () => void;
+} | null>(null);
 
 // apps/mobile's HtmlRenderWebView: an inline frame reports whether its page overflows, and only
 // then takes scroll gestures from the timeline.
@@ -89,6 +98,7 @@ function htmlRenderResource(attachmentId: string, title: string) {
  */
 function HtmlRenderFrame(props: {
   readonly uri: string;
+  readonly renewUrl: (() => Promise<string | null>) | null;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly nested: boolean;
   readonly onLoad: () => void;
@@ -102,7 +112,11 @@ function HtmlRenderFrame(props: {
   const container = useRef<ViewRef>(null);
   const root = useRootContext();
   const theme = useHtmlRenderTheme();
-  const [initialTheme] = useState(theme);
+  const colorKey = htmlRenderPaletteKey(theme);
+  const [page, setPage] = useState(() => ({ colorKey, theme, uri: props.uri }));
+  const viewport = useContext(HtmlRenderViewportContext);
+  const focused = useIsFocused();
+  const foreground = useAppForeground();
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
@@ -126,6 +140,53 @@ function HtmlRenderFrame(props: {
     setOverflow(NO_OVERFLOW);
     setGeneration((value) => value + 1);
   };
+  const redraw = useEffectEvent((uri: string) => {
+    setSelected("");
+    shownTheme.current = null;
+    crashes.current = 0;
+    setOverflow(NO_OVERFLOW);
+    setPage({ colorKey, theme, uri });
+  });
+  const ready = props.renewUrl !== null;
+  const renew = useEffectEvent(() => props.renewUrl?.() ?? Promise.resolve(null));
+  useEffect(() => {
+    if (!ready || !focused || !foreground || colorKey === page.colorKey) return;
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+    const inView = () => {
+      if (!props.nested) return true;
+      const frame = container.current?.getFrameInWindow();
+      const bounds = viewport?.getFrame();
+      return (
+        frame !== undefined &&
+        bounds !== undefined &&
+        frame.height > 0 &&
+        frame.y < bounds.y + bounds.height &&
+        frame.y + frame.height > bounds.y
+      );
+    };
+    const timer = setTimeout(() => {
+      let renewing = false;
+      const redrawInView = async () => {
+        if (renewing || !inView()) return;
+        renewing = true;
+        const uri = await renew().catch(() => null);
+        renewing = false;
+        if (cancelled) return;
+        if (uri === null || inView()) {
+          unsubscribe?.();
+          if (uri !== null) redraw(uri);
+        }
+      };
+      unsubscribe = viewport?.subscribe(() => void redrawInView());
+      void redrawInView();
+    }, HTML_RENDER_THEME_SETTLE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [colorKey, focused, foreground, page.colorKey, props.nested, ready, viewport]);
   return (
     <View
       ref={container}
@@ -137,8 +198,8 @@ function HtmlRenderFrame(props: {
       style={props.nested ? undefined : { background: theme.variables["--background"] }}
     >
       <WebView
-        key={generation}
-        source={{ url: props.uri + htmlRenderThemeFragment(initialTheme) }}
+        key={`${generation}:${page.colorKey}`}
+        source={{ url: page.uri + htmlRenderThemeFragment(page.theme) }}
         layout={{ flex: 1 }}
         opensLinksExternally
         nested={props.nested}
@@ -154,7 +215,7 @@ function HtmlRenderFrame(props: {
           setLoaded(true);
           props.onLoad();
           shownTheme.current = theme;
-          if (theme !== initialTheme) post.current?.(htmlRenderThemeMessage(theme));
+          if (theme !== page.theme) post.current?.(htmlRenderThemeMessage(theme));
         }}
         onLoadError={() => props.onLoadError?.()}
         onTerminate={restart}
@@ -258,6 +319,7 @@ function useHtmlRenderPage(environmentId: EnvironmentId, resource: AssetResource
   };
   return {
     uri: failed ? null : uri,
+    renewUrl: asset._tag === "Success" ? () => refreshAssetUrl(environmentId, resource) : null,
     key: `${uri}:${attempt}`,
     failed: failed || (uri === null && asset._tag === "Failure"),
     handleLoad: () => {
@@ -358,6 +420,7 @@ export function TimelineHtmlRender(props: {
           <HtmlRenderFrame
             key={page.key}
             uri={page.uri}
+            renewUrl={page.renewUrl}
             onCite={
               props.citeItemId && props.canQuote
                 ? (text) =>
@@ -405,6 +468,7 @@ export function HtmlRenderScreen() {
         <HtmlRenderFrame
           key={page.key}
           uri={page.uri}
+          renewUrl={page.renewUrl}
           onCite={
             params.citeItemId && !locked
               ? (text) => {

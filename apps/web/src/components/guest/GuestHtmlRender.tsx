@@ -6,7 +6,6 @@ import {
   htmlRenderFitHeight,
   htmlRenderHeightFollower,
   htmlRenderResult,
-  htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   readHtmlRenderContentHeight,
   readHtmlRenderLinkRequest,
@@ -14,6 +13,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useHtmlRenderReveal } from "~/hooks/useHtmlRenderReveal";
+import { useHtmlRenderNavigation } from "~/hooks/useHtmlRenderNavigation";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -39,11 +39,11 @@ export function GuestHtmlRender({
   const [contentHeight, setContentHeight] = useState<number>();
   const [loaded, setLoaded] = useState(false);
   const reveal = useHtmlRenderReveal(frameRef, contentHeight !== undefined || loaded);
-  // The theme rides in the fragment for the first paint; later changes are posted. The page sits
-  // inline among the shared messages, so its scrollIntoView calls are contained.
-  const [src] = useState(
-    () =>
-      `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}${htmlRenderThemeFragment(theme)}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`,
+  const navigation = useHtmlRenderNavigation(
+    frameRef,
+    `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}`,
+    theme,
+    HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the frame box and follows its width with a ResizeObserver before paint
   useLayoutEffect(() => {
@@ -59,13 +59,18 @@ export function GuestHtmlRender({
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
   }, [theme]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window message listener for the iframe's height reports and link requests
-  useEffect(() => {
-    const followHeight = htmlRenderHeightFollower();
+  useLayoutEffect(() => {
+    let measuredFrame: HTMLIFrameElement | null = null;
+    let followHeight = htmlRenderHeightFollower();
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (frame === null || event.source !== frame.contentWindow) return;
       const height = readHtmlRenderContentHeight(event.data);
       if (height !== undefined) {
+        if (frame !== measuredFrame) {
+          measuredFrame = frame;
+          followHeight = htmlRenderHeightFollower();
+        }
         setContentHeight(followHeight(height, event.timeStamp));
         return;
       }
@@ -93,8 +98,9 @@ export function GuestHtmlRender({
       }}
     >
       <iframe
+        key={navigation.colors}
         ref={frameRef}
-        src={src}
+        src={navigation.src}
         title={reference.title}
         sandbox="allow-scripts allow-forms allow-popups allow-downloads"
         onLoad={() => setLoaded(true)}

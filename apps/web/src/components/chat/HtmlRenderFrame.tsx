@@ -43,13 +43,25 @@ function ExpandedHtmlRender(
 ) {
   const { environmentId, resource, ...dialog } = props;
   const { assetUrl, reconnects } = useOpenAssetUrlState(environmentId, resource);
+  const refresh = useAssetUrlRefresh(environmentId, resource);
   const [page, setPage] = useState({ src: props.src, reconnects });
   const [completeSrc, setCompleteSrc] = useState<string | null>(null);
   if (page.reconnects !== reconnects && page.src !== completeSrc && assetUrl._tag === "Success") {
     setPage({ src: previewSrc(assetUrl.url, true), reconnects });
   }
   return (
-    <HtmlRenderDialog {...dialog} src={page.src} onComplete={() => setCompleteSrc(page.src)} />
+    <HtmlRenderDialog
+      {...dialog}
+      src={page.src}
+      renewUrl={async () => {
+        const url =
+          assetUrl._tag === "Success" && assetUrl.expiresAt - Date.now() > MIN_URL_LIFE_MS
+            ? assetUrl.url
+            : await refresh();
+        return url === null ? null : previewSrc(url, true);
+      }}
+      onComplete={() => setCompleteSrc(page.src)}
+    />
   );
 }
 
@@ -110,6 +122,13 @@ export function HtmlRenderFrame(props: {
         <>
           <HtmlRenderDocument
             src={previewSrc(src, false)}
+            renewUrl={async () => {
+              const url =
+                loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
+                  ? src
+                  : await refresh();
+              return url === null ? null : previewSrc(url, false);
+            }}
             title={title}
             threadRef={props.threadRef}
             onAskInSideChat={props.onAskInSideChat}

@@ -3,8 +3,12 @@ import {
   HTML_RENDER_CITE_HEIGHT,
   htmlRenderCiteTop,
 } from "@t3tools/client-runtime/html-render-citation";
+import {
+  HTML_RENDER_THEME_SETTLE_MS,
+  htmlRenderPaletteKey,
+} from "@t3tools/client-runtime/html-render-theme";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
@@ -19,7 +23,7 @@ import {
   type HtmlRenderTheme,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Dimensions,
   Platform,
@@ -39,9 +43,11 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { useCutWebViewLoad } from "../../lib/useCutWebViewLoad";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { refreshAssetUrl, useAssetUrlState, useNewSession } from "../../state/assets";
+import { useAssetUrlState, useNewSession, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
+import { useAppForeground } from "../../lib/appState";
+import { ThreadMediaVisibleContext } from "./ThreadMarkdownVideo";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -114,6 +120,7 @@ const withoutFragment = (url: string) => url.split("#", 1)[0];
 
 export function HtmlRenderWebView(props: {
   readonly uri: string;
+  readonly renewUrl?: (() => Promise<string | null>) | undefined;
   readonly title: string;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly nested: boolean;
@@ -128,7 +135,12 @@ export function HtmlRenderWebView(props: {
   const container = useRef<ViewInstance>(null);
   const theme = useHtmlRenderTheme();
   const openLink = useOpenPullRequest();
-  const [initialTheme] = useState(theme);
+  const colorKey = htmlRenderPaletteKey(theme);
+  const [page, setPage] = useState(() => ({ colorKey, theme, uri: props.uri }));
+  const rowVisible = useContext(ThreadMediaVisibleContext);
+  const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const visible = focused && foreground && (!props.nested || rowVisible);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
@@ -136,7 +148,7 @@ export function HtmlRenderWebView(props: {
   const webView = useRef<WebView<object>>(null);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
-  const source = { uri: props.uri + htmlRenderThemeFragment(initialTheme) };
+  const source = { uri: page.uri + htmlRenderThemeFragment(page.theme) };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
     if (shownTheme.current === null || shownTheme.current === theme) return;
@@ -155,6 +167,28 @@ export function HtmlRenderWebView(props: {
     setOverflow(NO_OVERFLOW);
     setGeneration((value) => value + 1);
   };
+  const redraw = useEffectEvent((uri: string) => {
+    if (!visible) return;
+    setSelected("");
+    shownTheme.current = null;
+    crashes.current = 0;
+    setOverflow(NO_OVERFLOW);
+    setPage({ colorKey, theme, uri });
+  });
+  const { renewUrl, uri } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reloads the visible WebView with a stable startup palette
+  useEffect(() => {
+    if (!visible || colorKey === page.colorKey) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const nextUri = renewUrl ? await renewUrl().catch(() => null) : uri;
+      if (!cancelled && nextUri !== null) redraw(nextUri);
+    }, HTML_RENDER_THEME_SETTLE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [colorKey, page.colorKey, renewUrl, uri, visible]);
   const cutLoad = useCutWebViewLoad(() => props.onLoadError?.());
   const scrollable = !props.nested || overflow.x || overflow.y;
   return (
@@ -172,7 +206,7 @@ export function HtmlRenderWebView(props: {
       }
     >
       <WebView<object>
-        key={generation}
+        key={`${generation}:${page.colorKey}`}
         ref={webView}
         source={source}
         accessibilityLabel={props.title}
@@ -191,8 +225,7 @@ export function HtmlRenderWebView(props: {
         // iOS asks about subframes too, and the default list cancels srcdoc iframes.
         originWhitelist={["http://*", "https://*", "about:srcdoc"]}
         onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false ||
-          withoutFragment(request.url) === withoutFragment(props.uri)
+          request.isTopFrame === false || withoutFragment(request.url) === withoutFragment(page.uri)
         }
         onOpenWindow={(event) => {
           const url = event.nativeEvent.targetUrl;
@@ -205,7 +238,7 @@ export function HtmlRenderWebView(props: {
           cutLoad.handleLoadEnd();
           setLoaded(true);
           shownTheme.current = theme;
-          if (theme !== initialTheme) postTheme(webView.current, theme);
+          if (theme !== page.theme) postTheme(webView.current, theme);
         }}
         onError={props.onLoadError}
         onHttpError={props.onLoadError}
@@ -305,7 +338,8 @@ export function ThreadHtmlRender(props: {
     disposition: "inline" as const,
   };
   const asset = useAssetUrlState(props.environmentId, resource);
-  const refresh = () => refreshAssetUrl(props.environmentId, resource).catch(() => null);
+  const renewUrl = useRefreshAssetUrl(props.environmentId, resource);
+  const refresh = () => renewUrl().catch(() => null);
   // Signed URLs are re-minted periodically; following them would reload the page.
   const [uri, setUri] = useState<string | null>(null);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
@@ -367,6 +401,7 @@ export function ThreadHtmlRender(props: {
           <HtmlRenderWebView
             key={`${uri}:${attempt}`}
             uri={uri}
+            renewUrl={renewUrl}
             title={title}
             onCite={props.onCite}
             nested

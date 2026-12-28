@@ -7,13 +7,15 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
+import { getThemeSnapshot, setAppearanceMode, setTheme, setThemeHalf } from "~/hooks/useTheme";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
@@ -48,7 +50,125 @@ const sizeChanged = (height: number) => ({
   params: { height },
 });
 
+function MeasuredChart(props: { readonly src: string; readonly title: string }) {
+  const [height, setHeight] = useState(180);
+  return (
+    <div style={{ height }}>
+      <HtmlRenderDocument
+        src={props.src}
+        title={props.title}
+        className="block size-full"
+        containScroll
+        onContentHeight={setHeight}
+      />
+    </div>
+  );
+}
+
 describe("HtmlRenderDocument", () => {
+  it("redraws visible charts once after rapid palette changes and defers offscreen charts", async () => {
+    const previous = getThemeSnapshot();
+    setAppearanceMode("light");
+    setTheme("fox-paper");
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html style="height:240px"><body>
+      <svg><text x="8" y="20">Chart axis</text></svg>
+      <script>
+        const axis = document.querySelector("text");
+        const ink = () => getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim();
+        axis.setAttribute("fill", ink());
+        parent.postMessage({ chartInk: ink() }, "*");
+        addEventListener("message", (event) => {
+          if (event.data.method === "ui/notifications/host-context-changed") {
+            parent.postMessage({ liveInk: ink() }, "*");
+          }
+        });
+      </script>
+    </body></html>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    const loads = vi.fn();
+    const listener = new AbortController();
+    window.addEventListener(
+      "message",
+      ({ data }) => {
+        if (typeof data?.chartInk === "string") loads(data.chartInk);
+      },
+      { signal: listener.signal },
+    );
+    try {
+      await using screen = await render(
+        <div data-testid="chat" style={{ height: 300, overflowY: "auto" }}>
+          <div style={{ paddingTop: 60, paddingBottom: 1200 }}>
+            <MeasuredChart src={src} title="Chart" />
+            <div style={{ marginTop: 400 }}>
+              <MeasuredChart src={src} title="Later chart" />
+            </div>
+          </div>
+        </div>,
+      );
+      const chat = screen.getByTestId("chat").element();
+      chat.scrollTop = 650;
+      await vi.waitFor(() => expect(loads.mock.calls.length).toBeGreaterThan(0));
+      chat.scrollTop = 50;
+      await vi.waitFor(() => expect(loads).toHaveBeenCalledTimes(2));
+      const lightInk = loads.mock.calls[0]?.[0];
+      const chart = screen.getByTitle("Chart");
+      const originalFrame = chart.element() as HTMLIFrameElement;
+      const offscreen = screen.getByTitle("Later chart");
+      const offscreenFrame = offscreen.element();
+      await expect.poll(() => originalFrame.getBoundingClientRect().height).toBe(240);
+
+      {
+        using _clock = fakeTimers();
+        await act(() => setThemeHalf("light", "fox-paper"));
+        expect(getThemeSnapshot().themeHalves?.light).toBe("fox-paper");
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(chart.element()).toBe(originalFrame);
+
+        const liveColorChanged = new Promise<void>((resolve) => {
+          window.addEventListener(
+            "message",
+            ({ source, data }) => {
+              if (
+                source === originalFrame.contentWindow &&
+                typeof data?.liveInk === "string" &&
+                data.liveInk !== lightInk
+              )
+                resolve();
+            },
+            { signal: listener.signal },
+          );
+        });
+        await act(() => {
+          setAppearanceMode("dark");
+          setTheme("fox-nord");
+        });
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(chart.element()).toBe(originalFrame);
+        await liveColorChanged;
+        await act(() => {
+          setTheme("fox-tokyo-night");
+        });
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+      }
+
+      await vi.waitFor(() => expect(loads).toHaveBeenCalledTimes(3));
+      const darkInk = loads.mock.calls[2]?.[0];
+      expect(darkInk).not.toBe(lightInk);
+      expect(chart.element().getBoundingClientRect().height).toBe(240);
+      expect(chat.scrollTop).toBe(50);
+      expect(offscreen.element()).toBe(offscreenFrame);
+      chat.scrollTop = 650;
+      await vi.waitFor(() => expect(loads.mock.calls.slice(3)).toEqual([[darkInk]]));
+    } finally {
+      listener.abort();
+      URL.revokeObjectURL(src);
+      setTheme(previous.theme);
+      setAppearanceMode(previous.appearanceMode);
+      if (previous.themeHalves?.light) setThemeHalf("light", previous.themeHalves.light);
+      if (previous.themeHalves?.dark) setThemeHalf("dark", previous.themeHalves.dark);
+    }
+  });
+
   it("offers the same selection toolbar for preview text as for replies", async () => {
     const html = injectHtmlRenderBootstrap(
       '<!doctype html><html><body style="margin:0;height:1500px"><span style="position:absolute;top:276px">Revenue</span></body></html>',

@@ -96,9 +96,12 @@ import {
   List,
   type ListItem,
   type ListRenderers,
+  type ViewRef,
   Text,
+  useRootContext,
   View,
 } from "nitro-ui-renderer";
+import { HtmlRenderViewportContext } from "./HtmlRender.tsx";
 
 import { type MessageResolver, m as mNow, useLocale, useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
@@ -2238,11 +2241,35 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     [canQuote, canQuoteBase, cwd, environmentId, foldExpansion, openAgents, threadId, threadRef],
   );
 
+  const timelineView = useRef<ViewRef>(null);
+  const timelineRoot = useRootContext();
+  const [watchingViewport, setWatchingViewport] = useState(false);
+  const [viewport] = useState(() => {
+    const listeners = new Set<() => void>();
+    return {
+      getFrame: () => timelineView.current?.getFrameInWindow(),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        const sizeListener = timelineRoot.addOnSizeChangedListener(listener);
+        setWatchingViewport(true);
+        return () => {
+          sizeListener.remove();
+          if (listeners.delete(listener) && listeners.size === 0) {
+            setWatchingViewport(false);
+          }
+        };
+      },
+      onScroll: () => {
+        for (const listener of listeners) listener();
+      },
+    };
+  });
   const timeline = useMemo(
     () => (
       <List
         dataSource={rows}
         renderers={renderers}
+        {...(watchingViewport ? { onScroll: viewport.onScroll } : {})}
         estimatedItemSize={140}
         {...(jumpAnchor
           ? { anchorItem: jumpAnchor }
@@ -2259,7 +2286,15 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         layout={{ flex: 1 }}
       />
     ),
-    [rows, jumpAnchor, openAnchorKey, contentSidesLeft, contentSidesRight],
+    [
+      rows,
+      jumpAnchor,
+      openAnchorKey,
+      contentSidesLeft,
+      contentSidesRight,
+      viewport,
+      watchingViewport,
+    ],
   );
 
   const showEmptyPlaceholder =
@@ -2277,7 +2312,11 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
 
   return (
     <TimelineContext.Provider value={actions}>
-      {timeline}
+      <HtmlRenderViewportContext value={viewport}>
+        <View ref={timelineView} layout={{ flex: 1 }}>
+          {timeline}
+        </View>
+      </HtmlRenderViewportContext>
       {loadError !== null && pendingEntry === null ? (
         <ThreadPlaceholder
           title={m(msg("Could not load conversation"))}
