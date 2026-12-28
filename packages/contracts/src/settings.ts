@@ -46,6 +46,12 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import {
+  DEFAULT_SWARM_DEPTH,
+  DEFAULT_SWARM_WORKERS,
+  SwarmDepthLimit,
+  SwarmWorkerLimit,
+} from "./swarm.ts";
 import { ModelVendorId, ModelVendorModel } from "./modelVendor.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
@@ -1737,6 +1743,14 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
+  /** Swarm workers that may run at one time on this machine. More tasks wait. */
+  swarmWorkerLimit: SwarmWorkerLimit.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_WORKERS)),
+  ),
+  /** Levels of swarm workers below a lead. */
+  swarmDepthLimit: SwarmDepthLimit.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_DEPTH)),
+  ),
   /** zsh, bash and fish terminals report where each command starts and how it ended. New terminals follow a change; open ones keep how they started. */
   terminalCommandMarks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
@@ -2521,6 +2535,8 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
+  swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
+  swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),

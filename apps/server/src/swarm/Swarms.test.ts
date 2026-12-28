@@ -1,0 +1,727 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { CALM_HOST_PRESSURE, type HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { SwarmTask } from "@t3tools/contracts/swarm";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as Swarms from "./Swarms.ts";
+
+type McpInvocationScope = McpInvocationContext.McpInvocationScope;
+
+const environmentId = EnvironmentId.make("environment:swarm-test");
+const lead = ThreadId.make("thread:lead");
+const claude = {
+  driver: ProviderDriverKind.make("claudeAgent"),
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-test",
+};
+const codex = {
+  driver: ProviderDriverKind.make("codex"),
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "codex-test",
+};
+const provider = (agent: typeof claude): ServerProvider => ({
+  instanceId: agent.instanceId,
+  driver: agent.driver,
+  enabled: true,
+  installed: true,
+  version: "test",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-06-17T00:00:00.000Z",
+  models: [{ slug: agent.model, name: agent.model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+});
+
+const scopeOf = (threadId: ThreadId): McpInvocationScope => ({
+  environmentId,
+  requestNamespace: `provider-session:${threadId}`,
+  thread: {
+    threadId,
+    providerSessionId: `provider-session:${threadId}`,
+    providerInstanceId: claude.instanceId,
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 1,
+});
+const read = (task: string, more: Partial<SwarmTask> = {}): SwarmTask => ({
+  task,
+  title: task,
+  shared: true,
+  ...more,
+});
+
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "swarm-test", version: "1.0.0" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "swarm-test", version: "1.0.0" },
+  },
+  getClient: Effect.die("unused"),
+});
+const callTool = (scope: McpInvocationScope, args: Record<string, unknown>) =>
+  Effect.flatMap(McpServer.McpServer, (server) =>
+    server.callTool({ name: "t3_swarm", arguments: args }).pipe(
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+      Effect.map((result) => {
+        const [first] = result.content;
+        return JSON.parse(first?.type === "text" ? first.text : "null");
+      }),
+    ),
+  );
+const personScope = (access: "full-access" | "approval-required"): McpInvocationScope => ({
+  environmentId,
+  requestNamespace: "client:cli",
+  thread: undefined,
+  client: { sessionId: "session:cli", label: "cli", access },
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 1,
+});
+
+/** Agents that only do what the test says, on a database that outlives one server. */
+const makeMachine = Effect.fnUntraced(function* (
+  settings: { readonly swarmWorkerLimit?: number; readonly swarmDepthLimit?: number } = {},
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = yield* checkpointWorkspace("swarm");
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fox-swarm-" });
+  const databaseLayer = SqlitePersistence.layerFromPath(path.join(directory, "state.sqlite")).pipe(
+    Layer.provide(NodeServices.layer),
+  );
+  yield* Effect.provide(Effect.void, databaseLayer);
+  const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+  const memory: { level: HostPressureLevel } = { level: "none" };
+
+  const end = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    status: "completed" | "interrupted",
+    text?: string,
+  ) {
+    const { turn, events } = turns.findLast((entry) => entry.turn.threadId === threadId)!;
+    const now = yield* DateTime.now;
+    const driver = turn.providerThread.driver;
+    const providerTurn = {
+      id: `provider-turn:${turn.attemptId}`,
+      providerThreadId: turn.providerThread.id,
+      nodeId: turn.rootNodeId,
+      runAttemptId: turn.attemptId,
+      nativeTurnRef: null,
+      ordinal: turn.providerTurnOrdinal,
+      status,
+      startedAt: now,
+      completedAt: now,
+    } as Extract<
+      ProviderAdapter.ProviderAdapterEvent,
+      { type: "provider_turn.updated" }
+    >["providerTurn"];
+    const said = {
+      threadId,
+      runId: turn.runId,
+      nodeId: turn.rootNodeId,
+      text: text ?? "",
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const messageId = MessageId.make(`message:said:${turn.attemptId}`);
+    const events_: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> = [
+      ...(text === undefined
+        ? []
+        : [
+            {
+              type: "message.updated" as const,
+              driver,
+              message: {
+                ...said,
+                id: messageId,
+                role: "assistant" as const,
+                createdBy: "agent" as const,
+                creationSource: "provider" as const,
+                attachments: [],
+              },
+            },
+            {
+              type: "turn_item.updated" as const,
+              driver,
+              turnItem: {
+                ...said,
+                id: TurnItemId.make(`item:said:${turn.attemptId}`),
+                providerThreadId: turn.providerThread.id,
+                providerTurnId: providerTurn.id,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 5,
+                status: "completed" as const,
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                type: "assistant_message" as const,
+                messageId,
+              },
+            },
+          ]),
+      { type: "provider_turn.updated", driver, providerTurn },
+      {
+        type: "turn.terminal",
+        driver,
+        providerThreadId: turn.providerThread.id,
+        providerTurnId: providerTurn.id,
+        runOrdinal: turn.runOrdinal,
+        status,
+        failure: null,
+        threadDisposition: "reusable",
+      },
+    ];
+    yield* Effect.forEach(events_, (event) => Queue.offer(events, event), { discard: true });
+  });
+
+  const adapter = (agent: typeof claude, capabilities: OrchestrationV2ProviderCapabilities) =>
+    McpToolkitSupport.makeScriptedProviderAdapter({
+      ...agent,
+      cwd,
+      capabilities,
+      turns,
+      onInterrupt: ({ providerThread }) =>
+        providerThread.appThreadId === null
+          ? Effect.void
+          : end(providerThread.appThreadId, "interrupted"),
+    });
+
+  /** A server on this machine; the next one finds what the last one left. */
+  const serverLayer = () =>
+    McpHttpServer.layerSwarmToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(Swarms.layer),
+      Layer.provide(
+        Layer.succeed(HostResources.HostResources, {
+          read: Effect.die("unused"),
+          pressure: Stream.empty,
+          readPressure: Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level })),
+        }),
+      ),
+      Layer.provideMerge(
+        McpToolkitSupport.makeMcpTestBaseLayer({
+          prefix: "fox-swarm-",
+          name: "swarm",
+          databaseLayer,
+          adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+            adapter(claude, ClaudeProviderCapabilities),
+            adapter(codex, CodexProviderCapabilities),
+          ]),
+          providerRegistry: ProviderRegistryMock.layer([provider(claude), provider(codex)]),
+          recoverOnStartup: true,
+          settings,
+          environmentDescriptor: descriptorOf(environmentId, "Swarm"),
+        }),
+      ),
+      Layer.fresh,
+    );
+
+  return { cwd, turns, memory, end, serverLayer };
+});
+type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
+
+/** Looks again after each event of the server or its groups. */
+const eventually = <A, E, R>(look: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const changes = yield* (yield* Swarms.Swarms).subscribeChanges;
+    const events = orchestrator.streamDomainEventsFrom(yield* sink.latestSequence());
+    const first = yield* look;
+    if (ready(first)) return first;
+    const later = yield* Stream.merge(changes, events).pipe(
+      Stream.mapEffect(() => look),
+      Stream.filter(ready),
+      Stream.runHead,
+      Effect.timeoutOption("20 seconds"),
+    );
+    if (Option.isSome(later) && Option.isSome(later.value)) return later.value.value;
+    return expect.fail(`Never became true. Last value: ${JSON.stringify(yield* look)}`);
+  }).pipe(Effect.scoped);
+
+const say = (threadId: ThreadId, text: string) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`say:${threadId}:${text}`),
+      threadId,
+      messageId: MessageId.make(`message:${threadId}:${text}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  );
+
+const working = (machine: Machine, threadId: ThreadId, times = 1) =>
+  eventually(
+    Effect.sync(() => machine.turns.filter((entry) => entry.turn.threadId === threadId).length),
+    (count) => count >= times,
+  );
+
+const openLead = (machine: Machine, runtimeMode: RuntimeMode = "full-access") =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-lead"),
+      threadId: lead,
+      projectId: ProjectId.make("project:swarm"),
+      title: "Lead",
+      modelSelection: { instanceId: claude.instanceId, model: claude.model },
+      runtimeMode,
+      interactionMode: "default",
+      branch: null,
+      worktreePath: machine.cwd,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* say(lead, "Lead a group");
+    yield* working(machine, lead);
+  });
+
+const swarms = Swarms.Swarms;
+const groupOf = (threadId: ThreadId) =>
+  Effect.flatMap(swarms, (service) => service.list(scopeOf(threadId))).pipe(
+    Effect.map(({ swarms: [swarm] }) => swarm!),
+  );
+const statesOf = (threadId: ThreadId) =>
+  Effect.map(groupOf(threadId), (swarm) => swarm.workers.map((worker) => worker.state).join(" "));
+
+const everything = Effect.all([
+  Swarms.Swarms,
+  Orchestrator.OrchestratorV2,
+  EventSink.EventSinkV2,
+  ProjectService.ProjectService,
+  McpServer.McpServer,
+]);
+const onMachine = <E>(
+  test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything>>,
+  settings?: Parameters<typeof makeMachine>[0],
+) =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine(settings);
+    yield* test(machine).pipe(Effect.provide(machine.serverLayer()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.live("different agents work in one group and their results come back once", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const started = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("Review"), read("Test", { provider: "codex", model: codex.model })],
+      });
+      expect(started.workers.map(({ state, provider: agent }) => [state, agent])).toEqual([
+        ["working", "claudeAgent"],
+        ["working", "codex"],
+      ]);
+      const [review, test] = started.workers;
+      yield* working(machine, review!.threadId!);
+      yield* working(machine, test!.threadId!);
+
+      const waiting = yield* Effect.forkChild(service.wait(scopeOf(lead), { until: "any" }));
+      yield* machine.end(test!.threadId!, "completed", "All tests pass.");
+      const first = yield* Fiber.join(waiting);
+      expect(first.results).toEqual([
+        { workerId: test!.workerId, text: "All tests pass.", cut: false },
+      ]);
+      expect(first.swarm.counts).toMatchObject({ working: 1, done: 1 });
+
+      const rest = yield* Effect.forkChild(service.wait(scopeOf(lead), { until: "any" }));
+      yield* machine.end(review!.threadId!, "completed", "Two findings.");
+      expect((yield* Fiber.join(rest)).results).toEqual([
+        { workerId: review!.workerId, text: "Two findings.", cut: false },
+      ]);
+    }),
+  ),
+);
+
+it.live("tasks over the limit wait, and start in order after the lead's turn is over", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const started = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("One"), read("Two"), read("Three")],
+        });
+        expect(started.workers.map(({ state }) => state)).toEqual(["working", "queued", "queued"]);
+        expect(started.waitingFor).toBe("limit");
+        yield* working(machine, started.workers[0]!.threadId!);
+        yield* machine.end(lead, "completed", "I wait for them.");
+        yield* machine.end(started.workers[0]!.threadId!, "completed", "One is done.");
+        const next = yield* eventually(
+          groupOf(lead),
+          ({ counts }) => counts.done === 1 && counts.working === 1,
+        );
+        expect(next.workers.map(({ state }) => state)).toEqual(["done", "working", "queued"]);
+        // The first result is claimed for a wake of the lead, as any delegated task's is.
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* eventually(
+          orchestrator.getThreadProjection(lead),
+          ({ subagents }) => subagents[0]?.completionDelivery?.state === "claimed",
+        );
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live(
+  "a queued worker's follow-up is part of its task, and it takes no answer before it starts",
+  () =>
+    onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* openLead(machine);
+          const service = yield* swarms;
+          const { workers } = yield* service.start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [read("One"), read("Two")],
+          });
+          yield* service.send(scopeOf(lead), {
+            workerId: workers[1]!.workerId,
+            message: "Also check the docs.",
+          });
+          yield* working(machine, workers[0]!.threadId!);
+          yield* machine.end(workers[0]!.threadId!, "completed");
+          const { workers: later } = yield* eventually(
+            groupOf(lead),
+            (swarm) => swarm.workers[1]!.threadId !== null,
+          );
+          yield* working(machine, later[1]!.threadId!);
+          const turn = machine.turns.find((entry) => entry.turn.threadId === later[1]!.threadId)!;
+          expect(turn.turn.message.text).toContain("Two\n\nAlso check the docs.");
+        }),
+      { swarmWorkerLimit: 1 },
+    ),
+);
+
+it.live("stopping the lead stops its workers and drops the waiting ones", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("One"), read("Two")],
+        });
+        yield* working(machine, workers[0]!.threadId!);
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop-lead"),
+          threadId: lead,
+        });
+        yield* eventually(statesOf(lead), (states) => states === "stopped stopped");
+        expect(machine.turns.filter((entry) => entry.turn.threadId !== lead)).toHaveLength(1);
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live("stopping a group leaves another chat's workers alone", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const { workers } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One"), read("Two")],
+      });
+      const one = workers[0]!.threadId!;
+      yield* working(machine, one);
+      yield* working(machine, workers[1]!.threadId!);
+      yield* service.stop(scopeOf(lead), { workerId: workers[1]!.workerId });
+      yield* eventually(statesOf(lead), (states) => states === "working stopped");
+
+      const stranger = yield* Effect.flip(
+        service.stop(scopeOf(ThreadId.make("thread:stranger")), {
+          workerId: workers[0]!.workerId,
+        }),
+      );
+      expect(stranger.message).toContain("No worker");
+      yield* service.stop(scopeOf(lead), {});
+      yield* eventually(statesOf(lead), (states) => states === "stopped stopped");
+    }),
+  ),
+);
+
+it.live("a restarted server keeps the queue and goes on with it", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({ swarmWorkerLimit: 1 });
+    const before = yield* Effect.gen(function* () {
+      yield* openLead(machine);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One"), read("Two")],
+      });
+      yield* working(machine, workers[0]!.threadId!);
+      return yield* groupOf(lead);
+    }).pipe(Effect.provide(machine.serverLayer()));
+
+    yield* Effect.gen(function* () {
+      const after = yield* groupOf(lead);
+      expect(after.swarmId).toBe(before.swarmId);
+      expect(after.workers.map(({ workerId }) => workerId)).toEqual(
+        before.workers.map(({ workerId }) => workerId),
+      );
+      const service = yield* swarms;
+      yield* service.stop(scopeOf(lead), { workerId: before.workers[0]!.workerId });
+      const later = yield* eventually(
+        groupOf(lead),
+        (swarm) => swarm.workers[1]!.threadId !== null,
+      );
+      yield* working(machine, later.workers[1]!.threadId!);
+      expect(later.workers.map(({ state }) => state)).toEqual(["stopped", "working"]);
+    }).pipe(Effect.provide(machine.serverLayer()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("workers of workers count in the same limit, only as deep as allowed", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("One")],
+        });
+        const one = workers[0]!.threadId!;
+        yield* working(machine, one);
+        const below = yield* service.start(scopeOf(one), {
+          leadThreadId: one,
+          tasks: [read("Below")],
+        });
+        expect(below.workers.map(({ state, depth }) => [state, depth])).toEqual([["queued", 2]]);
+
+        // A worker that waits for its own worker gives its place up, or neither would go on.
+        const waiting = yield* Effect.forkChild(service.wait(scopeOf(one), { until: "all" }));
+        const { workers: all } = yield* eventually(
+          groupOf(lead),
+          (swarm) => swarm.workers[1]?.threadId != null,
+        );
+        const deep = all[1]!.threadId!;
+        yield* working(machine, deep);
+        const tooDeep = yield* Effect.flip(
+          service.start(scopeOf(deep), { leadThreadId: deep, tasks: [read("Too deep")] }),
+        );
+        expect(tooDeep.message).toContain("2 deep");
+        yield* machine.end(deep, "completed", "Deep result.");
+        expect((yield* Fiber.join(waiting)).results.map(({ text }) => text)).toEqual([
+          "Deep result.",
+        ]);
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live("no worker starts while memory is short, and the group says so", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      machine.memory.level = "severe";
+      const started = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One")],
+      });
+      expect(started.waitingFor).toBe("memory");
+      expect(started.workers[0]!.state).toBe("queued");
+    }),
+  ),
+);
+
+it.live("a worker gets no more permission than its lead has when it starts", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine, "approval-required");
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One")],
+      });
+      const shell = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(
+        workers[0]!.threadId!,
+      );
+      expect(shell?.runtimeMode).toBe("approval-required");
+    }),
+  ),
+);
+
+it.live("a question blocks a worker and ends the wait", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const { workers } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One")],
+      });
+      const one = workers[0]!.threadId!;
+      yield* working(machine, one);
+      const waiting = yield* Effect.forkChild(service.wait(scopeOf(lead), { until: "all" }));
+      const { turn, events } = machine.turns.find((entry) => entry.turn.threadId === one)!;
+      yield* Queue.offer(events, {
+        type: "runtime_request.updated",
+        driver: claude.driver,
+        runtimeRequest: {
+          id: RuntimeRequestId.make("request:one"),
+          nodeId: turn.rootNodeId,
+          providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId: turn.providerThread.providerSessionId!,
+          },
+          createdAt: yield* DateTime.now,
+          resolvedAt: null,
+        },
+      });
+      const { swarm } = yield* Fiber.join(waiting);
+      expect(swarm.workers[0]!.state).toBe("blocked");
+    }),
+  ),
+);
+
+it.live("a worker that waited and cannot start tells its lead why", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("One"), read("Two", { provider: "nobody" })],
+        });
+        yield* working(machine, workers[0]!.threadId!);
+        yield* machine.end(lead, "completed");
+        yield* machine.end(workers[0]!.threadId!, "completed", "Done.");
+        const failed = yield* eventually(groupOf(lead), ({ counts }) => counts.failed === 1);
+        expect(failed.workers[1]!.reason).toContain("nobody");
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* eventually(orchestrator.getThreadProjection(lead), ({ messages }) =>
+          messages.some(({ text }) => text.includes("could not start") && text.includes("nobody")),
+        );
+      }),
+    { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live("the tool gives agents short rows, and only a full-access client directs a group", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      const tasks = [{ task: "Review it", shared: true }];
+      const started = yield* callTool(scopeOf(lead), { action: "start", tasks });
+      expect(started).toEqual({
+        group: expect.stringMatching(/^swarm-/),
+        counts: { queued: 0, working: 1, blocked: 0, done: 0, failed: 0, stopped: 0 },
+        workers: [
+          {
+            worker: expect.stringMatching(/^worker-/),
+            title: "Review it",
+            state: "working",
+            threadId: expect.any(String),
+          },
+        ],
+        next: expect.stringContaining("results wake you"),
+      });
+
+      const refused = yield* callTool(personScope("approval-required"), {
+        action: "stop",
+        group: started.group,
+      });
+      expect(refused.code).toBe("capability_denied");
+      const joined = yield* callTool(personScope("full-access"), {
+        action: "start",
+        threadId: lead,
+        tasks,
+      });
+      expect(joined.group).toBe(started.group);
+      yield* callTool(personScope("full-access"), { action: "stop", group: started.group });
+      const listed = yield* callTool(personScope("full-access"), { action: "list" });
+      expect(listed.swarms[0].counts.stopped).toBe(2);
+      expect(listed).toMatchObject({ running: 0, limit: 16 });
+    }),
+  ),
+);
+
+it.live("a worker that changes files gets its own worktree and branch", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Swarm",
+        workspaceRoot: machine.cwd,
+      });
+      yield* openLead(machine);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [{ task: "Write one" }, { task: "Write two" }],
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const folders: Array<string | null | undefined> = [];
+      for (const worker of workers) {
+        yield* working(machine, worker.threadId!);
+        folders.push((yield* orchestrator.getThreadShell(worker.threadId!))?.worktreePath);
+      }
+      expect(new Set([...folders, machine.cwd, null, undefined]).size).toBe(5);
+      const { workers: after } = yield* groupOf(lead);
+      expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
+    }),
+  ),
+);
