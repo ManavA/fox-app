@@ -127,6 +127,8 @@ import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as ComputerHandlers from "./toolkits/computer/handlers.ts";
 import { ComputerToolkit } from "./toolkits/computer/tools.ts";
+import * as TerminalHandlers from "./toolkits/terminal/handlers.ts";
+import { TerminalToolkit } from "./toolkits/terminal/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
   DeviceScreenshotTool,
@@ -1868,6 +1870,11 @@ export const layerComputerToolkit = imageToolRegistration(
   ComputerHandlers.layer,
 );
 
+export const layerTerminalToolkit = servedToolkitRegistration(
+  TerminalToolkit,
+  TerminalHandlers.layer,
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1915,6 +1922,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerComputerToolkit,
+  layerTerminalToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
 );

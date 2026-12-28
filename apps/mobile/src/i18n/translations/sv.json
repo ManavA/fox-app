@@ -3445,6 +3445,8 @@
   "b66ced4e55bae19f": [["count", "plural", { "one": ["Försökte använda webbläsaren ", ["count"], " gång"], "other": ["Försökte använda webbläsaren ", ["count"], " gånger"] }]],
   "92951811e5db9301": ["Fox styrde ", ["app"]],
   "0d07f8f572cf5882": ["Fox försökte styra ", ["app"]],
+  "f3c58b9cfd41ef2b": "Använde en terminal",
+  "c2b022114e6f19a0": "Kunde inte använda en terminal",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Använde enhetskontroller ", ["count"], " gång"], "other": ["Använde enhetskontroller ", ["count"], " gånger"] }]],
   "527bcefa90d24de5": [["count", "plural", { "one": ["Försökte använda enhetsstyrning ", ["count"], " gång"], "other": ["Försökte använda enhetsstyrning ", ["count"], " gånger"] }]],
   "44ffe89f0d8b4186": [["count", "plural", { "one": ["Kontrollerade orkestreringsfunktioner ", ["count"], " gång"], "other": ["Kontrollerade orkestreringsfunktioner ", ["count"], " gånger"] }]],

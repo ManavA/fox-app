@@ -94,6 +94,7 @@ export type T3McpToolSummaryAction =
   | "browser"
   | "device"
   | "computer"
+  | "terminal"
   | "html-preview"
   | "html-render"
   | "send-to-user"
@@ -434,6 +435,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
+  t3_terminal_list: tool(["List", "Listing", "Listed", "terminals"], "terminal"),
+  t3_terminal_open: tool(["Open", "Opening", "Opened", "a terminal"], "terminal"),
+  t3_terminal_read: tool(["Read", "Reading", "Read", "a terminal"], "terminal"),
+  t3_terminal_type: tool(["Type in", "Typing in", "Typed in", "a terminal"], "terminal"),
+  t3_terminal_wait: tool(["Wait for", "Waiting for", "Waited for", "a terminal"], "terminal"),
   t3_environment_read: tool(
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
