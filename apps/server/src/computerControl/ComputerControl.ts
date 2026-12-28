@@ -136,6 +136,7 @@ export const make = Effect.gen(function* () {
     | undefined;
   let stoppedAt: number | undefined;
   let stops = 0;
+  let offeredPermission = false;
   let approved: boolean | undefined;
   let system: Omit<typeof SystemStatus.Type, "stale"> | undefined;
   let idle: Fiber.Fiber<void> | undefined;
@@ -441,6 +442,15 @@ export const make = Effect.gen(function* () {
           if (app === undefined || holder !== session || session.app === app) return Effect.void;
           session.app = app;
           return desktop.send({ type: "nameApp", app });
+        }),
+        Effect.tapError(({ missing }) => {
+          const permission = missing?.[0];
+          // Once: the person may have closed the card on purpose, and an agent tries again.
+          if (permission === undefined || session.handedOver || offeredPermission) {
+            return Effect.void;
+          }
+          offeredPermission = true;
+          return desktop.send({ type: "helpWithPermission", permission, help: "settings" });
         }),
         Effect.mapError((error) =>
           session.handedOver

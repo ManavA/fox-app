@@ -541,7 +541,7 @@ function PermissionStep({
           !asked
             ? null
             : isMac
-              ? gt`macOS asks only once. If you see no question, look for Fox in System Settings. This turns green by itself.`
+              ? gt`Follow the card beside System Settings. This turns green by itself.`
               : gt`Waiting for your desktop. This turns green by itself.`
         }
         button={
@@ -549,7 +549,7 @@ function PermissionStep({
             disabled={pending && !isMac}
             onClick={() => help(asked && isMac ? "settings" : "ask")}
           >
-            {asked && isMac ? gt`Open System Settings` : messages(copy.action)}
+            {asked && isMac ? gt`Show the card again` : messages(copy.action)}
           </Button>
         }
         without={messages(WITHOUT_PERMISSION[step])}

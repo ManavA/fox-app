@@ -15,6 +15,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useSuperAgentOn } from "../../state/superAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { computerPermissionCopy } from "../onboarding/computerPermissionCopy";
+import { useMacPermissionCard } from "../onboarding/useMacPermissions";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -79,6 +80,9 @@ export function ComputerControlSettingsPanel() {
           }
         />
       </SettingsSection>
+      {environmentId && isHere && canChange ? (
+        <MacPermissionsSection environmentId={environmentId} />
+      ) : null}
       {environmentId && (settings.enableComputerControl || superAgentOn) ? (
         <ComputerControlState
           key={environmentId}
@@ -89,6 +93,25 @@ export function ComputerControlSettingsPanel() {
         />
       ) : null}
     </SettingsPageContainer>
+  );
+}
+
+function MacPermissionsSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const card = useMacPermissionCard(environmentId);
+  if (card === null) return null;
+  return (
+    <SettingsSection title={gt`Permissions of this Mac`}>
+      <SettingsRow
+        title={card.label}
+        description={card.detail}
+        control={
+          <Button size="sm" variant="outline" onClick={() => void card.action.run()}>
+            {card.action.label}
+          </Button>
+        }
+      />
+    </SettingsSection>
   );
 }
 

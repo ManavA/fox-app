@@ -1,0 +1,709 @@
+//! Shows the permission card and keeps it beside System Settings.
+mod layers;
+mod read;
+mod view;
+
+use super::{Listed, listed, on_screen};
+use crate::card::flow::{Do, Event, Flow, Look, Picker};
+use crate::card::place::{self, Display, Side};
+use crate::card::{Message, Setup, Source};
+use crate::model::{Point, Rect};
+use layers::{Dark, Ghost};
+use objc2::rc::Retained;
+use objc2::{AllocAnyThread, MainThreadMarker, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSHapticFeedbackManager, NSHapticFeedbackPattern,
+    NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer, NSImage, NSRunningApplication,
+    NSScreen, NSWorkspace,
+};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton, CGWindowListOption};
+use objc2_foundation::{
+    NSData, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
+    ns_string,
+};
+use objc2_quartz_core::CADisplayLink;
+use read::{Answers, Signals};
+pub use read::{PERMISSIONS, print_permissions};
+use serde_json::json;
+use std::cell::RefCell;
+use std::io::{BufRead, Write};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+use view::{Handler, View};
+
+pub const PERMISSION_CARD: &str = "--permission-card";
+const TICKS: f64 = 30.0;
+const SEARCH: Duration = Duration::from_secs(6);
+const GLIDE: Duration = Duration::from_millis(300);
+/// macOS moves windows itself after a display comes or goes.
+const DISPLAYS_SETTLE: Duration = Duration::from_secs(2);
+/// Two equal readings this far apart: the window has finished opening.
+const STILL: Duration = Duration::from_millis(90);
+const PICKER_LAYER: i64 = 8;
+
+pub enum In {
+    Message(Message),
+    Read(Answers),
+    /// The desktop app went away.
+    Gone,
+}
+
+struct Target {
+    window: u32,
+    rect: Rect,
+    covered: bool,
+    picker: Option<Rect>,
+}
+
+struct Glide {
+    from: Point,
+    to: Point,
+    start: Instant,
+}
+
+pub struct Card {
+    main: MainThreadMarker,
+    setup: Setup,
+    flow: Flow,
+    opened: Instant,
+    view: View,
+    image: Retained<NSImage>,
+    dark: Dark,
+    ghost: Ghost,
+    inbox: Receiver<In>,
+    signals: Arc<Signals>,
+    link: Option<Retained<CADisplayLink>>,
+    ticks: u64,
+    search_until: Instant,
+    /// The last sight of a window that is not known to stand still yet.
+    seen: Option<(u32, Rect, Instant)>,
+    target: Option<Target>,
+    needs_picker: bool,
+    displays: Vec<Display>,
+    displays_settle: Instant,
+    side: Option<Side>,
+    size: CGSize,
+    /// Where Fox last put the card. Another place means that the person moved it.
+    at: Option<Point>,
+    glide: Option<Glide>,
+    drawn: Option<(Look, Option<Side>, Vec<bool>)>,
+    over_list: bool,
+    /// The flight starts again only when both windows have been still for a moment.
+    moved_at: Instant,
+}
+
+thread_local! {
+    static CARD: RefCell<Option<Card>> = const { RefCell::new(None) };
+}
+
+/// Nothing happens for an event that arrives while another one is handled.
+fn with(change: impl FnOnce(&mut Card)) {
+    CARD.with(|card| {
+        if let Ok(mut card) = card.try_borrow_mut()
+            && let Some(card) = card.as_mut()
+        {
+            change(card);
+        }
+    });
+}
+
+fn emit(value: &serde_json::Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{value}").and_then(|()| out.flush());
+}
+
+fn end(event: &str, done: bool) -> ! {
+    emit(&json!({ "event": event, "done": done }));
+    std::process::exit(0);
+}
+
+/// AppKit counts from the bottom of the first display.
+fn flip(main: MainThreadMarker, y: f64) -> f64 {
+    let first = NSScreen::screens(main).firstObject();
+    first.map_or(0.0, |screen| screen.frame().size.height) - y
+}
+
+fn to_screen(main: MainThreadMarker, area: Rect) -> CGRect {
+    CGRect::new(
+        CGPoint::new(area.x, flip(main, area.y + area.height)),
+        CGSize::new(area.width, area.height),
+    )
+}
+
+fn from_screen(main: MainThreadMarker, area: CGRect) -> Rect {
+    Rect {
+        x: area.origin.x,
+        y: flip(main, area.origin.y + area.size.height),
+        width: area.size.width,
+        height: area.size.height,
+    }
+}
+
+fn displays(main: MainThreadMarker) -> Vec<Display> {
+    NSScreen::screens(main)
+        .iter()
+        .map(|screen| Display {
+            frame: from_screen(main, screen.frame()),
+            free: from_screen(main, screen.visibleFrame()),
+        })
+        .collect()
+}
+
+fn settings_apps() -> Vec<Retained<NSRunningApplication>> {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(ns_string!(
+        "com.apple.systempreferences"
+    ))
+    .to_vec()
+}
+
+fn is_window(window: &Listed, pids: &[i32]) -> bool {
+    pids.contains(&window.pid)
+        && window.layer == 0
+        && window.alpha > 0.05
+        && window.rect.width >= 300.0
+        && window.rect.height >= 200.0
+}
+
+fn find_settings() -> Option<Listed> {
+    let pids: Vec<i32> = settings_apps()
+        .iter()
+        .map(|app| app.processIdentifier())
+        .collect();
+    if pids.is_empty() {
+        return None;
+    }
+    let area = |window: &Listed| window.rect.width * window.rect.height;
+    on_screen()
+        .into_iter()
+        .filter(|window| is_window(window, &pids))
+        .max_by(|a, b| area(a).total_cmp(&area(b)))
+}
+
+/// Works for a window in another space too, which is then not shown.
+fn read_window(window: u32) -> Option<Listed> {
+    listed(CGWindowListOption::OptionIncludingWindow, window)
+        .into_iter()
+        .next()
+}
+
+fn is_button_down() -> bool {
+    CGEventSource::button_state(
+        CGEventSourceStateID::CombinedSessionState,
+        CGMouseButton::Left,
+    )
+}
+
+fn contains(area: Rect, point: Point) -> bool {
+    point.x >= area.x
+        && point.x < area.x + area.width
+        && point.y >= area.y
+        && point.y < area.y + area.height
+}
+
+fn ease(part: f64) -> f64 {
+    1.0 - (1.0 - part).powi(3)
+}
+
+impl Card {
+    fn now(&self) -> Duration {
+        self.opened.elapsed()
+    }
+
+    fn event(&mut self, event: Event) {
+        let now = self.opened.elapsed();
+        let action = match self.flow.on(now, event) {
+            None => return,
+            Some(Do::OpenPage(id)) => (id.to_owned(), true),
+            Some(Do::AskSystem(id)) => (id.to_owned(), false),
+            Some(Do::End { close_settings }) => {
+                if close_settings {
+                    for app in settings_apps() {
+                        app.terminate();
+                    }
+                }
+                end("end", true);
+            }
+        };
+        self.signals.soon.store(true, Ordering::Relaxed);
+        match action {
+            (id, true) => {
+                if let Some(index) = self.setup.rows.iter().position(|row| row.id == id) {
+                    self.open_page(index);
+                }
+            }
+            (id, false) => emit(&json!({ "event": "ask", "id": id })),
+        }
+    }
+
+    fn open_page(&mut self, index: usize) {
+        if let Some(url) = NSURL::URLWithString(&NSString::from_str(&self.setup.rows[index].page)) {
+            NSWorkspace::sharedWorkspace().openURL(&url);
+        }
+        self.search_until = Instant::now() + SEARCH;
+    }
+
+    fn receive(&mut self) {
+        while let Ok(message) = self.inbox.try_recv() {
+            match message {
+                In::Gone => std::process::exit(0),
+                In::Message(Message::Start { id }) => self.event(Event::Grant(&id)),
+                In::Message(Message::State {
+                    id,
+                    granted,
+                    refused,
+                }) => {
+                    if refused {
+                        self.event(Event::Refused(&id));
+                    }
+                    self.event(Event::Read { id: &id, granted });
+                }
+                In::Read(answers) => {
+                    let rows: Vec<_> = self
+                        .setup
+                        .rows
+                        .iter()
+                        .filter_map(|row| {
+                            let granted = match row.source {
+                                Source::Accessibility => answers.accessibility,
+                                Source::Screen => answers.screen,
+                                Source::Disk => answers.disk,
+                                Source::App => return None,
+                            };
+                            Some((row.id.clone(), granted))
+                        })
+                        .collect();
+                    for (id, granted) in rows {
+                        let was = self.flow.rows().iter().find(|row| row.id == id);
+                        if was.is_some_and(|row| row.granted != granted) {
+                            emit(&json!({ "event": "read", "id": id, "granted": granted }));
+                        }
+                        self.event(Event::Read { id: &id, granted });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Everything but following. That is also done here when nothing moves.
+    fn tick(&mut self) {
+        self.ticks += 1;
+        self.receive();
+        self.event(Event::Tick);
+        let displays = displays(self.main);
+        if displays != self.displays {
+            self.displays = displays;
+            self.displays_settle = Instant::now() + DISPLAYS_SETTLE;
+        }
+        self.notice_person();
+        if self.target.is_none() {
+            let every = if Instant::now() < self.search_until {
+                3
+            } else {
+                30
+            };
+            if self.ticks.is_multiple_of(every) {
+                self.search();
+            }
+        } else if self.ticks.is_multiple_of(8) {
+            self.look_around();
+        }
+        self.frame();
+        if let Some(link) = &self.link {
+            link.setPaused(self.glide.is_none() && !is_button_down());
+        }
+        self.show_flight();
+    }
+
+    fn search(&mut self) {
+        let Some(found) = find_settings() else {
+            self.seen = None;
+            return;
+        };
+        match self.seen {
+            Some((window, rect, at)) if (window, rect) == (found.number, found.rect) => {
+                if at.elapsed() >= STILL {
+                    self.seen = None;
+                    self.follow(found);
+                }
+            }
+            _ => self.seen = Some((found.number, found.rect, Instant::now())),
+        }
+    }
+
+    fn follow(&mut self, window: Listed) {
+        self.target = Some(Target {
+            window: window.number,
+            rect: window.rect,
+            covered: false,
+            picker: None,
+        });
+        self.look_around();
+    }
+
+    /// What lies over System Settings, and whether it shows a window that chooses an app.
+    fn look_around(&mut self) {
+        let Some(target) = &mut self.target else {
+            return;
+        };
+        let pids: Vec<i32> = settings_apps()
+            .iter()
+            .map(|app| app.processIdentifier())
+            .collect();
+        let own = std::process::id() as i32;
+        let windows = on_screen();
+        target.picker = if self.needs_picker {
+            windows
+                .iter()
+                .find(|window| {
+                    window.layer == PICKER_LAYER
+                        && window.rect.width >= 300.0
+                        && (pids.contains(&window.pid) || window.owner.contains("Open and Save"))
+                })
+                .map(|window| window.rect)
+        } else {
+            None
+        };
+        let above: Vec<Rect> = windows
+            .iter()
+            .take_while(|window| window.number != target.window)
+            .filter(|window| {
+                (0..=3).contains(&window.layer)
+                    && window.alpha > 0.05
+                    && window.pid != own
+                    && !pids.contains(&window.pid)
+            })
+            .map(|window| window.rect)
+            .collect();
+        target.covered = place::is_covered(target.rect, &above);
+        let picker = match (self.needs_picker, target.picker) {
+            (false, _) => Picker::NotNeeded,
+            (true, None) => Picker::Closed,
+            (true, Some(_)) => Picker::Open,
+        };
+        self.event(Event::Picker(picker));
+    }
+
+    fn top_left(&self) -> Point {
+        let area = from_screen(self.main, self.view.panel.frame());
+        Point {
+            x: area.x,
+            y: area.y,
+        }
+    }
+
+    fn notice_person(&mut self) {
+        let (None, Some(at)) = (&self.glide, self.at) else {
+            return;
+        };
+        let real = self.top_left();
+        if (real.x - at.x).abs() <= 1.0 && (real.y - at.y).abs() <= 1.0 {
+            return;
+        }
+        self.at = Some(real);
+        self.moved_at = Instant::now();
+        if Instant::now() >= self.displays_settle {
+            self.event(Event::MovedByPerson);
+        }
+    }
+
+    /// Runs in step with the display while something moves.
+    fn frame(&mut self) {
+        if let Some(target) = &mut self.target {
+            match read_window(target.window) {
+                Some(window) => {
+                    if target.rect != window.rect {
+                        target.rect = window.rect;
+                        self.moved_at = Instant::now();
+                    }
+                    let covered = target.covered || !window.shown;
+                    self.event(Event::Settings {
+                        open: true,
+                        covered,
+                    });
+                }
+                None => {
+                    self.target = None;
+                    self.event(Event::Picker(Picker::NotNeeded));
+                    self.event(Event::Settings {
+                        open: false,
+                        covered: false,
+                    });
+                }
+            }
+        }
+        self.draw();
+        self.place();
+    }
+
+    fn draw(&mut self) {
+        let look = self.flow.look(self.now());
+        let granted: Vec<bool> = self.flow.rows().iter().map(|row| row.granted).collect();
+        let drawing = Some((look, self.side, granted));
+        if self.drawn != drawing {
+            let side = self.side.unwrap_or(Side::Right);
+            self.size = self.view.draw(&self.setup.text, &self.flow, look, side);
+            self.drawn = drawing;
+            let at = self.at.unwrap_or_else(|| self.top_left());
+            self.move_to(at);
+        }
+        if look.dark {
+            self.dark.show(self.main, self.list(), self.over_list);
+        } else {
+            self.dark.hide();
+        }
+        let panel = &self.view.panel;
+        if look.shown != panel.isVisible() {
+            if look.shown {
+                self.glide = None;
+                panel.orderFrontRegardless();
+            } else {
+                panel.orderOut(None);
+            }
+        }
+    }
+
+    /// Where the icon must go.
+    fn list(&self) -> Option<Rect> {
+        let target = self.target.as_ref()?;
+        Some(target.picker.unwrap_or_else(|| place::pane(target.rect)))
+    }
+
+    fn place(&mut self) {
+        let follows = self.flow.look(self.now()).follows;
+        if let (true, Some(target)) = (follows, &self.target)
+            && let Some(place) = place::beside(
+                target.rect,
+                (self.size.width, self.size.height),
+                &self.displays,
+                self.side,
+            )
+        {
+            self.side = Some(place.side);
+            let goal = self.glide.as_ref().map_or(self.at, |glide| Some(glide.to));
+            if goal != Some(place.at) {
+                self.moved_at = Instant::now();
+                if is_button_down() || !self.view.panel.isVisible() {
+                    self.glide = None;
+                    self.move_to(place.at);
+                } else {
+                    self.glide = Some(Glide {
+                        from: self.top_left(),
+                        to: place.at,
+                        start: Instant::now(),
+                    });
+                }
+            }
+        } else if !follows {
+            self.glide = None;
+        }
+        if let Some(Glide { from, to, start }) = &self.glide {
+            let part = (start.elapsed().as_secs_f64() / GLIDE.as_secs_f64()).min(1.0);
+            let along = |from: f64, to: f64| from + (to - from) * ease(part);
+            let at = Point {
+                x: along(from.x, to.x),
+                y: along(from.y, to.y),
+            };
+            let at = if part >= 1.0 { *to } else { at };
+            self.move_to(at);
+            if part >= 1.0 {
+                self.glide = None;
+            }
+        }
+    }
+
+    fn move_to(&mut self, at: Point) {
+        let frame = to_screen(
+            self.main,
+            Rect {
+                x: at.x,
+                y: at.y,
+                width: self.size.width,
+                height: self.size.height,
+            },
+        );
+        if self.view.panel.frame() != frame {
+            self.view.panel.setFrame_display(frame, true);
+        }
+        self.at = Some(at);
+    }
+
+    fn show_flight(&mut self) {
+        const REST: Duration = Duration::from_millis(400);
+        let wanted = self.flow.look(self.now()).flight
+            && self.glide.is_none()
+            && self.moved_at.elapsed() >= REST
+            && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        match self.list() {
+            Some(list) if wanted => {
+                let center = self.view.icon_center();
+                let icon = Point {
+                    x: center.x,
+                    y: flip(self.main, center.y),
+                };
+                self.ghost.show(self.main, &self.image, icon, list);
+            }
+            _ => self.ghost.hide(),
+        }
+    }
+
+    fn picked_up(&mut self) {
+        self.glide = None;
+        self.over_list = false;
+        self.event(Event::PickedUp);
+        self.ghost.hide();
+        self.draw();
+    }
+
+    fn is_over(&self, area: Option<Rect>, point: NSPoint) -> bool {
+        let point = Point {
+            x: point.x,
+            y: flip(self.main, point.y),
+        };
+        area.is_some_and(|area| contains(area, point))
+    }
+
+    fn dragged(&mut self, point: NSPoint) {
+        let over = self.is_over(self.list(), point);
+        if over && !self.over_list {
+            NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(
+                NSHapticFeedbackPattern::Alignment,
+                NSHapticFeedbackPerformanceTime::Now,
+            );
+        }
+        if over != self.over_list {
+            self.over_list = over;
+            self.draw();
+        }
+    }
+
+    fn dropped(&mut self, point: NSPoint, accepted: bool) {
+        // Finder accepts the icon too, and the list may be larger than Fox thinks.
+        let settings = self.target.as_ref().map(|target| target.rect);
+        let taken = accepted && (self.is_over(settings, point) || self.is_over(self.list(), point));
+        self.moved_at = Instant::now();
+        self.event(Event::Dropped { taken });
+        self.signals.soon.store(true, Ordering::Relaxed);
+        self.signals.poke.store(true, Ordering::Relaxed);
+        self.draw();
+    }
+}
+
+/// Finder can give a plain icon for an app that it does not know yet, so Fox sends its own.
+fn picture(setup: &Setup) -> Retained<NSImage> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(&setup.icon)
+        .ok()
+        .and_then(|bytes| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&bytes)))
+        .unwrap_or_else(|| {
+            NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&setup.subject))
+        })
+}
+
+pub fn run(main: MainThreadMarker) {
+    let mut first = String::new();
+    let setup = std::io::stdin()
+        .read_line(&mut first)
+        .ok()
+        .and_then(|_| serde_json::from_str::<Setup>(&first).ok());
+    let Some(setup) = setup.filter(|_| crate::parent::is_fox()) else {
+        eprintln!("The permission card needs its setup from the Fox app.");
+        std::process::exit(2);
+    };
+    let app = NSApplication::sharedApplication(main);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+
+    let (send, inbox) = channel();
+    let signals = Arc::new(Signals::default());
+    read::start(signals.clone(), send.clone());
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if let Ok(message) = serde_json::from_str(&line) {
+                let _ = send.send(In::Message(message));
+            }
+        }
+        let _ = send.send(In::Gone);
+    });
+
+    let handler = Handler::new(main);
+    let image = picture(&setup);
+    let view = View::new(main, &handler, &setup, &image);
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    let start = setup.start.clone();
+    let now = Instant::now();
+    let mut card = Card {
+        main,
+        flow: setup.flow(),
+        setup,
+        opened: now,
+        view,
+        image,
+        dark: Dark::default(),
+        ghost: Ghost::default(),
+        inbox,
+        signals,
+        link: None,
+        ticks: 0,
+        search_until: now + SEARCH,
+        seen: None,
+        target: None,
+        needs_picker: (version.majorVersion, version.minorVersion) >= (27, 3),
+        displays: displays(main),
+        displays_settle: now,
+        side: None,
+        size: CGSize::ZERO,
+        at: None,
+        glide: None,
+        drawn: None,
+        over_list: false,
+        moved_at: now,
+    };
+    let look = card.flow.look(Duration::ZERO);
+    card.size = card
+        .view
+        .draw(&card.setup.text, &card.flow, look, Side::Right);
+    if let Some(free) =
+        NSScreen::mainScreen(main).map(|screen| from_screen(main, screen.visibleFrame()))
+    {
+        card.move_to(Point {
+            x: (free.x + (free.width - card.size.width) / 2.0).round(),
+            y: (free.y + (free.height - card.size.height) / 3.0).round(),
+        });
+    }
+    // Known before the first page opens: only a window that the card opened is closed at the end.
+    if find_settings().is_some() {
+        card.event(Event::Settings {
+            open: true,
+            covered: false,
+        });
+    }
+    if let Some(id) = start {
+        card.event(Event::Grant(&id));
+    }
+    card.draw();
+
+    // SAFETY: the handler has these methods and lives as long as the program.
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+            1.0 / TICKS,
+            &handler,
+            sel!(tick:),
+            None,
+            true,
+        );
+        let run_loop = NSRunLoop::mainRunLoop();
+        run_loop.addTimer_forMode(&timer, NSRunLoopCommonModes);
+        let link = card
+            .view
+            .icon
+            .displayLinkWithTarget_selector(&handler, sel!(frame:));
+        link.addToRunLoop_forMode(&run_loop, NSRunLoopCommonModes);
+        card.link = Some(link);
+    }
+    CARD.with(|slot| *slot.borrow_mut() = Some(card));
+    app.run();
+}

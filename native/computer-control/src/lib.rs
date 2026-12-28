@@ -1,5 +1,8 @@
 //! Sees and controls the desktop for Fox's agents. One JSON object per line in and out.
 mod backend;
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod card;
 mod image;
 mod keys;
 mod model;

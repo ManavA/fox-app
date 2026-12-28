@@ -31,9 +31,11 @@ Agents then act without asking for each app or step. Other threads do not get th
 
 ## macOS
 
-- macOS shows its own question for a permission only once. After that Fox opens the right page in System Settings instead; switch on **Fox** in the list there.
+- **Grant** opens the right page in System Settings with a small card beside it. Drag the Fox icon from the card into the list. If macOS asks for your password, only you can answer. The card turns green by itself, and its buttons lead to the next permission.
+- The card also covers **Full Disk Access**, notifications and, if you use dictation, the microphone. You can close it at any time. Open it again from **Settings → Computer control → Permissions of this Mac**. It also opens the first time an agent needs a permission that is missing.
+- From macOS 27.3 a list takes no icons. Press **+** below it, then drag the icon into the window that opens.
 - After you allow **Screen & System Audio Recording** (**Screen Recording** before macOS 15), macOS may offer to quit Fox. The setup goes on at the same step when Fox opens again.
-- The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **+**, add the app, then press **Override System Protections**. The setup shows the name and a drawing for your version.
+- The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **Override System Protections** at the end. The setup shows the name and a drawing for your version.
 - Some commands, such as Copy and Paste, reach an app only while it is in front. The agent is told when a step had no visible effect.
 
 ### If a step does not turn green

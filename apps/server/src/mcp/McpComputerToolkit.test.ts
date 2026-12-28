@@ -351,6 +351,17 @@ it.effect.each([
   }).pipe(Effect.provide(setup(change).layer), Effect.scoped),
 );
 
+it.effect("opens the permission card when an agent first misses a permission, not again", () => {
+  const { world, layer } = setup({ granted: false });
+  return Effect.gen(function* () {
+    yield* call("computer_act", click);
+    yield* call("computer_act", click);
+    expect(world.commands.filter(({ type }) => type === "helpWithPermission")).toEqual([
+      { type: "helpWithPermission", permission: "accessibility", help: "settings" },
+    ]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
 it.effect("starts a new helper once a permission is newer than the running one", () => {
   const { world, layer } = setup();
   return Effect.gen(function* () {

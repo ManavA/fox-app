@@ -1,0 +1,65 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as MacPermissions from "./MacPermissions.ts";
+
+// Grants what it was told to start with, and ends once it was told to go on with another one.
+const HELPER = `#!/usr/bin/env node
+if (process.argv[2] === "--permissions") {
+  console.log(JSON.stringify({ accessibility: false, screen: true, disk: false, subject: null }));
+} else {
+  let first = true;
+  require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+    const { start, type, id } = JSON.parse(line);
+    if (first) console.log(JSON.stringify({ event: "read", id: start, granted: true }));
+    if (type === "start") {
+      console.log(JSON.stringify({ event: "read", id, granted: true }));
+      console.log(JSON.stringify({ event: "end", done: true }));
+      process.exit(0);
+    }
+    first = false;
+  });
+}
+`;
+
+it.live("keeps one card and says at once what it learned", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const helper = path.join(folder, "helper");
+    yield* fileSystem.writeFileString(helper, HELPER, { mode: 0o755 });
+    const told = yield* Queue.unbounded<ReadonlyArray<string>>();
+    const permissions = yield* MacPermissions.makeWith({
+      bundle: "/Applications/Fox.app",
+      helper: Effect.succeed(helper),
+      appId: "com.example.fox",
+      stateDir: folder,
+      systemVersion: () => "27.2",
+      icon: () => "",
+      media: () => "granted",
+      mayControl: () => false,
+      askMicrophone: Effect.void,
+      notify: Effect.succeed(true),
+      announce: ({ permissions: list }) =>
+        void Queue.offerUnsafe(
+          told,
+          list.flatMap(({ id, granted }) => (granted ? [id] : [])),
+        ),
+      returnTo: () => () => undefined,
+      restart: () => undefined,
+    });
+    expect((yield* permissions.read)?.permissions[0]).toEqual({
+      id: "accessibility",
+      granted: false,
+      optional: false,
+    });
+    expect(yield* permissions.openCard("accessibility")).toBe(true);
+    expect(yield* Queue.take(told)).toEqual(["accessibility", "screen-recording", "microphone"]);
+    expect(yield* permissions.openCard("full-disk-access")).toBe(true);
+    expect(yield* Queue.take(told)).toContain("full-disk-access");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

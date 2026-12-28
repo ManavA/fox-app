@@ -29,6 +29,7 @@ import serverPackageJson from "../../../server/package.json" with { type: "json"
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { resolveHelperPath } from "../app/DesktopHelperPath.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import { m } from "../i18n/messages.ts";
@@ -186,36 +187,6 @@ const logBackendObservabilitySettingsReadFailure = (
 function resourceMonitorBinaryName(platform: NodeJS.Platform): string {
   return platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
 }
-
-const resolveHelperPath = Effect.fn("desktop.backendConfiguration.resolveHelperPath")(function* (
-  directory: string,
-  binaryName: string,
-) {
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const candidates = environment.isDevelopment
-    ? ["release", "debug"].map((profile) =>
-        environment.path.join(
-          environment.rootDir,
-          "native",
-          directory,
-          "target",
-          profile,
-          binaryName,
-        ),
-      )
-    : environment.isPackaged
-      ? [environment.path.join(environment.resourcesPath, directory, binaryName)]
-      : environment.resolveResourcePathCandidates(environment.path.join(directory, binaryName));
-
-  for (const candidate of candidates) {
-    if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
-      return Option.some(candidate);
-    }
-  }
-
-  return Option.none<string>();
-});
 
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;

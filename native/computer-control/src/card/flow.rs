@@ -1,0 +1,451 @@
+//! What the permission card does and shows, apart from drawing. Times count from its opening.
+use std::time::Duration;
+
+/// Long enough to see the last row turn green.
+const SHOW_LAST: Duration = Duration::from_millis(700);
+/// By then a person has typed a password and found the switch.
+const OFFER_RESTART: Duration = Duration::from_secs(25);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The app goes into a list in System Settings.
+    List,
+    /// The system asks the person. After a no it never asks again, and its page has a switch.
+    Question,
+}
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub id: String,
+    pub way: Way,
+    pub granted: bool,
+    /// The answer to the system's question was no.
+    pub refused: bool,
+    /// The card does not wait for it.
+    pub optional: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event<'a> {
+    Grant(&'a str),
+    Read {
+        id: &'a str,
+        granted: bool,
+    },
+    Refused(&'a str),
+    /// `covered`: other windows hide most of it.
+    Settings {
+        open: bool,
+        covered: bool,
+    },
+    Picker(Picker),
+    PickedUp,
+    Dropped {
+        taken: bool,
+    },
+    MovedByPerson,
+    Tick,
+}
+
+/// The window that chooses an app. From macOS 27.3 the list itself takes no icons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picker {
+    NotNeeded,
+    Closed,
+    Open,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Do<'a> {
+    OpenPage(&'a str),
+    AskSystem(&'a str),
+    /// Close this card, and System Settings when the card opened it.
+    End {
+        close_settings: bool,
+    },
+}
+
+/// The one highlighted line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    Drag,
+    /// Press + below the list, which opens the picker.
+    Plus,
+    /// The picker has the app and waits for its button.
+    Add,
+    /// The icon is in the list. macOS may ask for a password, or want the switch.
+    Confirm,
+    Answer,
+    Switch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub shown: bool,
+    pub line: Option<Line>,
+    /// A copy of the icon shows the way into the list.
+    pub flight: bool,
+    /// Everything but the card and the list is dark.
+    pub dark: bool,
+    pub follows: bool,
+    pub offers_restart: bool,
+}
+
+pub struct Flow {
+    rows: Vec<Row>,
+    active: Option<usize>,
+    settings: bool,
+    covered: bool,
+    picker: Picker,
+    /// System Settings was closed when the card first opened a page.
+    opened_settings: bool,
+    dragging: bool,
+    dropped: Option<Duration>,
+    moved: bool,
+    all_since: Option<Duration>,
+    ended: bool,
+}
+
+impl Flow {
+    pub fn new(rows: Vec<Row>) -> Self {
+        Self {
+            rows,
+            active: None,
+            settings: false,
+            covered: false,
+            picker: Picker::NotNeeded,
+            opened_settings: false,
+            dragging: false,
+            dropped: None,
+            moved: false,
+            all_since: None,
+            ended: false,
+        }
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The first row that is missing. Its button stands out.
+    pub fn next(&self) -> Option<&Row> {
+        self.rows.iter().find(|row| !row.granted && !row.optional)
+    }
+
+    fn open(&self) -> Option<&Row> {
+        self.active
+            .map(|index| &self.rows[index])
+            .filter(|row| !row.granted)
+    }
+
+    pub fn on(&mut self, now: Duration, event: Event) -> Option<Do<'_>> {
+        match event {
+            Event::Grant(id) => {
+                let index = self.rows.iter().position(|row| row.id == id)?;
+                if self.rows[index].granted {
+                    return None;
+                }
+                self.active = Some(index);
+                self.dropped = None;
+                // A person who asks for the next page wants the card there.
+                self.moved = false;
+                let row = &self.rows[index];
+                if row.way == Way::Question && !row.refused {
+                    return Some(Do::AskSystem(&row.id));
+                }
+                self.opened_settings |= !self.settings;
+                return Some(Do::OpenPage(&row.id));
+            }
+            Event::Refused(id) => {
+                let index = self.rows.iter().position(|row| row.id == id)?;
+                let first = !std::mem::replace(&mut self.rows[index].refused, true);
+                if first && self.active == Some(index) {
+                    self.opened_settings |= !self.settings;
+                    return Some(Do::OpenPage(&self.rows[index].id));
+                }
+            }
+            Event::Read { id, granted } => {
+                let row = self.rows.iter_mut().find(|row| row.id == id)?;
+                let was = std::mem::replace(&mut row.granted, granted);
+                if self.next().is_some() || self.open().is_some() {
+                    self.all_since = None;
+                } else if granted && !was {
+                    self.all_since = Some(now);
+                }
+            }
+            Event::Settings { open, covered } => {
+                self.settings = open;
+                self.covered = covered;
+            }
+            Event::Picker(picker) => self.picker = picker,
+            Event::PickedUp => self.dragging = true,
+            Event::Dropped { taken } => {
+                self.dragging = false;
+                if taken {
+                    self.dropped = Some(now);
+                }
+            }
+            Event::MovedByPerson => self.moved = true,
+            Event::Tick => {
+                if !self.ended
+                    && self
+                        .all_since
+                        .is_some_and(|since| now.saturating_sub(since) >= SHOW_LAST)
+                {
+                    self.ended = true;
+                    return Some(Do::End {
+                        close_settings: self.opened_settings && self.settings,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    pub fn look(&self, now: Duration) -> Look {
+        let open = self.open();
+        let list_left = self
+            .rows
+            .iter()
+            .any(|row| row.way == Way::List && !row.granted);
+        let line = match open {
+            Some(row) if row.way == Way::Question && row.refused => Some(Line::Switch),
+            Some(row) if row.way == Way::Question => Some(Line::Answer),
+            Some(_) if self.dropped.is_some() && self.picker == Picker::Open => Some(Line::Add),
+            Some(_) if self.dropped.is_some() => Some(Line::Confirm),
+            Some(_) if self.settings && self.picker == Picker::Closed => Some(Line::Plus),
+            _ => list_left.then_some(Line::Drag),
+        };
+        let beside = self.settings && !self.moved;
+        Look {
+            shown: self.dragging || !self.settings || !self.covered,
+            line,
+            flight: self.settings
+                && !self.covered
+                && !self.dragging
+                && line == Some(Line::Drag)
+                && open.is_some(),
+            dark: self.dragging,
+            follows: beside && !self.dragging,
+            offers_restart: open.is_some_and(|row| row.way == Way::List)
+                && self
+                    .dropped
+                    .is_some_and(|at| now.saturating_sub(at) >= OFFER_RESTART),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn ms(value: u64) -> Duration {
+        Duration::from_millis(value)
+    }
+
+    fn flow(rows: &[(&str, Way)]) -> Flow {
+        Flow::new(
+            rows.iter()
+                .map(|(id, way)| Row {
+                    id: (*id).to_owned(),
+                    way: *way,
+                    granted: false,
+                    refused: false,
+                    optional: *id == "microphone",
+                })
+                .collect(),
+        )
+    }
+
+    fn two() -> Flow {
+        flow(&[("accessibility", Way::List), ("screen", Way::List)])
+    }
+
+    const BESIDE: Event = Event::Settings {
+        open: true,
+        covered: false,
+    };
+
+    #[test]
+    fn a_drag_darkens_the_screen_only_until_the_drop() {
+        let mut card = two();
+        assert_eq!(card.look(ms(0)).line, Some(Line::Drag));
+        assert!(!card.look(ms(0)).flight);
+        assert_eq!(
+            card.on(ms(0), Event::Grant("accessibility")),
+            Some(Do::OpenPage("accessibility"))
+        );
+        card.on(ms(300), BESIDE);
+        let look = card.look(ms(300));
+        assert!(look.flight && look.follows && !look.dark);
+
+        card.on(ms(900), Event::PickedUp);
+        let look = card.look(ms(900));
+        assert!(look.dark && !look.flight && !look.follows);
+
+        card.on(ms(1_500), Event::Dropped { taken: true });
+        let look = card.look(ms(1_500));
+        assert!(!look.dark && !look.flight);
+        assert_eq!(look.line, Some(Line::Confirm));
+
+        card.on(ms(1_600), read("accessibility", true));
+        // The icon is still needed for the second list.
+        assert_eq!(card.look(ms(1_600)).line, Some(Line::Drag));
+        assert_eq!(card.next().unwrap().id, "screen");
+    }
+
+    fn read(id: &str, granted: bool) -> Event<'_> {
+        Event::Read { id, granted }
+    }
+
+    #[test]
+    fn a_drop_outside_the_list_starts_over() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::PickedUp);
+        card.on(ms(3), Event::Dropped { taken: false });
+        let look = card.look(ms(3));
+        assert!(look.flight && !look.dark);
+        assert_eq!(look.line, Some(Line::Drag));
+    }
+
+    #[test]
+    fn ends_once_after_the_last_grant_and_closes_only_the_settings_it_opened() {
+        for (was_open, closes) in [(false, true), (true, false)] {
+            let mut card = two();
+            if was_open {
+                card.on(ms(0), BESIDE);
+            }
+            card.on(ms(0), Event::Grant("screen"));
+            card.on(ms(1), BESIDE);
+            card.on(ms(10), read("accessibility", true));
+            card.on(ms(20), read("screen", true));
+            assert_eq!(card.look(ms(20)).line, None);
+            assert_eq!(card.on(ms(300), Event::Tick), None);
+            card.on(ms(310), read("screen", true));
+            assert_eq!(
+                card.on(ms(730), Event::Tick),
+                Some(Do::End {
+                    close_settings: closes
+                })
+            );
+            assert_eq!(card.on(ms(900), Event::Tick), None);
+        }
+    }
+
+    #[test]
+    fn waits_for_an_optional_permission_only_when_the_person_asked_for_it() {
+        for (asked, ends) in [(false, true), (true, false)] {
+            let mut card = flow(&[("screen", Way::List), ("microphone", Way::Question)]);
+            if asked {
+                card.on(ms(0), Event::Grant("microphone"));
+            }
+            card.on(ms(10), read("screen", true));
+            assert!(card.next().is_none());
+            assert_eq!(card.on(ms(1_000), Event::Tick).is_some(), ends);
+            card.on(ms(1_100), read("microphone", true));
+            assert_eq!(card.on(ms(2_000), Event::Tick).is_some(), !ends);
+        }
+    }
+
+    #[test]
+    fn stays_open_when_nothing_was_missing() {
+        let mut card = two();
+        card.rows.iter_mut().for_each(|row| row.granted = true);
+        card.on(ms(10), read("screen", true));
+        assert_eq!(card.on(ms(5_000), Event::Tick), None);
+    }
+
+    #[test]
+    fn a_permission_that_is_taken_away_again_keeps_the_card() {
+        let mut card = flow(&[("screen", Way::List)]);
+        card.on(ms(0), read("screen", true));
+        card.on(ms(100), read("screen", false));
+        assert_eq!(card.on(ms(5_000), Event::Tick), None);
+    }
+
+    #[test]
+    fn a_refused_question_opens_its_page_once() {
+        let mut card = flow(&[("notifications", Way::Question)]);
+        assert_eq!(card.look(ms(0)).line, None);
+        assert_eq!(
+            card.on(ms(0), Event::Grant("notifications")),
+            Some(Do::AskSystem("notifications"))
+        );
+        assert_eq!(card.look(ms(0)).line, Some(Line::Answer));
+        assert_eq!(
+            card.on(ms(50), Event::Refused("notifications")),
+            Some(Do::OpenPage("notifications"))
+        );
+        assert_eq!(card.on(ms(1_050), Event::Refused("notifications")), None);
+        let look = card.look(ms(1_050));
+        assert_eq!(look.line, Some(Line::Switch));
+        assert!(!look.flight);
+        assert_eq!(
+            card.on(ms(2_000), Event::Grant("notifications")),
+            Some(Do::OpenPage("notifications"))
+        );
+    }
+
+    #[test]
+    fn stays_where_the_person_puts_it_until_the_next_page() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("accessibility"));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::MovedByPerson);
+        assert!(!card.look(ms(2)).follows);
+        card.on(ms(3), Event::Grant("screen"));
+        assert!(card.look(ms(3)).follows);
+    }
+
+    #[test]
+    fn hides_under_other_windows_and_stays_without_settings() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("accessibility"));
+        let covered = Event::Settings {
+            open: true,
+            covered: true,
+        };
+        card.on(ms(1), covered);
+        assert!(!card.look(ms(1)).shown);
+        card.on(ms(2), Event::PickedUp);
+        assert!(card.look(ms(2)).shown);
+        card.on(ms(3), Event::Dropped { taken: false });
+        let closed = Event::Settings {
+            open: false,
+            covered: false,
+        };
+        card.on(ms(4), closed);
+        let look = card.look(ms(4));
+        assert!(look.shown && !look.follows && !look.flight);
+    }
+
+    #[test]
+    fn leads_through_the_picker_where_the_list_takes_no_icons() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1), BESIDE);
+        let mut line = |event| {
+            card.on(ms(2), event);
+            let look = card.look(ms(2));
+            assert_eq!(look.flight, look.line == Some(Line::Drag));
+            look.line
+        };
+        assert_eq!(line(Event::Picker(Picker::Closed)), Some(Line::Plus));
+        assert_eq!(line(Event::Picker(Picker::Open)), Some(Line::Drag));
+        assert_eq!(line(Event::Dropped { taken: true }), Some(Line::Add));
+        assert_eq!(line(Event::Picker(Picker::Closed)), Some(Line::Confirm));
+    }
+
+    #[test]
+    fn offers_a_restart_when_the_drop_does_not_count() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1_000), Event::Dropped { taken: true });
+        assert!(!card.look(ms(20_000)).offers_restart);
+        assert!(card.look(ms(26_000)).offers_restart);
+        card.on(ms(26_500), read("screen", true));
+        assert!(!card.look(ms(26_500)).offers_restart);
+    }
+}

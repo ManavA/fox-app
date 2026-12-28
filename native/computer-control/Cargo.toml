@@ -26,11 +26,46 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
   "NSApplication",
+  "NSAccessibility",
+  "NSAccessibilityProtocols",
+  "NSAnimation",
+  "NSAttributedString",
+  "NSButton",
+  "NSButtonCell",
+  "NSCell",
+  "NSColor",
+  "NSControl",
+  "NSCursor",
+  "NSDragging",
+  "NSDraggingItem",
+  "NSDraggingSession",
+  "NSEvent",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSGraphics",
+  "NSHapticFeedback",
+  "NSImage",
+  "NSImageCell",
+  "NSImageView",
+  "NSLayoutAnchor",
+  "NSLayoutConstraint",
+  "NSPanel",
+  "NSPasteboard",
   "NSResponder",
   "NSRunningApplication",
+  "NSScreen",
+  "NSStackView",
+  "NSText",
+  "NSTextField",
+  "NSUserInterfaceLayout",
+  "NSView",
+  "NSWindow",
   "NSWorkspace",
-  "libc",
   "block2",
+  "libc",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "objc2-quartz-core",
 ] }
 objc2-application-services = { version = "0.3", default-features = false, features = [
   "std",
@@ -48,6 +83,7 @@ objc2-application-services = { version = "0.3", default-features = false, featur
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 objc2-core-graphics = "0.3"
 objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
 objc2-screen-capture-kit = "0.3"
 objc2-vision = { version = "0.3", default-features = false, features = [
   "std",

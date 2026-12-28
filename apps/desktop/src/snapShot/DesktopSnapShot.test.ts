@@ -478,7 +478,9 @@ const layerTest = (
     DesktopClientSettings.DesktopClientSettingsReadError
   > = Effect.succeed(initialSettings),
 ) =>
-  MacPermissions.layer.pipe(
+  Layer.mock(MacPermissions.MacPermissions, {
+    openCard: () => Effect.succeed(false),
+  }).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.succeed(
@@ -1465,7 +1467,10 @@ it.effect("waits for initialization before serving early shortcut state reads", 
 
 it.effect("waits to apply settings while permissions are pending", () => {
   accessibilityTrustedMock.mockReturnValue(true);
-  mediaAccessStatusMock.mockReturnValueOnce("not-determined").mockReturnValue("granted");
+  mediaAccessStatusMock
+    .mockReturnValueOnce("not-determined")
+    .mockReturnValueOnce("not-determined")
+    .mockReturnValue("granted");
   let finishPermissionRequest: (() => void) | undefined;
   getSourcesMock.mockImplementationOnce(
     () =>

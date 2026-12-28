@@ -228,13 +228,13 @@ export const layer = Layer.effect(
       }),
     );
 
-    const openMacPage = Effect.fn("desktop.computerHost.openMacPage")(function* (
+    const openMacCard = Effect.fn("desktop.computerHost.openMacCard")(function* (
       permission: MacPermission,
     ) {
+      if (yield* permissions.openCard(permission)) return;
       yield* attempt(() =>
         Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[permission]),
       ).pipe(Effect.ignore);
-      yield* permissions.showHelper(permission, Electron.BrowserWindow.getFocusedWindow());
     });
 
     const installKdeCapture = attempt(() =>
@@ -259,11 +259,7 @@ export const layer = Layer.effect(
         Effect.provide(yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>()),
       );
     const helpOnMac = helpWithMacPermission({
-      askForAccessibility: Effect.sync(() => {
-        Electron.systemPreferences.isTrustedAccessibilityClient(true);
-      }),
-      foxHasFocus: () => Electron.BrowserWindow.getFocusedWindow() !== null,
-      openSettings: openMacPage,
+      openCard: openMacCard,
       showInFinder: Effect.sync(() => {
         Electron.shell.showItemInFolder(path.resolve(Electron.app.getPath("exe"), "../../.."));
       }),
