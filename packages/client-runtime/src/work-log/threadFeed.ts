@@ -777,7 +777,9 @@ function itemSummary(
               },
             )}`,
           )
-        : resolve(msg`Changed ${{ fileName: item.fileName }}`);
+        : item.fileName
+          ? resolve(msg`Changed ${{ fileName: item.fileName }}`)
+          : resolve(msg("Editing"));
     case "file_search":
       return (
         item.title?.trim() || formatSearchToolLabel(item, resolve) || resolve(msg("Searched files"))
@@ -844,7 +846,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "command_execution":
       return item.input || null;
     case "file_change":
-      return item.fileName;
+      return item.fileName || null;
     case "file_search":
       return item.pattern ?? null;
     case "web_search":
@@ -944,7 +946,9 @@ function toWorkLogEntry(
         ...common,
         changedFiles: item.changes?.length
           ? item.changes.map((change) => change.path)
-          : [item.fileName],
+          : item.fileName
+            ? [item.fileName]
+            : [],
         toolTitle: title ?? resolve(msg("File change")),
         toolData: item,
       };

@@ -233,6 +233,8 @@ export function workEntryDisplayLabel(
           )}`,
         );
   }
+  const pathlessEdit = workEntryFileLabel(entry, resolve);
+  if (pathlessEdit) return pathlessEdit;
   if (action === "read" && !entry.viewedImagePath) {
     return resolve(msg("Read file"));
   }

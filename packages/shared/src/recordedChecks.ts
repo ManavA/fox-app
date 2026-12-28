@@ -49,6 +49,17 @@ export function recordedCheckKind(command: string): CheckKind | null {
   return kind;
 }
 
+export function recordedCheckBeforeHeredocWrite(command: string): string | undefined {
+  const [check, next] = commandLine(command).split(/\r?\n/u, 2);
+  if (
+    check === undefined ||
+    next === undefined ||
+    !/^\s*(?:cat\s+[^\r\n]*>(?!>)|tee\s+)[^\r\n]*<<-?['"]?\w+/u.test(next)
+  )
+    return undefined;
+  return recordedCheckKind(check) !== null && !isCompoundCheck(check) ? check : undefined;
+}
+
 export function isCompoundCheck(command: string): boolean {
   return commandLine(command).replace(leadingCd, "").includes("&&");
 }

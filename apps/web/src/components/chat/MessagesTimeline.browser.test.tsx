@@ -606,6 +606,9 @@ describe("MessagesTimeline work rows", () => {
       name: /Thought.*Check the project history first/,
     });
     await expect.element(thought).toBeVisible();
+    const preview = thought.element().querySelector(".line-clamp-2");
+    expect(preview).not.toBeNull();
+    expect(getComputedStyle(preview!).webkitLineClamp).toBe("2");
     expect(screen.text()).not.toContain("Then compare");
     await thought.click();
     await expect.element(screen.getByText(/Then compare the two migration paths/)).toBeVisible();

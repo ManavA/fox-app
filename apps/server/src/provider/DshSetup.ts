@@ -12,7 +12,12 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import { checkDshVersion, dshHasKey } from "@t3tools/provider-acp-registry/server/dshAcp";
+import {
+  checkDshVersion,
+  dshHasAccount,
+  dshHasKey,
+} from "@t3tools/provider-acp-registry/server/dshAcp";
+import { probeAcpRegistryConfiguration } from "@t3tools/provider-acp-registry/server";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import { DSH_KEY_VARIABLE, DSH_LABEL, dshInstanceConfig, isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -95,27 +100,47 @@ const make = Effect.gen(function* () {
       ]),
     ),
   });
-  const hasKey = (instance: ProviderInstanceConfig | undefined) =>
-    dshHasKey(instanceEnvironment(instance), homeDirectory).pipe(Effect.provide(services));
+  const hasAccount = (
+    instanceId: ProviderInstanceId,
+    settings: AcpRegistrySettings,
+    environment: NodeJS.ProcessEnv,
+  ) =>
+    probeAcpRegistryConfiguration({ instanceId, settings, cwd: homeDirectory, environment }).pipe(
+      Effect.map(({ probe }) => dshHasAccount(probe.models)),
+      Effect.provide(services),
+      Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+      Effect.orElseSucceed(() => false),
+    );
 
   const check = Effect.fn("DshSetup.check")(function* (input: CheckDshInput) {
     const found = yield* findInstance(yield* readSettings, input.instanceId);
     const environment = instanceEnvironment(found?.instance);
-    const version = yield* decodeSettings(found?.instance.config ?? dshInstanceConfig()).pipe(
-      Effect.flatMap((settings) =>
-        catalog
-          .resolve(settings, homeDirectory, environment)
-          .pipe(Effect.flatMap(({ spawn }) => checkDshVersion(spawn, settings))),
-      ),
+    const decoded = yield* decodeSettings(found?.instance.config ?? dshInstanceConfig()).pipe(
+      Effect.option,
+    );
+    const version = yield* Effect.flatMap(Effect.fromOption(decoded), (settings) =>
+      catalog
+        .resolve(settings, homeDirectory, environment)
+        .pipe(Effect.flatMap(({ spawn }) => checkDshVersion(spawn, settings))),
+    ).pipe(
       Effect.scoped,
       Effect.provide(services),
       Effect.orElseSucceed(() => ({ status: "notInstalled" as const })),
     );
+    const signedIn =
+      version.status === "ok" &&
+      decoded._tag === "Some" &&
+      (yield* hasAccount(
+        found?.instanceId ?? ProviderInstanceId.make("dsh"),
+        decoded.value,
+        environment,
+      ));
     return {
       status: version.status,
       ...("version" in version ? { version: version.version } : {}),
       ...(found === undefined ? {} : { instanceId: found.instanceId }),
-      hasKey: yield* hasKey(found?.instance),
+      hasKey: dshHasKey(environment),
+      ...(signedIn ? { hasAccount: true } : {}),
     };
   });
 
@@ -139,13 +164,19 @@ const make = Effect.gen(function* () {
           reason: status,
           detail:
             status === "wrongKey"
-              ? "DeepSeek didn't accept this key. Copy it again and paste the whole key."
+              ? "DeepSeek didn't accept this key. Run dsh web to sign in and use a DeepSeek account model, or enter a different API key."
               : "Couldn't reach DeepSeek. Check your internet connection and try again.",
         });
       }
       noCredit = status === "noCredit";
-    } else if (!(yield* hasKey(found?.instance))) {
-      return yield* new ModelVendorError({ reason: "noKey", detail: "Enter your DeepSeek key." });
+    } else if (!dshHasKey(instanceEnvironment(found?.instance))) {
+      const available = yield* check(input);
+      if (!available.hasAccount) {
+        return yield* new ModelVendorError({
+          reason: "noKey",
+          detail: "Run dsh web to sign in, or enter a DeepSeek API key.",
+        });
+      }
     }
     const instanceId = found?.instanceId ?? newInstanceId(settings);
     const instance: ProviderInstanceConfig = {

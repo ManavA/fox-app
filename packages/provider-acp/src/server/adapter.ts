@@ -560,6 +560,10 @@ export interface AcpAdapterFlavor {
     ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
   >;
   readonly customModels?: ReadonlyArray<string>;
+  readonly defaultModel?: (
+    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+    modelState: EffectAcpSchema.SessionModelState | null | undefined,
+  ) => string | undefined;
   /** The agent may run another model than session/new reports, so the model is always written. */
   readonly alwaysSetModel?: boolean;
   /** Values the client shows for options a new session's selection leaves unset. */
@@ -1583,6 +1587,19 @@ function acpProjectedCommandExitCode(
   return commandExitCode(rawOutput);
 }
 
+function acpCommandOutput(
+  rawOutput: unknown,
+  content: unknown,
+  exitCode: number | undefined,
+): string | undefined {
+  const output = textFromUnknown(rawOutput) || textFromUnknown(content);
+  if (output === undefined || exitCode === undefined || exitCode === 0) return output;
+  return (
+    output.replace(new RegExp(`^(?:Error: )?Exit code ${exitCode}(?:\\r?\\n|$)`, "u"), "") ||
+    undefined
+  );
+}
+
 function structuredFileChanges(toolCall: AcpToolCallState) {
   const content = toolCall.data.content;
   if (!Array.isArray(content)) return [];
@@ -2386,6 +2403,7 @@ function buildAcpStandardToolTurnItem(input: {
   };
   readonly toolCall: AcpToolCallState;
   readonly searchedFile: boolean;
+  readonly cwd?: string | null;
 }): OrchestrationV2TurnItem {
   const { base, toolCall, searchedFile } = input;
   const { status, title } = base;
@@ -2484,12 +2502,13 @@ function buildAcpStandardToolTurnItem(input: {
     }
     case "execute": {
       const exitCode = acpProjectedCommandExitCode(status, rawOutput);
-      const output = textFromUnknown(rawOutput) || textFromUnknown(toolCall.data.content);
+      const output = acpCommandOutput(rawOutput, toolCall.data.content, exitCode);
       return {
         ...base,
         type: "command_execution",
         input: toolCall.command ?? monitorCommand,
         ...commandDescription(rawInputRecord),
+        ...(input.cwd == null ? {} : { cwd: input.cwd }),
         ...(output === undefined ? {} : { output }),
         ...(exitCode === undefined ? {} : { exitCode }),
       };
@@ -2500,17 +2519,22 @@ function buildAcpStandardToolTurnItem(input: {
       const diffs = acpToolCallDiffs(toolCall.data.content);
       const diff = diffs.length === 1 ? diffs[0] : undefined;
       const snippet = acpToolCallSnippetEdit(diff);
-      const fileName = path ?? nonEmptyText(diff?.path, toolCall.title ?? "File change");
+      const fileName =
+        path ??
+        nonEmptyText(diff?.path, status === "running" ? "" : (toolCall.title ?? "File change"));
       const singleTarget =
         diffs.length <= 1 &&
         Array.isArray(toolCall.changedPaths) &&
         toolCall.changedPaths.length === 1 &&
         toolCall.changedPaths[0]?.trim() === fileName;
-      const operation = !singleTarget
-        ? undefined
-        : toolCall.kind === "edit"
-          ? acpDiffOperation(diff, fileName)
-          : toolCall.kind;
+      const operation =
+        status === "running" && !fileName && toolCall.kind === "edit"
+          ? "edit"
+          : !singleTarget
+            ? undefined
+            : toolCall.kind === "edit"
+              ? acpDiffOperation(diff, fileName)
+              : toolCall.kind;
       const unpreviewable = acpToolCallDiffUnpreviewable(toolCall.data.content);
       return {
         ...base,
@@ -2544,12 +2568,13 @@ function buildAcpStandardToolTurnItem(input: {
     default:
       if (projectAsCommandExecution) {
         const exitCode = acpProjectedCommandExitCode(status, rawOutput);
-        const output = textFromUnknown(rawOutput) || textFromUnknown(toolCall.data.content);
+        const output = acpCommandOutput(rawOutput, toolCall.data.content, exitCode);
         return {
           ...base,
           type: "command_execution",
           input: toolCall.command ?? monitorCommand,
           ...commandDescription(rawInputRecord),
+          ...(input.cwd == null ? {} : { cwd: input.cwd }),
           ...(output === undefined ? {} : { output }),
           ...(exitCode === undefined ? {} : { exitCode }),
           ...(inputVariant === "monitor" ? { monitor: true } : {}),
@@ -7038,6 +7063,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             turnItem = buildAcpStandardToolTurnItem({
               base,
               toolCall,
+              ...(context.input.runtimePolicy.cwd == null
+                ? {}
+                : { cwd: context.input.runtimePolicy.cwd }),
               searchedFile: yield* isSearchedFile(
                 toolCall,
                 context.input.runtimePolicy.cwd ?? process.cwd(),
@@ -10132,7 +10160,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           unsetOptionDefaults: NonNullable<ModelSelection["options"]> = [],
         ) {
           yield* Ref.set(activeSelection, null);
-          const requestedModel = modelSelection.model;
+          const requestedModel =
+            flavor.defaultModel !== undefined &&
+            (modelSelection.model === "default" || modelSelection.model === "")
+              ? (flavor.defaultModel(
+                  yield* runtime.getConfigOptions,
+                  startResult.sessionSetupResult.models,
+                ) ?? modelSelection.model)
+              : modelSelection.model;
           // Invalid params is the agent refusing the value, and the runtime
           // raises the same code when the session's model option does not offer
           // it. Other failures, such as sign-in or a lost connection, keep their

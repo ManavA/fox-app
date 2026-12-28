@@ -15,11 +15,11 @@ dsh is DeepSeek's own agent. To use DeepSeek models in Claude Code instead, choo
 
 1. Open **Settings → Providers → Add provider** and choose **DeepSeek Harness (dsh)**. On the Welcome page it is under **Add more agents**.
 2. If dsh isn't installed, choose **Install**. Fox opens a terminal with `npm install -g @deepseek-ai/dsh` typed in, and runs it only after you press Enter. dsh needs Node.js 24.22.3 or newer, but not version 25, and about 1.2 GB of space, part of it for npm's download cache.
-3. Paste your DeepSeek key and choose **Add**. Fox checks the key first. If dsh already has a key, you can leave this empty.
+3. Run `dsh web` on the machine running dsh and sign in to your DeepSeek account. In Fox, choose **Check again**, then **Add**. You can also add dsh with an API key. Fox checks any key you enter before saving it.
 
 To change the key, open dsh in **Settings → Providers** and choose **Change** next to **DeepSeek API key**. If you added dsh earlier as a local command, Fox sets that one up instead of adding another. Its old chats open too, and now follow the permission mode you choose in Fox.
 
-- Chats in Fox use the key you entered in Fox. Without one, they use the key stored in dsh. Fox never changes that one.
+- The model picker groups models under **DeepSeek account** and **API key**. When your account is available, DeepSeek-V4.1-Flash on the account route is the default.
 - **Supervised** asks before every command, file change, web request and MCP tool. Reading and searching files, FoxDB and looking up Fox's own tools don't ask.
 - **Auto-accept edits** lets dsh change files in the project and use Fox's own tools without asking. It asks before everything else, including every command and any change outside the project, temporary folders included. **Auto** does the same, because dsh has no automatic review that Fox can use.
 - **Full access** never asks.

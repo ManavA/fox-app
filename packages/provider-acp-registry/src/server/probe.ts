@@ -24,11 +24,16 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { DSH_LABEL, isDshConfig } from "@t3tools/shared/dsh";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import { checkDshVersion, DSH_NO_KEY_MESSAGE, dshHasKey, prepareDshLaunch } from "./dshAcp.ts";
+import {
+  checkDshVersion,
+  DSH_NO_KEY_MESSAGE,
+  dshHasAccount,
+  dshHasKey,
+  prepareDshLaunch,
+} from "./dshAcp.ts";
 import {
   findModelConfigOption,
   parseSessionModeState,
@@ -413,6 +418,7 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly modelsFromModelSelect?: boolean;
   /** Why chats may still fail although the agent started. */
   readonly notice?: string;
+  readonly dshHasKey?: boolean;
 }
 
 export type AcpRegistryConfigurationProbe<Requirements = never> = (
@@ -699,10 +705,14 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
-        ...(dshVersion !== undefined &&
-        !(yield* dshHasKey(input.environment ?? {}, yield* HostProcess.HomeDirectory))
-          ? { notice: DSH_NO_KEY_MESSAGE }
-          : {}),
+        ...(dshVersion === undefined
+          ? {}
+          : {
+              dshHasKey: dshHasKey(input.environment),
+              ...(!dshHasKey(input.environment) && !dshHasAccount(probe.models)
+                ? { notice: DSH_NO_KEY_MESSAGE }
+                : {}),
+            }),
       };
       const readResult = Ref.get(session.commandsRef).pipe(
         Effect.map((commands) => ({ ...result, ...commands })),

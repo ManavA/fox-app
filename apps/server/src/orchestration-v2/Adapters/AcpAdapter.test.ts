@@ -2815,6 +2815,22 @@ describe("AcpAdapter", () => {
                 },
                 content: [{ type: "content", content: { type: "text", text: "T3 Code page" } }],
               }),
+              u.tcu("antigravity-edit-start", {
+                title: "edit",
+                kind: "edit",
+                status: "in_progress",
+              }),
+              u.tcu("antigravity-shell-failed", {
+                title: "run_command",
+                kind: "execute",
+                status: "failed",
+                rawInput: { command: "npm test" },
+                rawOutput: {
+                  commandLine: "npm test",
+                  exitCode: 1,
+                  combinedOutput: "Error: Exit code 1\nfailed\n",
+                },
+              }),
               u.done("antigravity-shell", {
                 title: "run_command",
                 kind: "execute",
@@ -3027,6 +3043,24 @@ describe("AcpAdapter", () => {
       );
       assert.isDefined(completedCompaction);
       assert.notProperty(completedCompaction!, "afterTokenCount");
+
+      assert.deepInclude(
+        items.find((item) => item.nativeItemRef?.nativeId === "antigravity-edit-start"),
+        {
+          type: "file_change",
+          status: "running",
+          fileName: "",
+          operation: "edit",
+        },
+      );
+      assert.deepInclude(
+        items.find((item) => item.nativeItemRef?.nativeId === "antigravity-shell-failed"),
+        {
+          type: "command_execution",
+          exitCode: 1,
+          output: "failed\n",
+        },
+      );
 
       // Empty successful foreground Bash tool terminalizes on turn end without leaking mid-stream exitCode.
       const bashUpdates = items.filter(

@@ -196,7 +196,7 @@ export function normalizeDshSessionUpdate(
   return kind === undefined ? notification : { ...notification, update: { ...update, kind } };
 }
 
-export const DSH_NO_KEY_MESSAGE = `${DSH_LABEL} has no DeepSeek key. Open ${SETTINGS_PATH} and enter one.`;
+export const DSH_NO_KEY_MESSAGE = `${DSH_LABEL} has no DeepSeek key. Run dsh web to sign in and choose a DeepSeek account model, or enter an API key in ${SETTINGS_PATH}.`;
 
 const FAILURES = [
   {
@@ -206,7 +206,7 @@ const FAILURES = [
   },
   {
     pattern: /authentication[ _](?:fails|failed|error)|invalid api key|request failed \(40[13]\)/iu,
-    message: `DeepSeek didn't accept the key. Open ${SETTINGS_PATH} and enter a new one.`,
+    message: `DeepSeek didn't accept the key. Choose a DeepSeek account model after signing in with dsh web, or enter a new API key in ${SETTINGS_PATH}.`,
   },
   {
     pattern: /requires DeepSeek Harness \S+ or later/iu,
@@ -273,25 +273,30 @@ export const checkDshVersion = Effect.fn("dshAcp.checkVersion")(function* (
     : ({ status: "ok", version } satisfies DshVersionCheck);
 });
 
-/**
- * Whether dsh can find a key: in its launch environment, or in the files its own setup writes.
- * Only the files' existence is read.
- */
-export const dshHasKey = Effect.fn("dshAcp.hasKey")(function* (
-  environment: NodeJS.ProcessEnv,
-  homeDirectory: string,
-) {
-  if (environment[DSH_KEY_VARIABLE]?.trim()) return true;
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const home = environment.DSH_HOME?.trim() || path.join(homeDirectory, ".dsh");
-  for (const name of [".credentials.yaml", ".env"]) {
-    if (yield* fs.exists(path.join(home, name)).pipe(Effect.orElseSucceed(() => false))) {
-      return true;
-    }
-  }
-  return false;
-});
+export function dshHasKey(environment: NodeJS.ProcessEnv): boolean {
+  return Boolean(environment[DSH_KEY_VARIABLE]?.trim());
+}
+
+export function dshModelRoute(modelId: string): "account" | "key" | undefined {
+  if (/^\[\s*"deepseek-account"\s*,/u.test(modelId)) return "account";
+  if (/^\[\s*"deepseek-official"\s*,/u.test(modelId)) return "key";
+  return undefined;
+}
+
+export function preferredDshAccountModel<
+  Model extends { readonly id: string; readonly name: string },
+>(models: ReadonlyArray<Model>): Model | undefined {
+  const account = models.filter(({ id }) => dshModelRoute(id) === "account");
+  return (
+    account.find(({ name }) => /^deepseek[- ]v4\.1[- ]flash$/iu.test(name)) ??
+    account.find(({ id }) => /"deepseek-flash"\s*\]$/u.test(id)) ??
+    account[0]
+  );
+}
+
+export function dshHasAccount(models: ReadonlyArray<{ readonly id: string }>): boolean {
+  return models.some(({ id }) => dshModelRoute(id) === "account");
+}
 
 function toolText(tool: AcpToolCallState): string {
   const { content } = tool.data;
@@ -347,13 +352,17 @@ function dshEdit(tool: AcpToolCallState) {
 
 /** Puts what dsh sends only as text where Fox looks: file lines, exit codes and changes. */
 export function normalizeDshToolCall(tool: AcpToolCallState): AcpToolCallState {
-  if (tool.status !== "completed") return tool;
-  if (tool.kind === "execute" && tool.data.rawOutput === undefined) {
+  if (
+    (tool.status === "completed" || tool.status === "failed") &&
+    tool.kind === "execute" &&
+    tool.data.rawOutput === undefined
+  ) {
     const [marker, exitCode] = /\n?\[exit code: (-?\d+)\]\s*$/u.exec(toolText(tool)) ?? [];
     if (marker === undefined) return tool;
     const output = toolText(tool).slice(0, -marker.length);
     return { ...tool, data: { ...tool.data, rawOutput: { exitCode: Number(exitCode), output } } };
   }
+  if (tool.status !== "completed") return tool;
   if (tool.kind === "read" && tool.data.rawOutput === undefined) {
     const [, lines] =
       /^<path>[^\r\n]+<\/path>\n<type>file<\/type>\n<content>\n([\s\S]*)\n<\/content>$/u.exec(

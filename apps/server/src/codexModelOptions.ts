@@ -4,6 +4,8 @@ import {
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
 
+export const DEFAULT_CODEX_SERVICE_TIER = "default";
+
 export function getCodexServiceTierOptionValue(
   modelSelection: ModelSelection | null | undefined,
 ): string | undefined {

@@ -3,6 +3,7 @@ import {
   isCompoundCheck,
   isKnownNonCheck,
   isReadOnlyCommand,
+  recordedCheckBeforeHeredocWrite,
   recordedCheckKind,
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
@@ -220,16 +221,18 @@ export function deriveTurnProofs(
       if (!isKnownNonCheck(command)) unreportedExits.add(runId);
       continue;
     }
-    const kind = recordedCheckKind(command);
+    const beforeHeredoc = recordedCheckBeforeHeredocWrite(command);
+    const checkCommand = beforeHeredoc ?? command;
+    const kind = recordedCheckKind(checkCommand);
     if (kind === null && !isKnownNonCheck(command)) uncertainRuns.add(runId);
     const started = startedAt === undefined ? NaN : Date.parse(startedAt);
     const sharedChange = summary.sharedCheckoutChangedAt;
     const verified =
       kind !== null &&
-      (exitCode === 0 || !isCompoundCheck(command)) &&
+      (exitCode === 0 || !isCompoundCheck(checkCommand)) &&
       cwd !== undefined &&
       summary.checkout !== undefined &&
-      commandRunsInsideCheckout(command, cwd, summary.checkout) &&
+      commandRunsInsideCheckout(checkCommand, cwd, summary.checkout) &&
       Number.isFinite(started) &&
       partialRuns?.has(runId) !== true &&
       (sharedChange === undefined || started > Date.parse(sharedChange));
@@ -237,7 +240,7 @@ export function deriveTurnProofs(
     const lastWrite = latest?.id === id ? latest.previous : (latest?.at ?? -Infinity);
     const result = !verified
       ? "incomplete"
-      : started <= Math.max(lastChange, lastWrite)
+      : beforeHeredoc !== undefined || started <= Math.max(lastChange, lastWrite)
         ? "beforeChange"
         : exitCode === 0
           ? "passed"

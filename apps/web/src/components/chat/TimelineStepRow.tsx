@@ -176,7 +176,7 @@ function MoreButton({
   const Icon = expanded ? ChevronUpIcon : ChevronDownIcon;
   return (
     <div className="py-0.5 font-sans text-xs terminal-look:font-mono">
-      <InlineButton aria-expanded={expanded} onClick={onToggle}>
+      <InlineButton className="max-w-full" aria-expanded={expanded} onClick={onToggle}>
         <Icon className="size-3.5 shrink-0" />
         {children}
       </InlineButton>
@@ -369,7 +369,7 @@ export function StepThought({
           syncLayout();
         }}
       >
-        <span className="truncate">
+        <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere text-start">
           {summary} · {liveThoughtLine(text.slice(0, 2048))}
         </span>
       </MoreButton>

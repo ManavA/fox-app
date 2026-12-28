@@ -396,6 +396,59 @@ describe("acpRegistrySnapshotReadiness", () => {
     ]);
   });
 
+  it("keeps V4.1 Flash first on the account route across live catalog updates", () => {
+    const key = '["deepseek-official","deepseek-flash"]';
+    const flash = '["deepseek-account","deepseek-flash"]';
+    const pro = '["deepseek-account","deepseek-pro"]';
+    const models = [
+      { id: key, name: "DeepSeek-V4.1-Flash", description: null },
+      { id: pro, name: "DeepSeek-V4.1-Pro", description: null },
+      { id: flash, name: "DeepSeek-V4.1-Flash", description: null },
+    ];
+    const live = { models, currentModelId: key, configOptions: [] };
+    const probe = {
+      probe: {
+        instanceId: identity.instanceId,
+        ready: true as const,
+        icon: null,
+        authMethods: [],
+        sessionManagement: noSessionManagement,
+        ...live,
+      },
+      slashCommands: [],
+      skills: [],
+    };
+    const snapshot = (dshHasKey: boolean) =>
+      buildCheckedAcpRegistrySnapshot({
+        ...identity,
+        settings: decodeSettings({
+          source: "local",
+          commandPath: "dsh",
+          commandArgs: ["--profile", "acp"],
+        }),
+        checkedAt: "2026-08-13T10:00:00.000Z",
+        inspection: {
+          status: "ready",
+          agentId: "dsh",
+          version: "0.4.0-rc.1",
+          distribution: "local",
+        },
+        probe: { ...probe, dshHasKey },
+      });
+    expect(snapshot(false).models.map(({ slug }) => slug)).toEqual([flash, pro]);
+    expect(snapshot(true).subProviders).toEqual([
+      { name: "DeepSeek account" },
+      { name: "API key" },
+    ]);
+    expect(
+      applyAcpRegistryLiveConfiguration(snapshot(false), { ...live, currentModelId: pro }, [])
+        .models,
+    ).toMatchObject([
+      { slug: flash, isDefault: true, subProvider: "DeepSeek account" },
+      { slug: pro },
+    ]);
+  });
+
   it("keeps a default model only when the agent advertises none", () => {
     const snapshot = buildCheckedAcpRegistrySnapshot({
       ...identity,

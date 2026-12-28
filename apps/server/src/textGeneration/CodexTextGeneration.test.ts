@@ -322,6 +322,25 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("overrides a configured fast tier for a new title", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Standard title" }),
+        launchArgs: "--config 'service_tier=\"fast\"'",
+        requireArg: '--config service_tier="default"',
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Describe this change",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Standard title");
+        }),
+    ),
+  );
+
   it.effect("keeps user hooks off over launch args that turn them on", () =>
     withFakeCodexEnv(
       {

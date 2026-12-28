@@ -101,6 +101,14 @@ describe("turn proof", () => {
     },
   );
 
+  it("does not count a test before a heredoc write inside one shell invocation", () => {
+    const command = recorded({
+      input: "npm test\ncat > slug.js <<'EOF'\nexport const slug = 'new' && 'slug';\nEOF\nnpm test",
+      exitCode: 1,
+    });
+    expect(deriveRecordedTurnProofs([summary], [command]).get(runId)?.result).toBe("beforeChange");
+  });
+
   it("does not verify a checkout while a later shell edit is still running", () => {
     const writer = recorded({
       id: TurnItemId.make("writer"),

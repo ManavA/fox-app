@@ -5577,6 +5577,7 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         status: "completed",
         input: "Get-ChildItem",
         output: "README.md",
+        exitCode: 0,
       });
     }).pipe(Effect.provide(layerAdapterTest)),
   );
@@ -5645,6 +5646,7 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         status: "failed",
         input: "ls src/does-not-exist",
         exitCode: 2,
+        output: "ls: cannot access 'src/does-not-exist': No such file or directory",
       });
     }).pipe(Effect.provide(layerAdapterTest)),
   );

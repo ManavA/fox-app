@@ -32,7 +32,7 @@ import {
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import { withDshInstanceKey } from "./dshAcp.ts";
+import { dshModelRoute, preferredDshAccountModel, withDshInstanceKey } from "./dshAcp.ts";
 import type { AcpRegistryAdapterDriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -236,6 +236,35 @@ function modelsFromDiscovery(
   return providerModelsFromSettings(builtInModels, customModels, capabilities);
 }
 
+function withDshModels(provider: ServerProvider, hasKey: boolean): ServerProvider {
+  if (provider.vendor !== DSH_VENDOR) return provider;
+  const account = "DeepSeek account";
+  const apiKey = "API key";
+  const routed = provider.models.flatMap((model) => {
+    const route = dshModelRoute(model.slug);
+    if (route === "key" && !hasKey) return [];
+    return [
+      route === undefined
+        ? model
+        : { ...model, subProvider: route === "account" ? account : apiKey },
+    ];
+  });
+  const preferred = preferredDshAccountModel(
+    routed.map((model) => ({ id: model.slug, name: model.name, model })),
+  )?.model;
+  const subProviders = [account, apiKey]
+    .filter((name) => routed.some((model) => model.subProvider === name))
+    .map((name) => ({ name }));
+  const models =
+    preferred === undefined
+      ? routed
+      : [preferred, ...routed.filter((model) => model !== preferred)].map(
+          ({ isDefault: _default, ...model }) =>
+            model.slug === preferred.slug ? { ...model, isDefault: true } : model,
+        );
+  return { ...provider, models, subProviders };
+}
+
 function withAudioInput(
   models: ReadonlyArray<ServerProviderModel>,
   supported: boolean,
@@ -331,50 +360,53 @@ function baseSnapshot(
       ? null
       : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
-  return {
-    instanceId: input.instanceId,
-    driver: DRIVER_KIND,
-    ...(isDshConfig(input.settings) ? { vendor: DSH_VENDOR } : {}),
-    ...(input.displayName ? { displayName: input.displayName } : {}),
-    ...(input.accentColor ? { accentColor: input.accentColor } : {}),
-    ...(iconUrl ? { iconUrl } : {}),
-    continuation: { groupKey: input.continuationKey },
-    enabled: input.settings.enabled,
-    installed: input.installed,
-    version: input.version,
-    status: input.settings.enabled ? input.status : "disabled",
-    auth: { ...input.auth, canLogout: input.auth.canLogout ?? false },
-    checkedAt: input.checkedAt,
-    setup: {
-      canInstall: false,
-      ...(input.documentationUrl ? { documentationUrl: input.documentationUrl } : {}),
-      canAuthenticate:
-        input.installed &&
-        (input.probe
-          ? input.probe.probe.authMethods.length > 0
-          : input.settings.source === "local"
-            ? (input.probeError?.authMethods?.length ?? 0) > 0
-            : input.settings.agentId.length > 0),
+  return withDshModels(
+    {
+      instanceId: input.instanceId,
+      driver: DRIVER_KIND,
+      ...(isDshConfig(input.settings) ? { vendor: DSH_VENDOR } : {}),
+      ...(input.displayName ? { displayName: input.displayName } : {}),
+      ...(input.accentColor ? { accentColor: input.accentColor } : {}),
+      ...(iconUrl ? { iconUrl } : {}),
+      continuation: { groupKey: input.continuationKey },
+      enabled: input.settings.enabled,
+      installed: input.installed,
+      version: input.version,
+      status: input.settings.enabled ? input.status : "disabled",
+      auth: { ...input.auth, canLogout: input.auth.canLogout ?? false },
+      checkedAt: input.checkedAt,
+      setup: {
+        canInstall: false,
+        ...(input.documentationUrl ? { documentationUrl: input.documentationUrl } : {}),
+        canAuthenticate:
+          input.installed &&
+          (input.probe
+            ? input.probe.probe.authMethods.length > 0
+            : input.settings.source === "local"
+              ? (input.probeError?.authMethods?.length ?? 0) > 0
+              : input.settings.agentId.length > 0),
+      },
+      ...(input.message ? { message: input.message } : {}),
+      models: withAudioInput(
+        modelsFromDiscovery(input.probe?.probe, input.settings.customModels),
+        input.probe?.supportsAudioInput === true,
+      ),
+      ...(input.probe === undefined
+        ? {}
+        : {
+            nativeSessions: {
+              canList: input.probe.probe.sessionManagement.canList,
+              canLoad: input.probe.probe.sessionManagement.canLoad,
+              canResume: input.probe.probe.sessionManagement.canResume,
+              canDelete: input.probe.probe.sessionManagement.canDelete,
+            },
+            configurableProviders: input.probe.probe.sessionManagement.canConfigureProviders,
+          }),
+      slashCommands: input.probe?.slashCommands ?? [],
+      skills: input.probe?.skills ?? [],
     },
-    ...(input.message ? { message: input.message } : {}),
-    models: withAudioInput(
-      modelsFromDiscovery(input.probe?.probe, input.settings.customModels),
-      input.probe?.supportsAudioInput === true,
-    ),
-    ...(input.probe === undefined
-      ? {}
-      : {
-          nativeSessions: {
-            canList: input.probe.probe.sessionManagement.canList,
-            canLoad: input.probe.probe.sessionManagement.canLoad,
-            canResume: input.probe.probe.sessionManagement.canResume,
-            canDelete: input.probe.probe.sessionManagement.canDelete,
-          },
-          configurableProviders: input.probe.probe.sessionManagement.canConfigureProviders,
-        }),
-    slashCommands: input.probe?.slashCommands ?? [],
-    skills: input.probe?.skills ?? [],
-  };
+    input.probe?.dshHasKey === true,
+  );
 }
 
 function applyAcpRegistryAvailableCommands(
@@ -424,20 +456,23 @@ export function applyAcpRegistryLiveConfiguration(
         })),
         currentModelId: selectedProbedModelId,
       };
-  return {
-    ...snapshot,
-    status: provider.enabled ? "ready" : provider.status,
-    models: withAudioInput(
-      !useLiveCatalog && configuration.configOptions.length === 0
-        ? withAcpRegistryDefaultModel(provider.models, selectedProbedModelId)
-        : modelsFromDiscovery(
-            discovery,
-            customModels,
-            previousModels.filter((model) => !model.isCustom),
-          ),
-      configuration.supportsAudioInput === true,
-    ),
-  };
+  return withDshModels(
+    {
+      ...snapshot,
+      status: provider.enabled ? "ready" : provider.status,
+      models: withAudioInput(
+        !useLiveCatalog && configuration.configOptions.length === 0
+          ? withAcpRegistryDefaultModel(provider.models, selectedProbedModelId)
+          : modelsFromDiscovery(
+              discovery,
+              customModels,
+              previousModels.filter((model) => !model.isCustom),
+            ),
+        configuration.supportsAudioInput === true,
+      ),
+    },
+    provider.subProviders?.some(({ name }) => name === "API key") === true,
+  );
 }
 
 function withAcpRegistryDefaultModel(

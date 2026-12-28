@@ -37,6 +37,7 @@ const manualEntry = {
 const run = <A, E>(
   computer: {
     readonly version?: string;
+    readonly account?: boolean;
     readonly key?: CheckModelVendorResult["status"];
     readonly saved?: Record<string, typeof manualEntry>;
   },
@@ -50,7 +51,7 @@ const run = <A, E>(
       const command = path.join(root, "dsh");
       yield* fs.writeFileString(
         command,
-        `#!/bin/sh\nDSH_MOCK_VERSION=${computer.version} exec "${process.execPath}" "${mockAgentPath}" "$@"\n`,
+        `#!/bin/sh\nDSH_MOCK_VERSION=${computer.version} DSH_MOCK_ACCOUNT=${computer.account ? "1" : "0"} exec "${process.execPath}" "${mockAgentPath}" "$@"\n`,
       );
       yield* fs.chmod(command, 0o755);
     }
@@ -105,6 +106,17 @@ it.live("says whether dsh is missing, too old or ready", () =>
       hasKey: false,
     });
   }),
+);
+
+it.live("saves the advertised account without a key", () =>
+  run(
+    { version: "0.4.0-rc.1", account: true },
+    Effect.gen(function* () {
+      expect(yield* check).toMatchObject({ status: "ok", hasAccount: true, hasKey: false });
+      expect(yield* save()).toEqual({ instanceId: dsh, noCredit: false });
+      expect((yield* savedInstances)[dsh]?.environment ?? []).toEqual([]);
+    }),
+  ),
 );
 
 it.live("adds dsh once, with its key kept as a sensitive value", () =>

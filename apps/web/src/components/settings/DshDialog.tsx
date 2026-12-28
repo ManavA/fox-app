@@ -110,9 +110,13 @@ export function DshSteps({
 
   const problemOf = (cause: unknown) =>
     isModelVendorError(cause)
-      ? cause.reason === "notSaved" || cause.reason === "unknownInstance"
-        ? cause.detail
-        : modelVendorProblem("deepseek", cause.reason, m)
+      ? cause.reason === "wrongKey"
+        ? gt`DeepSeek didn't accept this key. Run dsh web to sign in and choose a DeepSeek account model, or enter a different API key.`
+        : cause.reason === "noKey"
+          ? gt`Run dsh web to sign in, or enter a DeepSeek API key.`
+          : cause.reason === "notSaved" || cause.reason === "unknownInstance"
+            ? cause.detail
+            : modelVendorProblem("deepseek", cause.reason, m)
       : gt`Couldn't reach ${{ environment: environmentLabel }}. Try again.`;
 
   const check = async () => {
@@ -135,8 +139,8 @@ export function DshSteps({
 
   const save = async () => {
     const typed = key.trim();
-    if (typed === "" && !found?.hasKey) {
-      setProblem(modelVendorProblem("deepseek", "noKey", m));
+    if (typed === "" && !found?.hasKey && !found?.hasAccount) {
+      setProblem(gt`Run dsh web to sign in, or enter a DeepSeek API key.`);
       keyRef.current?.focus();
       return;
     }
@@ -216,6 +220,23 @@ export function DshSteps({
                 <p className="text-sm text-muted-foreground">
                   {gt`dsh ${{ version: found.version ?? "" }} is installed on ${{ environment: environmentLabel }}.`}
                 </p>
+                <p className="text-sm text-muted-foreground">
+                  {found.hasAccount
+                    ? gt`Signed in with your DeepSeek account. No key is needed.`
+                    : gt`Run dsh web to sign in with your DeepSeek account, or enter an API key.`}
+                </p>
+                {!found.hasAccount ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="justify-self-start"
+                    disabled={busy}
+                    onClick={() => void check()}
+                  >
+                    {gt`Check again`}
+                  </Button>
+                ) : null}
                 <Label htmlFor={`${id}-key`}>{gt`${{ provider: "DeepSeek" }} API key`}</Label>
                 <Input
                   ref={keyRef}
