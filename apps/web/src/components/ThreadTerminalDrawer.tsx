@@ -15,15 +15,7 @@ import {
   type TerminalOutputUpdate,
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
-import {
-  Plus,
-  Square,
-  SquareSplitHorizontal,
-  SquareSplitVertical,
-  TerminalSquare,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Plus, Square, SquareSplitHorizontal, SquareSplitVertical, Trash2, X } from "lucide-react";
 import {
   AuthPreviewOperateScope,
   AuthFilesystemReadScope,
@@ -35,7 +27,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { TerminalProcessChangedError, type TerminalWriteInput } from "@t3tools/contracts/terminal";
+import {
+  TerminalProcessChangedError,
+  type TerminalProgramStatus,
+  type TerminalWriteInput,
+} from "@t3tools/contracts/terminal";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -100,6 +96,7 @@ import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
+import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
@@ -1588,6 +1585,7 @@ interface ThreadTerminalDrawerProps {
   onAddTerminalContext: (selection: TerminalContextSelection) => void;
   keybindings: ResolvedKeybindingsConfig;
   terminalLabelsById?: ReadonlyMap<string, string>;
+  terminalProgramsById?: ReadonlyMap<string, TerminalProgramStatus>;
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
 }
 
@@ -1736,6 +1734,7 @@ function TerminalSidebarGroup({
   activeTerminalId,
   showHeader,
   terminalLabelById,
+  terminalProgramsById,
   closeShortcutLabel,
   canOperateTerminal,
   onActiveTerminalChange,
@@ -1745,6 +1744,7 @@ function TerminalSidebarGroup({
   activeTerminalId: string;
   showHeader: boolean;
   terminalLabelById: ReadonlyMap<string, string>;
+  terminalProgramsById: ReadonlyMap<string, TerminalProgramStatus> | undefined;
   closeShortcutLabel: string | undefined;
   canOperateTerminal: boolean;
   onActiveTerminalChange: (terminalId: string) => void;
@@ -1790,6 +1790,7 @@ function TerminalSidebarGroup({
         {terminalGroup.terminalIds.map((terminalId) => {
           const isActive = terminalId === activeTerminalId;
           const terminalLabel = terminalLabelById.get(terminalId) ?? gt`Terminal`;
+          const program = terminalProgramsById?.get(terminalId);
           const closeTerminalLabel =
             isActive && closeShortcutLabel
               ? gt`Close ${{ terminal: terminalLabel }} (${{ shortcut: closeShortcutLabel }})`
@@ -1813,10 +1814,10 @@ function TerminalSidebarGroup({
                   onClick={() => onCloseTerminal(terminalId)}
                   tooltip={closeTerminalLabel}
                 >
-                  <TerminalSquare className="size-3 shrink-0" />
+                  <TerminalProgramIcon status={program} />
                 </PanelTabCloseButton>
               ) : (
-                <TerminalSquare className="size-3 shrink-0" />
+                <TerminalProgramIcon status={program} />
               )}
               <button
                 type="button"
@@ -1824,7 +1825,12 @@ function TerminalSidebarGroup({
                 aria-pressed={isActive}
                 onClick={() => onActiveTerminalChange(terminalId)}
               >
-                <span className="truncate">{terminalLabel}</span>
+                <span className="min-w-0 flex-1 truncate">{terminalLabel}</span>
+                {program?.state === "working" && program.progress !== null ? (
+                  <span aria-hidden className="text-3xs text-muted-foreground tabular-nums">
+                    {program.progress}%
+                  </span>
+                ) : null}
               </button>
             </div>
           );
@@ -1863,6 +1869,7 @@ export default function ThreadTerminalDrawer({
   onAddTerminalContext,
   keybindings,
   terminalLabelsById,
+  terminalProgramsById,
   terminalLaunchLocationsById,
 }: ThreadTerminalDrawerProps) {
   const view = useOwnerWindow();
@@ -2362,6 +2369,7 @@ export default function ThreadTerminalDrawer({
                     activeTerminalId={resolvedActiveTerminalId}
                     showHeader={showGroupHeaders}
                     terminalLabelById={terminalLabelById}
+                    terminalProgramsById={terminalProgramsById}
                     closeShortcutLabel={closeShortcutLabel}
                     canOperateTerminal={canOperateTerminal}
                     onActiveTerminalChange={onActiveTerminalChange}

@@ -2,14 +2,17 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TerminalSummary } from "@t3tools/contracts/terminal";
+import {
+  resolveTerminalSessionLabel,
+  terminalProgramStatusLabel,
+} from "@t3tools/shared/terminalLabelsCopy";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { getMessages, msg } from "gt-react";
+import { getMessages, msg, type M } from "gt-react";
 import { SquareTerminalIcon } from "lucide-react";
 
 import { getClientSettings } from "../../hooks/useSettings";
@@ -31,7 +34,11 @@ import {
 } from "../../threadNotifications";
 import { revealThreadPopout } from "../../threadPopoutStore";
 import { toastManager } from "../ui/toast";
-import { finishedCommandTimes, newlyFinished } from "./terminalNotifications.logic";
+import {
+  newTerminalAlerts,
+  terminalEventTimes,
+  type TerminalAlert,
+} from "./terminalNotifications.logic";
 
 const readableEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.connectedEnvironmentIdsAtom).filter((id) =>
@@ -39,30 +46,86 @@ const readableEnvironmentIdsAtom = Atom.make((get) =>
   ),
 );
 
-/** Says that a long command ended in a terminal the person is not looking at. */
+type AlertTone = "success" | "error" | "warning" | "info";
+
+/** What an alert says. Fox's words come first; a program's own text is only ever the body. */
+function describeAlert(
+  alert: TerminalAlert,
+  m: M,
+): { readonly tone: AlertTone; readonly title: string; readonly body: string } {
+  const label = resolveTerminalSessionLabel(alert.terminal.terminalId, alert.terminal, m);
+  if (alert.kind === "command") {
+    const { text, exitCode, durationMs } = alert.command;
+    const isFailed = exitCode !== null && exitCode !== 0;
+    return {
+      tone: isFailed ? "error" : "success",
+      title: isFailed ? m(msg("Command failed")) : m(msg("Command finished")),
+      body: `${text ?? label} · ${formatDuration(durationMs)}`,
+    };
+  }
+  const { kind, title, text } = alert.notice;
+  const said = [title, text].filter((part) => part !== null).join(" · ");
+  const body = said || label;
+  switch (kind) {
+    case "blocked":
+      return {
+        tone: "warning",
+        title: m(
+          msg`${{ terminal: label }}: ${{
+            status: terminalProgramStatusLabel(
+              {
+                state: "blocked",
+                kind: alert.terminal.programStatus?.kind ?? null,
+                progress: null,
+              },
+              m,
+            ),
+          }}`,
+        ),
+        body,
+      };
+    case "done":
+      return { tone: "success", title: m(msg`${{ terminal: label }} is done`), body };
+    case "error":
+      return { tone: "error", title: m(msg`${{ terminal: label }} failed`), body };
+    case "message":
+      return { tone: "info", title: m(msg`Message from ${{ terminal: label }}`), body };
+    case "bell":
+      return { tone: "info", title: m(msg("Terminal bell")), body };
+  }
+}
+
+const ICON_CLASS = {
+  success: "size-4 text-success-foreground",
+  error: "size-4 text-destructive-foreground",
+  warning: "size-4 text-warning-foreground",
+  info: "size-4 text-info-foreground",
+} as const satisfies Record<AlertTone, string>;
+
+/** Says what happened in a terminal the person is not looking at. */
 export function startTerminalNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const present = async (environmentId: EnvironmentId, terminal: TerminalSummary) => {
-    const { finishedCommand, terminalId } = terminal;
+  const present = async (environmentId: EnvironmentId, alert: TerminalAlert) => {
+    const { terminal } = alert;
+    const { terminalId } = terminal;
     const threadRef = { environmentId, threadId: ThreadId.make(terminal.threadId) };
-    if (!finishedCommand || isTerminalOnScreen(threadRef, terminalId)) return;
+    if (isTerminalOnScreen(threadRef, terminalId)) return;
     const m = await getMessages();
     const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
       getClientSettings();
-    const isFailed = finishedCommand.exitCode !== null && finishedCommand.exitCode !== 0;
+    const { tone, title, body } = describeAlert(alert, m);
+    // A bell or a message may be the only way an agent asks for the person.
     const mode =
-      isFailed || resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
+      tone !== "success" || resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
         ? notificationMode
         : "off";
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(isFailed ? "input" : "completion", () =>
+      void playNotificationSound(tone === "success" ? "completion" : "input", () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    const title = isFailed ? m(msg("Command failed")) : m(msg("Command finished"));
-    const body = `${finishedCommand.text ?? terminal.label} · ${formatDuration(finishedCommand.durationMs)}`;
     const open = async () => {
       if (threadRef.threadId === QUICK_TERMINAL_THREAD_ID) {
         await showQuickTerminal(scopeProjectRef(environmentId, quickTerminalProjectId(terminalId)));
@@ -89,19 +152,12 @@ export function startTerminalNotifications(
     if (document.visibilityState === "visible" && document.hasFocus()) {
       if (!inAppNotificationsEnabled) return;
       const toastId = toastManager.add({
-        type: isFailed ? "error" : "success",
+        type: tone,
         title,
         description: body,
         data: {
           hideCopyButton: true,
-          leadingIcon: (
-            <SquareTerminalIcon
-              aria-hidden
-              className={
-                isFailed ? "size-4 text-destructive-foreground" : "size-4 text-success-foreground"
-              }
-            />
-          ),
+          leadingIcon: <SquareTerminalIcon aria-hidden className={ICON_CLASS[tone]} />,
         },
         actionProps: {
           children: m(msg("Open terminal")),
@@ -139,16 +195,16 @@ export function startTerminalNotifications(
   };
 
   const watch = (environmentId: EnvironmentId) => {
-    let known: ReadonlyMap<string, number> | undefined;
+    let known: ReturnType<typeof terminalEventTimes> | undefined;
     return registry.subscribe(
       terminalEnvironment.metadata({ environmentId, input: null }),
       (result) => {
         const terminals = Option.getOrUndefined(AsyncResult.value(result));
         if (terminals === undefined) return;
-        for (const terminal of newlyFinished(known, terminals)) {
-          void present(environmentId, terminal);
+        for (const alert of newTerminalAlerts(known, terminals)) {
+          void present(environmentId, alert);
         }
-        known = finishedCommandTimes(terminals);
+        known = terminalEventTimes(terminals);
       },
       { immediate: true },
     );

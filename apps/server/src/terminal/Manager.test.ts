@@ -1468,6 +1468,46 @@ it.layer(
       }).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), layerWithHostPlatform("linux")))),
   );
 
+  it.effect("tells clients once what a program reports, and answers it", () =>
+    Effect.gen(function* () {
+      let running = true;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 1_000,
+        subprocessInspector: () =>
+          Effect.sync(() => ({
+            hasRunningSubprocess: running,
+            childCommand: running ? "agent" : null,
+            processIds: [],
+          })),
+      });
+      yield* manager.open(openInput());
+      const process = ptyAdapter.processes[0]!;
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      yield* TestClock.adjust("1 second");
+      const statuses: Array<string | undefined> = [];
+      yield* manager.subscribeMetadata((event) =>
+        Effect.sync(() => {
+          if (event.type === "upsert") statuses.push(event.terminal.programStatus?.state);
+        }),
+      );
+
+      process.emitData("\u001b]7501;?\u0007");
+      for (let progress = 0; progress <= 100; progress += 1) {
+        process.emitData(`\u001b]7501;state=working:progress=${progress}\u0007`);
+      }
+      process.emitData("\u001b]7501;state=blocked:kind=question\u0007");
+      yield* TestClock.adjust("200 millis");
+      expect(process.writes).toEqual([expect.stringContaining("]7501;?:states=")]);
+      expect(statuses).toEqual(["blocked"]);
+
+      running = false;
+      yield* TestClock.adjust("2 seconds");
+      expect(statuses.at(-1)).toBeUndefined();
+      const [terminal] = yield* manager.listMetadata;
+      expect(terminal?.notice).toMatchObject({ kind: "blocked" });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect.skipIf(!nativeWindowsHost)(
     "reads the Windows process table via FFI without spawning PowerShell",
     () =>

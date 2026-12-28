@@ -3,6 +3,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { terminalProgramStatuses } from "@t3tools/client-runtime/state/terminal";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useMessages } from "gt-react";
@@ -246,6 +247,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             onHeightChange={setTerminalHeight}
             onAddTerminalContext={handleAddTerminalContext}
             terminalLabelsById={terminalLabelsById}
+            terminalProgramsById={terminalProgramStatuses(drawerTerminalSessions)}
             terminalLaunchLocationsById={terminalLaunchLocationsById}
           />
         </div>
@@ -384,6 +386,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         onHeightChange={() => undefined}
         onAddTerminalContext={onAddTerminalContext}
         terminalLabelsById={terminalLabelsById}
+        terminalProgramsById={terminalProgramStatuses(knownTerminalSessions ?? [])}
         terminalLaunchLocationsById={terminalLaunchLocationsById}
         keybindings={keybindings}
       />

@@ -53,6 +53,23 @@ When a command that ran for 10 seconds or more ends in a terminal you are not lo
 
 To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
 
+## Status from programs
+
+A program can tell T3 Code what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
+
+| Color | Meaning                                                       |
+| ----- | ------------------------------------------------------------- |
+| Teal  | Working. The drawer's list adds a percentage if there is one. |
+| Amber | Needs you: a permission, an answer or a sign-in               |
+| Green | Done                                                          |
+| Red   | Failed                                                        |
+
+Point at the icon in the sidebar to read what the program says, and click it to open that terminal. "Done" and "Failed" go away when you type in the terminal or the program reports something new.
+
+When a program asks for you, finishes, fails, sends a notification or rings the bell in a terminal you are not looking at, T3 Code tells you, with your choices in **Settings → General → Notifications**. A program can raise at most one alert every few seconds.
+
+Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for progress, OSC 9, 99 and 777 for notifications, and the bell. The host's server reads them, so a terminal that no window shows still reports.
+
 ## Quick terminal
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.

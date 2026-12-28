@@ -4,7 +4,10 @@ import {
   EMPTY_TERMINAL_BUFFER_STATE,
   EMPTY_TERMINAL_SESSION_STATE,
   selectRunningSubprocessTerminalIds,
+  selectUrgentTerminalProgram,
+  terminalProgramStatuses,
   type KnownTerminalSession,
+  type TerminalProgram,
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -265,6 +268,24 @@ export function useTerminalDrawerSessions(environmentId: EnvironmentId, threadId
       ? terminalDrawerSessionsFamily(JSON.stringify([environmentId, threadId]))
       : noTerminalDrawerSessions,
   );
+}
+
+/** The program in a thread's terminals that most needs the person. */
+export function useThreadTerminalProgram(input: {
+  readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
+}): TerminalProgram | null {
+  const canRead = useEnvironmentScope(input.environmentId, AuthTerminalReadScope);
+  const encoded = useAtomValue(
+    input.environmentId === null || !canRead
+      ? NO_KNOWN_TERMINAL_SESSIONS_ATOM
+      : knownTerminalSessionsAtom(input.environmentId, input.threadId),
+    (sessions) => {
+      const program = selectUrgentTerminalProgram(terminalProgramStatuses(sessions ?? []));
+      return program === null ? "" : JSON.stringify(program);
+    },
+  );
+  return encoded === "" ? null : (JSON.parse(encoded) as TerminalProgram);
 }
 
 const EMPTY_RUNNING_TERMINAL_IDS: ReadonlyArray<string> = [];

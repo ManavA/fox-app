@@ -399,6 +399,25 @@ const TerminalFinishedCommand = Schema.Struct({
 });
 export type TerminalFinishedCommand = typeof TerminalFinishedCommand.Type;
 
+/** What the program in a terminal says it is doing. Text in it is the program's own. */
+const TerminalProgramStatus = Schema.Struct({
+  state: Schema.Literals(["idle", "working", "blocked", "done", "error"]),
+  /** What a blocked program needs from the person, if it says. */
+  kind: Schema.NullOr(Schema.Literals(["permission", "question", "auth"])),
+  progress: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  message: Schema.NullOr(Schema.String),
+});
+export type TerminalProgramStatus = typeof TerminalProgramStatus.Type;
+
+/** The last thing a program wanted the person to notice. */
+const TerminalNotice = Schema.Struct({
+  kind: Schema.Literals(["blocked", "done", "error", "message", "bell"]),
+  title: Schema.NullOr(Schema.String),
+  text: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+});
+export type TerminalNotice = typeof TerminalNotice.Type;
+
 export const TerminalSummary = Schema.Struct({
   threadId: Schema.String.check(Schema.isNonEmpty()),
   terminalId: Schema.String.check(Schema.isNonEmpty()),
@@ -413,6 +432,9 @@ export const TerminalSummary = Schema.Struct({
   updatedAt: Schema.String,
   /** The last command that ran for ten seconds or more. Absent from older servers. */
   finishedCommand: Schema.optionalKey(TerminalFinishedCommand),
+  /** Absent while the program reports nothing, and from older servers. */
+  programStatus: Schema.optionalKey(TerminalProgramStatus),
+  notice: Schema.optionalKey(TerminalNotice),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;
 

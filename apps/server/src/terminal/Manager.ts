@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
 import * as NodeChildProcess from "node:child_process";
 
@@ -82,6 +83,14 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
 import { makeCommandTimer, timeCommands, type CommandTimer } from "./CommandTimer.ts";
+import {
+  endProgram,
+  makeProgramSignals,
+  programStatus,
+  readProgramSignals,
+  takeSignalChange,
+  type ProgramSignals,
+} from "./ProgramSignals.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -166,6 +175,7 @@ const TERMINAL_ENV_BLOCKLIST = new Set([
 ]);
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
+const SIGNAL_REPORT_DELAY = "100 millis";
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
@@ -411,6 +421,9 @@ interface TerminalSessionState {
   /** Null while the shell is not asked to report its commands. */
   commandTimer: CommandTimer | null;
   finishedCommand: TerminalFinishedCommand | null;
+  programSignals: ProgramSignals;
+  /** A report to clients is on its way and will carry whatever changes before it leaves. */
+  signalReportPending: boolean;
 }
 
 interface TerminalGrid {
@@ -623,6 +636,8 @@ function snapshotForAttach(
 }
 
 function summary(session: TerminalSessionState): TerminalSummary {
+  const { notice } = session.programSignals;
+  const status = programStatus(session.programSignals);
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -636,6 +651,8 @@ function summary(session: TerminalSessionState): TerminalSummary {
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
+    ...(status === null ? {} : { programStatus: status }),
+    ...(notice === null ? {} : { notice }),
   };
 }
 
@@ -2548,6 +2565,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 
   const managerId = NodeCrypto.randomUUID();
+  const hostname = NodeOS.hostname();
   const deltaByteLimit = Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES);
   let sessionGenerationCounter = 0;
   const nextSessionGeneration = () => `${managerId}:${++sessionGenerationCounter}`;
@@ -2620,6 +2638,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
+  };
+  /** Tells clients soon, and once for everything a program says in the meantime. */
+  const reportSignalChange = (session: TerminalSessionState) => {
+    if (session.signalReportPending || !takeSignalChange(session.programSignals)) return;
+    session.signalReportPending = true;
+    runFork(
+      Effect.sleep(SIGNAL_REPORT_DELAY).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            session.signalReportPending = false;
+            takeSignalChange(session.programSignals);
+            const { threadId, terminalId } = session;
+            enqueueMetadataChange({ type: "changed", threadId, terminalId });
+          }),
+        ),
+      ),
+    );
   };
   const sessionStarted = yield* Latch.make();
   const workerScope = yield* Scope.make("sequential");
@@ -3433,6 +3468,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               enqueueMetadataChange({ type: "changed", threadId, terminalId });
             }
           }
+          const answers = readProgramSignals(session.programSignals, nextEvent.data, {
+            now: clock.currentTimeMillisUnsafe(),
+            isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
+            hostname,
+          });
+          reportSignalChange(session);
+          // An answer inside a paste would become part of the pasted text.
+          if (!activePastes.has(session.process)) {
+            for (const answer of answers) {
+              try {
+                session.process.write(PtyAdapter.ptyInput(answer, false));
+              } catch {
+                // The process is going away; its exit event follows.
+              }
+            }
+          }
           const omitted: string[] = [];
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
@@ -3472,6 +3523,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
+        endProgram(session.programSignals);
         session.status = "exited";
         session.pendingHistoryControlSequence = "";
         session.omittedQueries = [];
@@ -3792,6 +3844,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             const integrated = command === null && (yield* prepareShellIntegration);
             session.commandTimer = integrated ? makeCommandTimer() : null;
             session.finishedCommand = null;
+            session.programSignals = makeProgramSignals();
             const spawnResult = yield* trySpawn(
               integrated
                 ? shellCandidates.map((candidate) =>
@@ -4044,6 +4097,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         processIds: next.processIds,
       });
       const nextChildLabel = next.hasRunningSubprocess ? next.childCommand : null;
+      if (!next.hasRunningSubprocess && session.command === null) {
+        endProgram(session.programSignals);
+        reportSignalChange(session);
+      }
       const event = yield* modifyManagerState((state) => {
         const liveSession: Option.Option<TerminalSessionState> = Option.fromNullishOr(
           state.sessions.get(toSessionKey(session.threadId, session.terminalId)),
@@ -4249,6 +4306,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         command,
         commandTimer: null,
         finishedCommand: null,
+        programSignals: makeProgramSignals(),
+        signalReportPending: false,
       };
 
       const createdSession = session;
@@ -4872,6 +4931,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
     }
     const sessionKey = toSessionKey(input.threadId, terminalId);
+    if (!input.reply && !hasForegroundWork(session) && session.programSignals.records.size > 0) {
+      // The person is here, so they have seen how the last program ended.
+      session.programSignals.records.clear();
+      reportSignalChange(session);
+    }
     if (input.reply && !acceptsQueryReply(sessionKey, viewerId)) return;
     // Every viewer's emulator answers the queries it was handed, and native mobile replies are
     // unmarked writes, so any write retires them; a viewer that missed them must not answer again.

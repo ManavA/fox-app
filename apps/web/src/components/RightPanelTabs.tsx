@@ -1,3 +1,6 @@
+import { selectUrgentTerminalProgram } from "@t3tools/client-runtime/state/terminal";
+import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -156,6 +159,7 @@ export interface RightPanelTabsProps {
   /** Maps server-local session ids to desktop runtime ids; session ids cannot address desktop operations. */
   previewRuntimeTabId?: ((tabId: string) => string) | undefined;
   terminalLabelsById: ReadonlyMap<string, string>;
+  terminalProgramsById?: ReadonlyMap<string, TerminalProgramStatus>;
   onActivate: (surface: RightPanelSurface) => void;
   onKeepFile?: (relativePath: string) => void;
   onRenameDevice?: (surfaceId: string, title: string) => void;
@@ -763,6 +767,19 @@ function previewFaviconOf(
   return { url, capturedUrl };
 }
 
+/** The most urgent of a tab's terminals, as its splits share one icon. */
+function surfaceTerminalProgram(
+  terminalIds: readonly string[],
+  programs: ReadonlyMap<string, TerminalProgramStatus> | undefined,
+): TerminalProgramStatus | undefined {
+  return selectUrgentTerminalProgram(
+    terminalIds.flatMap((id) => {
+      const status = programs?.get(id);
+      return status ? [[id, status] as const] : [];
+    }),
+  )?.status;
+}
+
 function SurfaceIcon({
   surface,
   previewUrl,
@@ -771,6 +788,7 @@ function SurfaceIcon({
   environmentId,
   pullRequestStatusSeed,
   subagentsStatus,
+  terminalProgram,
 }: {
   surface: RightPanelSurface;
   previewUrl: string | null;
@@ -779,6 +797,7 @@ function SurfaceIcon({
   environmentId: EnvironmentId | null;
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  terminalProgram: TerminalProgramStatus | undefined;
 }) {
   switch (surface.kind) {
     case "preview":
@@ -797,7 +816,7 @@ function SurfaceIcon({
         />
       );
     case "terminal":
-      return <TerminalSquare className="size-3 shrink-0" />;
+      return <TerminalProgramIcon status={terminalProgram} />;
     case "pull-request":
       return (
         <PullRequestSurfaceIcon
@@ -1102,6 +1121,7 @@ function RightPanelTab(
     environmentId: EnvironmentId | null;
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
     subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+    terminalProgram: TerminalProgramStatus | undefined;
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
@@ -1171,6 +1191,7 @@ function RightPanelTab(
           environmentId={props.environmentId}
           pullRequestStatusSeed={props.pullRequestStatusSeed}
           subagentsStatus={props.subagentsStatus}
+          terminalProgram={props.terminalProgram}
         />
         {props.pending ? (
           <span
@@ -1855,6 +1876,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       environmentId={props.environmentId}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
                       subagentsStatus={props.subagentsStatus}
+                      terminalProgram={
+                        surface.kind === "terminal"
+                          ? surfaceTerminalProgram(surface.terminalIds, props.terminalProgramsById)
+                          : undefined
+                      }
                       renaming={renamingDevice === surface.id}
                       canRename={props.onRenameDevice !== undefined}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
