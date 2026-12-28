@@ -5554,6 +5554,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
+    const collisionGuard = yield* CollisionGuard.CollisionGuardService;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -5593,9 +5594,10 @@ export const layer = Layer.unwrap(
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(DshSetup.layer),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
+                  Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                 ),
               ),
               // Installs outlive the connection that started them and lock across clients.
