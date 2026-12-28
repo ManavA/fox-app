@@ -128,6 +128,7 @@ import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as ComputerHandlers from "./toolkits/computer/handlers.ts";
 import { ComputerToolkit } from "./toolkits/computer/tools.ts";
+import * as TerminalCli from "./toolkits/terminal/cli.ts";
 import * as TerminalHandlers from "./toolkits/terminal/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
 import { SwarmToolkit } from "./toolkits/swarm/tools.ts";
@@ -1921,6 +1922,10 @@ export const layerTerminalToolkit = servedToolkitRegistration(
   TerminalHandlers.layer,
 );
 
+export const layerTerminalCliToolkit = toolkitRegistration(
+  TerminalCli.TerminalCliToolkit,
+  TerminalCli.layer,
+);
 export const layerSwarmToolkit = servedToolkitRegistration(SwarmToolkit, SwarmHandlers.layer);
 
 /**
@@ -1971,6 +1976,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerComputerToolkit,
   layerTerminalToolkit,
+  layerTerminalCliToolkit,
   layerSwarmToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,

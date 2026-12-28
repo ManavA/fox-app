@@ -111,6 +111,16 @@ export default mergeConfig(
     pack: {
       plugins: [
         {
+          name: "t3code:terminal-wasm",
+          resolveId(source) {
+            if (/ghostty-(?:vt|write-pty)\.wasm\?url/.test(source))
+              return "\0t3:browser-terminal-wasm";
+          },
+          load(id) {
+            if (id === "\0t3:browser-terminal-wasm") return 'export default "";';
+          },
+        },
+        {
           name: "fox:bundle-claude-plugin",
           async load(id) {
             if (NodePath.resolve(id) !== foxDevPluginFilesModule) return;
@@ -225,6 +235,14 @@ export default mergeConfig(
       },
       define: {
         __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
+        __T3CODE_TERMINAL_WASM__: JSON.stringify(
+          ["ghostty-vt.wasm", "ghostty-write-pty.wasm"].map((file) =>
+            NodeFS.readFileSync(
+              new URL(`../../packages/terminal-ghostty/src/vendor/${file}`, import.meta.url),
+              "base64",
+            ),
+          ),
+        ),
         __T3CODE_PI_MCP_EXTENSION__: JSON.stringify(
           NodeFS.readFileSync(
             new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),

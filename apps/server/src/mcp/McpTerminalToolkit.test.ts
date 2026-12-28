@@ -78,7 +78,7 @@ const setup = (runtimeMode: RuntimeMode = "full-access") => {
         logsDir,
         processKillGraceMs: 0,
         ptyAdapter: {
-          spawn: () =>
+          spawn: ({ args }) =>
             Effect.sync(() => {
               const printers = new Set<(data: string) => void>();
               const exits = new Set<(event: PtyExitEvent) => void>();
@@ -86,7 +86,16 @@ const setup = (runtimeMode: RuntimeMode = "full-access") => {
                 pid: 9000,
                 write: (data: string) => {
                   typed.push(data);
+                  if (data === "draw\r") {
+                    for (const print of printers) print("old\rnew\x1b[K");
+                    return;
+                  }
                   for (const print of printers) print(`\u001b[32mran ${data.trim()}\u001b[0m\r\n`);
+                  if (args?.includes("worker")) {
+                    const state = data.includes("task") ? "blocked" : "done";
+                    for (const print of printers)
+                      print(`\x1b]7501;state=${state}:kind=question\x07`);
+                  }
                 },
                 resize: () => {},
                 kill: () => {
@@ -107,7 +116,10 @@ const setup = (runtimeMode: RuntimeMode = "full-access") => {
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
     }),
   ).pipe(Layer.provide(ProcessRunner.layer));
-  const layer = McpHttpServer.layerTerminalToolkit.pipe(
+  const layer = Layer.merge(
+    McpHttpServer.layerTerminalToolkit,
+    McpHttpServer.layerTerminalCliToolkit,
+  ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(Layer.mergeAll(layerThreads, layerProjects, layerTerminals)),
     Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mcp-terminal-toolkit" })),
@@ -115,19 +127,34 @@ const setup = (runtimeMode: RuntimeMode = "full-access") => {
   return { typed, layer };
 };
 
-const call = (name: string, args: Record<string, unknown> = {}, caller = threadId) =>
+const call = (
+  name: string,
+  args: Record<string, unknown> = {},
+  caller: ThreadId | null = threadId,
+) =>
   Effect.flatMap(McpServer.McpServer, (server) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpSchema.McpServerClient, client),
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("environment-terminal-test"),
         requestNamespace: "terminal-test",
-        thread: {
-          threadId: caller,
-          providerSessionId: `session-${caller}`,
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-        client: undefined,
+        thread:
+          caller === null
+            ? undefined
+            : {
+                threadId: caller,
+                providerSessionId: `session-${caller}`,
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              },
+        client:
+          caller === null
+            ? {
+                sessionId: "test-cli",
+                label: "test-cli",
+                access: "full-access",
+                localTerminal: true,
+              }
+            : undefined,
         capabilities: new Set(["orchestration"] as const),
         issuedAt: 1,
       }),
@@ -182,5 +209,72 @@ it.effect("a thread below Full access gets no terminal", () => {
     expect(yield* call("t3_terminal_open")).toMatchObject({ code: "capability_denied" });
     const terminals = yield* TerminalManager.TerminalManager;
     expect(yield* terminals.listMetadata).toEqual([]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("a terminal starts a worker, sends a task and waits for its answer and result", () => {
+  const { typed, layer } = setup();
+  const cli = (args: Record<string, unknown>) =>
+    call("t3_terminal_cli", { threadId, ...args }, null);
+  return Effect.gen(function* () {
+    const parent = yield* cli({ action: "open", command: ["sh", "parent"] });
+    const worker = yield* cli({
+      action: "open",
+      command: ["sh", "worker"],
+      split: "right",
+      from: parent.terminalId,
+    });
+    const terminalId = worker.terminalId;
+    expect(terminalId).not.toEqual(parent.terminalId);
+    yield* cli({ action: "send", terminalId, text: "task", enter: true });
+    expect(
+      yield* cli({ action: "wait", terminalId, conditions: ["needs-you", "done"] }),
+    ).toMatchObject({ reason: "needs-you" });
+    yield* cli({ action: "send", terminalId, text: "answer", enter: true });
+    expect(yield* cli({ action: "wait", terminalId, conditions: ["done"] })).toMatchObject({
+      reason: "done",
+    });
+    expect(typed).toEqual(["task\r", "answer\r"]);
+    expect(yield* cli({ action: "read", terminalId, lines: 1 })).toMatchObject({
+      output: "ran answer",
+    });
+    expect(yield* cli({ action: "close", terminalId })).toMatchObject({ code: "invalid_request" });
+    yield* cli({ action: "close", terminalId, force: true });
+    expect(yield* cli({ action: "list" })).toMatchObject({
+      terminals: [{ terminalId: parent.terminalId }],
+    });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("the CLI reads the screen and writes each concurrent paste as one block", () => {
+  const { typed, layer } = setup();
+  const cli = (args: Record<string, unknown>) =>
+    call("t3_terminal_cli", { threadId, ...args }, null);
+  return Effect.gen(function* () {
+    const { terminalId } = yield* cli({ action: "open", command: ["sh", "parent"] });
+    yield* cli({ action: "send", terminalId, text: "draw", enter: true });
+    yield* cli({ action: "wait", terminalId, conditions: ["text:new"] });
+    expect(yield* cli({ action: "read", terminalId })).toMatchObject({ output: "new" });
+
+    yield* Effect.forEach(
+      ["one\ntwo", "three\nfour"],
+      (text) => cli({ action: "send", terminalId, text, enter: true }),
+      { concurrency: 2 },
+    );
+    expect(typed.slice(1).sort()).toEqual(["one\rtwo\r", "three\rfour\r"]);
+
+    yield* cli({ action: "close", terminalId, force: true });
+    expect(yield* cli({ action: "wait", terminalId, conditions: ["exit"] })).toMatchObject({
+      reason: "exit",
+    });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("the terminal CLI preserves target thread limits", () => {
+  const { layer } = setup("auto");
+  return Effect.gen(function* () {
+    expect(yield* call("t3_terminal_cli", { action: "open", threadId }, null)).toMatchObject({
+      code: "capability_denied",
+    });
   }).pipe(Effect.provide(layer), Effect.scoped);
 });

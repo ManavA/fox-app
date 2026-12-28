@@ -37,6 +37,7 @@ import type { speechWorkerCommand } from "./cli/speechWorker.ts";
 import type { sshHelperCommand } from "./cli/sshHelper.ts";
 import type { themeCommand } from "./cli/theme.ts";
 import type { threadCommand } from "./cli/thread.ts";
+import type { terminalCommand } from "./cli/terminal.ts";
 import type { swarmCommand } from "./cli/swarm.ts";
 import type { traceCommand } from "./cli/trace.ts";
 import type { triageCommand } from "./cli/triage.ts";
@@ -138,6 +139,7 @@ type LoadedCliSubcommand =
   | typeof usageCommand
   | typeof workflowCommand
   | typeof swarmCommand
+  | typeof terminalCommand
   | typeof upCommand
   | typeof statusCommand
   | typeof serviceCommand
@@ -259,6 +261,12 @@ function makeSubcommandEntries(
       description: "Start, follow and stop groups of agents on the running server.",
       load: () => import("./cli/swarm.ts").then((m) => m.swarmCommand),
     },
+    {
+      name: "terminal",
+      description: "Control terminals on the running Fox server.",
+      load: () => import("./cli/terminal.ts").then((m) => m.terminalCommand),
+    },
+
     {
       name: "up",
       shortDescription: "Set up remote access and the Fox background service.",

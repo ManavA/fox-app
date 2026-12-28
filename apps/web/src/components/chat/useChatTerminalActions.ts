@@ -1,3 +1,7 @@
+import {
+  terminalPresentations,
+  type KnownTerminalSession,
+} from "@t3tools/client-runtime/state/terminal";
 import { useRef, useState } from "react";
 import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import type { CloseTerminal } from "../ThreadTerminalDrawer";
@@ -11,7 +15,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
-import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
+import { selectThreadTerminalUiState } from "../../terminalUiStateStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
@@ -79,6 +83,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
 
+const seenPresentations = new Map<string, string>();
+
 export interface TerminalLaunchContext {
   threadId: ThreadId;
   cwd: string;
@@ -96,6 +102,7 @@ interface ChatTerminalActionsInput {
   readonly activeRightPanelSurface: RightPanelSurface | null;
   readonly runningTerminalIds: ReadonlyArray<string>;
   readonly activeServerOrderedTerminalIds: ReadonlyArray<string>;
+  readonly knownSessions: ReadonlyArray<KnownTerminalSession> | null;
   readonly activeTerminalLabelsById: ReadonlyMap<string, string>;
   readonly panelTerminalIds: ReadonlySet<string>;
   readonly canReuseTerminal: boolean;
@@ -113,6 +120,81 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const workspace = useWorkspaceRightPanel();
   const m = useMessages();
   const view = useOwnerWindow();
+  const presentTerminals = useEffectEvent(
+    (
+      activeThreadRef: ScopedThreadRef | null,
+      knownSessions: ReadonlyArray<KnownTerminalSession> | null,
+    ) => {
+      if (activeThreadRef === null || knownSessions === null) return;
+      const drawer = useTerminalUiStateStore.getState();
+      for (const { id, terminalId, from, split } of terminalPresentations(knownSessions)) {
+        const key = JSON.stringify([scopedThreadKey(activeThreadRef), terminalId]);
+        if (seenPresentations.get(key) === id) continue;
+        seenPresentations.delete(key);
+        seenPresentations.set(key, id);
+        if (seenPresentations.size > 512) {
+          const oldest = seenPresentations.keys().next();
+          if (!oldest.done) seenPresentations.delete(oldest.value);
+        }
+        const panel = rightPanelStore.getState();
+        const panelState = selectThreadRightPanelState(panel.byThreadKey, activeThreadRef);
+        const placed = panelState.surfaces.find(
+          (surface) => surface.kind === "terminal" && surface.terminalIds.includes(terminalId),
+        );
+        const anchor =
+          from === undefined
+            ? undefined
+            : panelState.surfaces.find(
+                (surface) => surface.kind === "terminal" && surface.terminalIds.includes(from),
+              );
+        if (placed) {
+          panel.activateSurface(activeThreadRef, placed.id);
+          panel.activateTerminal(activeThreadRef, placed.id, terminalId);
+        } else if (anchor?.kind === "terminal" && from !== undefined && split) {
+          if (anchor.terminalIds.length >= MAX_PANES_PER_TAB) {
+            panel.openTerminal(activeThreadRef, terminalId);
+          } else {
+            panel.activateTerminal(activeThreadRef, anchor.id, from);
+            panel.splitTerminal(
+              activeThreadRef,
+              anchor.id,
+              terminalId,
+              split === "right" ? "horizontal" : "vertical",
+            );
+          }
+        } else {
+          const state = useTerminalUiStateStore.getState();
+          const current = selectThreadTerminalUiState(
+            state.terminalUiStateByThreadKey,
+            activeThreadRef,
+          );
+          const grouped = current.terminalGroups.some(
+            (group) =>
+              group.terminalIds.includes(terminalId) &&
+              from !== undefined &&
+              group.terminalIds.includes(from),
+          );
+          const anchorExists =
+            from !== undefined &&
+            knownSessions.some((session) => session.target.terminalId === from);
+          if (split && from !== undefined && anchorExists && !grouped) {
+            drawer.ensureTerminal(activeThreadRef, from, { open: true });
+            if (split === "right") drawer.splitTerminal(activeThreadRef, terminalId);
+            else drawer.splitTerminalVertical(activeThreadRef, terminalId);
+          } else {
+            drawer.ensureTerminal(activeThreadRef, terminalId, { open: true });
+          }
+        }
+        focusTerminal(activeThreadRef, terminalId);
+      }
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies requests from the terminal metadata stream.
+  useEffect(
+    () => presentTerminals(input.activeThreadRef, input.knownSessions),
+    [input.knownSessions, input.activeThreadRef],
+  );
+
   const {
     environmentId,
     composerRef,

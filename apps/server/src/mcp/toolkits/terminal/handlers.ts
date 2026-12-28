@@ -56,7 +56,7 @@ const listShells = Effect.fn("TerminalToolkit.listShells")(function* (threadId: 
   );
 });
 
-const plainText = (output: string) =>
+export const plainText = (output: string) =>
   NodeUtil.stripVTControlCharacters(output)
     .replace(/\r+\n/g, "\n")
     // A lone carriage return redraws its line, so only what it left last is on the screen.
@@ -72,7 +72,7 @@ const cursorInput = (after: string | undefined) => {
     : { sessionGeneration, afterSequence: Number(sequence) };
 };
 
-const readSnapshot = Effect.fn("TerminalToolkit.readSnapshot")(function* (
+export const readSnapshot = Effect.fn("TerminalToolkit.readSnapshot")(function* (
   threadId: ThreadId,
   terminalId: string,
   after: string | undefined,

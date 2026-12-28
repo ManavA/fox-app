@@ -3,10 +3,10 @@ import {
   ghosttyConsumedMods,
   ghosttyKeyForEvent,
   ghosttyUnshiftedCodepoint,
-} from "./keyCodes";
+} from "./keyCodes.ts";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
-import { TerminalCommands, type TerminalPoint } from "./commands";
-import { GhosttyRuntime } from "./runtime";
+import { TerminalCommands, type TerminalPoint } from "./commands.ts";
+import { GhosttyRuntime } from "./runtime.ts";
 
 const GHOSTTY_SUCCESS = 0;
 const GHOSTTY_OUT_OF_SPACE = -3;
@@ -419,8 +419,9 @@ export class GhosttyTerminalCore {
     theme: GhosttyTheme,
     onPtyData: (data: string) => void,
     historyLines = 0,
+    runtime?: GhosttyRuntime,
   ): Promise<GhosttyTerminalCore> {
-    const core = new GhosttyTerminalCore(await GhosttyRuntime.load());
+    const core = new GhosttyTerminalCore(runtime ?? (await GhosttyRuntime.load()));
     try {
       core.initialize(cols, rows, cellWidth, cellHeight, theme, onPtyData, historyLines);
       return core;

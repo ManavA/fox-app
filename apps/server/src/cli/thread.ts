@@ -280,8 +280,10 @@ export const ThreadToolSessionConnector = Context.Reference<typeof mcpToolSessio
 export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
   flags: {
     readonly baseDir: Option.Option<string>;
+    readonly devUrl?: Option.Option<URL>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly localTerminal?: boolean;
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -306,6 +308,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         // the project's default mode, never at this ceiling by default.
         access: "full-access",
         peerLink: false,
+        ...(flags.localTerminal ? { localTerminal: true } : {}),
         client: { deviceType: "bot" },
       }),
       (session) =>

@@ -133,7 +133,7 @@ The phone apps do not take pasted or dropped files in a terminal yet.
 
 ## Write a long message
 
-**Write a message** in the command palette or the terminal's right-click menu opens a text field at the bottom of the pane. Write as many lines as you need, attach files, then send it as one block to the program. **Insert without sending** leaves Enter to you. `Esc` closes the field and keeps the draft until you send it or close the terminal.
+**Write message** in the command palette or the terminal's right-click menu opens a text field at the bottom of the pane. Write as many lines as you need, attach files, then send it as one block to the program. **Insert without sending** leaves Enter to you. `Esc` closes the field and keeps the draft until you send it or close the terminal.
 
 On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
 
@@ -142,6 +142,21 @@ On macOS, Option types characters such as å. To use it for Alt shortcuts in ter
 An agent in a thread with [Full access](./permission-modes.md) can use the terminals of its own thread: list them, open one, read the output, type, and wait for a command to finish or for some text to appear. You see the same terminal and can type in it too. Ask, for example, "start the dev server in a terminal and watch it for errors".
 
 Agents cannot use the terminals of other threads. Threads with less than Full access, and work that a linked environment started, get no terminals.
+
+## Control terminals from scripts
+
+A program running in a Fox terminal can use `fox-app terminal` to start and talk to another program in the same thread. The thread must use [Full access](./permission-modes.md).
+
+For example, an agent can start OpenCode in a pane to its right, send a task, and wait for a result or question.
+
+```sh
+worker=$(fox-app terminal open --split right --name "Review" -- opencode)
+fox-app terminal send "$worker" "Review the current diff and report any regressions." --enter
+fox-app terminal wait "$worker" --for needs-you,done,failed --timeout 10m
+fox-app terminal read "$worker" --lines 30
+```
+
+Wait for the worker's prompt before sending if it needs time to start. Web and desktop place split panes beside the current terminal. Mobile shows terminals one at a time. See the [terminal CLI reference](./cli.md#terminal-commands) for the other commands and wait exit codes.
 
 ## Quick terminal
 

@@ -1,6 +1,3 @@
-import ghosttyWasmUrl from "./vendor/ghostty-vt.wasm?url";
-import ghosttyWritePtyWasmUrl from "./vendor/ghostty-write-pty.wasm?url&no-inline";
-
 type WasmFunction = (...args: Array<number | bigint>) => number;
 
 interface TypeField {
@@ -122,8 +119,17 @@ export class GhosttyRuntime {
     return schema.types;
   }
 
-  static async load(): Promise<GhosttyRuntime> {
-    const modules = await loadGhosttyModules();
+  static async load(assets?: {
+    readonly vt: Uint8Array<ArrayBuffer>;
+    readonly writePty: Uint8Array<ArrayBuffer>;
+  }): Promise<GhosttyRuntime> {
+    const modules =
+      assets === undefined
+        ? await loadGhosttyModules()
+        : {
+            vt: await WebAssembly.compile(assets.vt),
+            writePty: await WebAssembly.compile(assets.writePty),
+          };
     let instance: WebAssembly.Instance | undefined;
     const imports = {
       env: {
@@ -365,8 +371,12 @@ let modulesPromise: Promise<GhosttyModules> | null = null;
 
 function loadGhosttyModules(): Promise<GhosttyModules> {
   modulesPromise ??= Promise.all([
-    compileWasm(ghosttyWasmUrl, "libghostty-vt"),
-    compileWasm(ghosttyWritePtyWasmUrl, "the libghostty-vt PTY trampoline"),
+    import("./vendor/ghostty-vt.wasm?url").then(({ default: url }) =>
+      compileWasm(url, "libghostty-vt"),
+    ),
+    import("./vendor/ghostty-write-pty.wasm?url&no-inline").then(({ default: url }) =>
+      compileWasm(url, "the libghostty-vt PTY trampoline"),
+    ),
   ]).then(
     ([vt, writePty]) => ({ vt, writePty }),
     (error) => {

@@ -527,6 +527,13 @@ const TerminalNotice = Schema.Struct({
 });
 export type TerminalNotice = typeof TerminalNotice.Type;
 
+export const TerminalPresentation = Schema.Struct({
+  id: Schema.String,
+  split: Schema.optionalKey(Schema.Literals(["right", "down"])),
+  from: Schema.optionalKey(TerminalIdSchema),
+});
+export type TerminalPresentation = typeof TerminalPresentation.Type;
+
 export const TerminalSummary = Schema.Struct({
   threadId: Schema.String.check(Schema.isNonEmpty()),
   terminalId: Schema.String.check(Schema.isNonEmpty()),
@@ -538,6 +545,7 @@ export const TerminalSummary = Schema.Struct({
   exitSignal: Schema.NullOr(Schema.Int),
   hasRunningSubprocess: Schema.Boolean,
   foregroundPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  presentation: Schema.optionalKey(TerminalPresentation),
   label: Schema.String.check(Schema.isMaxLength(128)),
   programTitle: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   programName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),

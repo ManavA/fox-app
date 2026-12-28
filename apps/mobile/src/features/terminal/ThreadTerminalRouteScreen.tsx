@@ -28,6 +28,7 @@ import {
   clearTerminalMessageDraft,
   readTerminalMessageDraft,
   saveTerminalMessageDraft,
+  terminalPresentationSelection,
   type KnownTerminalSession,
 } from "@t3tools/client-runtime/state/terminal";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -393,7 +394,20 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
   ) {
     setBootstrapTerminalId(runningSession.target.terminalId);
   }
-  const explicitTerminalId = requestedTerminalId ?? bootstrapTerminalId;
+  const [view, setView] = useState({
+    requestedId: requestedTerminalId,
+    presentationId: undefined as string | undefined,
+    terminalId: null as string | null,
+    loaded: false,
+  });
+  const nextView = terminalPresentationSelection(view, requestedTerminalId, knownSessions.sessions);
+  if (nextView !== view) setView(nextView);
+  const presentedTerminalId = knownSessions.sessions?.some(
+    (session) => session.target.terminalId === view.terminalId,
+  )
+    ? view.terminalId
+    : null;
+  const explicitTerminalId = presentedTerminalId ?? requestedTerminalId ?? bootstrapTerminalId;
   const terminalId = explicitTerminalId ?? DEFAULT_TERMINAL_ID;
   const focused = useIsFocused();
   const selectedEnvironmentId = selectedThread?.environmentId;
