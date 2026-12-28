@@ -228,14 +228,16 @@ const make = Effect.gen(function* () {
   )(function* (threadId) {
     const exited = exits.get(threadId);
     if (exited === undefined) return;
-    yield* terminals
-      .close({ threadId, terminalId: AGENT_TERMINAL_ID })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new ThreadTerminalUnavailableError({ threadId, reason: "still-closing", cause }),
-        ),
-      );
+    yield* terminals.close({ threadId, terminalId: AGENT_TERMINAL_ID, onlyIfIdle: true }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadTerminalUnavailableError({
+            threadId,
+            reason: cause._tag === "TerminalProgramBusyError" ? "turn-running" : "still-closing",
+            cause,
+          }),
+      ),
+    );
     const done = yield* Deferred.await(exited).pipe(Effect.timeoutOption("15 seconds"));
     if (Option.isNone(done)) {
       return yield* new ThreadTerminalUnavailableError({ threadId, reason: "still-closing" });

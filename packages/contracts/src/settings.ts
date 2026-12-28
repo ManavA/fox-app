@@ -530,7 +530,13 @@ export const DEFAULT_ALERT_MODES: AlertModes = {
 export const AppLook = Schema.Literals(["standard", "monospace", "terminal"]);
 export type AppLook = typeof AppLook.Type;
 
+export const TerminalPrefixKey = Schema.Literals(["off", "ctrl-space", "ctrl-b"]);
+export type TerminalPrefixKey = typeof TerminalPrefixKey.Type;
+
 const ClientSettingsFields = Schema.Struct({
+  terminalPrefixKey: TerminalPrefixKey.pipe(
+    Schema.withDecodingDefault(Effect.succeed("off" as const)),
+  ),
   windowLayout: WindowLayout.pipe(Schema.withDecodingDefault(Effect.succeed("tabs" as const))),
   pinnedWorkspacePane: PinnedWorkspacePane.pipe(
     Schema.withDecodingDefault(Effect.succeed("none" as const)),
@@ -1819,6 +1825,7 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   /** Fox gives every agent fox-db, unless that agent or `mcpServers` already has it. */
   foxdbForAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  nativeTerminalFoxTools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Fox skills for every agent. The key dates from when only Claude had them. */
   claudeFoxDevEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** A person's own choice for one agent, for example Fox skills beside another skill pack. */
@@ -2651,6 +2658,7 @@ export const ServerSettingsPatch = Schema.Struct({
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   foxdbForAgents: Schema.optionalKey(Schema.Boolean),
+  nativeTerminalFoxTools: Schema.optionalKey(Schema.Boolean),
   claudeFoxDevEnabled: Schema.optionalKey(Schema.Boolean),
   foxSkillsByAgent: Schema.optionalKey(Schema.Record(ProviderInstanceId, Schema.Boolean)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),

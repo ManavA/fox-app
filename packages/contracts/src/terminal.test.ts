@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chunkTerminalWrite,
+  nativeProgramResumeArgs,
   retainTerminalSnapshotHistory,
   retainedTerminalHistory,
   skipTerminalSnapshotContinuation,
@@ -77,5 +78,24 @@ describe("terminal path edge whitespace", () => {
       expect(decoded.cwd).toBe("/tmp/wt ");
       expect(decoded.worktreePath).toBe("/tmp/wt ");
     }
+  });
+});
+
+describe("native program resume", () => {
+  it("passes an exact session ID to each supported program", () => {
+    expect(nativeProgramResumeArgs("codex", "a23c32d7-a8a0-40f2-b453-bfb5c615335d")).toEqual([
+      "resume",
+      "a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+      "--no-daemon",
+    ]);
+    expect(nativeProgramResumeArgs("opencode", "ses_123")).toEqual(["--session", "ses_123"]);
+    expect(nativeProgramResumeArgs("deepseek", "session-123")).toEqual([
+      "--profile",
+      "tui",
+      "--resume",
+      "session-123",
+    ]);
+    expect(nativeProgramResumeArgs("antigravity", "session-123")).toBeNull();
+    expect(nativeProgramResumeArgs("codex", "--last")).toBeNull();
   });
 });

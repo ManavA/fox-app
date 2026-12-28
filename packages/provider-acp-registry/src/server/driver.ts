@@ -8,6 +8,10 @@ import type { CustomModelSetting } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { AcpRegistrySettings } from "../settings.ts";
+import {
+  nativeProgramResumeArgs,
+  ThreadTerminalUnavailableError,
+} from "@t3tools/contracts/terminal";
 import { DSH_NOT_INSTALLED_MESSAGE, DSH_VENDOR, isDshConfig } from "@t3tools/shared/dsh";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -750,7 +754,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       environment,
       yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
     );
-    const orchestrationAdapter = yield* makeLazyProviderAdapter({
+    const acpAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
       planSelectionTransition: (transition) => Effect.succeed(acpSelectionTransition(transition)),
@@ -765,6 +769,32 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           config,
         }),
     });
+    const orchestrationAdapter = isDshConfig(config)
+      ? {
+          ...acpAdapter,
+          terminalCommand: Effect.fn("AcpRegistryDriver.dshTerminalCommand")(function* ({
+            threadId,
+            providerThread,
+          }: Parameters<NonNullable<(typeof acpAdapter)["terminalCommand"]>>[0]) {
+            const sessionId = providerThread.nativeThreadRef?.nativeId;
+            const args = sessionId == null ? null : nativeProgramResumeArgs("deepseek", sessionId);
+            if (args === null) {
+              return yield* new ThreadTerminalUnavailableError({ threadId, reason: "no-session" });
+            }
+            if (providerThread.nativeConversationHeadRef !== null) {
+              return yield* new ThreadTerminalUnavailableError({ threadId, reason: "rewound" });
+            }
+            return {
+              nativeAgent: "deepseek" as const,
+              command: config.commandPath,
+              args,
+              label: "DeepSeek",
+              env: {},
+              unsetEnv: [],
+            };
+          }),
+        }
+      : acpAdapter;
     const readinessInput = {
       ...identity,
       settings: effectiveConfig,
@@ -1388,6 +1418,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           ),
         )
         .pipe(Effect.andThen(hasRegistryAgent ? catalog.invalidateIndex() : Effect.void)),
+      adoptsNativeTab:
+        (environment?.length ?? 0) === 0 &&
+        isDshConfig(config) &&
+        config.commandPath.trim() === "dsh" &&
+        config.commandArgs.join(" ") === "--profile acp",
       orchestrationAdapter,
       textGeneration: yield* makeLazyProviderTextGeneration({
         driver: DRIVER_KIND,

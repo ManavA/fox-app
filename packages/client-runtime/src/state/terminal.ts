@@ -324,6 +324,12 @@ export function createTerminalEnvironmentAtoms<R, E>(
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),
+    adoptNative: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:adopt-native",
+      tag: WS_METHODS.terminalAdoptNative,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
     returnThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:terminal:return-thread",
       tag: WS_METHODS.terminalReturnThread,

@@ -1,18 +1,36 @@
+import { confirmNativeReturn, useAgentTerminal } from "../state/agentTerminal";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import type { DraftId } from "../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
 import { closeOpenPopups } from "../components/ui/open-popups";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
-import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import {
+  AGENT_TERMINAL_ID,
+  nativeAgentMatchesProvider,
+  readNativeTerminalId,
+} from "@t3tools/contracts/terminal";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import {
+  focusTerminal,
+  focusTerminalOnNavigation,
+  terminalViewportActions,
+} from "../lib/terminalFocus";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
-import { readTerminalRunState } from "../state/terminalSessions";
+import { readTerminalRunState, useKnownTerminalSessions } from "../state/terminalSessions";
 import { paneIds, removePane, setSplitRatio, type PaneDivider } from "../panes/paneTree";
 import ChatMarkdown from "../components/ChatMarkdown";
 import {
@@ -33,17 +51,20 @@ import {
   readFocusContext,
   registerCommands,
 } from "../shortcuts/dispatcher";
+import { resolveWorkspacePrefix } from "./workspacePrefix";
 import { resolveWorkspaceShortcut } from "./workspaceShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
 import {
+  AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
 import { msg, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { PaneSplit, type SplitResizeLimits } from "../panes/PaneSplit";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -84,6 +105,7 @@ import {
   findWorkspaceTab,
   moveWorkspaceTab,
   openWorkspaceTab,
+  retargetWorkspaceDraft,
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
@@ -92,6 +114,10 @@ import {
   type WorkspaceTab,
 } from "./workspaceLayout";
 import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./WorkspaceTabs";
+
+import { useWorkspaceTabLaunch } from "./useWorkspaceTabLaunch";
+import { terminalEnvironment } from "../state/terminal";
+import { useAtomCommand } from "../state/use-atom-command";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -123,6 +149,11 @@ export function WorkspaceView({
   const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
+  const { returnToFox } = useAgentTerminal();
+  const [returningToFox, setReturningToFox] = useState(false);
+  const tabLaunch = useWorkspaceTabLaunch(project);
+  const adoptNative = useAtomCommand(terminalEnvironment.adoptNative, "adopt native session");
+  const resumeTerminal = useAtomCommand(terminalEnvironment.open, "resume terminal");
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
   const gt = useGT();
@@ -141,6 +172,9 @@ export function WorkspaceView({
   const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
   const splitButton = useRef<HTMLButtonElement>(null);
+  const newTabButton = useRef<HTMLButtonElement>(null);
+  const prefixArmedAt = useRef<number | null>(null);
+  const terminalPrefixKey = useClientSettings((settings) => settings.terminalPrefixKey);
   const measure = useStableCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     const update = () => setWidth(node.clientWidth);
@@ -215,6 +249,7 @@ export function WorkspaceView({
     return item?.type === "proposed_plan" || item?.type === "todo_list" ? item : null;
   });
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canOperateOrchestration = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const previewState = useThreadPreviewState(canOperatePreview ? thread : null);
   const previewAvailable = canOperatePreview && isPreviewAvailableFor(environmentId);
@@ -224,14 +259,47 @@ export function WorkspaceView({
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const threadWorkspace = useThreadWorkspace(thread);
   const workspaceProject = useProject(project);
+  const terminalSession = useKnownTerminalSessions({
+    environmentId: tab?.terminalTabId ? environmentId : null,
+    threadId: tab?.terminalTabId ? threadId : null,
+  })?.find((session) => session.target.terminalId === tab?.terminalTabId);
+  const nativeAgent = tab?.terminalTabId ? readNativeTerminalId(tab.terminalTabId) : null;
+  const nativeProviderAvailable = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      nativeAgent !== null &&
+      configs
+        .get(environmentId)
+        ?.providers.filter((provider) => nativeAgentMatchesProvider(nativeAgent.agent, provider))
+        .length === 1,
+  );
+  const nativeAction = terminalSession?.state.summary?.nativeSessionHandoffPending
+    ? null
+    : (terminalSession?.state.summary?.nativeSessionAvailable === true ||
+          nativeAgent?.agent === "claude") &&
+        (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
+      ? "resume"
+      : nativeAgent && terminalSession?.state.status === "error"
+        ? "start"
+        : null;
+  const nativeActionInput =
+    canOperateTerminal && terminalSession?.state.summary?.cwd && nativeAction
+      ? ({
+          threadId,
+          terminalId: terminalSession.target.terminalId,
+          cwd: terminalSession.state.summary.cwd,
+          worktreePath: terminalSession.state.summary.worktreePath,
+          nativeAgentAction: nativeAction,
+        } as const)
+      : null;
+  const worktreePath =
+    threadWorkspace?.worktreePath ?? terminalSession?.state.summary?.worktreePath ?? null;
   const workspaceRevision = useWorkspaceMutationId(thread);
   const changedFiles = useChangesFileCount({
     thread,
-    cwd: canReadFiles
-      ? (threadWorkspace?.worktreePath ?? workspaceProject?.workspaceRoot)
-      : undefined,
+    cwd: canReadFiles ? (worktreePath ?? workspaceProject?.workspaceRoot) : undefined,
     project: workspaceProject,
-    worktreePath: threadWorkspace?.worktreePath ?? null,
+    worktreePath,
     workspaceRevision,
   });
   const available: SplitPaneKind[] = [
@@ -368,6 +436,35 @@ export function WorkspaceView({
     if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
     queueMicrotask(() => chatRegion.current?.focus({ preventScroll: true }));
   };
+  const canAdoptNative =
+    nativeProviderAvailable &&
+    canOperateOrchestration &&
+    terminalSession?.state.summary?.nativeSessionAvailable === true &&
+    terminalSession.state.status !== "error";
+  const switchToFox = async () => {
+    if (returningToFox) return;
+    setReturningToFox(true);
+    try {
+      if (tabPane?.terminalId === AGENT_TERMINAL_ID) {
+        if (await returnToFox(thread)) closeSplit();
+      } else if (draftId !== undefined && tabPane?.terminalId && canAdoptNative) {
+        if (!(await confirmNativeReturn(thread, tabPane.terminalId))) return;
+        const adopted = await adoptNative({
+          environmentId,
+          input: { threadId, terminalId: tabPane.terminalId, projectId },
+        });
+        if (adopted._tag !== "Success") return;
+        const next = { environmentId, threadId: adopted.value.threadId };
+        workspaceLayoutStore
+          .getState()
+          .updateLayout((layout) => retargetWorkspaceDraft(layout, draftId, next, project));
+        useComposerDraftStore.getState().clearDraftThread(thread);
+        await navigate({ to: "/$environmentId/$threadId", params: next, replace: true });
+      }
+    } finally {
+      setReturningToFox(false);
+    }
+  };
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
     if (kind !== "terminal" || !terminalId || terminalId === AGENT_TERMINAL_ID || !view) {
@@ -498,8 +595,12 @@ export function WorkspaceView({
 
   const select = (nextTab: WorkspaceTab) => {
     if (nextTab.id === active) {
-      focusPane("chat");
+      focusPane(workspaceTabFocus(nextTab).paneId);
       return;
+    }
+    const pane = nextTab.panes[workspaceTabFocus(nextTab).paneId];
+    if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
+      focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
     }
     navigateToTab(nextTab);
   };
@@ -530,11 +631,68 @@ export function WorkspaceView({
   };
   const handleTabShortcut = useStableCallback((event: KeyboardEvent) => {
     if (!space || !tab || isCommandPaletteOpen()) return false;
+    const focus = readFocusContext(event);
+    if (focus.terminalFocus && paneRegion?.contains(event.target as Node)) {
+      const prefix = resolveWorkspacePrefix(
+        terminalPrefixKey,
+        prefixArmedAt.current,
+        event,
+        event.timeStamp,
+      );
+      prefixArmedAt.current = prefix.armedAt;
+      if (prefix.action !== null) {
+        if (blockConfirmationShortcut(event)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        switch (prefix.action) {
+          case "new":
+            newTabButton.current?.click();
+            break;
+          case "split": {
+            const surface = selectActiveRightPanelSurface(
+              useRightPanelStore.getState().byThreadKey,
+              thread,
+            );
+            if (surface?.kind !== "terminal") break;
+            const launched = terminalActions.launchTerminal({
+              place: (terminalId) =>
+                useRightPanelStore.getState().splitTerminal(thread, surface.id, terminalId),
+              startIn: surface.activeTerminalId,
+            });
+            if (launched) {
+              focusTerminal(thread, launched.terminalId);
+              void launched.result;
+            }
+            break;
+          }
+          case "next": {
+            const next = space.tabs[(space.tabs.indexOf(tab) + 1) % space.tabs.length];
+            if (next !== undefined) select(next);
+            break;
+          }
+          case "close":
+            close(tab);
+            break;
+          case "copy":
+            const surface = selectActiveRightPanelSurface(
+              useRightPanelStore.getState().byThreadKey,
+              thread,
+            );
+            const terminalId =
+              surface?.kind === "terminal" ? surface.activeTerminalId : tabPane?.terminalId;
+            if (terminalId) terminalViewportActions(thread, terminalId)?.copyMode();
+            break;
+        }
+        return;
+      }
+    } else {
+      prefixArmedAt.current = null;
+    }
     const action = resolveWorkspaceShortcut(
       event,
       appAtomRegistry.get(primaryServerKeybindingsAtom),
       {
-        ...readFocusContext(event),
+        ...focus,
         previewOpen: sideVisible && kind === "preview",
         rightPanelOpen: sideVisible && kind !== null,
         draftThreadRoute: draftId !== undefined,
@@ -662,20 +820,58 @@ export function WorkspaceView({
         {phone ? (
           <div className="flex-1" />
         ) : (
-          <WorkspaceTabs
-            workspaceId={workspaceId}
-            tabs={space?.tabs ?? []}
-            active={active}
-            canReopen={layout.closedTab !== null}
-            onSelect={select}
-            onClose={close}
-            onReopen={reopen}
-            onMove={(tab, by) =>
-              workspaceLayoutStore
-                .getState()
-                .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
-            }
-          />
+          <>
+            <WorkspaceTabs
+              workspaceId={workspaceId}
+              tabs={space?.tabs ?? []}
+              active={active}
+              canReopen={layout.closedTab !== null}
+              onSelect={select}
+              onClose={close}
+              onReopen={reopen}
+              onMove={(tab, by) =>
+                workspaceLayoutStore
+                  .getState()
+                  .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
+              }
+            />
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    ref={newTabButton}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={gt`New tab`}
+                  />
+                }
+                className="mb-0.5"
+              >
+                <PlusIcon aria-hidden />
+              </MenuTrigger>
+              <MenuPopup align="start">
+                {tabLaunch.choices.map(({ kind, title }) => (
+                  <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
+                    {title}
+                  </MenuItem>
+                ))}
+                {tabLaunch.hasWorktree ? (
+                  <MenuSub>
+                    <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+                    <MenuSubPopup>
+                      {tabLaunch.choices
+                        .filter(({ kind }) => kind !== "chat")
+                        .map(({ kind, title }) => (
+                          <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
+                            {title}
+                          </MenuItem>
+                        ))}
+                    </MenuSubPopup>
+                  </MenuSub>
+                ) : null}
+              </MenuPopup>
+            </Menu>
+          </>
         )}
         <div className="flex min-h-(--workspace-tab-height) shrink-0 items-center gap-1">
           {pinned !== "none" &&
@@ -862,6 +1058,30 @@ export function WorkspaceView({
                   >
                     <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
                       {kind === "panel" ? null : m(WORKSPACE_SPLIT_PANES[kind].label)}
+                      {kind === "terminal" && nativeActionInput ? (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() =>
+                            void resumeTerminal({ environmentId, input: nativeActionInput })
+                          }
+                        >
+                          {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
+                        </Button>
+                      ) : null}
+                      {kind === "terminal" &&
+                      canOperateTerminal &&
+                      (tabPane?.terminalId === AGENT_TERMINAL_ID || canAdoptNative) ? (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={returningToFox}
+                          onClick={() => void switchToFox()}
+                        >
+                          {gt`Continue in Fox view`}
+                        </Button>
+                      ) : null}
+
                       <div className="ms-auto flex items-center gap-1">
                         {sheetPane !== pane ? (
                           <RightPanelMaximizeControl

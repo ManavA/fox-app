@@ -19,6 +19,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "../textDirection";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useQuietThreadShell } from "../state/entities";
+import { useWorkspaceTerminal, WorkspaceTerminalMark } from "./WorkspaceTerminalMark";
 import type { WorkspaceTab } from "./workspaceLayout";
 
 function tabIds(workspaceId: string, tabId: string) {
@@ -116,7 +117,9 @@ function WorkspaceTabItem({
   const gt = useGT();
   const ids = tabIds(workspaceId, tab.id);
   const shell = useQuietThreadShell(tab.draftId === undefined ? tab.thread : null);
-  const title = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
+  const terminal = useWorkspaceTerminal(tab.thread, tab.terminalTabId);
+  const title =
+    terminal?.title ?? (tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const attention =
@@ -140,21 +143,25 @@ function WorkspaceTabItem({
         onKeyDown={onKeyDown}
         className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        <Mark
-          className={
-            working
-              ? "size-3.5 shrink-0 text-ring"
-              : warning
-                ? "size-3.5 shrink-0 text-foreground"
-                : "size-3.5 shrink-0 text-icon-muted"
-          }
-          aria-hidden
-        />
+        {terminal ? (
+          <WorkspaceTerminalMark status={terminal.status} />
+        ) : (
+          <Mark
+            className={
+              working
+                ? "size-3.5 shrink-0 text-ring"
+                : warning
+                  ? "size-3.5 shrink-0 text-foreground"
+                  : "size-3.5 shrink-0 text-icon-muted"
+            }
+            aria-hidden
+          />
+        )}
         <span className="truncate" dir={textDirection(title)}>
           {title}
         </span>
-        {working ? <span className="sr-only">{gt`Working`}</span> : null}
-        {attention ? <span className="sr-only">{gt`Needs you`}</span> : null}
+        {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
+        {!terminal && attention ? <span className="sr-only">{gt`Needs you`}</span> : null}
       </button>
       <button
         type="button"

@@ -62,6 +62,10 @@ export interface FoxForSession {
 export class FoxAgents extends Context.Service<
   FoxAgents,
   {
+    readonly forNativeSession: Effect.Effect<{
+      readonly command?: string;
+      readonly skills?: FoxSkillFolders;
+    }>;
     /** What Fox adds to a session. Never fails: without an answer from fox-db, it is left out. */
     readonly forSession: (input: FoxAgentSession) => Effect.Effect<FoxForSession>;
     /** What fox-db knows about a prompt, for a turn of an agent that got the server from Fox. */
@@ -451,7 +455,18 @@ const make = Effect.gen(function* () {
     return agents.flat();
   });
 
-  return FoxAgents.of({ forSession, context, skillList, list });
+  const forNativeSession = Effect.gen(function* () {
+    const settings = yield* serverSettings.getSettings;
+    if (!settings.nativeTerminalFoxTools) return {};
+    const { command, state } = yield* check(false);
+    const skills = yield* skillFolders;
+    return {
+      ...(command && state === "fox" ? { command } : {}),
+      ...(skills === undefined ? {} : { skills }),
+    };
+  }).pipe(Effect.orElseSucceed(() => ({})));
+
+  return FoxAgents.of({ forSession, forNativeSession, context, skillList, list });
 });
 
 export const layer = Layer.effect(FoxAgents, make);

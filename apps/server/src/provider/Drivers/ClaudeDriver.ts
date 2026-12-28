@@ -600,6 +600,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
+      adoptsNativeTab:
+        (environment?.length ?? 0) === 0 &&
+        !customHome &&
+        vendor === undefined &&
+        canInstall &&
+        !config.launchArgs.trim(),
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,

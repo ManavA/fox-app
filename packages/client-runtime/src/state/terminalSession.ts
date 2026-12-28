@@ -6,6 +6,7 @@ import {
   type TerminalSessionSnapshot,
   type TerminalSummary,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  readNativeTerminalId,
 } from "@t3tools/contracts/terminal";
 import {
   appendOutput,
@@ -358,4 +359,13 @@ export function applyTerminalMetadataStreamEvent(
       terminal.terminalId !== event.terminal.terminalId,
   );
   return [...next, event.terminal];
+}
+
+export function nativeTerminalsNeedingAttention(terminals: ReadonlyArray<TerminalSummary>): number {
+  return terminals.filter(
+    (terminal) =>
+      terminal.status === "running" &&
+      terminal.programStatus?.state === "blocked" &&
+      readNativeTerminalId(terminal.terminalId) !== null,
+  ).length;
 }

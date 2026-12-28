@@ -1,4 +1,8 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import {
+  nativeProgramResumeArgs,
+  ThreadTerminalUnavailableError,
+} from "@t3tools/contracts/terminal";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
@@ -432,12 +436,49 @@ export const OpenCodeDriver: ProviderDriver<
           Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
         ),
     });
-    const orchestrationAdapter = selectOpenCodeRuntimeAdapter({
+    const runtimeAdapter = selectOpenCodeRuntimeAdapter({
       probe: runtimeProbe,
       resolve: resolveRuntime,
       v1: openCodeV1Adapter,
       v2: openCodeV2Adapter,
     });
+    const orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"] =
+      effectiveConfig.serverUrl.trim() !== ""
+        ? runtimeAdapter
+        : {
+            ...runtimeAdapter,
+            terminalCommand: Effect.fn("OpenCodeDriver.terminalCommand")(function* ({
+              threadId,
+              providerThread,
+            }) {
+              const sessionId = providerThread.nativeThreadRef?.nativeId;
+              const args =
+                sessionId == null ? null : nativeProgramResumeArgs("opencode", sessionId);
+              if (args === null) {
+                return yield* new ThreadTerminalUnavailableError({
+                  threadId,
+                  reason: "no-session",
+                });
+              }
+              if (providerThread.nativeConversationHeadRef !== null) {
+                return yield* new ThreadTerminalUnavailableError({ threadId, reason: "rewound" });
+              }
+              const { generation } = yield* resolveRuntime.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ThreadTerminalUnavailableError({ threadId, reason: "start-failed", cause }),
+                ),
+              );
+              return {
+                nativeAgent: "opencode" as const,
+                command: effectiveConfig.binaryPath,
+                args: generation === "v2" ? [...args, "--standalone"] : args,
+                label: "OpenCode",
+                env: {},
+                unsetEnv: [],
+              };
+            }),
+          };
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
     // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
@@ -1011,6 +1052,10 @@ export const OpenCodeDriver: ProviderDriver<
         discard: true,
       }),
       afterUpdate,
+      adoptsNativeTab:
+        (environment?.length ?? 0) === 0 &&
+        !effectiveConfig.serverUrl.trim() &&
+        ["", "opencode"].includes(config.binaryPath.trim()),
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

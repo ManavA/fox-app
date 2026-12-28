@@ -1,3 +1,7 @@
+import { NATIVE_TERMINAL_AGENTS, type NativeTerminalAgent } from "@t3tools/contracts/terminal";
+import { mergePathEntries, SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { acpRegistryManagedBinaryDirectories } from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { withVendorCliInstallPath } from "@t3tools/provider-core/server/instanceEnvironment";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -197,6 +201,41 @@ export const make = Effect.gen(function* () {
   const hostArchitecture = yield* HostProcess.Architecture;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const nativeAgents = yield* Effect.gen(function* () {
+    const env = yield* withVendorCliInstallPath(hostEnvironment);
+    const managedPaths = yield* acpRegistryManagedBinaryDirectories({
+      cacheDir: serverConfig.providerStatusCacheDir,
+      toolsDir: path.join(serverConfig.baseDir, "tools"),
+      platform: hostPlatform,
+      architecture: hostArchitecture,
+    });
+    const windows = hostPlatform === "win32";
+    const key = windows
+      ? (Object.keys(env).find((name) => name.toLowerCase() === "path") ?? "PATH")
+      : "PATH";
+    const search = {
+      ...env,
+      [key]: mergePathEntries(env[key], managedPaths.join(windows ? ";" : ":"), hostPlatform),
+    };
+    return yield* Effect.forEach(
+      Object.keys(NATIVE_TERMINAL_AGENTS) as NativeTerminalAgent[],
+      (agent) =>
+        Effect.promise(async () => {
+          for (const command of NATIVE_TERMINAL_AGENTS[agent].commands) {
+            if (await resolveExecutable(command, hostPlatform, search)) return [agent];
+          }
+          return [];
+        }),
+      { concurrency: "unbounded" },
+    );
+  }).pipe(
+    Effect.map((agents) => agents.flat()),
+    Effect.timeoutOption("2 seconds"),
+    Effect.map(Option.getOrElse(() => [])),
+    Effect.forkScoped,
+  );
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
   // Host label and machine probes spawn OS commands; run them concurrently with startup and join on descriptor reads.
   const hostMetadataFiber = yield* Effect.all(
@@ -400,10 +439,17 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
+      const [
+        { label: machineLabel, machine },
+        { agentActivityPublishing, alwaysOn },
+        name,
+        agents,
+      ] = yield* Effect.all(
+        [Fiber.join(hostMetadataFiber), runtimeFields, environmentName, Fiber.join(nativeAgents)],
+        {
           concurrency: "unbounded",
-        });
+        },
+      );
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -413,7 +459,11 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          agentActivityPublishing,
+          nativeTerminalAgents: agents,
+        },
       };
     }),
   });

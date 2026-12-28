@@ -25,7 +25,6 @@ export function useAgentTerminalBannerItem(
     variant: "info",
     icon: <SquareTerminalIcon />,
     title: gt`This conversation continues in the terminal`,
-    description: gt`Claude will remember what you say there, but Fox cannot show those messages in this thread. Returning ends the terminal session and any reply still being written.`,
     actions: (
       <>
         <Button size="xs" variant="ghost" onClick={() => showTerminal(threadRef)}>
@@ -41,7 +40,7 @@ export function useAgentTerminalBannerItem(
               void returnToFox(threadRef).finally(() => setReturning(false));
             }}
           >
-            {gt`Return to Fox`}
+            {gt`Continue in Fox view`}
           </Button>
         ) : null}
       </>

@@ -679,17 +679,12 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.canContinueInTerminal
+    ...(state.canContinueInTerminal && !state.isRunning && state.hasProviderThread
       ? [
           {
             id: "continue-in-terminal" as const,
-            label: resolve(msg("Continue in terminal")),
+            label: resolve(msg("Open in program")),
             icon: "square-terminal",
-            ...(state.isRunning
-              ? { disabled: true, detail: resolve(msg("Agent is working")) }
-              : !state.hasProviderThread
-                ? { disabled: true, detail: resolve(msg("Send a message first")) }
-                : {}),
           },
         ]
       : []),

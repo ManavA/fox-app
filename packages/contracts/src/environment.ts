@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import {
   EnvironmentId,
+  ForwardCompatibleArray,
   ForwardCompatibleOptional,
   GitRefName,
   ProjectId,
@@ -11,6 +12,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { SourceControlProviderKind } from "./sourceControl.ts";
+import { NativeTerminalAgent } from "./terminal.ts";
 
 export const ORCHESTRATION_PROTOCOL_VERSION = 2;
 export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "2";
@@ -148,6 +150,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadForceStop: Schema.optionalKey(Schema.Boolean),
   /** Serves `terminal.continueThread`; hide Continue in terminal where it is absent. */
   threadContinueInTerminal: Schema.optionalKey(Schema.Boolean),
+  nativeTerminalAgents: Schema.optionalKey(ForwardCompatibleArray(NativeTerminalAgent)),
   /** Sends `hostPressureUpdated` to config subscribers that ask for it. */
   hostPressure: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */

@@ -36,7 +36,11 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
-import { AGENT_TERMINAL_ID, type TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import {
+  type NativeTerminalAgent,
+  AGENT_TERMINAL_ID,
+  type TerminalMetadataStreamEvent,
+} from "@t3tools/contracts/terminal";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -542,7 +546,11 @@ const handlers: Record<string, RpcHandler> = {
       if (terminalMetadataSubscriber !== null) {
         Queue.offerUnsafe(terminalMetadataSubscriber, {
           type: "upsert",
-          terminal: { ...terminal, hasRunningSubprocess: true },
+          terminal: {
+            ...terminal,
+            hasRunningSubprocess: true,
+            programStatus: { state: "idle", kind: null, progress: null, message: null },
+          },
         });
       }
       return { ...terminal, history: "" };
@@ -705,6 +713,7 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly cloudVoiceTranscription?: boolean;
@@ -730,6 +739,9 @@ export function installFakeEnvironment(
       capabilities: {
         ...config.environment.capabilities,
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
+        ...(options?.nativeTerminalAgents === undefined
+          ? {}
+          : { nativeTerminalAgents: options.nativeTerminalAgents }),
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
@@ -817,6 +829,12 @@ export function pushAuthAccess(event: AuthAccessStreamEvent): void {
 export function pushActivityLines(lines: OrchestrationV2ActivityLinesFrame): boolean {
   if (activityLinesSubscriber === null) return false;
   return Queue.offerUnsafe(activityLinesSubscriber, lines);
+}
+
+export function pushTerminalMetadata(event: TerminalMetadataStreamEvent): boolean {
+  return (
+    terminalMetadataSubscriber !== null && Queue.offerUnsafe(terminalMetadataSubscriber, event)
+  );
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

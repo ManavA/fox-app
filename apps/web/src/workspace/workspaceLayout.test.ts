@@ -8,6 +8,7 @@ import {
   closeWorkspaceTab,
   EMPTY_WORKSPACE_LAYOUT,
   openWorkspaceTab,
+  openWorkspaceTerminalTab,
   reopenWorkspaceTab,
   setWorkspaceSecondPane,
   workspaceTabFocus,
@@ -43,6 +44,19 @@ describe("workspace layout", () => {
     expect(paneIds(tab.root)).toEqual(["chat"]);
     expect(tab.panes.chat).toEqual({ kind: "chat", thread: first });
     expect(openWorkspaceTab(local, project, first)).toBe(local);
+  });
+
+  it("opens a full-size terminal in a distinct tab and restores its selection after closing", () => {
+    const chat = openWorkspaceTab(EMPTY_WORKSPACE_LAYOUT, project, first);
+    const layout = openWorkspaceTerminalTab(chat, project, second, "terminal");
+    const space = layout.spaces[0]!;
+    const tab = space.tabs[1]!;
+    expect(space.activeTab).toBe(tab.id);
+    expect(tab.panes.beside).toEqual({ kind: "terminal", thread: second, terminalId: "terminal" });
+    expect(workspaceTabFocus(tab).paneId).toBe("beside");
+    expect(tab.zoomed).toBe(true);
+    const reopened = reopenWorkspaceTab(closeWorkspaceTab(layout, project, tab.id));
+    expect(reopened.spaces[0]?.tabs[1]).toEqual(tab);
   });
 
   it("replaces the second pane and toggles the same pane off", () => {
