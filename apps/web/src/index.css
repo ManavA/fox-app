@@ -3185,3 +3185,19 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+.workspace-tab-titlebar {
+  padding-left: max(
+    0px,
+    var(--workspace-titlebar-content-left, 0px) - var(--workspace-sidebar-gap-width, 0px)
+  );
+}
+
+[data-popout-window-buttons] .workspace-tab-titlebar {
+  padding-left: var(--desktop-window-controls-inset, 90px);
+}
+
+[data-workspace-tab-strip] button,
+.drag-region:has([data-workspace-tab-strip]) button {
+  -webkit-app-region: no-drag;
+}

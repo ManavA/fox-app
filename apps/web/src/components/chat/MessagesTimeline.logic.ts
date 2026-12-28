@@ -1,3 +1,4 @@
+import { visibleWorkBlockSteps } from "@t3tools/client-runtime/work-log/work-blocks";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -52,7 +53,6 @@ import {
   liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
   workEntryIsFoldableTrailingActivity,
-  workEntryIsOrchestrationLookup,
 } from "@t3tools/client-runtime/work-log/presentation";
 import {
   deriveRevertTurnCountByUserMessageId,
@@ -579,6 +579,7 @@ const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
   readonly continuesWorkLog?: boolean;
+  readonly compactWorkStep?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
 
@@ -1960,6 +1961,7 @@ export function deriveMessagesTimelineRows(
     expandedRunIds?: ReadonlySet<RunId>;
     subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
+    revealedAttemptId?: RunAttemptId | undefined;
     expandedWorkGroupIds?: ReadonlySet<string>;
     isWorking: boolean;
     /** Native subagent work has no app run; runless entries form the live response. */
@@ -1976,6 +1978,7 @@ export function deriveMessagesTimelineRows(
     /** Turns the reader folded by hand while the chat detail shows turns open. */
     collapsedRunIds?: ReadonlySet<RunId>;
     revealedMessageId?: MessageId | null;
+    revealedWorkEntryId?: string | undefined;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -2000,8 +2003,13 @@ export function deriveMessagesTimelineRows(
     input.chatDetail === undefined || input.chatDetail === "brief" ? undefined : input.chatDetail;
   const turnIsExpanded = (runId: RunId) =>
     detail === undefined
-      ? input.expandedRunIds?.has(runId) === true
+      ? input.chatDetail === "brief"
+        ? input.collapsedRunIds?.has(runId) !== true
+        : input.expandedRunIds?.has(runId) === true
       : input.collapsedRunIds?.has(runId) !== true;
+  const attemptIsExpanded = (attemptId: RunAttemptId) =>
+    input.revealedAttemptId === attemptId ||
+    (input.expandedAttemptIds?.has(attemptId) === true) !== (input.chatDetail === "everything");
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   const appOwnedChildIds = new Set<string>();
@@ -2107,7 +2115,7 @@ export function deriveMessagesTimelineRows(
   }
   const collapsedSupersededEntryIds = new Set<string>();
   for (const fold of supersededFoldsByAnchorEntryId.values()) {
-    if (!input.expandedAttemptIds?.has(fold.attemptId)) {
+    if (!attemptIsExpanded(fold.attemptId)) {
       for (const entryId of fold.hiddenEntryIds) {
         collapsedSupersededEntryIds.add(entryId);
       }
@@ -2484,7 +2492,7 @@ export function deriveMessagesTimelineRows(
 
     const supersededFold = supersededFoldsByAnchorEntryId.get(timelineEntry.id);
     if (supersededFold) {
-      const expanded = input.expandedAttemptIds?.has(supersededFold.attemptId) ?? false;
+      const expanded = attemptIsExpanded(supersededFold.attemptId);
       nextRows.push({
         kind: "attempt-fold",
         deferredWorkItemIds: supersededFold.deferredWorkItemIds,
@@ -2605,21 +2613,22 @@ export function deriveMessagesTimelineRows(
         continue;
       }
       const groupedEntries = [timelineEntry.entry];
-      const foldedLookup =
-        detail === "normal" && workEntryIsOrchestrationLookup(timelineEntry.entry);
+      const stepDetail =
+        detail ??
+        (input.chatDetail === "brief" &&
+        timelineEntry.entry.itemType !== "error" &&
+        !standaloneTrailingWorkEntryIds.has(timelineEntry.id) &&
+        !runIdIsActiveResponse(timelineEntry.entry.runId)
+          ? "normal"
+          : undefined);
       let cursor = index + 1;
-      if (
-        foldedLookup ||
-        (detail === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id))
-      ) {
+      if (stepDetail === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
         while (cursor < timelineEntries.length && cursor !== activeTurnHeaderIndex) {
           const nextEntry = timelineEntries[cursor];
           if (
             !nextEntry ||
             nextEntry.kind !== "work" ||
-            (foldedLookup
-              ? !workEntryIsOrchestrationLookup(nextEntry.entry)
-              : standaloneTrailingWorkEntryIds.has(nextEntry.id)) ||
+            standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
             isHiddenDeferredTurnAnchor(nextEntry.entry) ||
             nextEntry.entry.sourceActivityKind === "context-compaction" ||
             (nextEntry.entry.itemType === "error" &&
@@ -2659,14 +2668,14 @@ export function deriveMessagesTimelineRows(
         const latestActiveToolEntry = latestRunningWork(visibleGroupedEntries, (entry) =>
           workEntryIsInActiveRun(entry) ? entry : null,
         );
-        if (detail !== undefined && !foldedLookup) {
+        if (stepDetail !== undefined) {
           nextRows.push({
             kind: "work",
             id: timelineEntry.id,
             createdAt: timelineEntry.createdAt,
             groupedEntries: visibleGroupedEntries,
             isExpandedToolGroup: false,
-            detail,
+            detail: stepDetail,
           });
           hasActivityRow ||= latestActiveToolEntry !== undefined;
         } else if (latestActiveToolEntry !== undefined) {
@@ -2689,7 +2698,6 @@ export function deriveMessagesTimelineRows(
             );
           }
         } else if (
-          !foldedLookup &&
           visibleGroupedEntries.length === 1 &&
           (workLogEntryIsToolLike(visibleGroupedEntries[0]!) ||
             visibleGroupedEntries[0]!.itemType === "notification")
@@ -2739,9 +2747,8 @@ export function deriveMessagesTimelineRows(
             groupId,
             hiddenCount: visibleGroupedEntries.length,
             expanded,
-            summary: foldedLookup
-              ? resolve(msg`Tool calls`)
-              : singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
+            summary:
+              singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
                 ? singleEntry.label
                 : summarizeToolGroup(visibleGroupedEntries, resolve, input.locale).summary,
             summaryKind,
@@ -3062,9 +3069,22 @@ export function deriveMessagesTimelineRows(
       revertTurnCount: revertTurnCountByUserMessageId.get(steer.message.id),
     });
   }
-  const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+  const withThreadSummaries = attachCreatedThreadSummaries(
+    nextRows,
+    timelineEntries,
+    collapsedFoldMemberIds,
   );
+  const result = input.chatDetail
+    ? groupConversationWork(
+        withThreadSummaries,
+        input.chatDetail,
+        input.expandedWorkGroupIds,
+        runIdIsActiveResponse,
+        input.revealedWorkEntryId,
+        resolve,
+        input.locale,
+      )
+    : attachTrailingToolGroupsToAssistant(withThreadSummaries);
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row)) {
       return timelineRowIsWorkLog(result[index + 1]) ? { ...row, continuesWorkLog: true } : row;
@@ -3078,6 +3098,101 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
+}
+
+type WorkStepRow = Extract<MessagesTimelineRow, { kind: "work" }>;
+
+function isConversationWorkStep(row: MessagesTimelineRow | undefined): row is WorkStepRow {
+  return (
+    row?.kind === "work" &&
+    (row.detail !== undefined ||
+      (row.groupedEntries.length === 1 &&
+        workEntryDisplayIndicatesToolFailure(row.groupedEntries[0]!) &&
+        row.groupedEntries[0]!.itemType !== "system_notice"))
+  );
+}
+
+function groupConversationWork(
+  rows: readonly MessagesTimelineRow[],
+  detail: ChatDetail,
+  toggledGroups: ReadonlySet<string> | undefined,
+  isActiveResponse: (runId: RunId | null | undefined) => boolean,
+  revealedWorkEntryId: string | undefined,
+  resolve: MessageResolver,
+  locale: string | undefined,
+): MessagesTimelineRow[] {
+  const result: MessagesTimelineRow[] = [];
+  const lastSpeechByRun = new Map<RunId | null, number>();
+  for (const [index, row] of rows.entries()) {
+    if (row.kind === "message") lastSpeechByRun.set(row.message.runId, index);
+  }
+  for (let index = 0; index < rows.length; index += 1) {
+    const first = rows[index];
+    if (!isConversationWorkStep(first)) {
+      if (first) result.push(first);
+      continue;
+    }
+    const runId = first.groupedEntries[0]?.runId;
+    const steps = [first];
+    let next = rows[index + 1];
+    while (isConversationWorkStep(next) && next.groupedEntries[0]?.runId === runId) {
+      steps.push(next);
+      next = rows[++index + 1];
+    }
+    const running = isActiveResponse(runId) && index > (lastSpeechByRun.get(runId ?? null) ?? -1);
+    const hasFailed = (step: WorkStepRow) =>
+      step.groupedEntries.some(workEntryDisplayIndicatesToolFailure);
+    const groupId = workGroupId(first.id);
+    const revealAll = steps.some((step) => step.id === revealedWorkEntryId);
+    const visible = revealAll
+      ? steps
+      : visibleWorkBlockSteps(
+          steps,
+          { detail, running, toggled: toggledGroups?.has(groupId) ?? false },
+          hasFailed,
+        );
+    const entries = steps.flatMap((step) => step.groupedEntries);
+    if (!running) {
+      const count = steps.length;
+      const expandedByDefault = detail === "everything" || (detail === "normal" && count <= 5);
+      const summary = summarizeToolGroup(entries, resolve, locale).summary;
+      const end = entries.at(-1)?.projectedItem?.item;
+      const elapsed = computeElapsedMs(
+        first.createdAt,
+        end?.completedAt ? DateTime.formatIso(end.completedAt) : steps.at(-1)!.createdAt,
+      );
+      const stepCount = resolve(
+        msg`${plural({ count }, { one: part`${{ count }} step`, other: part`${{ count }} steps` })}`,
+      );
+      result.push({
+        kind: "work-toggle",
+        id: `work-toggle:${first.id}`,
+        createdAt: first.createdAt,
+        historyEndOrdinal: timelineRowHistoryEndOrdinal(steps.at(-1)!),
+        runId: runId ?? null,
+        groupId,
+        hiddenCount: count - visible.length,
+        expanded: revealAll || expandedByDefault !== (toggledGroups?.has(groupId) ?? false),
+        summary: [stepCount, summary, elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null]
+          .filter(Boolean)
+          .join(" · "),
+        summaryKind: toolGroupSummaryKind(entries),
+        hasFailure: steps.some(hasFailed),
+      });
+    }
+    const latestRunning = running
+      ? steps.findLast((step) =>
+          step.groupedEntries.some((entry) => entry.toolLifecycleStatus === "inProgress"),
+        )
+      : undefined;
+    for (const step of visible) {
+      result.push({
+        ...step,
+        compactWorkStep: detail !== "everything" && step !== latestRunning && !hasFailed(step),
+      });
+    }
+  }
+  return result;
 }
 
 function timelineRowIsOwnUserMessage(
@@ -3427,7 +3542,13 @@ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLo
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
-  if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
+  if (
+    a.kind !== b.kind ||
+    a.id !== b.id ||
+    a.continuesWorkLog !== b.continuesWorkLog ||
+    a.compactWorkStep !== b.compactWorkStep
+  )
+    return false;
 
   switch (a.kind) {
     case "working":

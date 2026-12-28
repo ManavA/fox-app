@@ -1824,6 +1824,28 @@ export function commandDisplayText(command: string): string {
   return withVisibleControlCharacters(withoutShellWrapper(command));
 }
 
+/** A title for a script, with its remaining commands counted outside the preview. */
+export function commandPreview(command: string): string {
+  const script = commandDisplayText(command);
+  const segments: string[] = [];
+  let rest = commandWithoutLeadingShellComments(script);
+  while (rest && segments.length < MAX_COMMAND_SEGMENTS) {
+    const { firstCommand, remainingCommand } = splitFirstShellCommand(rest);
+    if (firstCommand.trim()) segments.push(firstCommand.trim());
+    rest = remainingCommand && commandWithoutLeadingShellComments(remainingCommand);
+  }
+  const meaningful = segments.findIndex((segment) => {
+    const program = commandProgramName(segment);
+    return program !== null && !LEAD_IN_PROGRAMS.has(program);
+  });
+  const index = Math.max(0, meaningful);
+  const segment = segments[index] ?? script;
+  const title = withoutShellLineContinuations(segment, false).split("\n")[0] ?? "";
+  const remaining = segments.length - index - 1;
+  if (remaining > 0) return `${title} +${remaining}`;
+  return script.includes("\n") ? `${title} …` : title;
+}
+
 export function withVisibleControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (character) =>
     character === "\u007f" ? "␡" : String.fromCharCode(0x2400 + character.charCodeAt(0)),

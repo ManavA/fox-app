@@ -157,7 +157,15 @@ export function CommandStepOutput({
     return (
       <div className={cn(stepBodyClassName, outputClassName)} data-live-output="">
         {hidden > 0 ? <ShowMoreLines count={hidden} earlier onShow={onExpand} /> : null}
-        <TerminalText text={tail} />
+        <CommandExcerpt text={tail} />
+      </div>
+    );
+  }
+  if (running && detail === "normal") {
+    const { tail } = outputTail(text, LIVE_OUTPUT_LINES);
+    return (
+      <div className={cn(stepBodyClassName, outputClassName)} data-live-output="">
+        <CommandExcerpt text={tail} />
       </div>
     );
   }
@@ -167,11 +175,11 @@ export function CommandStepOutput({
   );
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
-      {running ? <TerminalText text={head} /> : <CommandExcerpt text={head} />}
+      <CommandExcerpt text={head} />
       {hidden > 0 ? (
         <>
           <ShowMoreLines count={hidden} onShow={onExpand} />
-          {running ? <TerminalText text={tail} /> : <CommandExcerpt text={tail} />}
+          <CommandExcerpt text={tail} />
         </>
       ) : null}
     </div>
@@ -384,7 +392,7 @@ export function StepThought({
           syncLayout();
         }}
       >
-        <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere text-start">
+        <span className="min-w-0 truncate text-start">
           {summary} · {liveThoughtLine(text.slice(0, 2048))}
         </span>
       </MoreButton>
@@ -408,7 +416,8 @@ export function StepLabel({
   const terminalLook = use(TerminalLookContext);
   const at = target ? label.indexOf(target) : -1;
   // The prompt mark beside a command already says that it ran.
-  if (command && terminalLook && target) return <span className="text-foreground">{target}</span>;
+  if (command && terminalLook && target)
+    return <span className="text-secondary-label">{target}</span>;
   if (!target || at === -1) {
     return input === null ? (
       label
@@ -421,7 +430,7 @@ export function StepLabel({
   return (
     <>
       {label.slice(0, at)}
-      <span className="font-mono text-foreground">{target}</span>
+      <span className="font-mono text-secondary-label">{target}</span>
       {label.slice(at + target.length)}
     </>
   );

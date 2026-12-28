@@ -1,3 +1,5 @@
+import { isElectron } from "../env";
+import { cn } from "../lib/utils";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import type { DraftId } from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
@@ -427,7 +429,12 @@ export function WorkspaceView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background whitespace-nowrap">
+      <div
+        className={cn(
+          "relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-center border-b border-border bg-background whitespace-nowrap",
+          isElectron && "drag-region",
+        )}
+      >
         <WorkspaceTabs
           workspaceId={workspaceId}
           tabs={space?.tabs ?? []}

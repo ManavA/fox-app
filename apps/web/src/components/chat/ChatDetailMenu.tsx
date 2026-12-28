@@ -35,7 +35,7 @@ export const CHAT_DETAIL_LABELS = {
 
 const CHAT_DETAIL_DESCRIPTIONS = {
   brief: msg("Steps folded into short summaries"),
-  normal: msg("Thinking and each step, with short output"),
+  normal: msg("Recent steps and live output"),
   everything: msg("All thinking, inputs and output, opened"),
 } as const;
 
@@ -66,7 +66,7 @@ export function ChatDetailMenu({
             variant="ghost"
             size="sm"
             aria-description={shortcut ?? undefined}
-            aria-label={gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`}
+            aria-label={gt`Detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`}
           />
         }
       >
@@ -88,6 +88,9 @@ export function ChatDetailMenu({
         ) : null}
       </MenuTrigger>
       <MenuPopup align="end" className="max-w-72">
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          <T>Applies to the whole chat, also earlier messages.</T>
+        </p>
         {shortcut ? (
           <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
             {shortcut}

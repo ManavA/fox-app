@@ -82,9 +82,13 @@ describe("chat detail", () => {
     "gives every running step its own row in %s and folds none",
     (chatDetail) => {
       const rows = rowsAt(chatDetail, { running: true });
-      expect(rows.filter((row) => row.kind === "work-live" || row.kind === "work-toggle")).toEqual(
-        [],
-      );
+      expect(
+        rows.filter(
+          (row) =>
+            row.kind === "work-live" ||
+            (row.kind === "work-toggle" && row.groupId !== "work-group:history-work"),
+        ),
+      ).toEqual([]);
       expect(steps(rows).length).toBeGreaterThan(1);
       expect(steps(rows).every((row) => row.detail === chatDetail && row.ids.length === 1)).toBe(
         true,
@@ -107,9 +111,10 @@ describe("chat detail", () => {
     expect(steps(folded).length).toBeLessThan(steps(open).length);
   });
 
-  it("keeps today's folding in brief", () => {
-    expect(steps(rowsAt("brief", { running: true }))).toEqual([]);
-    expect(rowsAt("brief", { running: true }).some((row) => row.kind === "work-live")).toBe(true);
+  it("keeps the live summary and shows failures from earlier work in brief", () => {
+    const rows = rowsAt("brief", { running: true });
+    expect(steps(rows)).toEqual([{ detail: "normal", ids: ["history-work"] }]);
+    expect(rows.some((row) => row.kind === "work-live")).toBe(true);
   });
 });
 

@@ -23,6 +23,7 @@ import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
+  workEntryCommandDescription,
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
 } from "@t3tools/client-runtime/work-log/presentation";
@@ -357,7 +358,15 @@ export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<Time
 }
 
 /** Thinking as it streams, in a quieter voice than the reply. */
-function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: OpenChatDetail }) {
+function ThoughtStep({
+  entry,
+  detail,
+  compact,
+}: {
+  entry: TimelineWorkEntry;
+  detail: OpenChatDetail;
+  compact?: boolean | undefined;
+}) {
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const gt = useGT();
   const isStreaming =
@@ -365,15 +374,16 @@ function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: Open
   return (
     <section
       aria-label={isStreaming ? gt`Thinking` : gt`Thought`}
-      className="ms-3 min-w-0 border-s-2 border-border/70 py-0.5 ps-4"
+      className="ms-3 min-w-0 py-0.5 ps-2 italic opacity-80"
       data-work-entry-id={entry.id}
     >
-      <ReasoningTraceEntry entry={entry} isStreaming={isStreaming} detail={detail} />
+      <ReasoningTraceEntry entry={entry} isStreaming={isStreaming && !compact} detail={detail} />
     </section>
   );
 }
 
 type WorkEntryRowProps = {
+  compact?: boolean | undefined;
   detail?: OpenChatDetail | undefined;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
@@ -408,7 +418,7 @@ function rowRelatedThreads(
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   if (props.detail && props.workEntry.itemType === "reasoning") {
-    return <ThoughtStep entry={props.workEntry} detail={props.detail} />;
+    return <ThoughtStep entry={props.workEntry} detail={props.detail} compact={props.compact} />;
   }
   const item = props.workEntry.projectedItem?.item;
   const childThreadId =
@@ -923,7 +933,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   label={previewText}
                   target={stepTarget(workEntry, workspaceRoot, showWorkspaceName)}
                   input={stepInput(workEntry)}
-                  command={showsPrompt}
+                  command={showsPrompt && !workEntryCommandDescription(workEntry, m)}
                 />
               ) : (
                 threadNames.parts.map((part) =>
@@ -1034,7 +1044,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
-      {detail && (!expanded || item?.type === "file_change") ? (
+      {detail && (!props.compact || expanded) && (!expanded || item?.type === "file_change") ? (
         <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
       ) : null}
       {expanded && viewedImage && threadRef ? (

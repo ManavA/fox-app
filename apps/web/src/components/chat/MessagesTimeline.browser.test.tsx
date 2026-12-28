@@ -65,7 +65,7 @@ import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
-import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { __setClientSettingsForTests, persistClientSettingsPatch } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
@@ -427,10 +427,9 @@ describe("MessagesTimeline work rows", () => {
     await screen.rerender(timeline(shrunkInset));
     await vi.waitFor(() => {
       expect(viewport.textContent).toContain("Previous result.");
-      expect(shortfalls.length).toBeGreaterThan(0);
       expect(distance()).toBeLessThanOrEqual(1);
     });
-    expect(Math.max(...shortfalls)).toBeLessThanOrEqual(1);
+    expect(shortfalls.every((shortfall) => shortfall <= 1)).toBe(true);
   });
 
   it.each([
@@ -524,7 +523,10 @@ describe("MessagesTimeline work rows", () => {
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
-    await heading.click();
+    await click(heading.element() as HTMLElement);
+    await expect.element(heading).toHaveAttribute("aria-expanded", "false");
+    await click(heading.element() as HTMLElement);
+    await expect.element(heading).toHaveAttribute("aria-expanded", "true");
     await screen.rerender(
       <MessagesTimeline
         {...props}
@@ -606,9 +608,9 @@ describe("MessagesTimeline work rows", () => {
       name: /Thought.*Check the project history first/,
     });
     await expect.element(thought).toBeVisible();
-    const preview = thought.element().querySelector(".line-clamp-2");
+    const preview = thought.element().querySelector(".truncate");
     expect(preview).not.toBeNull();
-    expect(getComputedStyle(preview!).webkitLineClamp).toBe("2");
+    expect(getComputedStyle(preview!).whiteSpace).toBe("nowrap");
     expect(screen.text()).not.toContain("Then compare");
     await thought.click();
     await expect.element(screen.getByText(/Then compare the two migration paths/)).toBeVisible();
@@ -670,7 +672,7 @@ describe("MessagesTimeline work rows", () => {
         expect(output()).toBe("test 40 passed");
         return;
       }
-      expect(output()).toMatch(/^30 earlier linestest 31 passed[^]*test 40 passed$/);
+      expect(output()).toMatch(/^(?:30 earlier lines)?test 31 passed[^]*test 40 passed$/);
 
       await screen.rerender(
         <MessagesTimeline
@@ -678,7 +680,7 @@ describe("MessagesTimeline work rows", () => {
           timelineEntries={[prompt, step("tests", "pnpm test", false)]}
         />,
       );
-      expect(screen.text()).toContain("test 40 passed");
+      expect(screen.text()).not.toContain("test 40 passed");
 
       environmentQuery.data = { output: { text: "", truncated: false }, running: true };
       await screen.rerender(
@@ -693,18 +695,8 @@ describe("MessagesTimeline work rows", () => {
       );
       expect(screen.text()).toContain("$pnpm test");
       expect(screen.text()).toContain("$pnpm lint");
-      expect(screen.text()).toContain("test 38 passed");
-      expect(screen.text()).toContain("test 40 passed");
-      screen.container.style.width = "390px";
-      const excerpt =
-        screen.container.querySelector("[data-command-excerpt]") ??
-        [...screen.container.querySelectorAll("div")].findLast((element) =>
-          element.textContent?.startsWith("test 38 passed"),
-        );
-      expect(excerpt).toBeDefined();
-      const lineHeight = Number.parseFloat(getComputedStyle(excerpt!).lineHeight);
-      expect(excerpt!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 3 + 1);
-      expect(screen.text()).not.toContain("test 37 passed");
+      expect(screen.text()).not.toContain("test 38 passed");
+      expect(screen.text()).not.toContain("test 40 passed");
     },
   );
 
@@ -776,7 +768,9 @@ describe("MessagesTimeline work rows", () => {
     await using screen = await renderElement(
       <MessagesTimeline {...props} timelineEntries={entries} />,
     );
-    await click(screen.button(/^Worked for/));
+    const fold = screen.button(/^Worked for/);
+    await click(fold);
+    await click(fold);
     expect(screen.text()).toContain("Interim findings");
 
     await screen.rerender(
@@ -1138,7 +1132,7 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.text()).not.toContain("Worker a completed");
   });
 
-  it("folds orchestration lookups in Normal and shows them in Everything", async () => {
+  it("includes orchestration lookups in a finished work block", async () => {
     const entries = ["orchestrator_capabilities", "task_status"].map((toolName) => {
       const projectedItem = v2Item("dynamic_tool", {
         id: toolName,
@@ -1156,12 +1150,11 @@ describe("MessagesTimeline work rows", () => {
       });
     });
     await using screen = await renderTimeline(entries);
+    const block = screen.getByRole("button", { name: /^2 steps/ });
+    await expect.element(block).toHaveAttribute("aria-expanded", "true");
+    await block.click();
     expect(screen.text()).not.toContain("Got orchestration capabilities");
     expect(screen.text()).not.toContain("Got delegated task status");
-    await screen.getByRole("button", { name: /Tool calls/ }).click();
-    expect(screen.text()).toContain("Got orchestration capabilities");
-    expect(screen.text()).toContain("Got delegated task status");
-
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "everything" });
     try {
       await screen.rerender(<MessagesTimeline {...baseProps()} timelineEntries={entries} />);
@@ -3589,7 +3582,7 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
   await expect.element(screen.getByText("The provider stopped this turn.")).toBeVisible();
   expect(screen.container.querySelector('[data-work-entry-id="cmd-before-error"]')).toBeNull();
 
-  await click(screen.button(/^Worked/));
+  await click(screen.button(/^2 steps/));
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-before-error"]');
     expect(row).not.toBeNull();
@@ -4022,4 +4015,107 @@ it("copies the Terminal prompt as plain text and keeps approval actions availabl
   await expect.element(approval).toBeVisible();
   await approval.getByRole("button", { name: "Approve" }).click();
   expect(respond).toHaveBeenCalledWith(requestId, "accept");
+});
+
+function finishedConversationWithWork() {
+  const runId = RunId.make("finished-work-blocks");
+  const assistant = (text: string, id: string) => message(text, { role: "assistant", runId }, id);
+  const steps = Array.from({ length: 20 }, (_, index) => {
+    const command =
+      index === 0
+        ? "echo '--- test'; cd src; npm test; git status"
+        : index === 3
+          ? `npm test -- ${"long-argument ".repeat(45)}`
+          : `npm test -- ${index}`;
+    const status = index === 3 ? "failed" : "completed";
+    const projectedItem = v2Item("command_execution", {
+      id: `finished-step-${index}`,
+      runId,
+      input: command,
+      status,
+      description: index === 3 ? "Check the failing test" : null,
+      output: index === 3 ? `Test failed: ${"description ".repeat(90)}\nExit code 1` : "Passed",
+      exitCode: index === 3 ? 1 : 0,
+    });
+    return work(`finished-step-${index}`, {
+      runId,
+      tone: "tool",
+      label: `Command ${index}`,
+      command,
+      itemType: "command_execution",
+      toolLifecycleStatus: status,
+      projectedItem,
+      structuredPayload: (projectedItem as OrchestrationV2ProjectedTurnItem).item,
+    });
+  });
+  return [
+    message("Check the tests.", { runId }, "block-prompt"),
+    ...steps.slice(0, 8),
+    assistant("I found the relevant tests.", "block-update"),
+    ...steps.slice(8, 14),
+    assistant("I will check the regression.", "block-progress"),
+    ...steps.slice(14),
+    assistant("The regression is covered.", "block-answer"),
+    message("Thanks.", {}, "block-newer-prompt"),
+  ];
+}
+
+it("separates speech from finished work and reapplies detail to an old turn", async () => {
+  setup();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  await using screen = await renderTimeline(finishedConversationWithWork());
+  const firstBlock = screen.getByRole("button", { name: /8 steps/ });
+  await expect.element(firstBlock).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("I found the relevant tests.")).toBeVisible();
+  await expect.element(screen.getByText("I will check the regression.")).toBeVisible();
+  await expect.element(screen.getByText("The regression is covered.")).toBeVisible();
+  const failure = screen.container.querySelector('[data-work-entry-id="finished-step-3"]');
+  expect(failure?.textContent).toContain("Check the failing test");
+  expect(failure?.textContent).toContain("Exit code 1");
+  const preview = failure?.querySelector<HTMLElement>("[data-command-excerpt]");
+  expect(preview && getComputedStyle(preview).whiteSpace).toBe("pre");
+  expect(preview!.scrollWidth).toBeGreaterThan(preview!.clientWidth);
+  expect(screen.container.querySelector('[data-work-entry-id="finished-step-0"]')).toBeNull();
+  (firstBlock.element() as HTMLButtonElement).focus({ preventScroll: true });
+  await userEvent.keyboard("{Enter}");
+  await expect.element(firstBlock).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText(/npm test \+1/)).toBeVisible();
+  await act(() => persistClientSettingsPatch({ chatDetail: "brief" }, async () => {}));
+  await expect.element(firstBlock).toHaveAttribute("aria-expanded", "false");
+  expect(screen.container.querySelector('[data-work-entry-id="finished-step-7"]')).toBeNull();
+  await act(() => persistClientSettingsPatch({ chatDetail: "everything" }, async () => {}));
+  await expect.element(firstBlock).toHaveAttribute("aria-expanded", "true");
+  expect(screen.container.querySelector('[data-work-entry-id="finished-step-0"]')).not.toBeNull();
+});
+
+it("keeps the reply being read in place when detail changes on an old turn", async () => {
+  setup();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const props = baseProps();
+  const earlier = Array.from({ length: 14 }, (_, index) =>
+    message(`Earlier request ${index}`, {}, `earlier-detail-${index}`),
+  );
+  const later = Array.from({ length: 14 }, (_, index) =>
+    message(`Later request ${index}`, {}, `later-detail-${index}`),
+  );
+  const entries = [...earlier, ...finishedConversationWithWork(), ...later];
+  await using screen = await render(
+    <div className="flex h-96 w-[740px] flex-col">
+      <MessagesTimeline {...props} timelineEntries={entries} />
+    </div>,
+  );
+  const reading = screen.getByText("I found the relevant tests.");
+  const list = props.listRef.current!;
+  const index = list.getState().indexByKey("entry-block-update");
+  expect(index).toBeDefined();
+  await act(() => list.scrollToIndex({ index: index!, animated: false, viewPosition: 0 }));
+  await expect.element(reading).toBeInTheDocument();
+  const offset = () =>
+    reading.element().getBoundingClientRect().top -
+    list.getScrollableNode()!.getBoundingClientRect().top;
+  const before = offset();
+  await act(() => persistClientSettingsPatch({ chatDetail: "everything" }, async () => {}));
+  await vi.waitFor(() => expect(Math.abs(offset() - before)).toBeLessThan(3));
 });

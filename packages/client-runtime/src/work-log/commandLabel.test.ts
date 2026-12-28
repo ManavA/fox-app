@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   commandDisplayText,
+  commandPreview,
   commandHighlightLanguage,
   commandProgramName,
 } from "./commandLabel.ts";
@@ -227,4 +228,11 @@ describe("commandHighlightLanguage", () => {
   ] as const)("detects %s as %s", (command, language) => {
     expect(commandHighlightLanguage(command)).toBe(language);
   });
+});
+
+it("skips banners and setup in the command title without splitting quoted arguments", () => {
+  expect(commandPreview("echo '--- Tests'; cd src; npm test -- 'one;two'; git status")).toBe(
+    "npm test -- 'one;two' +1",
+  );
+  expect(commandPreview("echo 'hello'")).toBe("echo 'hello'");
 });

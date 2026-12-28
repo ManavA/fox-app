@@ -78,14 +78,16 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   isExpandedToolGroup,
   displayLabel,
   detail,
+  compact,
 }: {
   anchorKey: string;
   groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
   detail?: OpenChatDetail | undefined;
+  compact?: boolean | undefined;
 }) {
-  const { workspaceRoot, routeThreadKey } = use(TimelineRowCtx);
+  const { workspaceRoot, routeThreadKey, chatDetail } = use(TimelineRowCtx);
   const gt = useGT();
   const nonEmptyEntries = groupedEntries.filter(
     (entry) => entry.itemType !== "reasoning" || workEntryIsVisibleInGroup(entry),
@@ -111,7 +113,8 @@ export const WorkGroupSection = memo(function WorkGroupSection({
     <section aria-label={gt`Activity`}>
       {nonEmptyEntries.map((workEntry) => (
         <SimpleWorkEntryRow
-          key={detail ? `${detail}:${workEntry.id}` : workEntry.id}
+          key={`${chatDetail}:${workEntry.id}`}
+          compact={compact}
           detail={detail}
           workEntry={workEntry}
           workspaceRoot={workspaceRoot}
@@ -873,6 +876,7 @@ function WorkGroupHeader(props: {
   onToggle: () => void;
 }) {
   const gt = useGT();
+  const Chevron = props.expanded ? ChevronDownIcon : ChevronRightIcon;
   return (
     <WorkLogButton
       wrapLabel={props.wrapLabel === true}
@@ -897,7 +901,13 @@ function WorkGroupHeader(props: {
         </span>
       }
       trailing={
-        <TimelineRowTimestamp createdAt={props.createdAt} timestampFormat={props.timestampFormat} />
+        <>
+          <TimelineRowTimestamp
+            createdAt={props.createdAt}
+            timestampFormat={props.timestampFormat}
+          />
+          <Chevron className="size-3.5 shrink-0 text-icon-muted" aria-hidden />
+        </>
       }
     />
   );

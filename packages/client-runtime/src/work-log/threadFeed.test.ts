@@ -2879,7 +2879,7 @@ it("keeps contiguous mid-turn tool calls in one group across a non-zero command 
     new Set([runId]),
   );
   expect(expandedCompleted.filter((entry) => entry.type === "work-toggle")).toMatchObject([
-    { hiddenCount: 3, expanded: false, hasFailure: false },
+    { hiddenCount: 3, expanded: false, hasFailure: true },
   ]);
 });
 
@@ -4206,4 +4206,36 @@ it("holds back a run-less reply's footer only while run-less work is active", ()
     false,
   );
   expect(feedReplyIsInProgress(imported, { ...idle, runlessWorkActive: true })).toBe(true);
+});
+
+it("keeps the last two steps and an earlier failure in a large finished work block", () => {
+  const at = "2026-06-20T00:00:04.000Z";
+  const commands = Array.from({ length: 20 }, (_, index): OrchestrationV2TurnItem => ({
+    ...base(`block-command-${index}`, at, index + 1),
+    type: "command_execution",
+    status: index === 3 ? "failed" : "completed",
+    input: `npm test -- ${index}`,
+    output: index === 3 ? "Test failed" : "Passed",
+    exitCode: index === 3 ? 1 : 0,
+  }));
+  const source = buildThreadFeed([
+    projected(userMessage(), 0),
+    ...commands.map((command, index) => projected(command, index + 1)),
+    projected(assistantMessage(at), 21),
+  ]);
+  const rows = deriveThreadFeedPresentation(
+    source,
+    { runId, status: "completed", startedAt: at, completedAt: at },
+    new Set([runId]),
+  );
+  expect(rows.find((row) => row.type === "work-toggle")).toMatchObject({
+    expanded: false,
+    hasFailure: true,
+  });
+  const visible = rows.flatMap((row) =>
+    row.type === "activity-group" ? row.activities.map((activity) => activity.id) : [],
+  );
+  expect(visible).toEqual(
+    [3, 18, 19].map((index) => expect.stringContaining(`block-command-${index}`)),
+  );
 });

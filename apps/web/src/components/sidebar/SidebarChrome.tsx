@@ -1,3 +1,4 @@
+import { Menu, MenuItem, MenuPopup } from "../ui/menu";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import {
   ArrowLeftIcon,
@@ -8,7 +9,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -19,7 +20,8 @@ import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
-  useCanNavigateHistory,
+  navigateToHistoryDestination,
+  useNavigationDestinations,
   type HistoryDirection,
 } from "../../navigationHistory";
 import { hasMcpFailuresAtom } from "../../state/presentation";
@@ -145,39 +147,91 @@ function HistoryNavigationButton({
   onBackdrop: boolean;
 }) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const enabled = useCanNavigateHistory(direction);
   const gt = useGT();
-  const label = direction === "back" ? gt`Go back` : gt`Go forward`;
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const longPress = useRef<number | undefined>(undefined);
+  const longPressed = useRef(false);
+  const destinations = useNavigationDestinations(direction, (path) => {
+    if (path === "/issues") return gt`Issues`;
+    if (path === "/pull-requests") return gt`Pull requests`;
+    if (path === "/workflows") return gt`Workflows`;
+    if (path === "/usage") return gt`Usage`;
+    if (path === "/linked") return gt`Linked chat`;
+    if (path === "/draft") return gt`New thread`;
+    if (path === "/wrapped") return gt`Wrapped`;
+    return gt`Project`;
+  });
   const shortcutLabel = shortcutLabelForCommand(
     keybindings,
     direction === "back" ? "navigation.back" : "navigation.forward",
   );
   const Icon = direction === "back" ? ArrowLeftIcon : ArrowRightIcon;
+  const destination = destinations[0];
+  if (!destination) return null;
+  const title = destination.title;
+  const label = direction === "back" ? gt`Back to: ${{ title }}` : gt`Forward to: ${{ title }}`;
+  const cancelLongPress = () => window.clearTimeout(longPress.current);
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          aria-label={label}
-          className={cn(
-            "[-webkit-app-region:no-drag]",
-            onBackdrop && "relative top-auto translate-y-0",
-          )}
-          disabled={!enabled}
-          onClick={() => navigateHistory(direction)}
-          size="icon-sm"
-          variant={onBackdrop ? "media-navigation" : "ghost"}
-        />
-      }
-      label={
-        <>
-          {label}
-          {shortcutLabel ? ` (${shortcutLabel})` : ""}
-        </>
-      }
-      side="bottom"
-    >
-      <Icon className="size-3.5" />
-    </SharedTooltipTrigger>
+    <Menu open={open} onOpenChange={setOpen}>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            ref={anchor}
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            className={cn(
+              "[-webkit-app-region:no-drag]",
+              onBackdrop && "relative top-auto translate-y-0",
+            )}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              cancelLongPress();
+              setOpen(true);
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              longPressed.current = false;
+              longPress.current = window.setTimeout(() => {
+                longPressed.current = true;
+                setOpen(true);
+              }, 500);
+            }}
+            onPointerUp={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onClick={(event) => {
+              if (event.detail === 0 || !longPressed.current) navigateHistory(direction);
+              longPressed.current = false;
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "ArrowDown" &&
+                event.key !== "ContextMenu" &&
+                !(event.shiftKey && event.key === "F10")
+              )
+                return;
+              event.preventDefault();
+              setOpen(true);
+            }}
+            size="icon-sm"
+            variant={onBackdrop ? "media-navigation" : "ghost"}
+          />
+        }
+        label={shortcutLabel ? `${label} (${shortcutLabel})` : label}
+        side="bottom"
+      >
+        <Icon className="size-3.5" />
+      </SharedTooltipTrigger>
+      <MenuPopup anchor={anchor} align="start" className="max-w-72" finalFocus={anchor}>
+        {destinations.map((item) => (
+          <MenuItem key={item.key} onClick={() => navigateToHistoryDestination(item.key)}>
+            <span className="truncate">{item.title}</span>
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
 
