@@ -4,11 +4,21 @@ import { attentionReasonLabel } from "../state/attention.logic";
 import { useClientSettings } from "../hooks/useSettings";
 import { useGT, useMessages } from "gt-react";
 import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
+import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
   ArrowLeftIcon,
   ChevronDownIcon,
   CircleAlertIcon,
   CircleDotIcon,
-  CircleIcon,
   Undo2Icon,
   XIcon,
 } from "lucide-react";
@@ -18,6 +28,7 @@ import {
   useRef,
   type ComponentProps,
   type KeyboardEvent,
+  type PointerEventHandler,
   type ReactNode,
   type Ref,
 } from "react";
@@ -165,91 +176,93 @@ function WorkspaceTabItem({
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const warning = reason !== undefined || status === "offline" || status === "limited";
-  const Mark = working ? CircleDotIcon : warning ? CircleAlertIcon : CircleIcon;
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id });
+  const hint = reason ?? (!terminal && working ? gt`Working` : undefined);
   return (
     <div
+      ref={setNodeRef}
       role="presentation"
-      data-selected={selected || undefined}
-      ref={terminal?.observeTitle}
-      className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={isDragging ? "relative z-10 min-w-0 shrink-0 opacity-90" : "min-w-0 shrink-0"}
     >
-      <SharedTooltipTrigger
-        label={reason}
-        disabled={reason === undefined}
-        render={
-          <button
-            type="button"
-            role="tab"
-            id={ids.tab}
-            aria-controls={ids.panel}
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onClick={onSelect}
-            onKeyDown={onKeyDown}
-            onContextMenu={
-              terminal && onCloseUnused
-                ? (event) => {
-                    const api = readLocalApi();
-                    if (!api) return;
-                    event.preventDefault();
-                    const keyboard = event.clientX === 0 && event.clientY === 0;
-                    const bounds = event.currentTarget.getBoundingClientRect();
-                    const position = keyboard
-                      ? { x: bounds.left, y: bounds.bottom }
-                      : { x: event.clientX, y: event.clientY };
-                    void api.contextMenu
-                      .show(
-                        [{ id: "close-unused", label: gt`Close unused tabs` }],
-                        position,
-                        keyboard ? "keyboard" : "mouse",
-                      )
-                      .then((action) => {
-                        if (action === "close-unused") onCloseUnused();
-                      });
-                  }
-                : undefined
-            }
-            className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          />
-        }
+      <div
+        role="presentation"
+        data-selected={selected || undefined}
+        ref={terminal?.observeTitle}
+        className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
       >
-        {reason !== undefined ? (
-          <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
-        ) : terminal ? (
-          <WorkspaceTerminalMark
-            status={
-              terminal.status?.state === "blocked" || terminal.status?.state === "error"
-                ? undefined
-                : terminal.status
-            }
-          />
-        ) : (
-          <Mark
-            className={
-              working
-                ? "size-3.5 shrink-0 text-ring"
-                : warning
-                  ? "size-3.5 shrink-0 text-foreground"
-                  : "size-3.5 shrink-0 text-icon-muted"
-            }
-            aria-hidden
-          />
-        )}
-        <span className="truncate" dir={textDirection(title)}>
-          {terminalIndex !== undefined ? `${terminalIndex}:` : null}
-          {title}
-        </span>
-        {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
-        {reason !== undefined ? <span className="sr-only">{reason}</span> : null}
-      </SharedTooltipTrigger>
-      <button
-        type="button"
-        aria-label={gt`Close ${{ title }}`}
-        onClick={onClose}
-        className="me-1 grid size-7 place-items-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 group-data-selected/tab:opacity-100 pointer-coarse:size-11"
-      >
-        <XIcon className="size-3.5" aria-hidden />
-      </button>
+        <SharedTooltipTrigger
+          label={hint}
+          disabled={hint === undefined || isDragging}
+          render={
+            <button
+              type="button"
+              role="tab"
+              id={ids.tab}
+              aria-controls={ids.panel}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              onPointerDown={listeners?.onPointerDown as PointerEventHandler | undefined}
+              onClick={onSelect}
+              onKeyDown={onKeyDown}
+              onContextMenu={
+                terminal && onCloseUnused
+                  ? (event) => {
+                      const api = readLocalApi();
+                      if (!api) return;
+                      event.preventDefault();
+                      const keyboard = event.clientX === 0 && event.clientY === 0;
+                      const bounds = event.currentTarget.getBoundingClientRect();
+                      const position = keyboard
+                        ? { x: bounds.left, y: bounds.bottom }
+                        : { x: event.clientX, y: event.clientY };
+                      void api.contextMenu
+                        .show(
+                          [{ id: "close-unused", label: gt`Close unused tabs` }],
+                          position,
+                          keyboard ? "keyboard" : "mouse",
+                        )
+                        .then((action) => {
+                          if (action === "close-unused") onCloseUnused();
+                        });
+                    }
+                  : undefined
+              }
+              className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            />
+          }
+        >
+          {reason !== undefined ? (
+            <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+          ) : terminal ? (
+            <WorkspaceTerminalMark
+              status={
+                terminal.status?.state === "blocked" || terminal.status?.state === "error"
+                  ? undefined
+                  : terminal.status
+              }
+            />
+          ) : working ? (
+            <CircleDotIcon className="size-3.5 shrink-0 text-ring" aria-hidden />
+          ) : warning ? (
+            <CircleAlertIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />
+          ) : null}
+          <span className="truncate" dir={textDirection(title)}>
+            {terminalIndex !== undefined ? `${terminalIndex}:` : null}
+            {title}
+          </span>
+          {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
+          {reason !== undefined ? <span className="sr-only">{reason}</span> : null}
+        </SharedTooltipTrigger>
+        <button
+          type="button"
+          aria-label={gt`Close ${{ title }}`}
+          onClick={onClose}
+          className="me-1 grid size-7 place-items-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 group-data-selected/tab:opacity-100 pointer-coarse:size-11"
+        >
+          <XIcon className="size-3.5" aria-hidden />
+        </button>
+      </div>
     </div>
   );
 }
@@ -275,10 +288,17 @@ export function WorkspaceTabs({
   readonly onClose: (tab: WorkspaceTab) => void;
   readonly onCloseUnused?: (() => void) | undefined;
   readonly onReopen: () => void;
-  readonly onMove: (tab: WorkspaceTab, by: -1 | 1) => void;
+  readonly onMove: (tab: WorkspaceTab, by: number) => void;
 }) {
   const gt = useGT();
   const terminal = useClientSettings((settings) => settings.look === "terminal");
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const handleDragEnd = ({ active: dragged, over }: DragEndEvent) => {
+    if (over === null || dragged.id === over.id) return;
+    const from = tabs.findIndex((tab) => tab.id === dragged.id);
+    const to = tabs.findIndex((tab) => tab.id === over.id);
+    if (from !== -1 && to !== -1) onMove(tabs[from]!, to - from);
+  };
   const strip = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const fade = useStableCallback(() => {
@@ -363,30 +383,39 @@ export function WorkspaceTabs({
   };
   return (
     <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 items-end gap-1 workspace-tab-titlebar">
-      <div
-        role="tablist"
-        data-workspace-tab-strip=""
-        data-terminal-tabs={terminal ? tabs.length : undefined}
-        aria-label={gt`Workspace tabs`}
-        ref={strip}
-        className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden pt-1"
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToHorizontalAxis, restrictToParentElement]}
+        onDragEnd={handleDragEnd}
       >
-        <div ref={content} className="flex w-max items-end gap-1">
-          {tabs.map((tab, index) => (
-            <WorkspaceTabItem
-              key={tab.id}
-              workspaceId={workspaceId}
-              tab={tab}
-              {...(terminal && tabs.length > 1 ? { terminalIndex: index + 1 } : {})}
-              selected={tab.id === active}
-              onSelect={() => onSelect(tab)}
-              onClose={() => onClose(tab)}
-              onCloseUnused={onCloseUnused}
-              onKeyDown={(event) => handleKey(event, index)}
-            />
-          ))}
-        </div>
-      </div>
+        <SortableContext items={tabs.map((tab) => tab.id)} strategy={horizontalListSortingStrategy}>
+          <div
+            role="tablist"
+            data-workspace-tab-strip=""
+            data-terminal-tabs={terminal ? tabs.length : undefined}
+            aria-label={gt`Workspace tabs`}
+            ref={strip}
+            className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden pt-1"
+          >
+            <div ref={content} className="flex w-max items-end gap-1">
+              {tabs.map((tab, index) => (
+                <WorkspaceTabItem
+                  key={tab.id}
+                  workspaceId={workspaceId}
+                  tab={tab}
+                  {...(terminal && tabs.length > 1 ? { terminalIndex: index + 1 } : {})}
+                  selected={tab.id === active}
+                  onSelect={() => onSelect(tab)}
+                  onClose={() => onClose(tab)}
+                  onCloseUnused={onCloseUnused}
+                  onKeyDown={(event) => handleKey(event, index)}
+                />
+              ))}
+            </div>
+          </div>
+        </SortableContext>
+      </DndContext>
       {newTab ? (
         <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center">
           {newTab}

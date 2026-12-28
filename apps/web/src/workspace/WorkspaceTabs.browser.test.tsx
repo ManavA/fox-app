@@ -7,6 +7,7 @@ import { render } from "../../test/render";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import {
   EMPTY_WORKSPACE_LAYOUT,
+  moveWorkspaceTab,
   openWorkspaceTab,
   openWorkspaceTerminalTab,
   type WorkspaceTab,
@@ -99,6 +100,55 @@ it("closes the tab reached by keyboard without using its close button", async ()
   expect(onSelect).toHaveBeenCalledWith(tabs[1]);
   await userEvent.keyboard("{Delete}");
   expect(onClose).toHaveBeenCalledWith(tabs[1]);
+});
+
+it("moves a tab with the mouse and marks no idle tab", async () => {
+  await page.viewport(1280, 720);
+  function Tabs() {
+    const [layout, setLayout] = useState(() =>
+      ["one", "two", "three"].reduce(
+        (current, id) =>
+          openWorkspaceTab(current, project, { environmentId, threadId: ThreadId.make(id) }),
+        EMPTY_WORKSPACE_LAYOUT,
+      ),
+    );
+    const shown = layout.spaces[0]!.tabs;
+    return (
+      <WorkspaceTabs
+        workspaceId="drag"
+        tabs={shown}
+        active={shown[0]!.id}
+        canReopen={false}
+        onSelect={() => {}}
+        onClose={() => {}}
+        onReopen={() => {}}
+        onMove={(tab, by) => setLayout((current) => moveWorkspaceTab(current, project, tab.id, by))}
+      />
+    );
+  }
+  await using screen = await render(<Tabs />);
+  const order = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id);
+  const [first, second, third] = order();
+  const tab = (id: string | undefined) => document.getElementById(id!)!;
+  expect(tab(first).querySelector("svg")).toBeNull();
+  const centre = (id: string | undefined) => {
+    const box = tab(id).getBoundingClientRect();
+    return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+  };
+  const send = (target: EventTarget, type: string, point: { clientX: number; clientY: number }) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, pointerId: 1, ...point }),
+    );
+  const from = centre(first);
+  const to = centre(third);
+  send(tab(first), "pointerdown", from);
+  send(document, "pointermove", { ...from, clientX: from.clientX + 8 });
+  await vi.waitFor(() => expect(tab(first).closest(".z-10")).not.toBeNull());
+  send(document, "pointermove", { ...to, clientX: to.clientX + 20 });
+  await vi.waitFor(() => expect(centre(third).clientX).toBeLessThan(to.clientX - 10));
+  send(document, "pointerup", { ...to, clientX: to.clientX + 20 });
+  await expect.poll(order).toEqual([second, third, first]);
+  await expect.element(screen.getByRole("tablist")).toBeVisible();
 });
 
 it("shows the native harness name before it reports a title or state", async () => {

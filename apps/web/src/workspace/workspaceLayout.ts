@@ -344,7 +344,7 @@ export function moveWorkspaceTab(
   layout: WorkspaceLayout,
   project: ScopedProjectRef,
   tabId: string,
-  by: -1 | 1,
+  by: number,
 ): WorkspaceLayout {
   const projectKey = scopedProjectKey(project);
   const space = layout.spaces.find(
@@ -352,11 +352,8 @@ export function moveWorkspaceTab(
   );
   const index = space?.tabs.findIndex((tab) => tab.id === tabId) ?? -1;
   const tab = space?.tabs[index];
-  const adjacent = space?.tabs[index + by];
-  if (!space || !tab || !adjacent) return layout;
-  const tabs = space.tabs.slice();
-  tabs[index] = adjacent;
-  tabs[index + by] = tab;
+  if (!space || !tab || !space.tabs[index + by]) return layout;
+  const tabs = space.tabs.toSpliced(index, 1).toSpliced(index + by, 0, tab);
   return {
     ...layout,
     spaces: layout.spaces.map((candidate) =>
