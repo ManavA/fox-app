@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  balancePanes,
   decodePaneTree,
+  movePane,
+  neighborPane,
+  swapPanes,
   layoutPanes,
   paneIds,
   paneRow,
@@ -89,4 +93,32 @@ describe("paneTree", () => {
     expect(decodePaneTree({ ...split, direction: "diagonal" })).toBeNull();
     expect(decodePaneTree(null)).toBeNull();
   });
+});
+
+it("moves across a shared edge, preferring the pane last left on that side", () => {
+  const grid = splitPane(splitPane(nested, "a", "e", "vertical"), "b", "f", "horizontal");
+  expect(neighborPane(nested, "a", "right")).toBe("b");
+  expect(neighborPane(nested, "a", "right", "c")).toBe("c");
+  expect(neighborPane(setSplitRatio(nested, "1", 0.2), "a", "right")).toBe("c");
+  expect(neighborPane(nested, "c", "left")).toBe("a");
+  expect(neighborPane(grid, "e", "up")).toBe("a");
+  expect(neighborPane(grid, "f", "down")).toBe("d");
+  expect(neighborPane(nested, "d", "right")).toBeNull();
+});
+
+it.each(["left", "right", "up", "down"] as const)("moves a pane to the %s edge", (direction) => {
+  const moved = movePane(nested, "a", "d", direction);
+  expect(paneIds(moved).sort()).toEqual(["a", "b", "c", "d"]);
+  expect(neighborPane(moved, "d", direction)).toBe("a");
+  expect(movePane("a", "a", "missing", direction)).toBe("a");
+});
+
+it("swaps across splits and balances nested lines by their pane counts", () => {
+  expect(places(swapPanes(nested, "a", "c")).c).toEqual(places(nested).a);
+  expect(paneIds(swapPanes(nested, "a", "missing"))).toEqual(paneIds(nested));
+  const row = splitPane(nested, "d", "e", "horizontal");
+  const balanced = places(balancePanes(row));
+  expect([balanced.c!.width, balanced.d!.width, balanced.e!.width]).toEqual(
+    Array.from({ length: 3 }, () => expect.closeTo(1 / 6)),
+  );
 });

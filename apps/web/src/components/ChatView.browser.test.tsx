@@ -3,6 +3,7 @@ import type {
   TerminalAdoptNativeInput,
   TerminalOpenInput,
   TerminalSessionSnapshot,
+  TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
 import { layoutIssues } from "../../test/layoutIssues";
 import { removePane } from "../panes/paneTree";
@@ -61,6 +62,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -4171,6 +4173,74 @@ it("places workspace terminal actions in the pane title bar", async () => {
   await expect.element(action).toBeVisible();
   expect(action.element().closest("header")).not.toBeNull();
   expect(pane.element().querySelector("[data-floating-terminal-toolbar]")).toBeNull();
+});
+
+it("moves between a workspace terminal and the draft, including full size", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-directional-focus", 1);
+  const keybindings = compileResolvedKeybindingsConfig([
+    ...DEFAULT_KEYBINDINGS,
+    { key: "ctrl+shift+arrowleft", command: "terminal.focusLeft" },
+    { key: "ctrl+shift+arrowright", command: "terminal.focusRight" },
+  ]);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true, keybindings });
+  const snapshot = ({ threadId, terminalId, cwd }: TerminalOpenInput): TerminalSessionSnapshot => ({
+    threadId,
+    terminalId,
+    cwd,
+    worktreePath: null,
+    status: "running",
+    pid: 42,
+    history: "",
+    exitCode: null,
+    exitSignal: null,
+    label: "Terminal",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const writes: string[] = [];
+  using _write = answerRpc(WS_METHODS.terminalWrite, (input: TerminalWriteInput) => {
+    writes.push(input.data);
+    return Effect.void;
+  });
+  let opened: TerminalSessionSnapshot | undefined;
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    opened = snapshot(input);
+    return Effect.succeed(opened);
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
+    opened ? Stream.make({ type: "snapshot" as const, snapshot: opened }) : Stream.empty,
+  );
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Terminal", exact: true }).click();
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await insertText("draft");
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  await userEvent.keyboard("{Control>}{Shift>}{ArrowRight}{/Shift}{/Control}");
+  const terminal = page.getByLabelText("Terminal input", { exact: true });
+  await expect.element(terminal).toHaveFocus();
+  await act(async () => updateClientSettings({ terminalPrefixKey: "ctrl-b" }));
+  try {
+    await userEvent.keyboard("{Control>}b{/Control}");
+    expect(page.getByText("Previous, next, or numbered tab").elements()).toEqual([]);
+    await expect.element(page.getByText("Previous, next, or numbered tab")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("Previous, next, or numbered tab")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}b{/Control}{Control>}b{/Control}");
+    await vi.waitFor(() => expect(writes).toEqual(["\u0002"]));
+    await userEvent.keyboard("{Control>}b{/Control}a");
+    expect(writes).toEqual(["\u0002"]);
+    await userEvent.keyboard("{Control>}b{/Control}z");
+    await expect.element(editor).not.toBeVisible();
+    await userEvent.keyboard("{Control>}b{/Control}h");
+    await expect.element(editor).toHaveFocus();
+    await expect.element(terminal).not.toBeVisible();
+    await insertText("!");
+    await expect.element(editor).toHaveTextContent("dra!ft");
+  } finally {
+    await act(async () => updateClientSettings({ terminalPrefixKey: "off" }));
+  }
 });
 
 it("checks open panes in Split and closes the selected pane", async () => {

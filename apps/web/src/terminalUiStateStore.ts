@@ -7,6 +7,9 @@ import { restoreOrder } from "./lib/restoreOrder";
 import { resolveStorage } from "./lib/storage";
 import {
   MAX_PANES_PER_TAB,
+  insertPane,
+  replacePane,
+  type PaneDirection,
   removePane,
   restorePane,
   splitPane,
@@ -635,6 +638,13 @@ interface TerminalUiStateStoreState {
     options?: { open?: boolean; active?: boolean },
   ) => void;
   setActiveTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
+  dropTerminalPane: (
+    threadRef: ScopedThreadRef,
+    source: string,
+    target: string,
+    side: PaneDirection | "swap",
+  ) => void;
+  moveTerminalToTab: (threadRef: ScopedThreadRef, terminalId: string) => void;
   setPaneLayout: (threadRef: ScopedThreadRef, groupId: string, layout: PaneLayout) => void;
   closeTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
   /** Undoes `closeTerminal`; `before` is the thread's state from before the close. */
@@ -792,6 +802,54 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           ),
         setActiveTerminal: (threadRef, terminalId) =>
           updateTerminal(threadRef, (state) => setThreadActiveTerminal(state, terminalId)),
+        dropTerminalPane: (threadRef, source, target, side) =>
+          updateTerminal(threadRef, (state) => {
+            const from = state.terminalGroups.find(({ terminalIds }) =>
+              terminalIds.includes(source),
+            );
+            const into = state.terminalGroups.find(({ terminalIds }) =>
+              terminalIds.includes(target),
+            );
+            if (
+              !from ||
+              !into ||
+              from === into ||
+              (side !== "swap" && into.terminalIds.length >= MAX_PANES_PER_TAB)
+            )
+              return state;
+            const sourceLayout = terminalPaneLayout(from);
+            const targetLayout = terminalPaneLayout(into);
+            const remaining =
+              side === "swap"
+                ? replacePane(sourceLayout.root, source, target)
+                : removePane(sourceLayout.root, source);
+            const root =
+              side === "swap"
+                ? replacePane(targetLayout.root, target, source)
+                : insertPane(targetLayout.root, target, source, side);
+            return {
+              ...state,
+              activeTerminalId: source,
+              activeTerminalGroupId: into.id,
+              terminalGroups: state.terminalGroups.flatMap((group) => {
+                if (group === into)
+                  return [withTerminalPaneLayout(into, { ...targetLayout, root })];
+                if (group !== from) return [group];
+                return remaining === null
+                  ? []
+                  : [withTerminalPaneLayout(from, { ...sourceLayout, root: remaining })];
+              }),
+            };
+          }),
+        moveTerminalToTab: (threadRef, terminalId) =>
+          updateTerminal(threadRef, (state) => {
+            const group = state.terminalGroups.find((group) =>
+              group.terminalIds.includes(terminalId),
+            );
+            return group && group.terminalIds.length > 1
+              ? newThreadTerminal(state, terminalId)
+              : state;
+          }),
         setPaneLayout: (threadRef, groupId, layout) =>
           updateTerminal(threadRef, (state) =>
             normalizeThreadTerminalUiState({

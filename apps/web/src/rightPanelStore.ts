@@ -16,6 +16,7 @@ import {
 } from "./components/terminal/terminalPanes";
 import { restoreOrder } from "./lib/restoreOrder";
 import {
+  MAX_PANES_PER_TAB,
   removePane,
   restorePane,
   splitPane,
@@ -299,6 +300,7 @@ interface RightPanelStoreState {
     direction?: "horizontal" | "vertical",
   ) => void;
   activateTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
+  moveTerminalToTab: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
   setPaneLayout: (ref: ScopedThreadRef, surfaceId: string, layout: PaneLayout) => void;
   closeTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
   /** Undoes a close of terminals; `before` is the thread's state from before the close. */
@@ -434,13 +436,22 @@ const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface =>
   attachment,
 });
 
-const terminalSurface = (terminalId: string): RightPanelSurface => ({
+const terminalSurface = (terminalId: string): Extract<RightPanelSurface, { kind: "terminal" }> => ({
   id: `terminal:${terminalId}`,
   kind: "terminal",
   resourceId: terminalId,
   terminalIds: [terminalId],
   activeTerminalId: terminalId,
 });
+
+function newTerminalSurface(current: ThreadRightPanelState, terminalId: string): RightPanelSurface {
+  const taken = new Set(current.surfaces.map(({ id }) => id));
+  let resource = terminalId;
+  for (let suffix = 2; taken.has(`terminal:${resource}`); suffix += 1) {
+    resource = `${terminalId}:${suffix}`;
+  }
+  return { ...terminalSurface(resource), terminalIds: [terminalId], activeTerminalId: terminalId };
+}
 
 export type PullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
 
@@ -1564,32 +1575,49 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
         ),
       openTerminal: (ref, terminalId) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, terminalSurface(terminalId)),
-          ),
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const existing = current.surfaces.find(
+              (surface) => surface.kind === "terminal" && surface.terminalIds.includes(terminalId),
+            );
+            return existing?.kind === "terminal"
+              ? {
+                  ...current,
+                  isOpen: true,
+                  activeSurfaceId: existing.id,
+                  surfaces: current.surfaces.map((entry) =>
+                    entry === existing ? { ...existing, activeTerminalId: terminalId } : entry,
+                  ),
+                }
+              : upsertSurface(current, newTerminalSurface(current, terminalId));
+          }),
         ),
       splitTerminal: (ref, surfaceId, terminalId, direction = "horizontal") =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => ({
-            ...current,
-            isOpen: true,
-            activeSurfaceId: surfaceId,
-            surfaces: current.surfaces.map((surface) => {
-              if (surface.id !== surfaceId || surface.kind !== "terminal") return surface;
-              return {
-                ...withTerminalPaneLayout(surface, {
-                  root: splitPane(
-                    terminalPaneLayout(surface).root,
-                    surface.activeTerminalId,
-                    terminalId,
-                    direction,
-                  ),
-                  zoomed: false,
-                }),
-                activeTerminalId: terminalId,
-              };
-            }),
-          })),
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = current.surfaces.find(({ id }) => id === surfaceId);
+            if (surface?.kind !== "terminal") return current;
+            if (surface.terminalIds.length >= MAX_PANES_PER_TAB) {
+              return upsertSurface(current, newTerminalSurface(current, terminalId));
+            }
+            const split = {
+              ...withTerminalPaneLayout(surface, {
+                root: splitPane(
+                  terminalPaneLayout(surface).root,
+                  surface.activeTerminalId,
+                  terminalId,
+                  direction,
+                ),
+                zoomed: false,
+              }),
+              activeTerminalId: terminalId,
+            };
+            return {
+              ...current,
+              isOpen: true,
+              activeSurfaceId: surface.id,
+              surfaces: current.surfaces.map((entry) => (entry === surface ? split : entry)),
+            };
+          }),
         ),
       activateTerminal: (ref, surfaceId, terminalId) =>
         set((state) =>
@@ -1604,6 +1632,22 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
                 : surface,
             ),
           })),
+        ),
+      moveTerminalToTab: (ref, surfaceId, terminalId) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const source = current.surfaces.find(({ id }) => id === surfaceId);
+            if (
+              source?.kind !== "terminal" ||
+              source.terminalIds.length < 2 ||
+              !source.terminalIds.includes(terminalId)
+            )
+              return current;
+            return upsertSurface(
+              withoutTerminal(current, surfaceId, terminalId),
+              newTerminalSurface(current, terminalId),
+            );
+          }),
         ),
       setPaneLayout: (ref, surfaceId, layout) =>
         set((state) =>

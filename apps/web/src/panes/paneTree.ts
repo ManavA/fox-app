@@ -175,3 +175,120 @@ export function decodePaneTree(stored: unknown): PaneNode | null {
   };
   return decode(stored);
 }
+
+export type PaneDirection = "left" | "right" | "up" | "down";
+
+export function neighborPane(
+  root: PaneNode,
+  from: string,
+  direction: PaneDirection,
+  previous?: string,
+): string | null {
+  const { panes } = layoutPanes(root);
+  const source = panes.get(from);
+  if (!source) return null;
+  const horizontal = direction === "left" || direction === "right";
+  const forward = direction === "right" || direction === "down";
+  const axis = horizontal ? "x" : "y";
+  const length = horizontal ? "width" : "height";
+  const cross = horizontal ? "y" : "x";
+  const breadth = horizontal ? "height" : "width";
+  const edge = source[axis] + (forward ? source[length] : 0);
+  const epsilon = 1e-9;
+  let best: string | null = null;
+  let longest = epsilon;
+  for (const [id, rect] of panes) {
+    if (id === from || Math.abs(rect[axis] + (forward ? 0 : rect[length]) - edge) > epsilon) {
+      continue;
+    }
+    const overlap =
+      Math.min(source[cross] + source[breadth], rect[cross] + rect[breadth]) -
+      Math.max(source[cross], rect[cross]);
+    if (overlap <= epsilon) continue;
+    if (id === previous) return id;
+    if (overlap > longest + epsilon || best === null) {
+      best = id;
+      longest = overlap;
+    }
+  }
+  return best;
+}
+
+export const oppositePaneDirection: Record<PaneDirection, PaneDirection> = {
+  left: "right",
+  right: "left",
+  up: "down",
+  down: "up",
+};
+
+export function replacePane(root: PaneNode, pane: string, replacement: string): PaneNode {
+  if (typeof root === "string") return root === pane ? replacement : root;
+  return {
+    ...root,
+    first: replacePane(root.first, pane, replacement),
+    second: replacePane(root.second, pane, replacement),
+  };
+}
+
+export function swapPanes(root: PaneNode, first: string, second: string): PaneNode {
+  const ids = paneIds(root);
+  if (first === second || !ids.includes(first) || !ids.includes(second)) return root;
+  const swap = (node: PaneNode): PaneNode => {
+    if (typeof node !== "string")
+      return { ...node, first: swap(node.first), second: swap(node.second) };
+    if (node === first) return second;
+    return node === second ? first : node;
+  };
+  return swap(root);
+}
+
+export function insertPane(
+  root: PaneNode,
+  target: string,
+  pane: string,
+  side: PaneDirection,
+): PaneNode {
+  if (typeof root !== "string") {
+    return {
+      ...root,
+      first: insertPane(root.first, target, pane, side),
+      second: insertPane(root.second, target, pane, side),
+    };
+  }
+  if (root !== target) return root;
+  const before = side === "left" || side === "up";
+  return {
+    direction: side === "left" || side === "right" ? "horizontal" : "vertical",
+    ratio: 0.5,
+    first: before ? pane : root,
+    second: before ? root : pane,
+  };
+}
+
+export function movePane(
+  root: PaneNode,
+  pane: string,
+  target: string,
+  side: PaneDirection,
+): PaneNode {
+  const ids = paneIds(root);
+  if (pane === target || !ids.includes(pane) || !ids.includes(target)) return root;
+  const remaining = removePane(root, pane);
+  return remaining === null ? root : insertPane(remaining, target, pane, side);
+}
+
+export function balancePanes(root: PaneNode): PaneNode {
+  if (typeof root === "string") return root;
+  const slots = (node: PaneNode, direction: SplitDirection): number =>
+    typeof node === "string" || node.direction !== direction
+      ? 1
+      : slots(node.first, direction) + slots(node.second, direction);
+  const first = slots(root.first, root.direction);
+  const second = slots(root.second, root.direction);
+  return {
+    ...root,
+    ratio: first / (first + second),
+    first: balancePanes(root.first),
+    second: balancePanes(root.second),
+  };
+}

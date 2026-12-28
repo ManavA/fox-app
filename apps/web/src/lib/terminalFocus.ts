@@ -32,6 +32,7 @@ export function subscribeToTerminalFocusChanges(listener: () => void): () => voi
 
 /** What a terminal can do from outside its own keyboard and menu. */
 export interface TerminalViewportActions {
+  readonly sendPrefix: (data: string) => void;
   readonly find: () => void;
   readonly writeMessage: () => boolean;
   readonly copyMode: () => void;

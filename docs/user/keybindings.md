@@ -44,6 +44,26 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 
 `chat.cycleDetail` steps through **Brief**, **Normal** and **Everything**, which set [how much of an agent's work a chat shows](./activity-log.md#choose-how-much-to-show). The default is `ctrl+o` on a Mac and `ctrl+alt+o` elsewhere, outside terminals.
 
+## Terminal prefix
+
+In the web or desktop workspace, choose **Ctrl+B** or **Ctrl+Space** under **Settings → Keybindings → Terminal prefix key**. It starts **Off**. In a terminal, press the prefix and then a key from the table. Pause for about half a second or press **?** to see the keys in the pane.
+
+| Key after the prefix             | Action                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------ |
+| Arrow keys or `h`, `j`, `k`, `l` | Focus the pane on the left, below, above, or right using the corresponding arrow or letter |
+| `z`                              | Toggle full size                                                                           |
+| `p` / `n`                        | Previous / next workspace tab                                                              |
+| `1` through `9`                  | Jump to a workspace tab by position                                                        |
+| `s` / `%`                        | Split right                                                                                |
+| `"`                              | Split down                                                                                 |
+| `c` / `,` / `x`                  | New / rename / close workspace tab                                                         |
+| `[`                              | Copy mode                                                                                  |
+| `?`                              | Show key hints                                                                             |
+
+Press **Esc** to cancel. An unrecognized key also cancels the sequence. Press the prefix twice to send it to the program, for example when using tmux.
+
+Assign direct shortcuts for **Focus pane left**, **Focus pane right**, **Focus pane up**, and **Focus pane down** in **Settings → Keybindings**. Focus moves to a pane that shares an edge. At the edge of the layout it stays where it is. See [Terminal splits](./terminal.md#splits) for the commands to move and resize panes.
+
 ## Hardware keyboards on iPad and Android
 
 - **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads. Hold `Cmd` to see each thread's number; the numbers stay put until you let go, even if new activity reorders the list. `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.

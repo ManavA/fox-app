@@ -103,6 +103,7 @@ import {
   terminalNavigationShortcutData,
 } from "../keybindings";
 import { DEFAULT_THREAD_TERMINAL_HEIGHT, type ThreadTerminalGroup } from "../types";
+import { MAX_PANES_PER_TAB, movePane, swapPanes, type PaneDirection } from "../panes/paneTree";
 import { PaneSplit } from "../panes/PaneSplit";
 import type { PaneLayout } from "../panes/paneTree";
 import { normalizeTerminalGroups } from "../terminalUiStateStore";
@@ -632,6 +633,7 @@ function TerminalSessionViewport({
     if (!terminal.hasSelection()) terminal.selectHistoryRows("current");
   };
   const visibleRef = useRef(visible);
+  const sendPrefixRef = useRef<((data: string) => void) | null>(null);
   const clearRef = useRef<(() => void) | null>(null);
   const environmentId = threadRef.environmentId;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -1726,6 +1728,10 @@ function TerminalSessionViewport({
         return false;
       }
 
+      sendPrefixRef.current = handleData;
+      setupCleanups.push(() => {
+        sendPrefixRef.current = null;
+      });
       clearRef.current = () => void clearTerminal();
 
       const redrawScreen = () =>
@@ -1900,6 +1906,7 @@ function TerminalSessionViewport({
       isVisible: () => visibleRef.current,
       focus,
       actions: {
+        sendPrefix: (data) => sendPrefixRef.current?.(data),
         find: showFind,
         writeMessage: () => openMessage(),
         copyMode: startCopyMode,
@@ -2103,6 +2110,7 @@ function TerminalSessionViewport({
 
 interface ThreadTerminalDrawerProps {
   mode?: "drawer" | "panel";
+  showTerminalSidebar?: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
   cwd: string;
@@ -2124,6 +2132,8 @@ interface ThreadTerminalDrawerProps {
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
   onActiveTerminalChange: (terminalId: string) => void;
+  onDropPaneBetweenGroups?: (source: string, target: string, side: PaneDirection | "swap") => void;
+  onMovePaneToTab?: (groupId: string, terminalId: string) => void;
   onPaneLayoutChange: (groupId: string, layout: PaneLayout) => void;
   onRenameTerminal?: (terminalId: string, name: string) => void;
   onCloseTerminal: CloseTerminal;
@@ -2194,6 +2204,11 @@ function TerminalActionButton({
 
 function TerminalPanes({
   layout,
+  retainedPanes,
+  groupByTerminalId,
+  activeGroup,
+  onDropPaneBetweenGroups,
+  onMovePaneToTab,
   activeTerminalId,
   terminalLabelById,
   resolveLaunchLocation,
@@ -2208,6 +2223,11 @@ function TerminalPanes({
   keybindings,
 }: {
   layout: PaneLayout;
+  retainedPanes: readonly string[];
+  groupByTerminalId: ReadonlyMap<string, ThreadTerminalGroup>;
+  activeGroup: ThreadTerminalGroup;
+  onDropPaneBetweenGroups: ThreadTerminalDrawerProps["onDropPaneBetweenGroups"];
+  onMovePaneToTab: ThreadTerminalDrawerProps["onMovePaneToTab"];
   activeTerminalId: string;
   terminalLabelById: ReadonlyMap<string, string>;
   resolveLaunchLocation: (terminalId: string) => TerminalLaunchLocation;
@@ -2226,6 +2246,48 @@ function TerminalPanes({
     <PaneSplit
       layout={layout}
       active={activeTerminalId}
+      retainedPanes={retainedPanes}
+      {...(visible &&
+      (activeGroup.terminalIds.length > 1 ||
+        (onDropPaneBetweenGroups && groupByTerminalId.size > 1))
+        ? {
+            reorder: {
+              focus: onActiveTerminalChange,
+              canDrop: (source, destination) => {
+                const group = groupByTerminalId.get(source);
+                if (!group) return false;
+                if (destination.kind === "tab")
+                  return !!onMovePaneToTab && group.terminalIds.length > 1;
+                return (
+                  group === activeGroup ||
+                  (!!onDropPaneBetweenGroups &&
+                    (destination.side === "swap" ||
+                      activeGroup.terminalIds.length < MAX_PANES_PER_TAB))
+                );
+              },
+              drop: (source, destination) => {
+                const group = groupByTerminalId.get(source);
+                if (!group) return;
+                if (destination.kind === "tab") {
+                  onMovePaneToTab?.(group.id, source);
+                  return;
+                }
+                const { target, side } = destination;
+                if (group !== activeGroup) {
+                  onDropPaneBetweenGroups?.(source, target, side);
+                  return;
+                }
+                const root =
+                  side === "swap"
+                    ? swapPanes(layout.root, source, target)
+                    : movePane(layout.root, source, target, side);
+                if (root === layout.root) return;
+                onLayoutChange({ ...layout, root });
+                onActiveTerminalChange(source);
+              },
+            },
+          }
+        : {})}
       onLayoutChange={onLayoutChange}
       renderPane={(terminalId, isShown) => {
         const { cwd, worktreePath, runtimeEnv } = resolveLaunchLocation(terminalId);
@@ -2383,6 +2445,7 @@ function TerminalSidebarGroup({
                   type="button"
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
                   aria-pressed={isActive}
+                  data-terminal-drag-name={terminalId}
                   onClick={() => onActiveTerminalChange(terminalId)}
                   onDoubleClick={() => {
                     if (canOperateTerminal && onRenameTerminal) {
@@ -2428,6 +2491,7 @@ function TerminalAttentionMark({
 
 export default function ThreadTerminalDrawer({
   mode = "drawer",
+  showTerminalSidebar,
   threadRef,
   threadId,
   cwd,
@@ -2449,6 +2513,8 @@ export default function ThreadTerminalDrawer({
   closeShortcutLabel,
   onActiveTerminalChange,
   onPaneLayoutChange,
+  onDropPaneBetweenGroups,
+  onMovePaneToTab,
   onRenameTerminal,
   onCloseTerminal,
   onHeightChange,
@@ -2504,6 +2570,9 @@ export default function ThreadTerminalDrawer({
     terminalGroups,
     normalizedTerminalIds,
   ).toSorted((left, right) => groupRank(left) - groupRank(right));
+  const groupByTerminalId = new Map(
+    resolvedTerminalGroups.flatMap((group) => group.terminalIds.map((id) => [id, group] as const)),
+  );
   const groupIndexByTerminalId = (() => {
     const next = new Map<string, number>();
     for (const [index, terminalGroup] of resolvedTerminalGroups.entries()) {
@@ -2538,11 +2607,21 @@ export default function ThreadTerminalDrawer({
       : (groupIndexByTerminalId.get(resolvedActiveTerminalId) ?? 0);
 
   const activeTerminalGroup = resolvedTerminalGroups[resolvedActiveGroupIndex];
+  const currentPanes = activeTerminalGroup?.terminalIds ?? [];
+  const [visitedPanes, setVisitedPanes] = useState(currentPanes);
+  const retainedPanes = [...new Set([...visitedPanes, ...currentPanes])].filter((id) =>
+    terminalOrder.has(id),
+  );
+  if (
+    retainedPanes.length !== visitedPanes.length ||
+    retainedPanes.some((id, index) => id !== visitedPanes[index])
+  )
+    setVisitedPanes(retainedPanes);
   const onlyTerminalLabel = terminalLabelById.get(resolvedActiveTerminalId) ?? "";
   const isRenamingOnlyTerminal =
     useTerminalRenameStore((state) => state.key) ===
     terminalRenameKey(threadRef, resolvedActiveTerminalId);
-  const hasTerminalSidebar = normalizedTerminalIds.length > 1;
+  const hasTerminalSidebar = showTerminalSidebar ?? normalizedTerminalIds.length > 1;
   const showGroupHeaders =
     resolvedTerminalGroups.length > 1 ||
     resolvedTerminalGroups.some((terminalGroup) => terminalGroup.terminalIds.length > 1);
@@ -2808,6 +2887,11 @@ export default function ThreadTerminalDrawer({
             {activeTerminalGroup ? (
               <TerminalPanes
                 layout={terminalPaneLayout(activeTerminalGroup)}
+                retainedPanes={retainedPanes}
+                groupByTerminalId={groupByTerminalId}
+                activeGroup={activeTerminalGroup}
+                onDropPaneBetweenGroups={onDropPaneBetweenGroups}
+                onMovePaneToTab={onMovePaneToTab}
                 activeTerminalId={resolvedActiveTerminalId}
                 terminalLabelById={terminalLabelById}
                 resolveLaunchLocation={resolveTerminalLaunchLocation}
@@ -2825,7 +2909,10 @@ export default function ThreadTerminalDrawer({
           </div>
 
           {hasTerminalSidebar && (
-            <aside className="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10">
+            <aside
+              data-terminal-tab-drop=""
+              className="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10"
+            >
               {!workspaceToolbar && (
                 <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
                   <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
@@ -2835,7 +2922,10 @@ export default function ThreadTerminalDrawer({
               )}
 
               <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
-                {resolvedTerminalGroups.map((terminalGroup) => (
+                {(isPanel && activeTerminalGroup
+                  ? [activeTerminalGroup]
+                  : resolvedTerminalGroups
+                ).map((terminalGroup) => (
                   <TerminalSidebarGroup
                     key={terminalGroup.id}
                     threadRef={threadRef}

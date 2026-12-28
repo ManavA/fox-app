@@ -1,4 +1,4 @@
-import { paneIds, removePane, type PaneNode } from "../panes/paneTree";
+import { balancePanes, layoutPanes, paneIds, removePane, type PaneNode } from "../panes/paneTree";
 import type { WorkspacePaneKind, WorkspaceTab } from "./workspaceLayout";
 
 const MIN_CHAT_WIDTH = 420;
@@ -96,4 +96,32 @@ export function workspaceDisplayTree(
     };
   };
   return fit(root, width, "");
+}
+
+export function balanceWorkspacePanes(
+  tab: WorkspaceTab,
+  width: number,
+  panelKind?: WorkspacePaneKind | null,
+): WorkspaceTab {
+  const side = workspaceSidePane(tab);
+  const storedKind = side ? tab.panes[side]?.kind : undefined;
+  const kind = storedKind === "panel" ? (panelKind ?? storedKind) : storedKind;
+  const root = balancePanes(tab.root);
+  const paneWidths = { ...tab.paneWidths };
+  const paneRatios = { ...tab.paneRatios };
+  if (kind) {
+    delete paneWidths[kind];
+    delete paneRatios[kind];
+  }
+  if (storedKind) delete paneRatios[storedKind];
+  if (side && kind) {
+    const path = workspaceSplitPath(root, "chat", side);
+    const available =
+      layoutPanes(root).dividers.find((divider) => divider.path === path)!.area.width * width;
+    const split = workspacePaneSplit(root, path);
+    if (typeof split !== "string" && split.direction === "horizontal") {
+      paneWidths[kind] = Math.round(available * (1 - split.ratio));
+    }
+  }
+  return { ...tab, root, paneWidths, paneRatios, zoomed: false };
 }

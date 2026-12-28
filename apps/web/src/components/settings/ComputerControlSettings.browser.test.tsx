@@ -38,14 +38,15 @@ const permissions = (accessibility: boolean, recording: boolean) =>
     { id: "screen_recording", granted: recording },
   ] as const;
 
-it("shows what is allowed and leads to the guided setup", async () => {
+it("shows what is allowed and leads to the guided setup on Linux", async () => {
   const done: Array<string> = [];
-  await using screen = await render(sections(ready, done));
+  const linux = { ...ready, platform: "linux" as const };
+  await using screen = await render(sections(linux, done));
   await expect.element(screen.getByText("Not allowed yet")).toBeVisible();
   await screen.getByRole("button", { name: "Set up" }).click();
   expect(done).toEqual(["set up"]);
-  await screen.rerender(sections({ ...ready, permissions: permissions(true, true) }, done));
-  await expect.element(screen.getByText("All set. Fox can control this Mac")).toBeVisible();
+  await screen.rerender(sections({ ...linux, permissions: permissions(true, true) }, done));
+  await expect.element(screen.getByText("All set. Fox can control this computer")).toBeVisible();
 });
 
 it("uses the names that the running macOS gives the permissions", async () => {
@@ -146,4 +147,37 @@ it("names the app that is being controlled", async () => {
   const controller = { threadId: ThreadId.make("one"), title: "Fix it", app: "RustDesk" };
   await using screen = await render(sections({ ...ready, controller }, []));
   await expect.element(screen.getByText("Fox is controlling RustDesk")).toBeVisible();
+});
+
+it("uses one Mac permission action and includes Full Disk Access from the card", async () => {
+  const done: string[] = [];
+  const card = {
+    isReady: false,
+    status: {
+      permissions: [{ id: "full-disk-access" as const, granted: false, optional: false }],
+      needsRestart: false,
+    },
+    action: { label: "Grant", run: () => done.push("card") },
+  };
+  const setup = sections(ready, done).props;
+  await using screen = await render(<ComputerControlStatusSections {...setup} macCard={card} />);
+  await expect.element(screen.getByText("Full Disk Access", { exact: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Set up" }).elements()).toEqual([]);
+  await screen.getByRole("button", { name: "Grant", exact: true }).click();
+  await screen.rerender(
+    <ComputerControlStatusSections
+      {...setup}
+      status={{ ...ready, permissions: permissions(true, true) }}
+      macCard={{
+        ...card,
+        isReady: true,
+        status: {
+          ...card.status,
+          permissions: [{ ...card.status.permissions[0]!, granted: true }],
+        },
+      }}
+    />,
+  );
+  await screen.getByRole("button", { name: "Check again" }).click();
+  expect(done).toEqual(["card", "card"]);
 });

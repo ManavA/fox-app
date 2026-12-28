@@ -1,4 +1,8 @@
-import { WORKSPACE_TAB_COMMANDS, type WorkspaceTabCommand } from "@t3tools/contracts/keybindings";
+import {
+  WORKSPACE_TAB_COMMANDS,
+  type WorkspaceTabCommand,
+  type TerminalKeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope } from "../state/session";
@@ -41,14 +45,27 @@ import {
 } from "@t3tools/contracts/terminal";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
 import {
+  focusActiveDrawerTerminal,
+  focusActivePanelTerminal,
   focusTerminal,
+  getTerminalFocusOwner,
+  readFocusedTerminal,
   focusTerminalOnNavigation,
   terminalViewportActions,
 } from "../lib/terminalFocus";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { readTerminalRunState, useKnownTerminalSessions } from "../state/terminalSessions";
-import { paneIds, removePane, setSplitRatio, type PaneDivider } from "../panes/paneTree";
+import {
+  neighborPane,
+  oppositePaneDirection,
+  paneIds,
+  removePane,
+  setSplitRatio,
+  type PaneDirection,
+  type PaneDivider,
+  type SplitDirection,
+} from "../panes/paneTree";
 import ChatMarkdown from "../components/ChatMarkdown";
 import {
   CommandOutputPanel,
@@ -68,7 +85,9 @@ import {
   readFocusContext,
   registerCommands,
 } from "../shortcuts/dispatcher";
-import { resolveWorkspacePrefix } from "./workspacePrefix";
+import { resolveWorkspacePrefix, WORKSPACE_PREFIX_HINT_DELAY } from "./workspacePrefix";
+import { runTerminalAction, TERMINAL_ACTIONS } from "../components/terminal/terminalActions";
+import { createPortal } from "react-dom";
 import { resolveWorkspaceShortcut } from "./workspaceShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -89,6 +108,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import * as Schema from "effect/Schema";
 import {
+  balanceWorkspacePanes,
   minimumWorkspacePaneWidth,
   workspaceDisplayTree,
   workspacePaneSplit,
@@ -217,8 +237,13 @@ export function WorkspaceView({
   const splitButton = useRef<HTMLButtonElement>(null);
   const newTabButton = useRef<HTMLButtonElement>(null);
   const prefixArmedAt = useRef<number | null>(null);
+  const prefixTimer = useRef<number | undefined>(undefined);
+  const [prefixHint, setPrefixHint] = useState<HTMLElement | null>(null);
+  const paneNeighbors = useRef(new Map<string, string>());
+  const workspacePanel = useRef<HTMLDivElement>(null);
   const terminalPrefixKey = useClientSettings((settings) => settings.terminalPrefixKey);
   const measure = useStableCallback((node: HTMLDivElement | null) => {
+    workspacePanel.current = node;
     if (!node) return;
     const update = () => setWidth(node.clientWidth);
     update();
@@ -444,6 +469,56 @@ export function WorkspaceView({
   };
   const present = useStableCallback(presentPane);
   const presentBeside = () => presentPane("beside");
+  const focusPaneDirection = useStableCallback((direction: PaneDirection) => {
+    const from = paneKey;
+    const history = paneNeighbors.current;
+    const next = neighborPane(
+      displayRoot,
+      from,
+      direction,
+      history.get(`${active}:${from}:${direction}`),
+    );
+    if (next === null) {
+      const owner = getTerminalFocusOwner(view.document);
+      const drawer = selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        thread,
+      );
+      if (from !== "chat" || !drawer.terminalOpen || zoomed) return false;
+      if (direction === "down" && owner !== "drawer") {
+        focusActiveDrawerTerminal(thread);
+        return true;
+      }
+      if (direction === "up" && owner === "drawer") {
+        chatRegion.current
+          ?.querySelector<HTMLElement>('[data-testid="composer-editor"]')
+          ?.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    }
+    history.set(`${active}:${next}:${oppositePaneDirection[direction]}`, from);
+    if (agentInTab) return false;
+    focusPane(next);
+    view.requestAnimationFrame(() => {
+      const pane = Array.from(
+        workspacePanel.current?.querySelectorAll<HTMLElement>("[data-workspace-pane]") ?? [],
+      ).find((pane) => pane.dataset.workspacePane === next);
+      const content = tab?.panes[next];
+      if (content?.kind === "chat") {
+        (pane?.querySelector<HTMLElement>('[data-testid="composer-editor"]') ?? pane)?.focus({
+          preventScroll: true,
+        });
+      } else if (content?.kind === "terminal" && tabPane?.terminalId && !selectedSurface) {
+        focusTerminal(thread, tabPane.terminalId);
+      } else if (selectedSurface?.kind === "terminal" && next === "beside") {
+        focusActivePanelTerminal(thread);
+      } else {
+        pane?.focus({ preventScroll: true });
+      }
+    });
+    return true;
+  });
   const openSplit = (next: SplitPaneKind) => {
     changeTab((value) =>
       value.panes.beside?.kind === next
@@ -683,7 +758,7 @@ export function WorkspaceView({
         },
       },
     );
-  }, [background, paneRegion, sheetPane, toggleCloseSplit, view]);
+  }, [background, chatRegion, paneRegion, sheetPane, toggleCloseSplit, view]);
   const rememberTerminal = (terminalId: string) =>
     changeTab((value) => {
       const beside = value.panes.beside;
@@ -1050,13 +1125,13 @@ export function WorkspaceView({
     const tab = reopenLastWorkspaceTab();
     if (tab) select(tab);
   };
-  const launchTerminalInPane = (split: boolean) => {
+  const launchTerminalInPane = (split: boolean, direction?: SplitDirection) => {
     const panels = useRightPanelStore.getState();
     const surface = selectActiveRightPanelSurface(panels.byThreadKey, thread);
     if (surface?.kind !== "terminal") return;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) => {
-        if (split) panels.splitTerminal(thread, surface.id, terminalId);
+        if (split) panels.splitTerminal(thread, surface.id, terminalId, direction);
         else panels.openTerminal(thread, terminalId);
       },
       startIn: surface.activeTerminalId,
@@ -1066,10 +1141,37 @@ export function WorkspaceView({
       void launched.result;
     }
   };
+  const clearPrefix = useStableCallback(() => {
+    prefixArmedAt.current = null;
+    view.clearTimeout(prefixTimer.current);
+    setPrefixHint(null);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the pending keyboard sequence when leaving the pane or changing tabs
+  useLayoutEffect(() => {
+    if (background || terminalPrefixKey === "off" || !active) return;
+    view.addEventListener("pointerdown", clearPrefix, true);
+    view.addEventListener("focusin", clearPrefix);
+    view.addEventListener("blur", clearPrefix);
+    return () => {
+      view.removeEventListener("pointerdown", clearPrefix, true);
+      view.removeEventListener("focusin", clearPrefix);
+      view.removeEventListener("blur", clearPrefix);
+      clearPrefix();
+    };
+  }, [view, active, background, terminalPrefixKey, clearPrefix]);
+
   const handleTabShortcut = useStableCallback((event: KeyboardEvent) => {
     if (!space || !tab || isCommandPaletteOpen()) return false;
     const focus = readFocusContext(event);
-    if (focus.terminalFocus && paneRegion?.contains(event.target as Node)) {
+    const target = view.document.activeElement;
+    const owner = getTerminalFocusOwner(view.document);
+    if (
+      focus.terminalFocus &&
+      owner &&
+      target &&
+      (!focus.editableFocus || target.classList.contains("t3-ghostty-input")) &&
+      workspacePanel.current?.contains(target)
+    ) {
       const prefix = resolveWorkspacePrefix(
         terminalPrefixKey,
         prefixArmedAt.current,
@@ -1081,35 +1183,107 @@ export function WorkspaceView({
         if (blockConfirmationShortcut(event)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (prefix.action === "ignore") return;
+        const hintHost = target.closest<HTMLElement>("[data-pane]");
+        if (prefix.action === "prefix") {
+          view.clearTimeout(prefixTimer.current);
+          if (hintHost)
+            prefixTimer.current = view.setTimeout(
+              () => setPrefixHint(hintHost),
+              WORKSPACE_PREFIX_HINT_DELAY,
+            );
+          return;
+        }
+        if (prefix.action === "hints") {
+          view.clearTimeout(prefixTimer.current);
+          setPrefixHint(hintHost);
+          return;
+        }
+        clearPrefix();
+        const focused = readFocusedTerminal(target);
+        const terminal = focused && terminalViewportActions(focused.threadRef, focused.terminalId);
+        const index = space.tabs.findIndex(({ id }) => id === tab.id);
         switch (prefix.action) {
           case "new":
             newTabButton.current?.click();
             break;
           case "split":
-            launchTerminalInPane(true);
+          case "split-right":
+          case "split-down":
+            if (owner === "right-panel")
+              launchTerminalInPane(
+                true,
+                prefix.action === "split-down" ? "vertical" : "horizontal",
+              );
+            else
+              runTerminalAction(
+                active,
+                prefix.action === "split-down" ? "terminal.splitVertical" : "terminal.split",
+                owner,
+              );
             break;
-          case "next": {
-            const next = space.tabs[(space.tabs.indexOf(tab) + 1) % space.tabs.length];
-            if (next !== undefined) select(next);
+          case "next":
+          case "previous": {
+            const step = prefix.action === "next" ? 1 : -1;
+            const next = space.tabs[(index + step + space.tabs.length) % space.tabs.length];
+            if (next && next.id !== tab.id) select(next);
             break;
           }
           case "close":
             close(tab);
             break;
           case "copy":
-            const surface = selectActiveRightPanelSurface(
-              useRightPanelStore.getState().byThreadKey,
+            terminal?.copyMode();
+            break;
+          case "send-prefix":
+            terminal?.sendPrefix(terminalPrefixKey === "ctrl-b" ? "\u0002" : "\u0000");
+            break;
+          case "left":
+          case "right":
+          case "up":
+          case "down": {
+            const commands: Record<PaneDirection, TerminalKeybindingCommand> = {
+              left: "terminal.focusLeft",
+              right: "terminal.focusRight",
+              up: "terminal.focusUp",
+              down: "terminal.focusDown",
+            };
+            if (agentInTab) focusPaneDirection(prefix.action);
+            else runTerminalAction(active, commands[prefix.action], owner);
+            break;
+          }
+          case "zoom": {
+            const drawer = selectThreadTerminalUiState(
+              useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
               thread,
             );
-            const terminalId =
-              surface?.kind === "terminal" ? surface.activeTerminalId : tabPane?.terminalId;
-            if (terminalId) terminalViewportActions(thread, terminalId)?.copyMode();
+            const inner =
+              owner === "drawer"
+                ? drawer.terminalGroups.find(({ id }) => id === drawer.activeTerminalGroupId)
+                : selectedSurface?.kind === "terminal"
+                  ? selectedSurface
+                  : undefined;
+            if (inner && inner.terminalIds.length > 1) {
+              runTerminalAction(active, "terminal.zoom", owner);
+            } else {
+              zoom();
+            }
             break;
+          }
+          case "rename":
+            if (savedTab) tabActions(savedTab).run("workspace.renameTab");
+            break;
+          case "cancel":
+            break;
+          default: {
+            const next = space.tabs[Number(prefix.action) - 1];
+            if (next && next.id !== tab.id) select(next);
+          }
         }
         return;
       }
-    } else {
-      prefixArmedAt.current = null;
+    } else if (prefixArmedAt.current !== null) {
+      clearPrefix();
     }
     const action = resolveWorkspaceShortcut(
       event,
@@ -1128,7 +1302,7 @@ export function WorkspaceView({
       },
     );
     if (action === null || action.kind === "new") return false;
-    const index = space.tabs.indexOf(tab);
+    const index = space.tabs.findIndex(({ id }) => id === tab.id);
     const next =
       action.kind === "jump"
         ? space.tabs[action.index]
@@ -1262,7 +1436,7 @@ export function WorkspaceView({
     </>
   );
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div data-workspace-tab-container="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className={cn(
           "workspace-titlebar relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-end gap-1 bg-sidebar whitespace-nowrap",
@@ -1448,6 +1622,12 @@ export function WorkspaceView({
                 rememberTerminal,
                 showAgentTerminal,
                 focus: () => focusPane("beside"),
+                focusPaneDirection,
+                balanceWorkspacePanes: () => {
+                  if (shownPanes.length < 2 || agentInTab) return false;
+                  changeTab((value) => balanceWorkspacePanes(value, dockWidth, panelKind));
+                  return true;
+                },
                 showOutput: (target, itemId) => {
                   changeTab((value) => {
                     const pane = value.panes.beside;
@@ -1468,6 +1648,36 @@ export function WorkspaceView({
           ref={measure}
           className="min-h-0 min-w-0 flex-1 bg-background"
         >
+          {prefixHint?.isConnected
+            ? createPortal(
+                <div
+                  role="status"
+                  className="pointer-events-none absolute inset-x-2 bottom-2 z-50 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm"
+                >
+                  <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+                    {(
+                      [
+                        ["← ↑ ↓ → / h j k l", gt`Focus pane`],
+                        ["z", m(TERMINAL_ACTIONS["terminal.zoom"].title)],
+                        ["p / n / 1–9", gt`Previous, next, or numbered tab`],
+                        ['s / % / "', gt`Split right or down`],
+                        ["c / , / x", gt`New, rename, or close tab`],
+                        ["[", gt`Copy mode`],
+                        ["Esc", gt`Cancel`],
+                      ] as const
+                    ).map(([key, action]) => (
+                      <div key={key} className="contents">
+                        <dt>
+                          <kbd>{key}</kbd>
+                        </dt>
+                        <dd>{action}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>,
+                prefixHint,
+              )
+            : null}
           <PaneSplit
             layout={{ root: tab?.root ?? "chat", zoomed }}
             displayRoot={zoomed ? (tab?.root ?? "chat") : displayRoot}
@@ -1479,6 +1689,7 @@ export function WorkspaceView({
               pane === "chat" ? (
                 <div
                   ref={chatRegion}
+                  data-workspace-pane={pane}
                   tabIndex={-1}
                   role="region"
                   aria-label={m(msg("Chat"))}
@@ -1496,7 +1707,7 @@ export function WorkspaceView({
               ) : tab?.panes[pane]?.kind === "chat" ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={() => closeExtraPane(pane)}>
                   {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
-                  <div className="min-h-0 flex-1">
+                  <div data-workspace-pane={pane} tabIndex={-1} className="min-h-0 flex-1">
                     <WorkspaceChatPane
                       thread={tab.panes[pane].thread}
                       focused={showPaneFocus && paneKey === pane}
@@ -1513,6 +1724,7 @@ export function WorkspaceView({
                   {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
                   <section
                     ref={setPaneRegion}
+                    data-workspace-pane={pane}
                     tabIndex={-1}
                     aria-label={
                       kind === "terminal" ? terminalPaneLabel : m(WORKSPACE_SPLIT_PANES[kind].label)

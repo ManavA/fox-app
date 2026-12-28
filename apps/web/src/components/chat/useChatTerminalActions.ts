@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import type { CloseTerminal } from "../ThreadTerminalDrawer";
 import { canCloseStopProgram } from "../../state/terminalSessions";
@@ -27,7 +27,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { MAX_PANES_PER_TAB, type PaneLayout } from "../../panes/paneTree";
+import {
+  balancePanes,
+  MAX_PANES_PER_TAB,
+  neighborPane,
+  oppositePaneDirection,
+  swapPanes,
+  type PaneDirection,
+  type PaneLayout,
+} from "../../panes/paneTree";
 import {
   selectThreadRightPanelState,
   type RightPanelSurface,
@@ -476,6 +484,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (isDrawer && terminalUiState.terminalOpen && activeTerminalGroup) {
       return {
         panes: activeTerminalGroup,
+        activate: (id: string) =>
+          useTerminalUiStateStore.getState().setActiveTerminal(activeThreadRef, id),
+        moveToTab: () =>
+          useTerminalUiStateStore
+            .getState()
+            .moveTerminalToTab(activeThreadRef, terminalUiState.activeTerminalId),
         terminalId: terminalUiState.activeTerminalId,
         setLayout: (layout: PaneLayout) =>
           useTerminalUiStateStore
@@ -486,6 +500,18 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (isDrawer || activeRightPanelSurface?.kind !== "terminal") return null;
     return {
       panes: activeRightPanelSurface,
+      activate: (id: string) =>
+        rightPanelStore
+          .getState()
+          .activateTerminal(activeThreadRef, activeRightPanelSurface.id, id),
+      moveToTab: () =>
+        rightPanelStore
+          .getState()
+          .moveTerminalToTab(
+            activeThreadRef,
+            activeRightPanelSurface.id,
+            activeRightPanelSurface.activeTerminalId,
+          ),
       terminalId: activeRightPanelSurface.activeTerminalId,
       setLayout: (layout: PaneLayout) =>
         rightPanelStore
@@ -501,6 +527,34 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         tab && activeThreadRef && terminalViewportActions(activeThreadRef, tab.terminalId);
       return actions ? run(actions) : false;
     };
+  const lastTerminalNeighbors = useRef(new Map<string, string>());
+  const focusDirection =
+    (direction: PaneDirection): TerminalActionHandler =>
+    ({ terminalFocusOwner }) => {
+      const tab = terminalFocusOwner ? shownTab(terminalFocusOwner) : null;
+      if (tab && activeThreadRef) {
+        const neighbors = lastTerminalNeighbors.current;
+        const key = scopedThreadKey(activeThreadRef);
+        const next = neighborPane(
+          terminalPaneLayout(tab.panes).root,
+          tab.terminalId,
+          direction,
+          neighbors.get(JSON.stringify([key, tab.terminalId, direction])),
+        );
+        if (next !== null) {
+          neighbors.set(
+            JSON.stringify([key, next, oppositePaneDirection[direction]]),
+            tab.terminalId,
+          );
+          tab.activate(next);
+          focusTerminal(activeThreadRef, next);
+          return true;
+        }
+      }
+      if (workspace?.focusPaneDirection(direction)) return true;
+      return tab !== null || workspace !== null;
+    };
+
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
   const shortcuts = {
     "terminal.toggle": () => {
@@ -552,6 +606,33 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       const layout = terminalPaneLayout(tab.panes);
       tab.setLayout({ ...layout, zoomed: !layout.zoomed });
     },
+    "terminal.focusLeft": focusDirection("left"),
+    "terminal.focusRight": focusDirection("right"),
+    "terminal.focusUp": focusDirection("up"),
+    "terminal.focusDown": focusDirection("down"),
+    "terminal.swapPane": ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      if (!tab || tab.panes.terminalIds.length < 2) return false;
+      const index = tab.panes.terminalIds.indexOf(tab.terminalId);
+      const next = tab.panes.terminalIds[(index + 1) % tab.panes.terminalIds.length]!;
+      const layout = terminalPaneLayout(tab.panes);
+      tab.setLayout({ ...layout, root: swapPanes(layout.root, tab.terminalId, next) });
+    },
+    "terminal.movePaneToTab": ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      if (!tab || !activeThreadRef || tab.panes.terminalIds.length < 2) return false;
+      tab.moveToTab();
+      focusTerminal(activeThreadRef, tab.terminalId);
+    },
+    "terminal.balancePanes": ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      if (tab && tab.panes.terminalIds.length > 1) {
+        const layout = terminalPaneLayout(tab.panes);
+        tab.setLayout({ ...layout, root: balancePanes(layout.root), zoomed: false });
+        return true;
+      }
+      return workspace?.balanceWorkspacePanes() ?? false;
+    },
     "terminal.rename": ({ terminalFocusOwner }) => {
       const tab = shownTab(terminalFocusOwner);
       if (!tab || !activeThreadRef || !hasTerminalWriteAccess()) return false;
@@ -573,7 +654,14 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         : activeRightPanelSurface?.kind === "terminal"
           ? "right-panel"
           : null;
-      shortcuts[command]({ terminalFocusOwner: focusOwner ?? shownOwner });
+      const directional =
+        command === "terminal.focusLeft" ||
+        command === "terminal.focusRight" ||
+        command === "terminal.focusUp" ||
+        command === "terminal.focusDown";
+      shortcuts[command]({
+        terminalFocusOwner: directional ? focusOwner : (focusOwner ?? shownOwner),
+      });
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the shown thread's terminal actions with the palette, which is mounted outside the chat

@@ -241,6 +241,14 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             keybindings={keybindings}
             onActiveTerminalChange={activateTerminal}
             onPaneLayoutChange={(groupId, layout) => storeSetPaneLayout(threadRef, groupId, layout)}
+            onDropPaneBetweenGroups={(source, target, side) => {
+              useTerminalUiStateStore.getState().dropTerminalPane(threadRef, source, target, side);
+              focusTerminal(threadRef, source);
+            }}
+            onMovePaneToTab={(_groupId, terminalId) => {
+              useTerminalUiStateStore.getState().moveTerminalToTab(threadRef, terminalId);
+              focusTerminal(threadRef, terminalId);
+            }}
             onCloseTerminal={closeTerminal}
             onRenameTerminal={terminalActions.renameTerminal}
             onHeightChange={setTerminalHeight}
@@ -259,6 +267,7 @@ export interface PersistentThreadTerminalPanelProps {
   visible: boolean;
   threadRef: ScopedThreadRef;
   surface: Extract<RightPanelSurface, { kind: "terminal" }>;
+  surfaces: readonly Extract<RightPanelSurface, { kind: "terminal" }>[];
   launchContext: PersistentTerminalLaunchContext | null;
   keybindings: ResolvedKeybindingsConfig;
   onAddTerminalContext: (selection: TerminalContextSelection) => void;
@@ -276,6 +285,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   visible,
   threadRef,
   surface,
+  surfaces,
   launchContext,
   keybindings,
   onAddTerminalContext,
@@ -319,7 +329,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     : {};
   const terminalLabelsById = new Map<string, string>();
   const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
-  for (const terminalId of surface.terminalIds) {
+  const terminalIds = surfaces.flatMap((tab) => tab.terminalIds);
+  for (const terminalId of terminalIds) {
     const summary =
       knownTerminalSessions?.find((session) => session.target.terminalId === terminalId)?.state
         .summary ?? null;
@@ -359,9 +370,10 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         worktreePath={worktreePath}
         runtimeEnv={runtimeEnv}
         height={0}
-        terminalIds={surface.terminalIds}
+        terminalIds={terminalIds}
         activeTerminalId={surface.activeTerminalId}
-        terminalGroups={[surface]}
+        terminalGroups={[...surfaces]}
+        showTerminalSidebar={surface.terminalIds.length > 1}
         activeTerminalGroupId={surface.id}
         onSplitTerminal={onSplitTerminal}
         onNewTerminal={onNewTerminal}
@@ -372,6 +384,10 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         onPaneLayoutChange={(surfaceId, layout) =>
           useRightPanelStore.getState().setPaneLayout(threadRef, surfaceId, layout)
         }
+        onMovePaneToTab={(surfaceId, terminalId) => {
+          useRightPanelStore.getState().moveTerminalToTab(threadRef, surfaceId, terminalId);
+          focusTerminal(threadRef, terminalId);
+        }}
         onCloseTerminal={onCloseTerminal}
         onRenameTerminal={onRenameTerminal}
         onHeightChange={() => undefined}

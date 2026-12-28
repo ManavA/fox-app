@@ -16,6 +16,7 @@ import { useSuperAgentOn } from "../../state/superAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { computerPermissionCopy } from "../onboarding/computerPermissionCopy";
 import {
+  openMacPermissionCard,
   useMacPermissionCard,
   useTurnOnComputerControlHere,
 } from "../onboarding/useMacPermissions";
@@ -26,6 +27,11 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsL
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+
+type MacCard = Pick<
+  NonNullable<ReturnType<typeof useMacPermissionCard>>,
+  "status" | "action" | "isReady"
+>;
 
 const CODEX = ProviderDriverKind.make("codex");
 
@@ -42,6 +48,7 @@ export function ComputerControlSettingsPanel() {
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [asking, setAsking] = useState(false);
   const isHere = useAtomValue(localEnvironmentIdAtom) === environmentId && isElectron;
+  const macCard = useMacPermissionCard(isHere && canChange ? environmentId : null);
   const navigate = useNavigate();
   const openSetup = (machine: EnvironmentId) =>
     void navigate({ to: "/setup/computer", search: { machine, from: "settings" } });
@@ -55,7 +62,12 @@ export function ComputerControlSettingsPanel() {
             .then((result) => {
               const status = result._tag === "Success" ? result.value : null;
               setAnswer(status);
-              if (isHere && status?.approved && status.permissions.some(({ granted }) => !granted))
+              if (
+                isHere &&
+                status?.platform === "linux" &&
+                status.approved &&
+                status.permissions.some(({ granted }) => !granted)
+              )
                 openSetup(environmentId);
             })
             .finally(() => setAsking(false));
@@ -84,38 +96,19 @@ export function ComputerControlSettingsPanel() {
           }
         />
       </SettingsSection>
-      {environmentId && isHere && canChange ? (
-        <MacPermissionsSection environmentId={environmentId} />
-      ) : null}
       {environmentId && (settings.enableComputerControl || superAgentOn) ? (
         <ComputerControlState
           key={environmentId}
           environmentId={environmentId}
+          macCard={macCard}
           isHere={isHere}
           onSetUp={() => openSetup(environmentId)}
           onApprove={asking ? null : ask}
         />
+      ) : macCard ? (
+        <PermissionList status={null} onSetUp={null} macCard={macCard} />
       ) : null}
     </SettingsPageContainer>
-  );
-}
-
-function MacPermissionsSection({ environmentId }: { environmentId: EnvironmentId }) {
-  const gt = useGT();
-  const card = useMacPermissionCard(environmentId);
-  if (card === null) return null;
-  return (
-    <SettingsSection title={gt`Permissions of this Mac`}>
-      <SettingsRow
-        title={card.label}
-        description={card.detail}
-        control={
-          <Button size="sm" variant="outline" onClick={() => void card.action.run()}>
-            {card.action.label}
-          </Button>
-        }
-      />
-    </SettingsSection>
   );
 }
 
@@ -142,11 +135,13 @@ export function ComputerControlAnswer({
 function ComputerControlState({
   environmentId,
   isHere,
+  macCard,
   onSetUp,
   onApprove,
 }: {
   environmentId: EnvironmentId;
   isHere: boolean;
+  macCard: MacCard | null;
   onSetUp: () => void;
   onApprove: (() => void) | null;
 }) {
@@ -170,8 +165,15 @@ function ComputerControlState({
   return (
     <ComputerControlStatusSections
       status={status.data}
+      macCard={macCard}
       error={status.error}
-      onSetUp={isHere && canChange ? onSetUp : null}
+      onSetUp={
+        isHere && canChange
+          ? status.data?.platform === "darwin"
+            ? () => void openMacPermissionCard(null)
+            : onSetUp
+          : null
+      }
       onRetry={refresh}
       onApprove={onApprove}
       codexUsesOwn={ownComputerControl.includes(CODEX)}
@@ -193,6 +195,7 @@ function ComputerControlState({
 
 export function ComputerControlStatusSections({
   status,
+  macCard = null,
   error,
   onSetUp,
   onRetry,
@@ -202,6 +205,7 @@ export function ComputerControlStatusSections({
   onStop,
 }: {
   status: ComputerControlStatus | null;
+  macCard?: MacCard | null;
   error: string | null;
   /** Opens the guided setup. Null on another device, where the system asks nothing. */
   onSetUp: (() => void) | null;
@@ -215,6 +219,9 @@ export function ComputerControlStatusSections({
   onStop: (() => void) | null;
 }) {
   const gt = useGT();
+  if (macCard && status === null) {
+    return <PermissionList status={null} onSetUp={null} macCard={macCard} />;
+  }
   if (status === null) {
     return (
       <SettingsSection title={gt`Permissions`}>
@@ -233,22 +240,11 @@ export function ComputerControlStatusSections({
     );
   }
   if (status.availability !== "ready") {
-    return (
-      <SettingsSection title={gt`Permissions`}>
-        <SettingsRow
-          title={gt`Not available on this environment`}
-          description={
-            status.availability === "no-desktop-app"
-              ? gt`Computer control needs the desktop app running on the computer that agents control.`
-              : gt`This version cannot control this computer. It works on macOS and Linux.`
-          }
-        />
-      </SettingsSection>
-    );
+    return <PermissionList status={status} onSetUp={null} macCard={macCard} />;
   }
   return (
     <>
-      {status.approved ? null : (
+      {status.approved || macCard ? null : (
         <SettingsSection title={gt`Not on yet`}>
           <SettingsRow
             title={onSetUp ? gt`Needs your answer` : gt`Needs your answer in the desktop app`}
@@ -292,7 +288,9 @@ export function ComputerControlStatusSections({
           />
         </SettingsSection>
       ) : null}
-      {status.approved ? <PermissionList status={status} onSetUp={onSetUp} /> : null}
+      {status.approved || macCard ? (
+        <PermissionList status={status} onSetUp={onSetUp} macCard={macCard} />
+      ) : null}
       {status.platform === "darwin" ? (
         <SettingsSection title={gt`Agents with their own computer use`}>
           <SettingsRow
@@ -325,42 +323,79 @@ export function ComputerControlStatusSections({
 }
 
 function PermissionList({
-  status: { permissions, platform, systemVersion },
+  status,
   onSetUp,
+  macCard,
 }: {
-  status: ComputerControlStatus;
+  status: ComputerControlStatus | null;
   onSetUp: (() => void) | null;
+  macCard: MacCard | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const isComplete = permissions.every(({ granted }) => granted);
+  const unavailable = status !== null && status.availability !== "ready";
+  const platform = status?.platform ?? "darwin";
+  const cardPermissions = macCard?.status.permissions ?? [];
+  const permissions =
+    status?.availability === "ready"
+      ? status.permissions
+      : cardPermissions.flatMap<ComputerControlStatus["permissions"][number]>(({ id, granted }) => {
+          if (id === "accessibility") return [{ id: "accessibility" as const, granted }];
+          if (id === "screen-recording") return [{ id: "screen_recording" as const, granted }];
+          return [];
+        });
+  const disk = cardPermissions.find(({ id }) => id === "full-disk-access");
+  const isComplete =
+    !unavailable &&
+    (status?.approved ?? macCard?.isReady) &&
+    permissions.every(({ granted }) => granted) &&
+    cardPermissions.every(({ granted, optional }) => granted || optional);
   return (
     <SettingsSection title={gt`Permissions`}>
       <SettingsRow
         title={
-          !isComplete
-            ? gt`Something is missing`
-            : platform === "darwin"
-              ? gt`All set. Fox can control this Mac`
-              : gt`All set. Fox can control this computer`
+          unavailable
+            ? gt`Not available on this environment`
+            : !isComplete
+              ? gt`Something is missing`
+              : platform === "darwin"
+                ? gt`All set. Fox can control this Mac`
+                : gt`All set. Fox can control this computer`
         }
         description={
-          isComplete
-            ? undefined
-            : onSetUp === null
-              ? gt`Set it up on the computer itself: open the Fox desktop app there and come to this page.`
-              : gt`Fox leads you through each step and shows what to press.`
+          unavailable
+            ? status.availability === "no-desktop-app"
+              ? gt`Computer control needs the desktop app running on the computer that agents control.`
+              : gt`This version cannot control this computer. It works on macOS and Linux.`
+            : isComplete
+              ? undefined
+              : macCard
+                ? undefined
+                : onSetUp === null
+                  ? gt`Set it up on the computer itself: open the Fox desktop app there and come to this page.`
+                  : gt`Fox leads you through each step and shows what to press.`
         }
         control={
-          onSetUp === null ? null : (
+          macCard ? (
+            <Button
+              size="sm"
+              variant={isComplete ? "outline" : "default"}
+              onClick={() =>
+                void (unavailable ? openMacPermissionCard(null) : macCard.action.run())
+              }
+            >
+              {unavailable ? gt`Show` : isComplete ? gt`Check again` : macCard.action.label}
+            </Button>
+          ) : onSetUp === null ? null : (
             <Button size="sm" variant={isComplete ? "outline" : "default"} onClick={onSetUp}>
               {isComplete ? gt`Check again` : gt`Set up`}
             </Button>
           )
         }
       />
-      {permissions.map(({ id, granted, detail }) => {
-        const copy = computerPermissionCopy(platform, id, systemVersion);
+      {permissions.map(({ id, granted, ...permission }) => {
+        const copy = computerPermissionCopy(platform, id, status?.systemVersion);
+        const detail = "detail" in permission ? permission.detail : undefined;
         return (
           <SettingsRow
             key={id}
@@ -375,6 +410,12 @@ function PermissionList({
           />
         );
       })}
+      {disk ? (
+        <SettingsRow
+          title={gt`Full Disk Access`}
+          status={<span role="status">{disk.granted ? gt`Allowed` : gt`Not allowed yet`}</span>}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

@@ -20,7 +20,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
@@ -391,6 +391,13 @@ function Drawer(props: {
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   onRenameTerminal?: (terminalId: string, name: string) => void;
   terminalGroup?: Omit<ThreadTerminalGroup, "id" | "terminalIds">;
+  terminalGroups?: ThreadTerminalGroup[];
+  onDropPaneBetweenGroups?: NonNullable<
+    React.ComponentProps<typeof ThreadTerminalDrawer>["onDropPaneBetweenGroups"]
+  >;
+  onMovePaneToTab?: NonNullable<
+    React.ComponentProps<typeof ThreadTerminalDrawer>["onMovePaneToTab"]
+  >;
   onPaneLayoutChange?: (groupId: string, layout: PaneLayout) => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
@@ -403,7 +410,13 @@ function Drawer(props: {
       height={240}
       terminalIds={terminalIds}
       activeTerminalId={activeTerminalId}
-      terminalGroups={[{ id: "group-1", terminalIds, ...props.terminalGroup }]}
+      terminalGroups={
+        props.terminalGroups ?? [{ id: "group-1", terminalIds, ...props.terminalGroup }]
+      }
+      {...(props.onDropPaneBetweenGroups
+        ? { onDropPaneBetweenGroups: props.onDropPaneBetweenGroups }
+        : {})}
+      {...(props.onMovePaneToTab ? { onMovePaneToTab: props.onMovePaneToTab } : {})}
       activeTerminalGroupId="group-1"
       onSplitTerminal={() => {}}
       onPaneLayoutChange={props.onPaneLayoutChange ?? (() => {})}
@@ -1264,4 +1277,123 @@ it("shows the drawer actions when the terminal receives keyboard focus", async (
   await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("1");
   split.blur();
   await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("0");
+});
+
+function dragTerminalWithMouse(element: Element) {
+  const mouse = cdp();
+  return {
+    start: async () => {
+      const box = element.getBoundingClientRect();
+      await mouse.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x: box.x + 3,
+        y: box.y + 3,
+        button: "left",
+        buttons: 1,
+      });
+    },
+    point: (type: "mouseMoved" | "mouseReleased", x: number, y: number) =>
+      mouse.send("Input.dispatchMouseEvent", {
+        type,
+        button: type === "mouseReleased" ? "left" : "none",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        x,
+        y,
+      }),
+  };
+}
+
+it("drops a named terminal on the center of another pane and cancels on Escape", async () => {
+  await import("~/index.css");
+  const { other: threadRef } = setup("running");
+  const onPaneLayoutChange = vi.fn();
+  const onMovePaneToTab = vi.fn();
+  const drawer = (layout: PaneLayout["root"] = SPLIT.layout) => (
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2"]}
+      terminalGroup={{ layout }}
+      onPaneLayoutChange={onPaneLayoutChange}
+      onMovePaneToTab={onMovePaneToTab}
+    />
+  );
+  await using screen = await render(drawer());
+  await act(async () => {
+    for (const ready of fixture.pendingSurfaces.splice(0)) ready();
+    fixture.sessionEvent(threadRef, "snapshot", 123, { sequence: 1, sessionGeneration: "drag" });
+  });
+  const name = screen.getByRole("button", { name: "Terminal 1", exact: true }).element();
+  const pane = document.querySelector('[data-pane="term-2"]')!;
+  const { x, y, width, height } = pane.getBoundingClientRect();
+  const destination = { clientX: x + width / 2, clientY: y + height / 2 };
+  expect(
+    document.elementFromPoint(destination.clientX, destination.clientY)?.closest("[data-pane]"),
+  ).toBe(pane);
+  const mouse = dragTerminalWithMouse(name);
+  const point = (type: "mouseMoved" | "mouseReleased") =>
+    mouse.point(type, destination.clientX, destination.clientY);
+  await mouse.start();
+  await point("mouseMoved");
+  await vi.waitFor(() => expect(document.querySelector("[data-pane-drop-preview]")).not.toBeNull());
+  expect(onPaneLayoutChange).not.toHaveBeenCalled();
+  await act(async () => {
+    fixture.sessionEvent(threadRef, "output", 123, { sequence: 2, data: "still running\r\n" });
+  });
+  expect(fixture.messages).toContain("still running\r\n");
+  await userEvent.keyboard("{Escape}");
+  await point("mouseReleased");
+  expect(onPaneLayoutChange).not.toHaveBeenCalled();
+  await mouse.start();
+  await point("mouseMoved");
+  await point("mouseReleased");
+  const swapped = { ...SPLIT.layout, first: "term-2", second: "term-1" };
+  expect(onPaneLayoutChange).toHaveBeenCalledExactlyOnceWith("group-1", {
+    root: swapped,
+    zoomed: false,
+  });
+  await screen.rerender(drawer(swapped));
+  expect(document.querySelector('[data-pane="term-2"]')).toBe(pane);
+  expect(fixture.surfaceOptions).toHaveLength(2);
+
+  const bar = document.querySelector("[data-terminal-tab-drop]")!.getBoundingClientRect();
+  await mouse.start();
+  await mouse.point("mouseMoved", bar.right - 8, bar.bottom - 8);
+  await mouse.point("mouseReleased", bar.right - 8, bar.bottom - 8);
+  expect(onMovePaneToTab).toHaveBeenCalledExactlyOnceWith("group-1", "term-1");
+});
+
+it("marks an outside drop on a full drawer tab as blocked but still allows a swap", async () => {
+  await import("~/index.css");
+  const { other: threadRef } = setup("running");
+  const onDropPaneBetweenGroups = vi.fn();
+  const ids = ["term-1", "term-2", "term-3", "term-4", "term-5"];
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      terminalIds={ids}
+      terminalGroups={[
+        { id: "group-1", terminalIds: ids.slice(0, 4) },
+        { id: "group-2", terminalIds: ids.slice(4) },
+      ]}
+      onCloseTerminal={() => {}}
+      onDropPaneBetweenGroups={onDropPaneBetweenGroups}
+    />,
+  );
+  const source = screen.getByRole("button", { name: "Terminal 5", exact: true }).element();
+  const box = document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
+  const mouse = dragTerminalWithMouse(source);
+  await mouse.start();
+  await mouse.point("mouseMoved", box.left + 10, box.top + box.height / 2);
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector("[data-pane-drop-preview]")?.classList.contains("border-destructive"),
+    ).toBe(true),
+  );
+  await mouse.point("mouseReleased", box.left + 10, box.top + box.height / 2);
+  expect(onDropPaneBetweenGroups).not.toHaveBeenCalled();
+  await mouse.start();
+  await mouse.point("mouseMoved", box.left + box.width / 2, box.top + box.height / 2);
+  await mouse.point("mouseReleased", box.left + box.width / 2, box.top + box.height / 2);
+  expect(onDropPaneBetweenGroups).toHaveBeenCalledExactlyOnceWith("term-5", "term-1", "swap");
 });

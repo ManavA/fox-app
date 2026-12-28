@@ -211,4 +211,36 @@ describe("terminalUiStateStore actions", () => {
       ).terminalGroups.map((group) => group.terminalIds),
     ).toEqual([["1", "2", "3", "4"], ["5"]]);
   });
+
+  it("moves a running drawer pane to its own tab without replacing its session", () => {
+    const store = useTerminalUiStateStore.getState();
+    store.newTerminal(THREAD_REF, "one");
+    store.splitTerminal(THREAD_REF, "two");
+    store.moveTerminalToTab(THREAD_REF, "one");
+    expect(layout().terminalGroups.map(({ terminalIds }) => terminalIds)).toEqual([
+      ["two"],
+      ["one"],
+    ]);
+    expect(layout().activeTerminalId).toBe("one");
+    store.moveTerminalToTab(THREAD_REF, "one");
+    expect(layout().terminalGroups).toHaveLength(2);
+  });
+
+  it("lets a full drawer tab swap a pane with another tab without adding a fifth pane", () => {
+    const store = useTerminalUiStateStore.getState();
+    store.newTerminal(THREAD_REF, "other");
+    store.newTerminal(THREAD_REF, "one");
+    for (const id of ["two", "three", "four"]) store.splitTerminal(THREAD_REF, id);
+    store.dropTerminalPane(THREAD_REF, "other", "one", "left");
+    expect(layout().terminalGroups.map(({ terminalIds }) => terminalIds)).toEqual([
+      ["other"],
+      ["one", "two", "three", "four"],
+    ]);
+    store.dropTerminalPane(THREAD_REF, "other", "one", "swap");
+    expect(layout().terminalGroups.map(({ terminalIds }) => terminalIds)).toEqual([
+      ["one"],
+      ["other", "two", "three", "four"],
+    ]);
+    expect(layout().activeTerminalId).toBe("other");
+  });
 });

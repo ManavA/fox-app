@@ -16,10 +16,11 @@ const allowsNotifications = (status: MacPermissionStatus | null) =>
   status?.permissions.some(({ id, granted }) => id === "notifications" && granted) === true;
 
 /** What macOS allows this Fox, kept current. Null where there is no permission card. */
-export function useMacPermissions(): MacPermissionStatus | null {
+export function useMacPermissions(enabled = true): MacPermissionStatus | null {
   const [status, setStatus] = useState<MacPermissionStatus | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- desktop app listener: macOS answers there, and focus brings news from System Settings
   useEffect(() => {
+    if (!enabled) return;
     const bridge = window.desktopBridge;
     let disposed = false;
     let hadNotifications = true;
@@ -43,7 +44,7 @@ export function useMacPermissions(): MacPermissionStatus | null {
       stop?.();
       window.removeEventListener("focus", read);
     };
-  }, []);
+  }, [enabled]);
   return status;
 }
 
@@ -72,15 +73,17 @@ export function useTurnOnComputerControlHere() {
 }
 
 /** The count and the one button that Setup and Settings show for this Mac. Null elsewhere. */
-export function useMacPermissionCard(environmentId: EnvironmentId) {
+export function useMacPermissionCard(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const navigate = useNavigate();
-  const status = useMacPermissions();
+  const status = useMacPermissions(environmentId !== null);
   const turnOn = useTurnOnComputerControlHere();
   const computer = useEnvironmentQuery(
-    status === null ? null : computerControlEnvironment.status({ environmentId, input: {} }),
+    status === null || environmentId === null
+      ? null
+      : computerControlEnvironment.status({ environmentId, input: {} }),
   );
-  if (status === null) return null;
+  if (status === null || environmentId === null) return null;
   const { granted, needed, next } = macPermissionCount(status);
   const approved = computer.data?.approved ?? false;
   const isReady = next === null && approved;
@@ -113,6 +116,7 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
     await openMacPermissionCard(next);
   };
   return {
+    status,
     isReady,
     label:
       granted === 0

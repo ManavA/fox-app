@@ -102,6 +102,12 @@ On web and desktop, a terminal tab starts with one pane. **Split** opens a secon
 
 A tab holds up to four panes; after that, a split opens a new tab. Fox keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
 
+To move between panes, search the command palette for **Focus pane left**, **Focus pane right**, **Focus pane up**, or **Focus pane down**. In a workspace tab, these commands also reach chat, files, and previews. A full-size pane stays full size as you move. Set a shortcut for each direction in **Settings → Keybindings**, or [enable a prefix key](./keybindings.md#terminal-prefix).
+
+Drag a terminal by its name. When the name is hidden, hold **Command+Shift** on macOS or **Ctrl+Shift** on Windows and Linux, then drag inside the pane. Drop on a highlighted side to move the pane there, in the center to swap, or on the tab bar to open the pane in its own tab. Press **Esc** or drop outside to cancel. Programs keep running while you drag.
+
+The palette also offers **Swap with next pane**, **Move pane to new tab**, and **Make panes equal**. Three panes in a row get a third of the row each. You can assign keys to these commands too.
+
 ## Names and folders
 
 A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no tab, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.

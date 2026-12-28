@@ -56,7 +56,7 @@ const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequest
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
-  "visible" | "threadRef" | "surface"
+  "visible" | "threadRef" | "surface" | "surfaces"
 >;
 
 interface RightPanelPullRequestProps {
@@ -170,9 +170,33 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
       };
     })
     .toSorted((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+  const terminalSurfaces = props.surfaces.filter((surface) => surface.kind === "terminal");
+  const terminalSelected = surface?.kind === "terminal";
+  const [lastTerminal, setLastTerminal] = useState<string | null>(null);
+  if (terminalSelected && lastTerminal !== surface.id) setLastTerminal(surface.id);
+  const terminal = terminalSelected
+    ? surface
+    : lastTerminal === null
+      ? undefined
+      : (terminalSurfaces.find(({ id }) => id === lastTerminal) ?? terminalSurfaces[0]);
   return (
     <>
-      <SelectedSurface key="selected" {...props} />
+      {terminalSelected ? null : <SelectedSurface key="selected" {...props} />}
+      {terminal ? (
+        <div
+          key={scope}
+          inert={!terminalSelected}
+          className={terminalSelected ? "contents" : "hidden"}
+        >
+          <PersistentThreadTerminalPanel
+            {...props.terminal}
+            visible={props.visible && terminalSelected}
+            threadRef={props.threadRef}
+            surface={terminal}
+            surfaces={terminalSurfaces}
+          />
+        </div>
+      ) : null}
       {panels.map(({ panel, attachment, key }) => {
         const shown = panel.id === surface?.id;
         return (
@@ -273,14 +297,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "terminal":
-      return (
-        <PersistentThreadTerminalPanel
-          {...props.terminal}
-          visible={visible}
-          threadRef={threadRef}
-          surface={surface}
-        />
-      );
+      return null;
     case "diff":
       return (
         <Suspense fallback={null}>

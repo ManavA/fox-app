@@ -1,5 +1,6 @@
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PaneDirection } from "../../panes/paneTree";
 import type { SplitPaneKind } from "../../workspace/SplitMenu";
 import { createContext, use, type ReactNode } from "react";
 import { useStore, type StoreApi } from "zustand";
@@ -31,6 +32,8 @@ interface WorkspacePanel {
   readonly terminalId: string | undefined;
   readonly rememberTerminal: (terminalId: string) => void;
   readonly focus: () => void;
+  readonly balanceWorkspacePanes: () => boolean;
+  readonly focusPaneDirection: (direction: PaneDirection) => boolean;
   readonly showAgentTerminal: (terminalId: string) => void;
   readonly showOutput: (thread: ScopedThreadRef, itemId: TurnItemId) => void;
 }

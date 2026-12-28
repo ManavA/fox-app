@@ -1,6 +1,9 @@
 import { useGT } from "gt-react";
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { createPortal } from "react-dom";
+import { usePaneReorder, type PaneReorder } from "./usePaneReorder";
+
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
@@ -39,6 +42,8 @@ export function PaneSplit({
   onLayoutChange,
   limitsForDivider,
   onResizeSplit,
+  reorder,
+  retainedPanes,
 }: {
   readonly layout: PaneLayout;
   readonly displayRoot?: PaneNode;
@@ -47,10 +52,13 @@ export function PaneSplit({
   readonly renderPane: (pane: string, isShown: boolean) => ReactNode;
   readonly onLayoutChange?: (layout: PaneLayout) => void;
   readonly limitsForDivider?: (divider: PaneDivider) => SplitResizeLimits | undefined;
+  readonly reorder?: PaneReorder;
+  readonly retainedPanes?: readonly string[];
   readonly onResizeSplit?: (divider: PaneDivider, ratio: number | "reset") => void;
 }) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
+  const dropPreview = usePaneReorder(container, reorder);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [resize, setResize] = useState<{ path: string; ratio: number; collapse: boolean } | null>(
     null,
@@ -80,8 +88,25 @@ export function PaneSplit({
 
   return (
     <div ref={measure} className="relative h-full w-full overflow-hidden">
-      {[...all].map(([pane, savedRect]) => {
+      {dropPreview
+        ? createPortal(
+            <div
+              aria-hidden
+              data-pane-drop-preview=""
+              className={cn(
+                "pointer-events-none fixed z-[100] border-2",
+                dropPreview.blocked
+                  ? "border-destructive bg-destructive/20"
+                  : "border-primary bg-primary/20",
+              )}
+              style={dropPreview.rect}
+            />,
+            dropPreview.host,
+          )
+        : null}
+      {(retainedPanes ?? [...all.keys()]).map((pane) => {
         const rect = panes.get(pane);
+        const savedRect = rect ?? all.get(pane);
         const isOverlay = pane === overlay;
         const isShown = isOverlay || (isZoomed ? pane === active : rect !== undefined);
         return (
@@ -90,7 +115,13 @@ export function PaneSplit({
             data-pane={pane}
             inert={!isShown}
             className={cn("absolute", !isShown && "invisible", isOverlay && "z-[51]")}
-            style={isOverlay || (isZoomed && isShown) ? { inset: 0 } : rectStyle(rect ?? savedRect)}
+            style={
+              isOverlay || (isZoomed && isShown)
+                ? { inset: 0 }
+                : (rect ?? savedRect)
+                  ? rectStyle((rect ?? savedRect)!)
+                  : { inset: 0 }
+            }
           >
             {renderPane(pane, isShown)}
           </div>

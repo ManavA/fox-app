@@ -2,6 +2,13 @@ import type { TerminalKeybindingCommand } from "@t3tools/contracts/keybindings";
 import { msg } from "gt-react";
 import {
   ArrowDownToLineIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
+  ArrowLeftRightIcon,
+  AppWindowIcon,
+  Columns3Icon,
   ChevronsDownIcon,
   ChevronsUpIcon,
   EraserIcon,
@@ -65,6 +72,62 @@ export const TERMINAL_ACTIONS = {
     settingsLabel: msg("Terminal: Full-size pane on or off"),
     icon: Maximize2Icon,
     searchTerms: ["zoom", "maximize", "unzoom", "restore"],
+  },
+  "terminal.focusLeft": {
+    title: msg("Focus pane left"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: ArrowLeftIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.focusRight": {
+    title: msg("Focus pane right"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: ArrowRightIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.focusUp": {
+    title: msg("Focus pane up"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: ArrowUpIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.focusDown": {
+    title: msg("Focus pane down"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: ArrowDownIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.swapPane": {
+    title: msg("Swap with next pane"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: ArrowLeftRightIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.movePaneToTab": {
+    title: msg("Move pane to new tab"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: AppWindowIcon,
+    searchTerms: ["pane", "split"],
+  },
+  "terminal.balancePanes": {
+    title: msg("Make panes equal"),
+    get settingsLabel() {
+      return this.title;
+    },
+    icon: Columns3Icon,
+    searchTerms: ["pane", "split"],
   },
   "terminal.previous": {
     title: msg("Previous"),

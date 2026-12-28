@@ -1717,7 +1717,7 @@ export function KeybindingsSettingsPanel() {
       >
         <SettingsRow
           title={gt`Terminal prefix key`}
-          description={gt`C New tab · S Split · N Next tab · X Close tab · [ Copy mode`}
+          description={gt`Press the prefix in a terminal, then press a command key. Pause to see the keys.`}
           control={
             <Select
               value={terminalPrefixKey}

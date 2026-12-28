@@ -1243,3 +1243,32 @@ describe("rightPanelStore", () => {
     ]);
   });
 });
+
+it("moves the original terminal of a split into a new panel tab", () => {
+  const store = useRightPanelStore.getState();
+  store.openTerminal(refA, "move-first");
+  store.splitTerminal(refA, "terminal:move-first", "move-second");
+  store.moveTerminalToTab(refA, "terminal:move-first", "move-first");
+  const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+  expect(
+    panel.surfaces
+      .filter((surface) => surface.kind === "terminal")
+      .map(({ terminalIds }) => terminalIds),
+  ).toEqual(expect.arrayContaining([["move-first"], ["move-second"]]));
+  expect(panel.surfaces.find(({ id }) => id === panel.activeSurfaceId)).toMatchObject({
+    activeTerminalId: "move-first",
+  });
+});
+
+it("keeps four panes in a panel tab and opens another tab for a fifth", () => {
+  const store = useRightPanelStore.getState();
+  store.openTerminal(refA, "limit-1");
+  for (const terminal of ["limit-2", "limit-3", "limit-4", "limit-5"]) {
+    store.splitTerminal(refA, "terminal:limit-1", terminal);
+  }
+  const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+  expect(panel.surfaces.find(({ id }) => id === "terminal:limit-1")).toMatchObject({
+    terminalIds: ["limit-1", "limit-2", "limit-3", "limit-4"],
+  });
+  expect(panel.activeSurfaceId).toBe("terminal:limit-5");
+});
