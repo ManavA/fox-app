@@ -198,6 +198,7 @@ export function SetupFrame({
             className={cn(
               "m-auto flex w-full flex-col items-center gap-5 px-6 py-4",
               COLUMN[width],
+              step === "colors" && "pb-3",
             )}
           >
             <div key={step} className={cn("flex flex-col items-center gap-5 text-center", FADE)}>
@@ -208,8 +209,12 @@ export function SetupFrame({
             <div className={cn("w-full", STEP_FADE)}>{children}</div>
           </div>
         </div>
-        {/* A fixed height keeps the buttons in place from step to step. */}
-        <footer className="flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
+        <footer
+          className={cn(
+            "flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3",
+            step === "colors" && "[@media(max-height:700px)]:h-16",
+          )}
+        >
           <div className="flex items-center gap-3">
             {back === null ? null : (
               <Button

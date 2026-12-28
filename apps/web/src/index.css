@@ -2807,6 +2807,23 @@ code {
   --trees-git-untracked-color-override: var(--diff-addition-foreground);
 }
 
+:root:is([data-theme-id="fox-red-green-safe"], [data-theme-id="fox-blue-yellow-safe"]) {
+  --diff-added-sign: "+";
+  --diff-removed-sign: "−";
+
+  & [data-thread-status-mark="approval"] {
+    color: var(--warning-foreground);
+  }
+
+  & [data-thread-status-mark="failed"] {
+    color: var(--destructive);
+  }
+
+  & [data-thread-status-mark="completed"] {
+    color: var(--success);
+  }
+}
+
 :root[data-diff-color-scheme="blue-orange"] {
   --diff-addition: light-dark(var(--color-blue-600), var(--color-blue-400));
   --diff-deletion: light-dark(var(--color-orange-600), var(--color-orange-400));

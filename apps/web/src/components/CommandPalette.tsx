@@ -680,6 +680,8 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
+  const firstViewGroup = currentView?.groups[0]?.value;
+  const isThemeView = firstViewGroup === "themes" || firstViewGroup?.startsWith("themes:") === true;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [previousThreadSearchQuery, setPreviousThreadSearchQuery] = useState(threadSearchQuery);
   if (previousThreadSearchQuery !== threadSearchQuery) {
@@ -2372,7 +2374,7 @@ function OpenCommandPaletteDialog(props: {
               ]
             : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
               ? portForwardItem.groups
-              : currentView?.groups[0]?.value === "themes"
+              : isThemeView
                 ? changeThemeItem.groups
                 : currentView?.groups[0]?.value === "appearance"
                   ? changeAppearanceItem.groups
@@ -3242,8 +3244,10 @@ function OpenCommandPaletteDialog(props: {
       ? gt`Choose a workspace folder`
       : newProjectFlow !== null
         ? gt`Project name`
-        : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
-          getCommandPaletteInputPlaceholder(paletteMode, messages));
+        : isThemeView
+          ? gt`Search themes`
+          : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
+            getCommandPaletteInputPlaceholder(paletteMode, messages));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const handleSubmenuEscape = useStableCallback((): boolean => {
     if (!isSubmenu) return false;

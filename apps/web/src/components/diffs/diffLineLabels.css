@@ -1,7 +1,19 @@
-/* Name the change bars for screen readers without adding visible text. */
-[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
-  content: "" / var(--diff-removed-label);
+/* Keep the screen reader labels when the theme shows a change sign. */
+
+[data-indicators="bars"]
+  [data-line]:is([data-line-type="change-deletion"], [data-line-type="change-addition"])::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  user-select: none;
 }
+
+[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
+  color: var(--diff-deletion-foreground);
+  content: var(--diff-removed-sign, "") / var(--diff-removed-label);
+}
+
 [data-indicators="bars"] [data-line][data-line-type="change-addition"]::before {
-  content: "" / var(--diff-added-label);
+  color: var(--diff-addition-foreground);
+  content: var(--diff-added-sign, "") / var(--diff-added-label);
 }

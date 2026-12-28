@@ -47,7 +47,7 @@ export function ColorsStep({ ghostty }: { readonly ghostty: GhosttyLook }) {
           className="ms-auto"
           onClick={() => setIsImportOpen(true)}
         >
-          <T>Import a VS Code theme</T>
+          <T>Import theme</T>
         </Button>
       </div>
       <ThemePicker
@@ -56,7 +56,7 @@ export function ColorsStep({ ghostty }: { readonly ghostty: GhosttyLook }) {
         owners={{ light: themeHalves?.light ?? base, dark: themeHalves?.dark ?? base }}
         onChoose={({ id }) => choose(id)}
         terminalExtra={<YourTerminalTheme ghostty={ghostty} />}
-        className="h-[clamp(7rem,calc(100dvh-33rem),30rem)] overflow-y-auto rounded-2xl border border-border/70 p-3"
+        className="h-[clamp(7rem,calc(100dvh-33rem),30rem)] overflow-y-auto rounded-2xl border border-border/70 p-3 [@media(max-height:700px)]:h-[clamp(7rem,calc(100dvh-30rem),30rem)]"
       />
       <ThemeImportDialog
         open={isImportOpen}

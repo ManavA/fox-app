@@ -6351,7 +6351,7 @@
   "c097aa35409f760a": ["Added to ", { "i": 1, "v": "v" }, ". Open a new terminal to use", " ", { "t": "code", "i": 2, "c": "fox-app" }, "."],
   "3f63ce5e70807efb": ["Use ", { "t": "code", "i": 1, "c": "fox-app" }, " from any terminal. Adds one line to", " ", { "i": 2, "v": "v" }, "."],
   "ae2a6dff2a0cc72c": "Terminal colors",
-  "cc55787bde825c91": "Import a VS Code theme",
+  "4cbeefb1f6d8a5ac": "테마 가져오기",
   "bea9ab344d7ce12e": "Light or dark",
   "9054c5d4f98dbae9": "How much of the agent's work a chat shows",
   "a06294cf158cfe14": "Agents can use your apps once you allow it.",
