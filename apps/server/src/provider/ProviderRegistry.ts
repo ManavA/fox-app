@@ -1,3 +1,4 @@
+import { canReadNativeTerminalHistory } from "@t3tools/contracts/terminal";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
@@ -548,7 +549,9 @@ const snapshotInstanceKey = (provider: ServerProvider): ProviderInstanceId => {
 const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource => {
   const decorate = (snapshot: ServerProvider) => ({
     ...snapshot,
-    opensInProgram: instance.orchestrationAdapter.terminalCommand !== undefined,
+    opensInProgram:
+      canReadNativeTerminalHistory(instance.driverKind) &&
+      instance.orchestrationAdapter.terminalCommand !== undefined,
     ...(instance.adoptsNativeTab === true ? { adoptsNativeTab: true } : {}),
   });
   return {

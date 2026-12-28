@@ -3,10 +3,15 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeCryptoServices from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_TERMINAL_ID, type TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  DEFAULT_TERMINAL_ID,
+  ThreadTerminalUnavailableError,
+  type TerminalSessionSnapshot,
+} from "@t3tools/contracts/terminal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { type PtyExitEvent, type PtyProcess } from "@t3tools/shared/PtyAdapter";
+import { PtySpawnError, type PtyExitEvent, type PtyProcess } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -198,12 +203,41 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         ptyAdapter: { spawn: () => Effect.succeed(process) },
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
 
-      yield* manager.open({ ...input, nativeAgentAction: "start" });
-      const adopted = yield* manager.handoffNative(input, ({ id }) =>
-        Effect.sync(() => {
-          expect(exited).toBe(true);
-          return id;
-        }),
+      const selection = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "opus",
+        options: [{ id: "effort", value: "high" }],
+      };
+      yield* manager.open({
+        ...input,
+        nativeAgentAction: "start",
+        nativeModelSelection: selection,
+      });
+      yield* manager
+        .handoffNative(input, () =>
+          Effect.fail(
+            new ThreadTerminalUnavailableError({
+              threadId: ThreadId.make(input.threadId),
+              reason: "history-unavailable",
+            }),
+          ),
+        )
+        .pipe(Effect.flip);
+      expect(yield* manager.listMetadata).toMatchObject([
+        { terminalId: input.terminalId, nativeSessionHandoffPending: true },
+      ]);
+      expect(
+        yield* Effect.result(manager.open({ ...input, nativeAgentAction: "retry" })),
+      ).toMatchObject({ _tag: "Failure" });
+      const adopted = yield* manager.handoffNative(
+        input,
+        ({ id, modelSelection, providerInstanceId }) =>
+          Effect.sync(() => {
+            expect(exited).toBe(true);
+            expect(modelSelection).toEqual(selection);
+            expect(providerInstanceId).toBe(selection.instanceId);
+            return id;
+          }),
       );
 
       expect(adopted).toBe(sessionId);
@@ -574,5 +608,91 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         expect((yield* manager.open(input)).status).toBe("running");
       }
     }).pipe(Effect.provide(TestClock.layer())),
+  );
+});
+
+it.layer(services, { excludeTestServices: true })("native instance launch", (it) => {
+  it.effect("launches the selected Codex account and executable", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const instanceId = ProviderInstanceId.make("codex-other");
+      const input = {
+        threadId: "native-instance",
+        terminalId: "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+        cwd,
+        nativeAgentAction: "start" as const,
+        nativeModelSelection: { instanceId, model: "gpt-6-sol" },
+      };
+      const spawns: Array<{ shell: string; account: string | undefined }> = [];
+      const terminals = yield* makeWithOptions({
+        logsDir: cwd,
+        resolveProviderInstanceEnvironment: (id) => {
+          expect(id).toBe(instanceId);
+          return Effect.succeed({ env: { NATIVE_TEST_ACCOUNT: "other" }, unset: [] });
+        },
+        resolveNativeInstance: () =>
+          Effect.succeed({
+            driver: ProviderDriverKind.make("codex"),
+            config: { binaryPath: "custom-codex", launchArgs: "--profile other" },
+          }),
+        ptyAdapter: {
+          spawn: ({ shell, env, args }) =>
+            Effect.sync(() => {
+              spawns.push({ shell, account: env.NATIVE_TEST_ACCOUNT });
+              expect(args).toContain("--profile");
+              return fakePtyProcess();
+            }),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      expect((yield* terminals.open(input)).status).toBe("running");
+      expect(spawns).toEqual([{ shell: "custom-codex", account: "other" }]);
+    }),
+  );
+});
+
+it.layer(services, { excludeTestServices: true })("native startup retry", (it) => {
+  it.effect("retries Claude's first spawn with the saved model and effort", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const input = {
+        cwd,
+        threadId: "native-retry",
+        terminalId: "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+      };
+      const attempts: Array<ReadonlyArray<string>> = [];
+      const manager = yield* makeWithOptions({
+        logsDir: cwd,
+        ptyAdapter: {
+          spawn: ({ args }) =>
+            Effect.suspend(() => {
+              attempts.push(args ?? []);
+              return attempts.length === 1
+                ? Effect.fail(new PtySpawnError({ adapter: "test" }))
+                : Effect.succeed(fakePtyProcess());
+            }),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      const opened = yield* manager.open({
+        ...input,
+        nativeAgentAction: "start",
+        nativeModelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "opus",
+          options: [{ id: "effort", value: "high" }],
+        },
+      });
+      expect(opened.status).toBe("error");
+      expect((yield* manager.open({ ...input, nativeAgentAction: "retry" })).status).toBe(
+        "running",
+      );
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toEqual(attempts[0]);
+      expect(attempts[1]).toEqual(
+        expect.arrayContaining(["--session-id", "--model", "opus", "--effort", "high"]),
+      );
+      expect(attempts[1]).not.toContain("--resume");
+    }),
   );
 });

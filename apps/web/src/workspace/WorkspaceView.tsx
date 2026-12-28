@@ -299,8 +299,13 @@ export function WorkspaceView({
       nativeAgent !== null &&
       configs
         .get(environmentId)
-        ?.providers.filter((provider) => nativeAgentMatchesProvider(nativeAgent.agent, provider))
-        .length === 1,
+        ?.providers.filter((provider) =>
+          nativeAgentMatchesProvider(
+            nativeAgent.agent,
+            provider,
+            terminalSession?.state.summary?.nativeModelSelection?.instanceId,
+          ),
+        ).length === 1,
   );
   const worktreePath =
     threadWorkspace?.worktreePath ??
@@ -311,16 +316,10 @@ export function WorkspaceView({
     terminalSession?.state.summary?.cwd ?? worktreePath ?? workspaceProject?.workspaceRoot;
   const terminalFailed =
     tab?.nativeLaunchFailed === true || terminalSession?.state.status === "error";
-  const nativeAction = terminalSession?.state.summary?.nativeSessionHandoffPending
-    ? null
-    : (terminalSession?.state.summary?.nativeSessionAvailable === true ||
-          nativeAgent?.agent === "claude") &&
-        (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
-      ? "resume"
-      : nativeAgent && (terminalFailed || terminalSession?.state.status === "exited")
-        ? "start"
-        : null;
-  const nativeSelection = nativeAgent ? tabLaunch.modelSelectionFor(nativeAgent.agent) : undefined;
+  const canRetryNative =
+    nativeAgent !== null &&
+    !terminalSession?.state.summary?.nativeSessionHandoffPending &&
+    (terminalFailed || terminalSession?.state.status === "exited");
   const terminalPaneLabel = nativeAgent
     ? NATIVE_TERMINAL_AGENTS[nativeAgent.agent].label
     : m(WORKSPACE_SPLIT_PANES.terminal.label);
@@ -332,14 +331,16 @@ export function WorkspaceView({
       (zoomed || shownPanes.length === 1) &&
       (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1));
   const nativeActionInput =
-    canOperateTerminal && tab?.terminalTabId && launchCwd && nativeAction
+    canOperateTerminal && tab?.terminalTabId && launchCwd && canRetryNative
       ? ({
           threadId,
           terminalId: tab.terminalTabId,
           cwd: launchCwd,
           worktreePath,
-          nativeAgentAction: nativeAction,
-          ...(nativeSelection === undefined ? {} : { nativeModelSelection: nativeSelection }),
+          nativeAgentAction: "retry",
+          ...(tab.nativeLaunchSelection === undefined
+            ? {}
+            : { nativeModelSelection: tab.nativeLaunchSelection }),
         } as const)
       : null;
   const workspaceRevision = useWorkspaceMutationId(thread);
@@ -533,7 +534,10 @@ export function WorkspaceView({
             if (nativeActionInput) {
               const result = await resumeTerminal({ environmentId, input: nativeActionInput });
               if (result._tag === "Success" && tab?.nativeLaunchFailed) {
-                changeTab(({ nativeLaunchFailed: _failed, ...value }) => value);
+                changeTab(
+                  ({ nativeLaunchFailed: _failed, nativeLaunchSelection: _selection, ...value }) =>
+                    value,
+                );
               }
             } else if (await returnToFox(thread)) {
               await continueInTerminal(thread);
@@ -549,7 +553,10 @@ export function WorkspaceView({
           variant="ghost"
           onClick={() => {
             if (agentInTab) void switchToFox();
-            else void tabLaunch.openChat(nativeSelection);
+            else
+              void tabLaunch.openChat(
+                terminalSession?.state.summary?.nativeModelSelection ?? tab?.nativeLaunchSelection,
+              );
           }}
         >
           {gt`Open a chat instead`}

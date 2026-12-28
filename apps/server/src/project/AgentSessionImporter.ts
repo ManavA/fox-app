@@ -923,7 +923,11 @@ const make = Effect.gen(function* () {
       (candidate) => candidate.appThreadId === input.threadId && candidate.nativeThreadRef !== null,
     );
     const nativeThreadId = providerThread?.nativeThreadRef?.nativeId;
-    if (providerThread === undefined || nativeThreadId == null) return 0;
+    if (providerThread === undefined || nativeThreadId == null) {
+      if (input.preferRecord)
+        return yield* new NativeHistoryUnsupportedError({ threadId: input.threadId });
+      return 0;
+    }
     if (input.preferRecord) {
       const recorded = yield* scanner
         .readNativeHistory({
@@ -989,7 +993,6 @@ const make = Effect.gen(function* () {
           ]
         : [],
     );
-    // Loading the session can take a while, and the thread is usable meanwhile.
     return yield* commit(messages);
   });
 

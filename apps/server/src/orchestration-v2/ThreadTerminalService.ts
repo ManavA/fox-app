@@ -1,9 +1,11 @@
 import { AgentSessionScanner } from "../project/AgentSessionScanner.ts";
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { importedMessageEvents } from "./importedHistory.ts";
-import { type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AGENT_TERMINAL_ID,
+  canReadNativeTerminalHistory,
   type TerminalContinueThreadInput,
   type TerminalSessionSnapshot,
   ThreadTerminalUnavailableError,
@@ -16,6 +18,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -28,7 +32,15 @@ import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { ThreadsInTerminal } from "./ThreadsInTerminal.ts";
 
-export const RETURNED_FROM_TERMINAL_NOTICE = "The program’s conversation could not be read.";
+interface PendingReturn {
+  readonly thread_id: ThreadId;
+  readonly import_id: EventId;
+  readonly instance_id: ProviderInstanceId;
+  readonly source: string;
+  readonly native_id: string;
+  readonly cwd: string;
+  readonly since_ms: number;
+}
 
 export class ThreadTerminalService extends Context.Service<
   ThreadTerminalService,
@@ -59,49 +71,99 @@ const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner;
   const checkpoints = yield* CheckpointServiceV2;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
-  const exits = new Map<ThreadId, { done: Deferred.Deferred<void>; processExited: boolean }>();
+  const sql = yield* SqlClient.SqlClient;
+  const scope = yield* Scope.Scope;
+  const exits = new Map<ThreadId, Deferred.Deferred<void>>();
+  const pending = yield* sql<PendingReturn>`SELECT * FROM thread_terminal_returns`;
+  for (const { thread_id } of pending) inTerminal.add(thread_id);
 
-  const announceReturn = Effect.fn("ThreadTerminalService.announceReturn")(
-    function* (threadId: ThreadId) {
-      const now = yield* DateTime.now;
-      const id = yield* ids.allocate.event({ threadId });
-      yield* eventSink.write({
-        events: [
-          {
-            id,
-            type: "turn-item.updated",
-            threadId,
-            occurredAt: now,
-            payload: {
-              id: TurnItemId.make(`returned-from-terminal:${id}`),
+  const reconcile = Effect.fn("ThreadTerminalService.reconcile")(function* (threadId: ThreadId) {
+    return yield* threadCommands.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const active = exits.get(threadId);
+        if (active && !(yield* Deferred.isDone(active))) {
+          return yield* Effect.fail("Native program is still running");
+        }
+        const [record] = yield* sql<PendingReturn>`
+        SELECT * FROM thread_terminal_returns WHERE thread_id = ${threadId}
+      `;
+        if (record === undefined) {
+          if (inTerminal.has(threadId)) return yield* Effect.fail("Native program is starting");
+          return;
+        }
+        const history = yield* scanner
+          .readNativeHistory({
+            source: record.source,
+            providerInstanceId: record.instance_id,
+            sessionId: record.native_id,
+            cwd: record.cwd,
+            since: record.since_ms,
+          })
+          .pipe(Effect.timeout("8 seconds"));
+        if (history === null) return yield* Effect.fail("Native history is unavailable");
+
+        const { thread, runs, checkpointScopes } = yield* orchestrator.getThreadRecords(threadId, [
+          "runs",
+          "checkpointScopes",
+        ]);
+        const checkpointScope = checkpointScopes.findLast(
+          (candidate) => candidate.kind === "root_run" && candidate.cwd === record.cwd,
+        );
+        if (checkpointScope !== undefined) {
+          yield* checkpoints
+            .captureBaseline({
+              scope: checkpointScope,
+              thread,
+              ordinalWithinScope: Math.max(0, ...runs.map((run) => run.ordinal)),
+              nativeHandoff: true,
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("thread-terminal.baseline-failed", { threadId, cause }),
+              ),
+            );
+        }
+        yield* eventSink.write({
+          events: history.flatMap((message, index) =>
+            importedMessageEvents({
+              prefix: `native-return:${record.import_id}`,
               threadId,
-              runId: null,
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              // EventSink allocates the real position.
-              ordinal: 0,
-              status: "completed",
-              title: null,
-              startedAt: now,
-              completedAt: now,
-              updatedAt: now,
-              type: "system_notice",
-              message: RETURNED_FROM_TERMINAL_NOTICE,
-            },
-          },
-        ],
-      });
-    },
-    (effect, threadId) =>
-      effect.pipe(
+              index,
+              message,
+            }),
+          ),
+          // The event write and removal of the retry record share a transaction.
+          onlyIf: sql`
+          DELETE FROM thread_terminal_returns WHERE import_id = ${record.import_id} RETURNING 1
+        `.pipe(
+            Effect.map((rows) => rows.length !== 0),
+            Effect.orDie,
+          ),
+        });
+        exits.delete(threadId);
+        inTerminal.delete(threadId);
+      }).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("thread-terminal.return-notice-failed", { threadId, cause }),
+          Effect.fail(
+            new ThreadTerminalUnavailableError({ threadId, reason: "history-unavailable", cause }),
+          ),
         ),
       ),
-  );
+    );
+  });
+
+  const reconcileInBackground = (threadId: ThreadId) =>
+    reconcile(threadId).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("thread-terminal.reconcile-failed", { threadId, cause }),
+      ),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  yield* Effect.forEach(pending, ({ thread_id }) => reconcileInBackground(thread_id), {
+    discard: true,
+  });
 
   const continueInTerminal: ThreadTerminalService["Service"]["continueInTerminal"] = Effect.fn(
     "ThreadTerminalService.continueInTerminal",
@@ -117,12 +179,7 @@ const make = Effect.gen(function* () {
 
     const readIdleThread = Effect.gen(function* () {
       const records = yield* orchestrator
-        .getThreadRecords(threadId, [
-          "runs",
-          "runtimeRequests",
-          "providerThreads",
-          "checkpointScopes",
-        ])
+        .getThreadRecords(threadId, ["runs", "runtimeRequests", "providerThreads"])
         .pipe(failed);
       if (Orchestrator.threadHasUnfinishedWork(records)) return yield* unavailable("turn-running");
       const { rollbackRequestId } = records.thread;
@@ -147,8 +204,8 @@ const make = Effect.gen(function* () {
     );
 
     const done = yield* Deferred.make<void>();
-    const exit = { done, processExited: false };
     let started = false;
+    let recorded = false;
     const release = () => {
       exits.delete(threadId);
       inTerminal.delete(threadId);
@@ -156,11 +213,15 @@ const make = Effect.gen(function* () {
     };
 
     return yield* Effect.gen(function* () {
-      const { thread, runs, providerThreads, checkpointScopes } = yield* readIdleThread;
+      const { thread, runs, providerThreads } = yield* readIdleThread;
       const providerThread = providerThreads.find(({ id }) => id === thread.activeProviderThreadId);
       const instanceId = thread.modelSelection.instanceId;
       const adapter = yield* registry.get(instanceId).pipe(failed);
-      if (adapter.terminalCommand === undefined) return yield* unavailable("unsupported");
+      if (
+        adapter.terminalCommand === undefined ||
+        (providerThread && !canReadNativeTerminalHistory(providerThread.driver))
+      )
+        return yield* unavailable("unsupported");
       if (
         thread.deletedAt !== null ||
         providerThread?.nativeThreadRef?.nativeId == null ||
@@ -206,64 +267,14 @@ const make = Effect.gen(function* () {
       const openedAt = yield* DateTime.now;
       const importId = yield* ids.allocate.event({ threadId }).pipe(failed);
       const cwd = policy.cwd;
-      const scope = checkpointScopes.findLast(
-        (candidate) => candidate.kind === "root_run" && candidate.cwd === cwd,
-      );
-      const ordinal = Math.max(0, ...runs.map((run) => run.ordinal));
-      const reconcile = Effect.gen(function* () {
-        const [history] = yield* Effect.all(
-          [
-            scanner
-              .readNativeHistory({
-                source: providerThread.driver,
-                providerInstanceId: instanceId,
-                sessionId: nativeId,
-                cwd,
-                since: DateTime.toEpochMillis(openedAt),
-              })
-              .pipe(
-                Effect.timeoutOption("8 seconds"),
-                Effect.map(Option.getOrNull),
-                Effect.orElseSucceed(() => null),
-              ),
-            scope === undefined
-              ? Effect.void
-              : checkpoints
-                  .captureBaseline({
-                    scope,
-                    thread,
-                    ordinalWithinScope: ordinal,
-                    nativeHandoff: true,
-                  })
-                  .pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("thread-terminal.baseline-failed", { threadId, cause }),
-                    ),
-                  ),
-          ],
-          { concurrency: 2 },
-        );
-        if (history === null) {
-          yield* announceReturn(threadId);
-        } else if (history.length > 0) {
-          yield* eventSink.write({
-            events: history.flatMap((message, index) =>
-              importedMessageEvents({
-                prefix: `native-return:${importId}`,
-                threadId,
-                index,
-                message,
-              }),
-            ),
-          });
-        }
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("thread-terminal.reconcile-failed", { threadId, cause }),
-        ),
-        Effect.ensuring(Effect.sync(release)),
-      );
-      exits.set(threadId, exit);
+      exits.set(threadId, done);
+      yield* sql`
+        INSERT INTO thread_terminal_returns
+          (thread_id, import_id, instance_id, source, native_id, cwd, since_ms)
+        VALUES (${threadId}, ${importId}, ${instanceId}, ${providerThread.driver}, ${nativeId}, ${cwd},
+          ${DateTime.toEpochMillis(openedAt)})
+      `.pipe(failed);
+      recorded = true;
       const snapshot = yield* terminals
         .open(
           {
@@ -280,10 +291,9 @@ const make = Effect.gen(function* () {
             command: {
               ...command,
               onExit: () => {
-                if (exit.processExited) return;
-                exit.processExited = true;
+                if (!Deferred.doneUnsafe(done, Effect.void)) return;
                 started = true;
-                runFork(reconcile);
+                runFork(reconcileInBackground(threadId));
               },
             },
           },
@@ -293,8 +303,18 @@ const make = Effect.gen(function* () {
       started = true;
       return snapshot;
     }).pipe(
-      // Once the process runs, only its exit frees the thread.
-      Effect.ensuring(Effect.sync(() => started || release())),
+      Effect.ensuring(
+        Effect.suspend(() =>
+          started
+            ? Effect.void
+            : (recorded
+                ? sql`DELETE FROM thread_terminal_returns WHERE thread_id = ${threadId}`.pipe(
+                    Effect.orDie,
+                  )
+                : Effect.void
+              ).pipe(Effect.andThen(Effect.sync(release))),
+        ),
+      ),
     );
   }, Effect.uninterruptible);
 
@@ -302,8 +322,7 @@ const make = Effect.gen(function* () {
     "ThreadTerminalService.returnToFox",
   )(function* (threadId) {
     const exited = exits.get(threadId);
-    if (exited === undefined) return;
-    if (!exited.processExited)
+    if (exited !== undefined && !(yield* Deferred.isDone(exited))) {
       yield* terminals.close({ threadId, terminalId: AGENT_TERMINAL_ID, onlyIfIdle: true }).pipe(
         Effect.mapError(
           (cause) =>
@@ -314,10 +333,12 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    const done = yield* Deferred.await(exited.done).pipe(Effect.timeoutOption("15 seconds"));
-    if (Option.isNone(done)) {
-      return yield* new ThreadTerminalUnavailableError({ threadId, reason: "still-closing" });
+      const done = yield* Deferred.await(exited).pipe(Effect.timeoutOption("15 seconds"));
+      if (Option.isNone(done)) {
+        return yield* new ThreadTerminalUnavailableError({ threadId, reason: "still-closing" });
+      }
     }
+    if (inTerminal.has(threadId)) yield* reconcile(threadId);
   });
 
   return ThreadTerminalService.of({ continueInTerminal, returnToFox });
