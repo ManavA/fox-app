@@ -9,6 +9,7 @@ import { computerControlEnvironment } from "../../state/computerControl";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { hasDesktopNotifications } from "../../threadNotifications";
+import { toastManager } from "../ui/toast";
 import { mustMoveFox } from "./computerSetup.logic";
 
 /** Fox's own setting follows the permission that the person has just given on the card. */
@@ -99,8 +100,20 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
       return;
     }
     if (!approved) {
-      await turnOn(environmentId);
+      const isOn = await turnOn(environmentId).then(
+        (result) => result._tag === "Success" && result.value.approved,
+        () => false,
+      );
       computer.refresh();
+      // A card full of permissions would hide that agents still cannot use them.
+      if (!isOn) {
+        toastManager.add({
+          type: "error",
+          title: gt`Couldn’t turn on computer control`,
+          description: gt`Try again.`,
+        });
+        return;
+      }
     }
     if (next !== null) await window.desktopBridge?.openMacPermissions?.(next);
   };

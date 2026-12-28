@@ -39,6 +39,8 @@ const state = vi.hoisted(() => ({
   writeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
   openExternal: vi.fn(),
+  computer: null as unknown,
+  turnOnComputerControl: vi.fn(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -98,6 +100,17 @@ vi.mock(import("../../state/server"), async (original) => {
     },
   };
 });
+vi.mock(import("../../state/computerControl"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    computerControlEnvironment: {
+      ...actual.computerControlEnvironment,
+      status: (() => state.computer) as never,
+      turnOn: "turnOnComputerControl" as never,
+    },
+  };
+});
 vi.mock(import("../../state/terminal"), async (original) => {
   const actual = await original();
   return {
@@ -125,6 +138,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 import { createLocalApi } from "../../localApi";
 import { setupStepKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { toastManager } from "../ui/toast";
+import { MacPermissionsTile } from "./steps/MacPermissionsTile";
 import { WelcomePage } from "./WelcomePage";
 
 const primaryId = EnvironmentId.make("primary");
@@ -909,3 +924,51 @@ it("offers the vendors not added yet, and never guides one as if it were Claude"
   expect(pageText()).toContain("apart from your Claude account");
   expect(pageText()).not.toContain("Sign in with OpenRouter");
 });
+
+it.each([
+  { result: "turns on", answer: AsyncResult.success({ approved: true }), opens: true },
+  { result: "stays off", answer: AsyncResult.success({ approved: false }), opens: false },
+  {
+    result: "fails",
+    answer: AsyncResult.failure(Cause.fail(new Error("The server is gone"))),
+    opens: false,
+  },
+])(
+  "when computer control $result, the permission card opens: $opens",
+  async ({ answer, opens }) => {
+    const order: Array<string> = [];
+    state.computer = Atom.make(AsyncResult.success({ approved: false }));
+    state.turnOnComputerControl.mockReset().mockImplementation(async () => {
+      order.push("turn on");
+      return answer;
+    });
+    using addToast = vi.spyOn(toastManager, "add");
+    vi.stubGlobal("desktopBridge", {
+      readMacPermissions: async () => ({
+        permissions: [{ id: "accessibility", granted: false, optional: false }],
+        needsRestart: false,
+      }),
+      readComputerSetup: async () => null,
+      allowComputerControl: async () => void order.push("allow"),
+      openMacPermissions: async (id: string) => void order.push(`card: ${id}`),
+    });
+    using _bridge = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <MacPermissionsTile environmentId={primaryId} />
+      </RegistryContext.Provider>,
+    );
+    await screen.getByRole("button", { name: /^Turn on computer control/ }).click();
+    if (opens) {
+      await vi.waitFor(() => expect(order).toEqual(["allow", "turn on", "card: accessibility"]));
+      expect(addToast).not.toHaveBeenCalled();
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Couldn’t turn on computer control" }),
+      ),
+    );
+    expect(order).toEqual(["allow", "turn on"]);
+  },
+);
