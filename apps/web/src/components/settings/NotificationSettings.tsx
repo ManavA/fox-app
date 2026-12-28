@@ -136,8 +136,7 @@ function AttentionShortcutSetting() {
     name: gt`Alert panel`,
     allowModifierPairs: false,
     onRecord: (next) => {
-      if (!isModifierPairShortcut(next))
-        void updateClientSettings({ attentionPanelShortcut: next });
+      if (!isModifierPairShortcut(next)) void save(next);
     },
     onStart: () => setError(null),
     onError: setError,

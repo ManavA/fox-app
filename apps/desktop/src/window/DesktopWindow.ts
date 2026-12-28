@@ -1253,7 +1253,7 @@ export const make = Effect.gen(function* () {
         holdBackgroundThrottlingOff(
           window.webContents,
           "attention-panel",
-          hidden && runSync(Ref.get(desktopState.closeToTray)),
+          hidden && runSync(Ref.get(desktopState.attentionPanelActive)),
         );
       }
       window.webContents.send(WINDOW_HIDDEN_STATE_CHANNEL, hidden);

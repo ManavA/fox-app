@@ -858,6 +858,29 @@ describe("DesktopWindow", () => {
       }),
   );
 
+  it.effect("keeps normal hidden renderer throttling for the legacy tray", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        const state = yield* DesktopState.DesktopState;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        yield* Ref.set(state.closeToTray, true);
+        vi.mocked(fake.window.isVisible).mockReturnValue(false);
+        const throttling = vi.mocked(fake.window.webContents.setBackgroundThrottling);
+        throttling.mockClear();
+        fake.windowListeners.get("hide")?.();
+        expect(throttling).not.toHaveBeenCalledWith(false);
+      }).pipe(
+        Effect.provide(
+          layerTest({ window: fake.window, createCount, mainWindow, platform: "linux" }),
+        ),
+      );
+    }),
+  );
+
   it.effect.each([{ available: true }, { available: false }] as const)(
     "on Linux, closing to the tray never hides the window without a tray host (available=$available)",
     ({ available }) =>

@@ -179,11 +179,16 @@ export const make = Effect.gen(function* () {
       setShortcut(null);
       attentionTray.configure(false);
       if (mac) Electron.app.dock?.setBadge("");
-    }).pipe(Effect.andThen(Ref.set(state.closeToTray, false)), Effect.andThen(destroyTray)),
+    }).pipe(
+      Effect.andThen(Ref.set(state.attentionPanelActive, false)),
+      Effect.andThen(Ref.set(state.closeToTray, false)),
+      Effect.andThen(destroyTray),
+    ),
   );
 
   const applyEnabled = Effect.gen(function* () {
-    if (tray !== null || environment.platform === "darwin") return;
+    if (environment.platform === "darwin") return;
+    if (tray !== null) return yield* Ref.set(state.closeToTray, true);
     const iconPaths = yield* assets.iconPaths;
     // Tray icons need a real image; a missing or undecodable asset leaves the
     // feature off so window close keeps its normal quit behavior.
@@ -223,9 +228,9 @@ export const make = Effect.gen(function* () {
 
   const applyDisabled = Effect.gen(function* () {
     const wasClosingToTray = yield* Ref.get(state.closeToTray);
-    if (!wasClosingToTray) return;
     yield* Ref.set(state.closeToTray, false);
     yield* destroyTray;
+    if (!wasClosingToTray) return;
     const mainWindow = yield* electronWindow.currentMainOrFirst;
     if (
       Option.isSome(mainWindow) &&
@@ -255,17 +260,23 @@ export const make = Effect.gen(function* () {
         logWarning("failed to configure the alert icon or shortcut", { cause }),
       ),
     );
+    const panelActive = attentionIcon !== null;
+    yield* Ref.set(state.attentionPanelActive, panelActive);
     const main = yield* electronWindow.main;
     if (Option.isSome(main) && !main.value.isDestroyed() && attentionSupported) {
       holdBackgroundThrottlingOff(
         main.value.webContents,
         "attention-panel",
-        attentionIcon !== null && (main.value.isMinimized() || !main.value.isVisible()),
+        panelActive && (main.value.isMinimized() || !main.value.isVisible()),
       );
     }
-    if (attentionIcon !== null) {
-      yield* destroyTray;
-      yield* Ref.set(state.closeToTray, true);
+    if (panelActive) {
+      if (mac || keepRunning) {
+        yield* destroyTray;
+        yield* Ref.set(state.closeToTray, true);
+      } else {
+        yield* applyDisabled;
+      }
       return;
     }
     if (wasEnabled) {
