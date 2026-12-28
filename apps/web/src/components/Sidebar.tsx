@@ -8,6 +8,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   dropThreadContext,
@@ -19,6 +20,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import {
   describeAgentRow,
   readNextAgentNeedingYou,
+  sidebarRaceStatusesAtom,
   useAgentSections,
   useListHold,
 } from "../state/agentList";
@@ -462,6 +464,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly raceStatuses: ReadonlyMap<string, RaceStatus>;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
@@ -556,6 +559,7 @@ function useSidebarThreads(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
+  readonly raceStatuses: ReadonlyMap<string, RaceStatus>;
   // Set when the list groups threads by agent state; hold keeps rows still under the pointer.
   readonly agentsByState: { readonly hold: boolean } | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
@@ -573,6 +577,7 @@ function useSidebarThreads(input: {
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    raceStatuses,
     agentsByState,
     folderGroups,
     keepEmptyFolders: keepEmpty,
@@ -628,6 +633,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    raceStatuses,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -701,6 +707,7 @@ function useSidebarThreads(input: {
     allThreads: threads,
     openThreadKey: routeRowThreadKey,
     now: partition.snoozeNow,
+    raceStatuses,
   });
   const orderedThreads = [
     ...pinnedThreads,
@@ -799,6 +806,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingShelfEnabled,
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
+    raceStatus: (key) => input.raceStatuses.get(key),
     inboxReturnAt: inboxObservation.returnedAt,
     sortSettled,
     overrideThread:
@@ -1188,6 +1196,7 @@ export default function Sidebar({
   const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
   const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
   const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
+  const raceStatuses = useAtomValue(sidebarRaceStatusesAtom);
   const connectedEnvironmentIds = useConnectedEnvironmentIds().filter(
     (id) => !excludedEnvironmentIds.has(id),
   );
@@ -1564,6 +1573,7 @@ export default function Sidebar({
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    raceStatuses,
     agentsByState: agentsByState ? { hold: listHold.held } : null,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
@@ -4173,6 +4183,7 @@ export default function Sidebar({
                             optimisticDrop !== null
                           }
                           thread={thread}
+                          raceStatus={raceStatuses.get(threadKey)}
                           variant={rowVariant}
                           agentDetail={agent}
                           lastInGroup={

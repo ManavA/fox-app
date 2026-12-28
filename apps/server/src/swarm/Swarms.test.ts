@@ -1868,6 +1868,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
               resolveAttachmentPath({ attachmentsDir, attachment: raceAttachment })!,
               "a",
             );
+            const effort = { id: "reasoningEffort", value: "low", label: "Low" } as const;
             const request = {
               leadThreadId: lead,
               task: "Fix the test",
@@ -1882,7 +1883,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
                 interactionMode: "default",
                 workspaceStrategy: { type: "root" },
               },
-              agents: [codex, codex],
+              agents: [alternative === "working" ? { ...codex, effort } : codex, codex],
             } as const;
             const group = yield* service.raceStart(scope, request);
             const replayed = yield* service.raceStart(scope, request);
@@ -1895,7 +1896,14 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
             expect(loser?.threadId).not.toBeNull();
             yield* working(machine, winner!.threadId!);
             yield* working(machine, loser!.threadId!);
+            expect(yield* service.raceStatuses()).toEqual([{ threadId: lead, status: "working" }]);
             if (alternative === "working") {
+              expect(winner?.effort).toEqual(effort);
+              expect(replayed.workers[0]?.effort).toEqual(effort);
+              expect(loser?.effort).toBeUndefined();
+              expect(
+                (yield* orchestrator.getThreadShell(winner!.threadId!))?.modelSelection.options,
+              ).toContainEqual({ id: "reasoningEffort", value: "low" });
               const attachmentPaths: string[] = [];
               const attachmentIds = new Set<string>();
               for (const threadId of [lead, winner!.threadId!, loser!.threadId!]) {
@@ -1932,6 +1940,16 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
                 right: { ...side, threadIds: [loser!.threadId!] },
               },
             ]);
+            expect((yield* groupOf(lead)).clashes).toBeUndefined();
+            const crossRace = {
+              id: "other-race-clash",
+              kind: "both" as const,
+              symbol: "fix",
+              path: side.path,
+              left: { ...side, threadIds: [winner!.threadId!] },
+              right: { ...side, threadIds: [lead] },
+            };
+            yield* SubscriptionRef.set(detected, [crossRace]);
             expect((yield* groupOf(lead)).clashes).toBeUndefined();
             const fs = yield* FileSystem.FileSystem;
             const path = yield* Path.Path;
@@ -1971,6 +1989,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
               ]),
             );
 
+            expect(yield* service.raceStatuses()).toEqual([{ threadId: lead, status: "working" }]);
             const input = { swarmId: group.swarmId, leadThreadId: lead };
             const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
             const dirtyFile = path.join(machine.cwd, "my-edit.txt");
@@ -2033,6 +2052,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
                 groupOf(lead),
                 (group) => group.race?.results[loser!.workerId] != null,
               );
+              expect(yield* service.raceStatuses()).toEqual([{ threadId: lead, status: "choose" }]);
               yield* git.execute({
                 operation: "test.race.lock",
                 cwd: machine.cwd,
@@ -2057,6 +2077,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
             }
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            expect(yield* service.raceStatuses()).toEqual([]);
             expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
               "done",
             );
@@ -2085,12 +2106,20 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
             expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
               "done",
             );
-            yield* service.raceStart(scope, {
+            const nextRace = yield* service.raceStart(scope, {
               leadThreadId: lead,
               messageId: MessageId.make("message:race:follow-up"),
               task: "Try a second approach",
               agents: [codex, codex],
             });
+            yield* SubscriptionRef.set(detected, [
+              {
+                ...crossRace,
+                right: { ...side, threadIds: [nextRace.workers[0]!.threadId!] },
+              },
+            ]);
+            const raceGroups = (yield* service.list(scope, lead)).swarms;
+            expect(raceGroups.every((group) => group.clashes === undefined)).toBe(true);
             expect(
               (yield* orchestrator.getThreadRecords(lead, ["messages"])).messages.map(
                 ({ text }) => text,

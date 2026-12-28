@@ -2,9 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import type { RaceStatus } from "@t3tools/contracts/swarm";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
+import { orchestrationEnvironment } from "./orchestration";
+import { environmentSummaries } from "./presentation";
 import { knownTerminalSessionsAtom } from "./terminalSessions";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "./session";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -41,6 +45,23 @@ const DEFAULT_COLLAPSED: readonly string[] = ["idle"];
 
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+export const sidebarRaceStatusesAtom = Atom.make((get) => {
+  const statuses = new Map<string, RaceStatus>();
+  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
+    const result = get(
+      orchestrationEnvironment.swarmGroups({
+        environmentId,
+        input: { raceStatusesOnly: true },
+      }),
+    );
+    for (const { threadId, status } of AsyncResult.getOrElse(result, () => null)?.raceStatuses ??
+      []) {
+      statuses.set(scopedThreadKey(scopeThreadRef(environmentId, threadId)), status);
+    }
+  }
+  return statuses;
+});
 
 type BlockedTerminal = Pick<TerminalProgramStatus, "state" | "message">;
 
@@ -81,6 +102,7 @@ export function agentEntry(
   localVisits: Readonly<Record<string, string>>,
   now: string,
   terminalProgram?: BlockedTerminal,
+  raceStatus?: RaceStatus,
 ): AgentListEntry<EnvironmentThreadShell> {
   const key = keyOf(thread);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
@@ -88,7 +110,10 @@ export function agentEntry(
   const woke =
     wokeAt !== null &&
     (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt));
-  const state = resolveAgentListState({ ...thread, lastVisitedAt, terminalProgram }, { woke });
+  const state = resolveAgentListState(
+    { ...thread, lastVisitedAt, terminalProgram },
+    { woke, raceStatus },
+  );
   return { key, state, since: agentStateSince(thread, state), item: thread };
 }
 
@@ -112,6 +137,7 @@ export function useAgentSections(input: {
   readonly hold: boolean;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly allThreads: readonly EnvironmentThreadShell[];
+  readonly raceStatuses: ReadonlyMap<string, RaceStatus>;
   readonly openThreadKey: string | null;
   readonly now: string;
 }): readonly AgentSection[] | null {
@@ -139,7 +165,13 @@ export function useAgentSections(input: {
   const placed = placeAgentList({
     entries: input.enabled
       ? input.threads.map((thread) =>
-          agentEntry(thread, localVisits, input.now, terminalPrograms.get(keyOf(thread))),
+          agentEntry(
+            thread,
+            localVisits,
+            input.now,
+            terminalPrograms.get(keyOf(thread)),
+            input.raceStatuses.get(keyOf(thread)),
+          ),
         )
       : [],
     previous,
@@ -246,17 +278,25 @@ export function agentWorkingSince(thread: EnvironmentThreadShell): number | null
 export function readNextAgentNeedingYou(current: ScopedThreadRef | null): ScopedThreadRef | null {
   const now = new Date().toISOString();
   const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
+  const raceStatuses = appAtomRegistry.get(sidebarRaceStatusesAtom);
   const { pinnedThreads, activeThreads } = partitionThreadList({
     threads: readVisibleThreadShells(),
     now,
     scopedProjectKeys: null,
     delegatedUnderParent: readDelegatedUnderParent(),
     workingShelfEnabled: false,
+    raceStatus: (key) => raceStatuses.get(key),
   });
   const place = (threads: readonly EnvironmentThreadShell[]) =>
     placeAgentList({
       entries: threads.map((thread) =>
-        agentEntry(thread, localVisits, now, readBlockedTerminal(thread)),
+        agentEntry(
+          thread,
+          localVisits,
+          now,
+          readBlockedTerminal(thread),
+          raceStatuses.get(keyOf(thread)),
+        ),
       ),
       previous: NO_PLACEMENT,
       hold: false,

@@ -21,6 +21,7 @@ import {
   type RaceAction,
   type RaceActionResult,
   type RaceStart,
+  type RaceLeadStatus,
   type RaceView,
   SwarmCapacity,
   SwarmCommitBundle,
@@ -71,17 +72,22 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
-import { withWorkspaceLeases, workspaceLeaseKey } from "../workspace/workspaceLease.ts";
+import {
+  withWorkspaceLease,
+  withWorkspaceLeases,
+  workspaceLeaseKey,
+} from "../workspace/workspaceLease.ts";
 import * as Project from "../project/ProjectService.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { IdleMessageDelivery, isIdleMessageNotReady } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { layer as processRunnerLayer } from "../processRunner.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { checkRaceResult, recordedRaceChecks } from "./RaceChecks.ts";
 import { makeRaceGit } from "./RaceGit.ts";
-import { clashWorkers, isRaceClash } from "./raceClashes.ts";
+import { clashWorkers, visibleClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -237,6 +243,7 @@ export interface SwarmsShape {
     { readonly swarms: ReadonlyArray<Swarm>; readonly running: number; readonly limit: number },
     OrchestratorMcpFailure
   >;
+  readonly raceStatuses: () => Effect.Effect<ReadonlyArray<RaceLeadStatus>, OrchestratorMcpFailure>;
   /** Stops one worker with what it started, or a whole group. */
   readonly stop: (
     scope: McpInvocationScope,
@@ -633,6 +640,7 @@ const make = Effect.gen(function* () {
       provider:
         shell?.providerInstanceId ?? peer?.thread.providerInstanceId ?? row.task.provider ?? null,
       model: shell?.modelSelection.model ?? peer?.thread.model ?? row.task.model ?? null,
+      ...(row.raceTarget?.effort ? { effort: row.raceTarget.effort } : {}),
       branch: local ? (shell?.branch ?? null) : row.returnedBranch,
       changedFiles:
         includeFiles && row.task.shared !== true && shell?.worktreePath != null
@@ -670,7 +678,9 @@ const make = Effect.gen(function* () {
       { concurrency: 4 },
     ).pipe(Effect.map((available) => available.map(({ workerId }) => workerId)));
     const measured = rows.flatMap((row) =>
-      row.raceResult == null ? [] : [{ workerId: row.workerId, ...row.raceResult.evidence }],
+      row.raceResult == null || row.raceResult.evidence.checkReason === "checkout-changed"
+        ? []
+        : [{ workerId: row.workerId, ...row.raceResult.evidence }],
     );
     const settled = rows.every(
       (row) => row.endedAt !== null && (row.state !== "done" || row.raceResult !== undefined),
@@ -706,14 +716,17 @@ const make = Effect.gen(function* () {
     const counts = countsOf(workers);
     const threadIds = new Set([swarm.leadThreadId, ...workers.map((worker) => worker.threadId)]);
     const snapshot = yield* (includeClashes ? guard?.snapshot : undefined) ?? Effect.undefined;
-    const clashes = yield* Effect.filter(
+    const candidates = yield* Effect.forEach(
       (snapshot?.clashes ?? []).filter(({ left, right }) =>
         [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
       ),
-      (clash) =>
-        stored(clashWorkers(store, hereId, clash)).pipe(
-          Effect.map((workers) => !isRaceClash(workers)),
-        ),
+      (clash) => stored(visibleClash(store, hereId, clash)),
+    );
+    const clashes = candidates.flatMap((clash) =>
+      clash !== null &&
+      [...clash.left.threadIds, ...clash.right.threadIds].some((id) => threadIds.has(id))
+        ? [clash]
+        : [],
     );
     const { race: state, ...group } = swarm;
     const race = state === null ? {} : { race: yield* raceView(state, swarm.leadThreadId, rows) };
@@ -1393,6 +1406,19 @@ const make = Effect.gen(function* () {
 
   const follow = Effect.fnUntraced(
     function* (event: OrchestrationV2DomainEvent) {
+      if (
+        event.type === "thread.archived" ||
+        event.type === "thread.unarchived" ||
+        event.type === "thread.deleted"
+      ) {
+        if (
+          (yield* store.swarmsOf(hereId, event.threadId)).some(
+            ({ race, leadThreadId }) => race !== null && leadThreadId === event.threadId,
+          )
+        )
+          yield* announce;
+        return;
+      }
       if (event.type === "subagent.updated") {
         const task = event.payload;
         if (task.origin !== "app_owned") return;
@@ -1555,7 +1581,9 @@ const make = Effect.gen(function* () {
                 endedEpisodes.delete(endedEpisodes.values().next().value!);
             }
             if (!(yield* automaticClashAlerts)) return;
-            for (const clash of clashes) {
+            for (const candidate of clashes) {
+              const clash = yield* visibleClash(store, hereId, candidate);
+              if (clash === null) continue;
               const episode = clashEpisode(clash);
               const entry = episodes.get(episode) ?? {
                 id: endedEpisodes.has(clash.id)
@@ -1566,17 +1594,11 @@ const make = Effect.gen(function* () {
               };
               episodes.set(episode, entry);
               const owners = yield* clashWorkers(store, hereId, clash);
-              if (isRaceClash(owners)) continue;
-              const workers = owners
-                .filter((worker) => worker !== undefined)
-                .filter((worker) => worker.raceTarget === null);
+              const workers = owners.filter((worker) => worker !== undefined);
               const leads = new Set(workers.map(({ parentThreadId }) => parentThreadId));
               for (const groupId of new Set(workers.map(({ swarmId }) => swarmId))) {
                 const group = yield* store.swarm(groupId);
                 if (group !== undefined) leads.add(group.leadThreadId);
-              }
-              for (const worker of owners) {
-                if (worker?.raceTarget != null) leads.delete(worker.parentThreadId);
               }
               for (const threadId of leads) {
                 if (entry.delivered.has(threadId)) continue;
@@ -1787,7 +1809,18 @@ const make = Effect.gen(function* () {
               : task,
           ...(agent === undefined
             ? {}
-            : { raceTarget: { providerInstanceId: agent.instanceId, model: agent.model } }),
+            : {
+                raceTarget: {
+                  providerInstanceId: agent.instanceId,
+                  model: agent.model,
+                  ...(agent.effort
+                    ? {
+                        effort: agent.effort,
+                        options: [{ id: agent.effort.id, value: agent.effort.value }],
+                      }
+                    : {}),
+                },
+              }),
         };
       }),
     );
@@ -2199,51 +2232,68 @@ const make = Effect.gen(function* () {
   );
 
   const measureRace = Effect.fn("Swarms.measureRace")(function* (row: SwarmStore.WorkerRow) {
-    const group = yield* store.swarm(row.swarmId);
-    const child = row.threadId === null ? null : yield* shellOf(row.threadId);
-    if (
-      group?.race == null ||
-      group.stoppedAt !== null ||
-      child?.worktreePath == null ||
-      fox === undefined
-    ) {
-      return yield* store.raceResult(row.workerId, null);
-    }
-    const { base } = group.race;
-    const result = yield* Effect.gen(function* () {
-      const { tree, files, lines } = yield* raceGit.snapshot(child.worktreePath!, base);
-      const recorded =
-        child.latestRunId === null
-          ? undefined
-          : yield* threads
-              .getThreadRecords(child.id, ["runs", "turnItems"], {
-                runIds: [child.latestRunId],
-              })
-              .pipe(
-                Effect.map(({ runs, turnItems }) => {
-                  const run = runs.find(({ id }) => id === child.latestRunId);
-                  if (run?.status !== "completed" || run.completedAt === null) return undefined;
-                  return recordedRaceChecks(
-                    turnItems.filter(({ runId }) => runId === run.id),
-                    child.worktreePath!,
-                    run.completedAt,
-                  );
-                }),
-              );
-      const checks =
-        files === 0
-          ? { checks: "none" as const, callers: null, failedChecks: [], ...recorded }
-          : yield* checkRaceResult(fox, child.worktreePath!, base, recorded);
-      const finalTree =
-        recorded === undefined && checks.checks === "passed"
-          ? yield* raceGit.treeOf(child.worktreePath!)
-          : tree;
-      const evidence =
-        finalTree === tree
-          ? checks
-          : { checks: "unavailable" as const, callers: null, failedChecks: [] };
-      return { tree, evidence: { files, lines, ...evidence } };
-    }).pipe(
+    const cwd = row.threadId === null ? null : (yield* shellOf(row.threadId))?.worktreePath;
+    if (cwd == null) return yield* store.raceResult(row.workerId, null);
+    const result = yield* withWorkspaceLease(
+      cwd,
+      Effect.gen(function* () {
+        const group = yield* store.swarm(row.swarmId);
+        const child = yield* shellOf(row.threadId!);
+        if (
+          group?.race == null ||
+          group.stoppedAt !== null ||
+          child?.worktreePath !== cwd ||
+          child.activeRunId !== null
+        )
+          return null;
+        const { base } = group.race;
+        const { tree, files, lines } = yield* raceGit.snapshot(cwd, base);
+        const recorded =
+          child.latestRunId === null
+            ? undefined
+            : yield* threads
+                .getThreadRecords(child.id, ["runs", "turnItems"], {
+                  runIds: [child.latestRunId],
+                })
+                .pipe(
+                  Effect.map(({ runs, turnItems }) => {
+                    const run = runs.find(({ id }) => id === child.latestRunId);
+                    if (run?.status !== "completed" || run.completedAt === null) return undefined;
+                    return recordedRaceChecks(
+                      turnItems.filter(({ runId }) => runId === run.id),
+                      cwd,
+                      run.completedAt,
+                    );
+                  }),
+                );
+        const { evidence: checks, checkOutput } = yield* checkRaceResult(
+          fox,
+          cwd,
+          base,
+          recorded,
+          files,
+          child.runtimeMode === "full-access",
+        );
+        const finalTree =
+          recorded === undefined && checks.checkCommands !== undefined
+            ? yield* raceGit.treeOf(cwd)
+            : tree;
+        const evidence =
+          finalTree === tree
+            ? checks
+            : {
+                ...checks,
+                checks: "unavailable" as const,
+                failedChecks: [],
+                checkReason: "checkout-changed" as const,
+              };
+        return {
+          tree,
+          evidence: { files, lines, ...evidence },
+          ...(checkOutput === undefined ? {} : { checkOutput }),
+        };
+      }),
+    ).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not compare a race result", {
           workerId: row.workerId,
@@ -2260,7 +2310,8 @@ const make = Effect.gen(function* () {
       Queue.take(checkQueue).pipe(
         Effect.andThen(store.uncheckedRacers),
         Effect.flatMap((rows) =>
-          Effect.forEach(rows, (row) => raceLock.withPermits(1)(measureRace(row)), {
+          Effect.forEach(rows, measureRace, {
+            concurrency: 2,
             discard: true,
           }),
         ),
@@ -2522,6 +2573,7 @@ const make = Effect.gen(function* () {
     start,
     raceStart,
     raceAction,
+    raceStatuses: () => stored(store.raceStatuses),
     acceptPeer,
     resumePeer,
     cancelPeer,
@@ -2545,6 +2597,7 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(Swarms, make).pipe(
   Layer.provide(SwarmStore.layer),
+  Layer.provide(processRunnerLayer),
   Layer.provide(ThreadCommandExecutor.layer),
   Layer.provide(OrchestratorMcpService.layer),
   Layer.provide(HandoffGit.layer),

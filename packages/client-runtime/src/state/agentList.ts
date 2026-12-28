@@ -1,3 +1,4 @@
+import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
 import { type Msg, msg } from "gt-i18n";
 
@@ -24,8 +25,10 @@ type AgentThreadInput = ThreadListRowStatusInput &
  */
 export function resolveAgentListState(
   thread: AgentThreadInput,
-  input: { readonly woke?: boolean } = {},
+  input: { readonly woke?: boolean; readonly raceStatus?: RaceStatus | undefined } = {},
 ): AgentListState {
+  if (input.raceStatus !== undefined)
+    return input.raceStatus === "working" ? "working" : "needs-you";
   if (thread.terminalProgram?.state === "blocked") return "needs-you";
   const status = resolveThreadListRowStatus({ ...thread, connectionPhase: "connected" });
   switch (status) {

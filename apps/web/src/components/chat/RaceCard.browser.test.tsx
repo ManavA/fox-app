@@ -73,6 +73,7 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   );
   await expect.element(screen.getByText("Checks passed: npm test", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Checks failed: unit")).toBeVisible();
+  await expect.element(screen.getByText("Fastest", { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText("Finished checking the fix.").first()).toBeVisible();
   await expect.element(screen.getByText("Usage limit reached.")).toBeVisible();
   const recommendation = screen.getByText("Passed checks", { exact: true }).element();
@@ -129,4 +130,73 @@ it("offers Keep again for a surviving checkout after Undo", async () => {
   await expect.element(keep).toBeVisible();
   await keep.click();
   expect(onAction).toHaveBeenCalledWith({ type: "keep", workerId: "b", discard: false });
+});
+
+it("shows unique comparisons and offers changes only for racers with changes", async () => {
+  const workers = [
+    {
+      ...group.workers[0]!,
+      effort: { id: "reasoningEffort", value: "low", label: "Low" },
+      endedAt: "2026-01-01T00:00:02.000Z",
+    },
+    group.workers[1]!,
+    group.workers[2]!,
+  ];
+  await using screen = await render(
+    <RaceCard
+      group={{
+        ...group,
+        workers,
+        race: {
+          ...group.race!,
+          results: {
+            ...group.race!.results,
+            a: { ...group.race!.results.a!, callers: 0 },
+            c: { checks: "none", failedChecks: [], callers: 0, files: 0, lines: 0 },
+          },
+        },
+      }}
+      canKeep
+      busy={false}
+      onAction={vi.fn()}
+      onSeeChanges={vi.fn()}
+    />,
+  );
+  const first = screen.getByRole("listitem").first();
+  await expect.element(first.getByText("Sol · Low")).toBeVisible();
+  await expect.element(first.getByText("Fastest")).toBeVisible();
+  await expect.element(first.getByText("Smallest change")).toBeVisible();
+  await expect.element(screen.getByText("0 callers missed")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("listitem").nth(2).getByRole("button", { name: "See changes" }))
+    .not.toBeInTheDocument();
+});
+
+it("keeps a working racer's activity on the same line and cuts it at the end", async () => {
+  const activity = "npm test " + "very-long-test-file ".repeat(80);
+  await using screen = await render(
+    <div style={{ width: 300 }}>
+      <RaceCard
+        group={{
+          ...group,
+          workers: [
+            { ...group.workers[0]!, state: "working", endedAt: null, lastLine: activity },
+            ...group.workers.slice(1),
+          ],
+          counts: { ...group.counts, working: 1, done: 1 },
+          race: { ...group.race!, results: {} },
+        }}
+        canKeep
+        busy={false}
+        onAction={vi.fn()}
+        onSeeChanges={vi.fn()}
+      />
+    </div>,
+  );
+  const row = screen.getByRole("listitem").first();
+  const model = row.getByText("Sol", { exact: true }).element();
+  const line = row.getByText(activity.trim(), { exact: true }).element();
+  expect(line.getBoundingClientRect().top).toBe(model.getBoundingClientRect().top);
+  expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
+  expect(getComputedStyle(line).textOverflow).toBe("ellipsis");
 });
