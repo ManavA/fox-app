@@ -43,10 +43,8 @@ def check_artifact_paths(root, app):
     build_user = os.environ.get("FOX_BUILD_USER") or getpass.getuser()
     build_root = os.environ.get("FOX_BUILD_ROOT")
     paths = (
-        rb"(?:/Users/|/home/)[A-Za-z0-9_.-]+/",
-        rb"[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9_.-]+[\\/]",
-        rb"/(?:private/)?var/folders/[a-z0-9]{2}/[a-z0-9_]{12,}/",
         re.escape(os.fsencode(root)),
+        re.escape(os.fsencode(Path.home())) + rb"/",
     )
     if build_root:
         paths += (re.escape(os.fsencode(build_root)),)

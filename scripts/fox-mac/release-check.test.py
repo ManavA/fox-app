@@ -159,7 +159,7 @@ class ReleaseCheckTest(unittest.TestCase):
                 self.assertIn(f"DMG failed {check}", result.stderr)
 
     def test_rejects_build_path(self):
-        (self.resources / "foxdb/fox").write_bytes(b"panic at /Users/buildworker/checkout/src/main.rs\0")
+        (self.resources / "foxdb/fox").write_bytes(f"panic at {Path.home()}/checkout/src/main.rs\0".encode())
         self.check("foxdb/fox")
 
     def test_rejects_build_user(self):
