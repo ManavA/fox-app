@@ -307,7 +307,7 @@ import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
-import { manageTailscaleServe } from "@t3tools/tailscale";
+import { manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as SuperAgentReactor from "./superAgent/SuperAgentReactor.ts";
@@ -1344,6 +1344,7 @@ export const layerApplication = Layer.unwrap(
                 localHost: loopbackUrlHostForAddress(address),
               });
             }).pipe(
+              Effect.provideService(MayUseTailscaleApp, true),
               Effect.onExit((exit) =>
                 Deferred.succeed(tailscaleServePublished, Exit.isSuccess(exit) && exit.value),
               ),

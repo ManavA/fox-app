@@ -418,6 +418,7 @@ import {
   PhoneAlertStatus,
   PhoneAlertTurnOnInput,
   PhoneAlertTurnOnResult,
+  TailscaleSignIn,
 } from "./phoneAlerts.ts";
 import {
   SavedSkill,
@@ -722,6 +723,7 @@ export const WS_METHODS = {
 
   phoneAlertsStatus: "phoneAlerts.status",
   phoneAlertsAddress: "phoneAlerts.address",
+  phoneAlertsTailscaleSignIn: "phoneAlerts.tailscaleSignIn",
   phoneAlertsTurnOn: "phoneAlerts.turnOn",
   phoneAlertsRemove: "phoneAlerts.remove",
   phoneAlertsSetOptions: "phoneAlerts.setOptions",
@@ -2661,6 +2663,14 @@ const WsPhoneAlertsAddressRpc = Rpc.make(WS_METHODS.phoneAlertsAddress, {
   error: EnvironmentAuthorizationError,
 });
 
+/** Runs until signed in or given up. Ending the subscription cancels it. */
+const WsPhoneAlertsTailscaleSignInRpc = Rpc.make(WS_METHODS.phoneAlertsTailscaleSignIn, {
+  payload: Schema.Struct({}),
+  success: TailscaleSignIn,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsPhoneAlertsTurnOnRpc = Rpc.make(WS_METHODS.phoneAlertsTurnOn, {
   payload: PhoneAlertTurnOnInput,
   success: PhoneAlertTurnOnResult,
@@ -3489,6 +3499,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDiscoveredLocalServersRpc,
   WsPhoneAlertsStatusRpc,
   WsPhoneAlertsAddressRpc,
+  WsPhoneAlertsTailscaleSignInRpc,
   WsPhoneAlertsTurnOnRpc,
   WsPhoneAlertsRemoveRpc,
   WsPhoneAlertsSetOptionsRpc,

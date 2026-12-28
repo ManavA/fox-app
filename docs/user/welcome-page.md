@@ -6,7 +6,7 @@ The Welcome page sets up Fox in a few short steps on a fresh local installation.
 2. **Look**: Light or dark, how much of the agent's work a chat shows, and a theme. Each choice changes Fox right away. Code colors are in **Settings → Appearance**.
 3. **Your work**: Import projects and chats, take over your Ghostty look, and index a project with FoxDB. Shown when an agent is ready or this computer has a Ghostty config.
 4. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps.
-5. **Phone and tablet**: Connect the mobile app. Only when T3 Connect is available.
+5. **Phone and tablet**: Pair a phone or tablet by scanning a code. Shown on the computer that runs Fox, unless a policy keeps other devices out.
 6. **Ready**: Three of your keyboard shortcuts and a button that starts a new thread. Without a project, **Add a project first** goes back to your work. Without an agent, **Set up an agent** goes back to the agents.
 
 The round arrow goes back, **Continue** goes on, and **Skip this step** is below it. Click the progress bar at the top to jump to a step. On the keyboard, **Enter** presses the main button, **Escape** skips the step, and the left and right arrows move between steps, or between choices inside a group. If you close or restart Fox, setup opens at the same step.
@@ -40,9 +40,20 @@ Installs and sign-ins go on while you look at other steps. **Continue** works on
 
 In the desktop app on a Mac, a tile beside the agents counts the permissions Fox has. **Grant** opens System Settings with a small Fox card next to it, which leads you through what is missing. It is optional, and you find it again in **Settings → Computer control**. On Linux, computer control is set up there too. See [Computer control](./computer-control.md).
 
-## Phone
+## Phone and tablet
 
-Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.
+Press **Pair a phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
+
+1. **Connection**: Choose how the phone reaches this computer. Fox starts with a way that already works.
+   - **Same network**: The phone is on the same Wi-Fi. Until you allow it, only this computer can open Fox. **Allow and restart Fox** changes that, then brings you back to this page. The restart stops running agents.
+   - **Tailscale, from anywhere**: Works away from home too. If Tailscale is installed but signed out, **Sign in to Tailscale** opens its page in your browser and waits for you. The phone needs the Tailscale app, signed in to the same account.
+2. **Scan the code**: Point the phone's camera at it. When the phone joins, Fox shows its name.
+
+The code works once, for five minutes, and stops working when you go back or close the dialog. Remove a phone at any time in **Settings → Sharing & access**.
+
+Signing in never changes Tailscale settings you made. If Tailscale refuses because of them, sign in with Tailscale itself.
+
+**Use the T3 Code app instead** appears when T3 Connect is available. Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices.
 
 ## Your work
 

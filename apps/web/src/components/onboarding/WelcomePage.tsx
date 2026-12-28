@@ -1,4 +1,4 @@
-import { AuthRelayReadScope, AuthRelayWriteScope } from "@t3tools/contracts/auth";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -7,7 +7,6 @@ import { useBlocker } from "@tanstack/react-router";
 import { T, useGT, plural, part } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { completeOnboarding } from "../../onboarding/firstRun";
@@ -82,13 +81,11 @@ export function WelcomePage({
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `fox-app` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
-  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
+    canPair: canReadAccess && canWriteAccess,
     policy: useManagedPolicy(environmentId),
   });
   const offersPermissions = useOffersMacPermissions(environmentId, isPrimary);

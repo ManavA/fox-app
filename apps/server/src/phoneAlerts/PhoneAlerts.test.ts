@@ -194,6 +194,7 @@ const setup = () => {
             state: "ready" as const,
             url: "https://fox.example.ts.net/",
           }),
+          signIn: Stream.empty,
         }),
         Layer.succeed(
           HttpClient.HttpClient,

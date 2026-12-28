@@ -1,7 +1,7 @@
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
-import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { type AuthAccessStreamEvent, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
   MessageId,
@@ -449,6 +449,7 @@ const subscribeConfig = () =>
       configSubscribers.delete(queue);
     };
   });
+const authAccessSubscribers = new Set<Queue.Queue<AuthAccessStreamEvent>>();
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
@@ -582,6 +583,22 @@ const handlers: Record<string, RpcHandler> = {
       };
     }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+  // The app keeps this open from one test to the next.
+  [WS_METHODS.subscribeAuthAccess]: () =>
+    subscribe<AuthAccessStreamEvent>(
+      [
+        {
+          version: 1,
+          revision: 1,
+          type: "snapshot",
+          payload: { pairingLinks: [], clientSessions: [] },
+        },
+      ],
+      (queue) => {
+        authAccessSubscribers.add(queue);
+        return () => authAccessSubscribers.delete(queue);
+      },
+    ),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -663,6 +680,10 @@ export function installFakeEnvironment(
     readonly cloudVoiceTranscription?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+    /** What this connection may do; a normal client's rights by default. */
+    readonly scopes?: ReadonlyArray<string>;
+    /** Answers POST requests by path. */
+    readonly posts?: Readonly<Record<string, (body: unknown) => unknown>>;
   },
 ): Disposable {
   threads = fixtures;
@@ -703,10 +724,15 @@ export function installFakeEnvironment(
       return json({
         authenticated: true,
         auth,
-        scopes: AuthStandardClientScopes,
+        scopes: options?.scopes ?? AuthStandardClientScopes,
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
+    }
+    const post = options?.posts?.[url.pathname];
+    if (post !== undefined) {
+      const body = await new Request(input, init).json();
+      return json(post(body));
     }
     // Snapshot endpoints fall back to the socket, which serves the same fixtures.
     if (/^\/(api|oauth|\.well-known)\//.test(url.pathname)) return json({}, 404);
@@ -750,6 +776,11 @@ export async function rejectPendingCommand(message: string): Promise<void> {
       }),
     ),
   );
+}
+
+/** Tells the app that a device came in, or that a pairing link changed. */
+export function pushAuthAccess(event: AuthAccessStreamEvent): void {
+  for (const subscriber of authAccessSubscribers) Effect.runSync(Queue.offer(subscriber, event));
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

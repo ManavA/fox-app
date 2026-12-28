@@ -3,6 +3,7 @@ import { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import {
   authScopeRequiredResponse,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -281,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   // A client that may read chats may be told about them.
   [WS_METHODS.phoneAlertsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsAddress]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneAlertsTailscaleSignIn]: AuthAccessWriteScope,
   [WS_METHODS.phoneAlertsTurnOn]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.phoneAlertsSetOptions]: AuthSettingsWriteScope,

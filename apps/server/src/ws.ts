@@ -5207,6 +5207,7 @@ const layerWsRpc = (
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
           [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
+          [WS_METHODS.phoneAlertsTailscaleSignIn]: () => phoneAlerts.signInToTailscale,
           [WS_METHODS.phoneAlertsTurnOn]: (input) =>
             phoneAlerts.turnOn(currentSession.sessionId, input),
           [WS_METHODS.phoneAlertsRemove]: ({ id }) =>

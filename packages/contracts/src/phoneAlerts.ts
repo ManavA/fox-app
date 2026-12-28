@@ -82,9 +82,24 @@ export const PhoneAlertAddress = Schema.Union([
     state: Schema.Literals(["no-tailscale", "tailscale-off", "no-certificates", "not-shared"]),
     /** Shares Fox over HTTPS once the rest is in place. */
     command: TrimmedNonEmptyString,
+    /** The HTTPS port that `command` uses. Older servers omit it. */
+    servePort: Schema.optionalKey(Schema.Number),
+    /** Why `tailscale-off`: signed out, or an administrator has to approve this computer. */
+    waitsFor: Schema.optionalKey(Schema.Literals(["sign-in", "approval"])),
   }),
 ]);
 export type PhoneAlertAddress = typeof PhoneAlertAddress.Type;
+
+/** Signing the server's computer in to Tailscale, from the first moment to the end. */
+export const TailscaleSignIn = Schema.Union([
+  Schema.Struct({ state: Schema.Literals(["opening", "signed-in", "failed", "timed-out"]) }),
+  Schema.Struct({
+    state: Schema.Literals(["waiting", "needs-approval"]),
+    /** Tailscale's page for it. */
+    url: TrimmedNonEmptyString,
+  }),
+]);
+export type TailscaleSignIn = typeof TailscaleSignIn.Type;
 
 export const PhoneAlertTurnOnInput = Schema.Struct({
   subscription: PhonePushSubscription,

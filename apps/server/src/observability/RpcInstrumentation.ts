@@ -307,6 +307,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.previewStopLocalServer]: "preview",
   [WS_METHODS.phoneAlertsStatus]: "phone-alerts",
   [WS_METHODS.phoneAlertsAddress]: "phone-alerts",
+  [WS_METHODS.phoneAlertsTailscaleSignIn]: "phone-alerts",
   [WS_METHODS.phoneAlertsTurnOn]: "phone-alerts",
   [WS_METHODS.phoneAlertsRemove]: "phone-alerts",
   [WS_METHODS.phoneAlertsSetOptions]: "phone-alerts",
