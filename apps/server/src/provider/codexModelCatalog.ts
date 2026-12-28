@@ -1,4 +1,3 @@
-import { PREFERRED_DEFAULT_CODEX_MODELS } from "@t3tools/contracts/model";
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type {
   ServerProviderModel,
@@ -17,32 +16,23 @@ const CodexModelAdapter = Schema.Struct({
   codex: Schema.optional(Schema.Struct({ minVersion: Schema.optional(TrimmedNonEmptyString) })),
 });
 const decodeCodexModelAdapter = Schema.decodeUnknownOption(CodexModelAdapter);
+const SOL_MODEL = /^gpt-\d+(?:\.\d+)*-sol$/;
+const modelVersionOrder = new Intl.Collator("en", { numeric: true });
 
 export function applyPreferredCodexDefaultModel(
   models: ReadonlyArray<ServerProviderModel>,
 ): ReadonlyArray<ServerProviderModel> {
-  const available = models.filter((model) => !model.isCustom);
-  const versionOrder = new Intl.Collator("en", { numeric: true });
-  let preferredSlug: string | undefined;
-  for (const preference of PREFERRED_DEFAULT_CODEX_MODELS) {
-    preferredSlug =
-      typeof preference === "string"
-        ? available.find((model) => codexModelFamily(model.slug) === preference)?.slug
-        : available
-            .filter((model) => preference.test(codexModelFamily(model.slug)))
-            .sort((left, right) =>
-              versionOrder.compare(
-                codexModelFamily(right.slug).slice(0, -4),
-                codexModelFamily(left.slug).slice(0, -4),
-              ),
-            )[0]?.slug;
-    if (preferredSlug) break;
-  }
-  if (!preferredSlug) {
-    return models;
-  }
+  const preferred = models
+    .filter((model) => !model.isCustom && SOL_MODEL.test(codexModelFamily(model.slug)))
+    .sort((left, right) =>
+      modelVersionOrder.compare(
+        codexModelFamily(right.slug).slice(0, -4),
+        codexModelFamily(left.slug).slice(0, -4),
+      ),
+    )[0];
+  if (models.every((model) => Boolean(model.isDefault) === (model === preferred))) return models;
   return models.map((model) => {
-    if (model.slug === preferredSlug) {
+    if (model === preferred) {
       return model.isDefault ? model : { ...model, isDefault: true };
     }
     if (!model.isDefault) {
@@ -84,14 +74,10 @@ export function applyCodexModelCatalog(
 ): ServerProviderDraft {
   const updateRequiredModels = codexUpdateRequiredModels(catalog, draft);
   const classified = ModelCatalog.classifyCatalogModels(draft.models, catalog, CODEX_MATCHING);
-  const preferred = applyPreferredCodexDefaultModel(classified);
   const { updateRequiredModels: _previous, ...rest } = draft;
   return {
     ...rest,
-    models:
-      preferred === classified
-        ? ModelCatalog.applyCatalogDefault(classified, catalog, CODEX_MATCHING)
-        : preferred,
+    models: applyPreferredCodexDefaultModel(classified),
     ...(updateRequiredModels.length > 0 ? { updateRequiredModels } : {}),
   };
 }

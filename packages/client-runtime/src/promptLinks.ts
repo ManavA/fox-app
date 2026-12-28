@@ -8,7 +8,11 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts/threadPullRequest";
 import { canonicalRepositoryPath } from "@t3tools/shared/git";
-import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
+import {
+  findDefaultChatModel,
+  resolveSelectableModel,
+  type SelectableModelOption,
+} from "@t3tools/shared/model";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   NewThreadLink,
@@ -246,8 +250,10 @@ export function resolvePromptLinkModelSelection(
       }
     }
   }
-  const model = (fallback.models.find((candidate) => candidate.isDefault) ?? fallback.models[0])
-    ?.slug;
+  const model = findDefaultChatModel(fallback.models, ({ slug }) => ({
+    driver: fallback.driver,
+    slug,
+  }))?.slug;
   if (model === undefined) return null;
   return {
     selection: { instanceId: fallback.instanceId, model },

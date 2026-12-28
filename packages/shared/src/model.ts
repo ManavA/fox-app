@@ -393,6 +393,36 @@ export function codexModelFamily(slug: string): string {
   return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
 }
 
+const CODEX_ASTRA_MODEL = /^gpt-\d+(?:\.\d+)*-astra(?:-|$)/;
+
+export function findDefaultChatModel<T extends { readonly isDefault?: boolean | undefined }>(
+  models: ReadonlyArray<T>,
+  modelIdentity: (model: T) => {
+    readonly driver: string;
+    readonly slug: string;
+    readonly instanceId?: string;
+  },
+): T | undefined {
+  const marked = models.find((model) => model.isDefault);
+  if (marked) return marked;
+  const first = models[0];
+  if (!first) return undefined;
+  const identity = modelIdentity(first);
+  if (identity.driver !== "codex" || !CODEX_ASTRA_MODEL.test(codexModelFamily(identity.slug))) {
+    return first;
+  }
+  return (
+    models.find((model) => {
+      const candidate = modelIdentity(model);
+      return (
+        candidate.driver === "codex" &&
+        candidate.instanceId === identity.instanceId &&
+        !CODEX_ASTRA_MODEL.test(codexModelFamily(candidate.slug))
+      );
+    }) ?? first
+  );
+}
+
 export function formatModelSlugName(slug: string): string {
   const separator = slug.lastIndexOf("/") + 1;
   const prefix = slug.slice(0, separator);

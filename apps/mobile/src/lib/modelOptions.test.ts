@@ -296,6 +296,24 @@ describe("mobile model options", () => {
     ).toBeNull();
   });
 
+  it("uses an available Codex fallback without requiring a default marker", () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    const option = (model: string) =>
+      ({ providerDriver: "codex", selection: { instanceId, model } }) as ModelOption;
+    const astra = option("openai.gpt-6.3-astra");
+    const other = option("gpt-test");
+    const resolve = (modelOptions: ReadonlyArray<ModelOption>) =>
+      resolveNewTaskModelSelection({
+        draftSelection: null,
+        projectDefaultSelection: null,
+        stickySelection: null,
+        modelOptions,
+      });
+
+    expect(resolve([astra, other])).toBe(other.selection);
+    expect(resolve([astra])).toBe(astra.selection);
+  });
+
   describe("project-aware enablement", () => {
     const projectId = ProjectId.make("project-a");
     const instanceId = ProviderInstanceId.make("codex_work");

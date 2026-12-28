@@ -14,7 +14,7 @@ import { isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
-import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { findDefaultChatModel, normalizeSelectionOptions } from "@t3tools/shared/model";
 import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
 import type { vendorModelDetail } from "@t3tools/client-runtime/model-vendors";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
@@ -311,8 +311,14 @@ export function resolveNewTaskModelSelection(input: {
     input.draftSelection ??
     input.projectDefaultSelection ??
     input.stickySelection ??
-    input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
-    input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
+    findDefaultChatModel(
+      input.modelOptions.filter((option) => !option.isUnavailable),
+      ({ providerDriver, selection }) => ({
+        driver: providerDriver,
+        slug: selection.model,
+        instanceId: selection.instanceId,
+      }),
+    )?.selection ??
     null
   );
 }

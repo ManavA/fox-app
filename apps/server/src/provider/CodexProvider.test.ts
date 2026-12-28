@@ -398,7 +398,7 @@ it("uses standard routing when the catalog has no default service tier", () => {
   ]);
 });
 
-it("marks the most preferred available model as default", () => {
+it("keeps non-Sol models available without marking a default", () => {
   const models = applyPreferredCodexDefaultModel([
     { slug: "gpt-5.6-terra", name: "GPT-5.6-Terra", isCustom: false, capabilities: null },
     { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, isDefault: true, capabilities: null },
@@ -407,7 +407,7 @@ it("marks the most preferred available model as default", () => {
   assert.deepStrictEqual(
     models.map((model) => ({ slug: model.slug, isDefault: model.isDefault })),
     [
-      { slug: "gpt-5.6-terra", isDefault: true },
+      { slug: "gpt-5.6-terra", isDefault: undefined },
       { slug: "gpt-5.4", isDefault: undefined },
     ],
   );

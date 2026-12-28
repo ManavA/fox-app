@@ -9,7 +9,11 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
-import { createModelCapabilities, resolveSelectableModel } from "@t3tools/shared/model";
+import {
+  createModelCapabilities,
+  findDefaultChatModel,
+  resolveSelectableModel,
+} from "@t3tools/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
@@ -129,10 +133,18 @@ export function getDefaultServerModel(
 ): string {
   const models = getProviderModels(providers, provider);
   return (
-    models.find((model) => model.isDefault && !model.isCustom)?.slug ??
-    models.find((model) => !model.isCustom)?.slug ??
-    models[0]?.slug ??
-    DEFAULT_MODEL_BY_PROVIDER[provider] ??
-    DEFAULT_MODEL
+    getDefaultCatalogModel(models, provider) ?? DEFAULT_MODEL_BY_PROVIDER[provider] ?? DEFAULT_MODEL
+  );
+}
+
+export function getDefaultCatalogModel(
+  models: ReadonlyArray<ServerProviderModel>,
+  driver: ProviderDriverKind,
+): string | undefined {
+  return (
+    findDefaultChatModel(
+      models.filter((model) => !model.isCustom),
+      ({ slug }) => ({ driver, slug }),
+    )?.slug ?? models[0]?.slug
   );
 }
