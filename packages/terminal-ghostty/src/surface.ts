@@ -628,6 +628,14 @@ export interface GhosttySelectionPosition {
   readonly end: { readonly x: number; readonly y: number };
 }
 
+/** Which macOS Option keys work as Alt instead of typing characters such as å. */
+export type OptionAsAlt = "off" | "both" | "left" | "right";
+
+/** Whether pasted text could run or control something. Tabs only indent. */
+function isRiskyPaste(text: string): boolean {
+  return /[^\P{Cc}\t]/u.test(text);
+}
+
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
   readonly font?: GhosttyTerminalFont;
@@ -641,6 +649,11 @@ export interface GhosttyTerminalSurfaceOptions {
   readonly onResize: (cols: number, rows: number) => void;
   readonly onSelectionChange: () => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
+  /**
+   * Asked before a paste with line breaks or control characters, unless the program takes pastes as
+   * one block. Without it every paste goes through.
+   */
+  readonly confirmPaste?: (text: string) => Promise<boolean>;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
   readonly canActivateLink?: (text: string) => boolean;
   readonly validateLink?: (text: string) => Promise<boolean>;
@@ -701,6 +714,9 @@ export class GhosttyTerminalSurface {
   private renderedCursorY: number | null = null;
   private renderedCommandsVersion = 0;
   private showsCommandMarks = false;
+  private optionAsAlt: OptionAsAlt = "off";
+  /** Events name the side only when an Option key itself is pressed. */
+  private readonly heldOptionKeys = new Set<string>();
   private forceFullRender = true;
   private scrollbarDirty = true;
   private scrollbarState: GhosttyScrollbar | null = null;
@@ -1014,6 +1030,28 @@ export class GhosttyTerminalSurface {
     this.requestRender();
   }
 
+  setOptionAsAlt(optionAsAlt: OptionAsAlt): void {
+    this.optionAsAlt = optionAsAlt;
+  }
+
+  private treatsOptionAsAlt(event: KeyboardEvent): boolean {
+    if (this.optionAsAlt === "off" || !event.altKey || !isMacPlatform(navigator.platform)) {
+      return false;
+    }
+    return (
+      this.optionAsAlt === "both" ||
+      this.heldOptionKeys.has(this.optionAsAlt === "left" ? "AltLeft" : "AltRight")
+    );
+  }
+
+  private trackOptionKey(event: KeyboardEvent): void {
+    if (event.key !== "Alt") {
+      // A release in another window goes unseen.
+      if (!event.altKey) this.heldOptionKeys.clear();
+    } else if (event.type === "keydown") this.heldOptionKeys.add(event.code);
+    else this.heldOptionKeys.delete(event.code);
+  }
+
   setCursor(cursor: GhosttyCursor): void {
     if (this.disposed) return;
     this.core.setCursor(cursor);
@@ -1212,7 +1250,25 @@ export class GhosttyTerminalSurface {
     const text = await readText();
     if (!this.visible || this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
     this.pasteShortcutToken += 1;
-    if (text.length === 0) return;
+    this.paste(text);
+  }
+
+  /** Types `text` as a paste. A risky one waits for the person when the app asks to confirm. */
+  paste(text: string): void {
+    if (this.disposed || text.length === 0) return;
+    const { confirmPaste } = this.options;
+    if (!confirmPaste || !isRiskyPaste(text) || this.core.acceptsPasteAsBlock()) {
+      this.sendPaste(text);
+      return;
+    }
+    void confirmPaste(text).then((confirmed) => {
+      if (this.disposed) return;
+      if (confirmed) this.sendPaste(text);
+      this.focus();
+    });
+  }
+
+  private sendPaste(text: string): void {
     const encoded = this.core.encodePaste(text);
     if (encoded.length > 0) this.options.onData(encoded);
   }
@@ -1454,11 +1510,15 @@ export class GhosttyTerminalSurface {
     if (!event.repeat) this.encodedKeyCodes.delete(event.code);
     this.setHardwareKeys(isTerminalHardwareKey(event, this.composing));
     this.clearLineAnnouncement();
-    if (isTerminalAltGraphText(event) || !this.options.beforeKey(event)) return;
+    this.trackOptionKey(event);
+    const optionAsAlt = this.treatsOptionAsAlt(event);
+    if (isTerminalAltGraphText(event) && !optionAsAlt) return;
+    if (!this.options.beforeKey(event)) return;
     // IME candidates belong to the textarea, even if the key also resembles
     // a local shortcut. Safari signals the initial composition with code 229.
     if (isTerminalCompositionKey(event, this.composing)) {
-      return;
+      // Option+E and other dead keys would start a composition; as Alt they are plain keys.
+      if (!optionAsAlt || event.isComposing || this.composing) return;
     }
     const mac = isMacPlatform(navigator.platform);
     const primaryModifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -1568,7 +1628,7 @@ export class GhosttyTerminalSurface {
               this.pasteShortcutToken += 1;
               if (text.length === 0) return;
               if (this.pasteShortcutGesture === gesture) gesture.readText = text;
-              this.options.onData(this.core.encodePaste(text));
+              this.paste(text);
             },
             () => {},
           );
@@ -1577,7 +1637,7 @@ export class GhosttyTerminalSurface {
       return;
     }
     this.clearPrimedCopy();
-    const data = this.core.encodeKey(event);
+    const data = this.core.encodeKey(event, "press", optionAsAlt);
     if (data.length === 0) return;
     // Don't insert delayed clipboard text into the prompt after an interrupt or EOF. Kitty
     // keyboard mode sends these keys as CSI u sequences rather than control bytes.
@@ -1614,6 +1674,7 @@ export class GhosttyTerminalSurface {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent) => {
+    this.trackOptionKey(event);
     // macOS can omit V keyup while Command is held.
     if (
       event.code === this.pasteShortcutGesture?.code ||
@@ -1628,7 +1689,7 @@ export class GhosttyTerminalSurface {
       return;
     }
     // Ghostty emits release codes only for Kitty report-event-types sessions.
-    const data = this.core.encodeKey(event, "release");
+    const data = this.core.encodeKey(event, "release", this.treatsOptionAsAlt(event));
     if (data.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1638,6 +1699,7 @@ export class GhosttyTerminalSurface {
   // A release elsewhere must not leave a press for a later app shortcut to inherit.
   private readonly onWindowKeyUp = (event: KeyboardEvent) => {
     if (event.composedPath().includes(this.input)) return;
+    this.trackOptionKey(event);
     this.encodedKeyCodes.delete(event.code);
   };
 
@@ -1735,7 +1797,7 @@ export class GhosttyTerminalSurface {
     // The native paste won the race with actual text; a pending clipboard read
     // must not double. An empty native paste leaves the read as the only path.
     this.pasteShortcutToken += 1;
-    this.options.onData(this.core.encodePaste(data));
+    this.paste(data);
   };
 
   // Text is about to land in the textarea; the input handler reads the whole value as typed.

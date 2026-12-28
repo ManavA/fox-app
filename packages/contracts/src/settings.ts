@@ -481,6 +481,10 @@ export const chosenTelemetryTier = (saved: {
   readonly telemetryTierUpdatedAt?: string | undefined;
 }): TelemetryTier => (saved.telemetryTierUpdatedAt === undefined ? "off" : saved.telemetryTier);
 
+/** Which macOS Option keys a terminal sends as Alt. */
+export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
+export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -560,6 +564,7 @@ export const ClientSettingsSchema = Schema.Struct({
   keepRunningInTray: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmTerminalClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  confirmTerminalPaste: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -585,6 +590,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   terminalCursorStyle: TerminalCursorStyle.pipe(
     Schema.withDecodingDefault(Effect.succeed("block" as const)),
+  ),
+  terminalOptionAsAlt: TerminalOptionAsAlt.pipe(
+    Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   terminalCursorBlink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),

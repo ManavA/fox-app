@@ -657,6 +657,60 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(readText).toHaveBeenCalledTimes(first === "clipboard" ? 1 : 0);
   });
 
+  it("asks before a paste that could run something, unless the program takes it as a block", async () => {
+    const harness = createHarness();
+    const sent: string[] = [];
+    const confirmPaste = vi.fn(async (_text: string) => false);
+    const surface = await harness.create({ onData: (data) => sent.push(data), confirmPaste });
+
+    paste(surface, "a\tb");
+    expect(sent.splice(0)).toEqual(["a\tb"]);
+    expect(confirmPaste).not.toHaveBeenCalled();
+
+    paste(surface, "one\ntwo");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(confirmPaste.mock.calls).toEqual([["one\ntwo"]]);
+    expect(sent).toEqual([]);
+
+    confirmPaste.mockResolvedValue(true);
+    paste(surface, "one\ntwo");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.splice(0)).toEqual(["one\rtwo"]);
+
+    surface.write("\u001b[?2004h");
+    paste(surface, "one\ntwo");
+    expect(sent).toEqual(["\u001b[200~one\ntwo\u001b[201~"]);
+    expect(confirmPaste).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the chosen Option key as Alt on macOS, dead keys included", async () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const harness = createHarness();
+    const sent: string[] = [];
+    const surface = await harness.create({
+      onData: (data) => sent.push(data),
+      beforeKey: () => true,
+    });
+    const press = (side: string, name: string, code: string, shiftKey = false) => {
+      key(surface, "Alt", side, { altKey: true });
+      const event = key(surface, name, code, {
+        altKey: true,
+        shiftKey,
+        keyCode: name === "Dead" ? 229 : 0,
+      });
+      key(surface, "Alt", side, {}, "keyup");
+      return event;
+    };
+
+    press("AltLeft", "∫", "KeyB");
+    surface.setOptionAsAlt("left");
+    press("AltLeft", "∫", "KeyB");
+    expect(press("AltLeft", "Dead", "KeyE").defaultPrevented).toBe(true);
+    press("AltLeft", "¯", "Comma", true);
+    press("AltRight", "∫", "KeyB");
+    expect(sent).toEqual(["∫", "\u001bb", "\u001be", "\u001b<", "∫"]);
+  });
+
   it("does not paste on Alt+Shift+Insert or Ctrl+Alt+Shift+V", async () => {
     const readText = vi.fn(() => Promise.resolve("clipboard text"));
     vi.stubGlobal("navigator", {

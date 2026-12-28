@@ -76,6 +76,14 @@ A terminal's tab shows the title its program sets, or else the program's name. T
 
 A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
 
+## Paste, drop and the Option key
+
+On web and desktop, T3 Code asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
+
+In the desktop app, drop files or folders on a terminal to insert their paths, quoted for the shell. This needs a terminal that runs on this computer; in others the drop goes to the chat.
+
+On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
+
 ## Quick terminal
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while T3 Code runs, and pressing it again hides the terminal.

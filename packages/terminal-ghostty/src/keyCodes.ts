@@ -255,3 +255,36 @@ export function ghosttyUnshiftedCodepoint(
   }
   return event.key.codePointAt(0) ?? 0;
 }
+
+const US_CODE_CHARACTERS = new Map([
+  ["Backquote", "`"],
+  ["Minus", "-"],
+  ["Equal", "="],
+  ["BracketLeft", "["],
+  ["BracketRight", "]"],
+  ["Backslash", "\\"],
+  ["Semicolon", ";"],
+  ["Quote", "'"],
+  ["Comma", ","],
+  ["Period", "."],
+  ["Slash", "/"],
+  ["Space", " "],
+]);
+const US_UNSHIFTED_TO_SHIFTED_KEYS = new Map(
+  [...US_SHIFTED_TO_UNSHIFTED_KEYS].map(([shifted, unshifted]) => [unshifted, shifted]),
+);
+
+/** The character a key types without macOS Option. Null for keys that type none, such as arrows. */
+export function characterWithoutOption(
+  event: Pick<KeyboardEvent, "code" | "shiftKey">,
+  layoutMap?: GhosttyKeyboardLayoutMap,
+): string | null {
+  const character =
+    layoutMap?.get(event.code) ??
+    US_CODE_CHARACTERS.get(event.code) ??
+    /^(?:Key|Digit)([A-Z0-9])$/.exec(event.code)?.[1]?.toLowerCase();
+  if (character === undefined) return null;
+  return event.shiftKey
+    ? (US_UNSHIFTED_TO_SHIFTED_KEYS.get(character) ?? character.toUpperCase())
+    : character;
+}

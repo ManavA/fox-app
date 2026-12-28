@@ -36,6 +36,7 @@ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -97,6 +98,9 @@ import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
+import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
+import { confirmTerminalPaste } from "./terminal/confirmTerminalPaste";
+import { canDropFilesOnTerminal, droppedFilesAsArguments } from "./terminal/terminalFileDrop";
 import { TabNameInput } from "./TabNameInput";
 import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
@@ -716,6 +720,8 @@ function TerminalSessionViewport({
   );
   const cursorStyle = useClientSettings((settings) => settings.terminalCursorStyle);
   const cursorBlink = useClientSettings((settings) => settings.terminalCursorBlink);
+  const optionAsAlt = useClientSettings((settings) => settings.terminalOptionAsAlt);
+  const readOptionAsAlt = useEffectEvent(() => optionAsAlt);
   const readCursor = useEffectEvent(() => ({ style: cursorStyle, blink: cursorBlink }));
   const showsCommandMarks = useAtomValue(
     configAtom,
@@ -834,6 +840,11 @@ function TerminalSessionViewport({
     terminalRef.current?.setCommandMarks(showsCommandMarks);
   }, [showsCommandMarks]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the Option key setting to the live Ghostty terminal surface
+  useEffect(() => {
+    terminalRef.current?.setOptionAsAlt(optionAsAlt);
+  }, [optionAsAlt]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates the Ghostty terminal in the mount node and subscribes it to the terminal session
   useEffect(() => {
     const mount = containerRef.current;
@@ -859,6 +870,9 @@ function TerminalSessionViewport({
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSelectionChange: () => {},
         beforeKey: (event) => handleBeforeKey(event),
+        confirmPaste: async (text) =>
+          !hasTerminalWriteAccess() ||
+          confirmTerminalPaste(text, mount.ownerDocument.defaultView ?? window),
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
         validateLink: (text) => validateTerminalLink(text),
@@ -879,6 +893,7 @@ function TerminalSessionViewport({
       terminal.setTheme(terminalThemeFromApp(mount));
       terminal.setCursor(readCursor());
       terminal.setCommandMarks(readShowsCommandMarks());
+      terminal.setOptionAsAlt(readOptionAsAlt());
       setupTerminal = terminal;
       terminalRef.current = terminal;
       terminal.input.setAttribute("data-workspace-focus-default", "");
@@ -1520,10 +1535,41 @@ function TerminalSessionViewport({
     terminal?.focus();
   };
   const findTotal = find.matches.length;
+  const [isFileOver, setIsFileOver] = useState(false);
+  const insertDroppedFiles = async (files: File[]) => {
+    const terminal = terminalRef.current;
+    terminal?.focus();
+    const text = await droppedFilesAsArguments(environmentId, files);
+    if (terminalRef.current === terminal) terminal?.paste(text);
+  };
+  const fileDrop = () =>
+    makeWorkspaceFileDropHandlers({
+      setDragActive: setIsFileOver,
+      addFiles: (files) => void insertDroppedFiles(files),
+      addFolders: (folders) => void insertDroppedFiles(folders),
+    });
+  // Elsewhere the drop goes on to the chat, which can upload the file.
+  const takesDrop = (event: ReactDragEvent) => {
+    if (!canOperateTerminal || !canDropFilesOnTerminal(environmentId)) return false;
+    event.stopPropagation();
+    return true;
+  };
 
   return (
     <div
       className="relative h-full w-full"
+      onDragEnter={(event) => {
+        if (takesDrop(event)) fileDrop().onDragEnter(event);
+      }}
+      onDragOver={(event) => {
+        if (takesDrop(event)) fileDrop().onDragOver(event);
+      }}
+      onDragLeave={(event) => {
+        if (takesDrop(event)) fileDrop().onDragLeave(event);
+      }}
+      onDrop={(event) => {
+        if (takesDrop(event)) fileDrop().onDrop(event);
+      }}
       onKeyDown={(event) => {
         const native = event.nativeEvent;
         if (event.defaultPrevented || native.isComposing || native.keyCode === 229) return;
@@ -1538,6 +1584,16 @@ function TerminalSessionViewport({
         tabIndex={-1}
         className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
       />
+      {isFileOver ? (
+        <div className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center rounded-md border border-dashed border-primary/60 bg-primary/5">
+          <span
+            role="status"
+            className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+          >
+            {gt`Drop to insert the path`}
+          </span>
+        </div>
+      ) : null}
       {find.open ? (
         <FindBar
           label={gt`Find in terminal`}

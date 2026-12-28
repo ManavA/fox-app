@@ -1,4 +1,9 @@
-import { ghosttyConsumedMods, ghosttyKeyForEvent, ghosttyUnshiftedCodepoint } from "./keyCodes";
+import {
+  characterWithoutOption,
+  ghosttyConsumedMods,
+  ghosttyKeyForEvent,
+  ghosttyUnshiftedCodepoint,
+} from "./keyCodes";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { TerminalCommands, type TerminalPoint } from "./commands";
 import { GhosttyRuntime } from "./runtime";
@@ -785,8 +790,14 @@ export class GhosttyTerminalCore {
     return this.modeEnabled(1);
   }
 
-  encodeKey(event: KeyboardEvent, action: "press" | "release" = "press"): string {
+  encodeKey(
+    event: KeyboardEvent,
+    action: "press" | "release" = "press",
+    optionAsAlt = false,
+  ): string {
     this.ensureActive();
+    const key =
+      (optionAsAlt ? characterWithoutOption(event, getKeyboardLayoutMap()) : null) ?? event.key;
     // Only Kitty's report-event-types flag enables release reports. Read it
     // on every keyup so a program can change modes between press and release.
     if (action === "release" && (this.kittyKeyboardFlags() & 2) === 0) return "";
@@ -808,16 +819,19 @@ export class GhosttyTerminalCore {
     this.runtime.call(
       "ghostty_key_event_set_consumed_mods",
       this.keyEvent,
-      ghosttyConsumedMods(event),
+      optionAsAlt ? (event.shiftKey && [...key].length === 1 ? 1 : 0) : ghosttyConsumedMods(event),
     );
     this.runtime.call("ghostty_key_event_set_composing", this.keyEvent, event.isComposing ? 1 : 0);
     this.runtime.call(
       "ghostty_key_event_set_unshifted_codepoint",
       this.keyEvent,
-      ghosttyUnshiftedCodepoint(event, getKeyboardLayoutMap()),
+      ghosttyUnshiftedCodepoint(
+        { code: event.code, key, shiftKey: event.shiftKey },
+        getKeyboardLayoutMap(),
+      ),
     );
 
-    const text = [...event.key].length === 1 ? event.key : "";
+    const text = [...key].length === 1 ? key : "";
     // Scratch holds GhosttyString, up to four UTF-8 bytes for a single
     // Unicode code point, and the wasm32 byte count until encode returns.
     const utf8 = this.scratch;
@@ -855,6 +869,11 @@ export class GhosttyTerminalCore {
       : encoded;
   }
 
+  /** Whether the program takes a paste as one block, so its line breaks run nothing. */
+  acceptsPasteAsBlock(): boolean {
+    return this.modeEnabled(2004);
+  }
+
   encodePaste(data: string): string {
     this.ensureActive();
     // Windows clipboards hold CRLF; Ghostty maps each \r and \n to Enter, doubling every line break.
@@ -862,7 +881,7 @@ export class GhosttyTerminalCore {
     if (input.length === 0) return "";
     const inputPointer = this.runtime.alloc(input.length);
     this.runtime.bytes(inputPointer, input.length).set(input);
-    const bracketed = this.modeEnabled(2004);
+    const bracketed = this.acceptsPasteAsBlock();
     const written = this.runtime.alloc(USIZE_BYTES);
     // A normal paste fits in its UTF-8 byte length plus the two bracket
     // markers. Keep the ABI's size retry for any larger encoding.

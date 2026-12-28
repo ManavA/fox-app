@@ -18,7 +18,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
@@ -74,6 +74,8 @@ const fixture = vi.hoisted(() => ({
     contextMenu: { show: (items: readonly { id: string }[]) => Promise<string | null> };
   } | null,
   jumps: [] as string[],
+  pastes: [] as string[],
+  dropTarget: "remote" as "local" | "remote",
   runWrite: (_input?: {
     threadId: string;
     data: string;
@@ -101,6 +103,7 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
+      paste: (text: string) => fixture.pastes.push(text),
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
         fixture.sharedGrids.push(grid),
@@ -305,6 +308,10 @@ vi.mock("../state/terminal", () => ({
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
       fixture.terminalMetadata(environmentId),
   },
+}));
+vi.mock("./chat/localBackendPath", () => ({
+  readFolderDropTarget: () => fixture.dropTarget,
+  resolveBackendPath: async (path: string) => path,
 }));
 vi.mock("../state/preview", () => ({ previewEnvironment: { open: {} } }));
 vi.mock("../state/projects", async () => {
@@ -994,4 +1001,36 @@ it("renames a terminal in the list, and leaves the name alone on Escape", async 
   await userEvent.keyboard("{Enter}");
   await expect.element(tab).toBeVisible();
   expect(onRenameTerminal.mock.calls).toEqual([["term-2", "Build"]]);
+});
+
+it("types the quoted path of a dropped file, and leaves the drop to the chat without one", async () => {
+  const { other: threadRef } = setup("running");
+  fixture.pastes = [];
+  const onParentDrop = vi.fn();
+  await using _screen = await render(
+    <div onDrop={onParentDrop}>
+      <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+    </div>,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const drop = () => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["x"], "my notes.txt"));
+    fixture.surfaceMounts
+      .at(-1)!
+      .dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  };
+
+  await act(async () => drop());
+  expect(onParentDrop).toHaveBeenCalledTimes(1);
+
+  fixture.dropTarget = "local";
+  using _bridge = stubGlobal("desktopBridge", {
+    getPathForFile: (file: File) => `/tmp/${file.name}`,
+  });
+  await act(async () => drop());
+  await vi.waitFor(() => expect(fixture.pastes).toEqual(["'/tmp/my notes.txt' "]));
+  expect(onParentDrop).toHaveBeenCalledTimes(1);
 });
