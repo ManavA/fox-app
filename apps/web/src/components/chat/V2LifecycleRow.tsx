@@ -1,3 +1,4 @@
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { textDirection } from "~/textDirection";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
@@ -144,6 +145,7 @@ export function V2LifecycleRow(props: {
     return (
       <EnvironmentHandoffRow
         environmentId={props.environmentId}
+        continuedAfterLimit={item.continuedAfterLimit === true}
         endpoints={resolveHandoffEndpoints(item, props.runs)}
         failed={item.status === "failed"}
       />
@@ -799,13 +801,25 @@ function SubagentTimelineTooltip(
 
 function EnvironmentHandoffRow({
   environmentId,
+  continuedAfterLimit,
   ...props
 }: {
   readonly environmentId: EnvironmentId;
   readonly endpoints: HandoffEndpoints;
   readonly failed: boolean;
+  readonly continuedAfterLimit: boolean;
 }) {
+  const gt = useGT();
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  if (continuedAfterLimit && !props.failed) {
+    const provider = providers.find((entry) => entry.instanceId === props.endpoints.to.instanceId);
+    const agent = provider
+      ? resolveProviderInstanceDisplayName(provider)
+      : props.endpoints.to.instanceId;
+    return (
+      <TimelineSystemDivider label={gt`Continued with ${{ agent }}`} icon={ArrowRightLeftIcon} />
+    );
+  }
   return <HandoffRow {...props} environmentId={environmentId} providers={providers} />;
 }
 

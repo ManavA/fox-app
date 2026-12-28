@@ -1,3 +1,4 @@
+import { useThreadHasSubagents } from "../state/entities";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -7,6 +8,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
+import { SwarmLimitRecovery } from "./chat/SwarmLimitRecovery";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -14,7 +16,10 @@ import {
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import {
+  LIMIT_CONTINUATION_PROMPT,
+  resolveNewThreadModelSelection,
+} from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
@@ -150,6 +155,7 @@ import {
   shellPendingBackgroundTasks,
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
+  threadLimitContinuationState,
 } from "@t3tools/client-runtime/state/thread-execution";
 import {
   resolveWorkflowOpening,
@@ -1269,6 +1275,7 @@ export default function ChatView(props: ChatViewProps) {
     return labels;
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
+  const hasGroupWorkers = useThreadHasSubagents(activeThreadRef);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
@@ -3206,18 +3213,33 @@ export default function ChatView(props: ChatViewProps) {
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
-          errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: limitRecoveryResetAt,
-          isRetry: limitRecoveryResetAt !== (activeThreadShell.runtime?.usageLimitResetAt ?? null),
-          stoppedAt:
-            limitRecoveryRun.completedAt ??
-            limitRecoveryRun.requestedAt ??
-            activeThreadShell.updatedAt,
-          settled: activeThreadShell.settledOverride === "settled",
-          requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
-          recovery: activeThreadShell.limitRecovery ?? null,
-          snoozedUntil: activeThreadShell.snoozedUntil,
+          ...threadLimitContinuationState(activeThreadShell, providerStatuses, limitRecoveryNowMs),
+          canOperate:
+            canOperateThread &&
+            activeThreadShell.settledOverride !== "settled" &&
+            pendingApprovals.length === 0 &&
+            pendingUserInputs.length === 0,
           timestampFormat,
+          onContinue: async (modelSelection) => {
+            const result = await startThreadTurn({
+              environmentId,
+              input: {
+                threadId: activeThreadShell.id,
+                manualContinuationOfRunId: limitRecoveryRun.runId,
+                modelSelection,
+                message: {
+                  messageId: newMessageId(),
+                  role: "user",
+                  text: LIMIT_CONTINUATION_PROMPT,
+                  attachments: [],
+                },
+                runtimeMode: activeThreadShell.runtimeMode,
+                interactionMode: activeThreadShell.interactionMode,
+                dispatchMode: "start",
+              },
+            });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+          },
           onChange: async (limitRecovery) => {
             const result = await updateThreadMetadata({
               environmentId,
@@ -4538,6 +4560,11 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    <SwarmLimitRecovery
+                      threadRef={hasGroupWorkers ? activeThreadRef : null}
+                      providers={providerStatuses}
+                      timestampFormat={timestampFormat}
+                    />
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}

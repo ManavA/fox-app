@@ -1,3 +1,5 @@
+import { createSwarmLimitGroupsAtom } from "@t3tools/client-runtime/state/thread-execution";
+import { orchestrationEnvironment } from "./orchestration";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -131,6 +133,10 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
 export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
+export const swarmLimitGroupsAtom = createSwarmLimitGroupsAtom({
+  groups: orchestrationEnvironment.swarmGroups,
+  shell: environmentThreadShells.threadShellAtom,
+});
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

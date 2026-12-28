@@ -76,6 +76,7 @@ import {
   type ProviderAdapterDriverCreateInput,
 } from "@t3tools/provider-core/server/adapterDriver";
 import {
+  isProviderUsageLimitMessage,
   makeProviderFailure,
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
@@ -2721,7 +2722,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             if (stopReason === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
                 message: recordString(message, "errorMessage") ?? "Pi reported a model error.",
-                class: "provider_error",
+                class: isProviderUsageLimitMessage(recordString(message, "errorMessage"))
+                  ? "usage_limit"
+                  : "provider_error",
               });
             }
             addMessageUsage(turn, recordField(message, "usage"));
@@ -2866,7 +2869,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             }
             const failure = makeProviderFailure({
               message: recordString(event, "finalError") ?? "Pi auto-retry failed.",
-              class: "provider_error",
+              class: isProviderUsageLimitMessage(recordString(event, "finalError"))
+                ? "usage_limit"
+                : "provider_error",
               retryable: false,
             });
             const attempt = Math.max(1, Math.trunc(recordNumber(event, "attempt") ?? 1));
@@ -3060,7 +3065,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             if (failedTurn !== null) {
               const failure = makeProviderFailure({
                 message: recordString(event, "error") ?? "Pi rejected the prompt.",
-                class: "provider_error",
+                class: isProviderUsageLimitMessage(recordString(event, "error"))
+                  ? "usage_limit"
+                  : "provider_error",
               });
               if (failedTurn.adoptedWake && command === "prompt") {
                 failedTurn.rejectedPromptFailure = failure;

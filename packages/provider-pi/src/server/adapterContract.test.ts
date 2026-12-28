@@ -83,9 +83,15 @@ AdapterContract.suite("PiAdapter", {
           yield* emit(pi.settled());
         }),
     }),
-  usageLimitFailure: {
-    unsupported: "PiAdapter classifies provider errors as provider_error rather than usage_limit",
-  },
+  usageLimitFailure: () =>
+    makePiContractFake({
+      onPrompt: (_record, emit) =>
+        Effect.gen(function* () {
+          yield* emit(pi.agentStart);
+          yield* emit(pi.assistantError("API Error: 429 rate limit exceeded"));
+          yield* emit(pi.settled());
+        }),
+    }),
   transportCrashMidTurn: () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();

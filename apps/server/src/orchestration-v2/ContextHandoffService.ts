@@ -1,3 +1,4 @@
+import { redactProviderFailureText } from "@t3tools/provider-core/server/failure";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -87,6 +88,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
+    readonly afterUsageLimit?: boolean;
     readonly runs?: ReadonlyArray<OrchestrationV2Run>;
     readonly strategy: Extract<
       OrchestrationV2ContextHandoff["strategy"],
@@ -659,6 +661,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       readonly fromProviderInstanceId: ProviderInstanceId;
       readonly toProviderInstanceId: ProviderInstanceId;
       readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
+      readonly afterUsageLimit?: boolean;
       readonly runs?: ReadonlyArray<OrchestrationV2Run>;
       readonly strategy: Extract<
         OrchestrationV2ContextHandoff["strategy"],
@@ -695,10 +698,41 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
           if ("skipped" in item || "unread" in item) return [];
-          const message = historicalMessage(
-            limitCommandOutput(withContextSources(item, attachmentsDir)),
+          if (
+            input.afterUsageLimit &&
+            item.type !== "user_message" &&
+            item.type !== "assistant_message" &&
+            item.type !== "file_change" &&
+            item.type !== "command_execution" &&
+            item.type !== "proposed_plan"
+          )
+            return [];
+          const historical = historicalMessage(
+            input.afterUsageLimit
+              ? item
+              : limitCommandOutput(withContextSources(item, attachmentsDir)),
           );
-          if (message === null) return [];
+          if (historical === null) return [];
+          const message = input.afterUsageLimit
+            ? { ...historical, text: redactProviderFailureText(historical.text) }
+            : historical;
+          if (input.afterUsageLimit && item.type === "command_execution") {
+            const cutOff = item.exitCode === undefined && item.status !== "completed";
+            const command = compactText(redactProviderFailureText(item.input))
+              .replace(
+                /\b[A-Za-z_][A-Za-z_0-9]*=(?:"[^"]*"|'[^']*'|\S+)/g,
+                "[environment assignment]",
+              )
+              .replace(/(https?:\/\/)[^\s/@]+@/g, "$1[credentials]@");
+            return [
+              {
+                ...message,
+                text: cutOff
+                  ? `Command cut off: ${command}`
+                  : `Command: ${command} (exit code: ${item.exitCode ?? "unknown"})`,
+              },
+            ];
+          }
           const run = item.runId === null ? undefined : runsById.get(item.runId);
           if (!run) return [message];
           const usageLimitResume =

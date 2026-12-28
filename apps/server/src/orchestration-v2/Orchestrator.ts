@@ -1,3 +1,6 @@
+import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -2072,6 +2075,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const continuationProviderRegistry = yield* Effect.serviceOption(
+    ProviderRegistry.ProviderRegistry,
+  );
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
@@ -6099,7 +6105,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         { turnItemTypes: ["error"] },
       );
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
-      const resetAt = usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems);
+      const resetAt = usageLimitRecoveryResetAt(
+        run,
+        projection.runs,
+        projection.turnItems,
+        thread.limitRecovery,
+      );
       const resetMs = Date.parse(command.limitRecovery.resetAt);
       if (command.limitRecovery.snooze === true && resetMs <= DateTime.toEpochMillis(now)) {
         return yield* new OrchestratorDispatchError({
@@ -8877,6 +8888,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
+    let switchingAfterLimit = false;
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
       const failure = latestRootProviderFailure(source ?? null, projection.turnItems);
@@ -8897,6 +8909,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "This thread can no longer be resumed from that run.",
         });
       }
+      switchingAfterLimit =
+        failure?.class === "usage_limit" && destination.instanceId !== source.providerInstanceId;
+      if (switchingAfterLimit) {
+        const providerRows = Option.isSome(continuationProviderRegistry)
+          ? yield* continuationProviderRegistry.value.getProviders
+          : [];
+        const target = providerRows.find(
+          (provider) => provider.instanceId === destination.instanceId,
+        );
+        const now = yield* DateTime.now;
+        const selectionAllowed = limitContinuationChoices(
+          providerRows,
+          source.providerInstanceId,
+          DateTime.toEpochMillis(now),
+          projection.thread,
+        ).some((candidate) => modelSelectionsEqual(candidate, destination));
+        const modes = turnStartedModes(projection.attempts, source);
+        if (
+          !selectionAllowed ||
+          exceededDispatchModeLimit(modes, projection.thread) !== undefined ||
+          (projection.thread.runtimeMode !== "full-access" &&
+            target?.supportedRuntimeModes?.includes(projection.thread.runtimeMode) !== true) ||
+          (projection.thread.interactionMode === "plan" &&
+            target?.showInteractionModeToggle !== true) ||
+          projection.thread.settledOverride === "settled" ||
+          projection.thread.providerInstanceId !== source.providerInstanceId
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "This agent can no longer continue the limited turn with its existing permissions.",
+          });
+        }
+      }
     }
     if (command.usageLimitContinuationOfRunId !== undefined) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
@@ -8909,7 +8956,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         recovery.requestId !== command.usageLimitRecoveryRequestId ||
         recovery.runId !== run.id ||
         recovery.resetAt !==
-          usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems) ||
+          usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems, recovery) ||
         Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -9564,8 +9611,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             outcome: "updated" as const,
             summary: "Resumed thread",
           };
-    const dispatchText =
-      command.manualContinuationOfRunId !== undefined
+    const dispatchText = switchingAfterLimit
+      ? LIMIT_CONTINUATION_PROMPT
+      : command.manualContinuationOfRunId !== undefined
         ? ""
         : delegatedCompletion === undefined
           ? command.text
@@ -11166,6 +11214,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               strategy: providerSwitchNeedsFullContext
                 ? "full_thread_summary"
                 : "delta_since_target_last_seen",
+              afterUsageLimit: switchingAfterLimit,
               items: providerSwitchItems,
               runs: projection.runs,
               createdAt: now,
@@ -11515,6 +11564,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             completedAt: now,
             updatedAt: now,
             type: "handoff",
+            ...(switchingAfterLimit ? { continuedAfterLimit: true } : {}),
             contextHandoffId: activeHandoff.id,
             fromProviderThreadIds: activeHandoff.fromProviderThreadIds,
             toProviderThreadId: activeHandoff.toProviderThreadId,
@@ -16219,7 +16269,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(mapDispatchError(input.command));
       const failure = latestRootProviderFailure(latest, turnItems);
       const resetAt =
-        usageLimitRecoveryResetAt(latest, runs, turnItems) ??
+        usageLimitRecoveryResetAt(latest, runs, turnItems, recovery) ??
         (failure?.class === "usage_limit" ? failure.resetAt : null);
       if (
         resetAt != null &&
@@ -19257,8 +19307,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               .getLimitRecoveryCandidates({
                 threadId: thread.id,
                 now,
-                autoResume: settings.autoResumeLimitedThreads,
-                snooze: settings.snoozeLimitedThreads,
+                autoResume: resolveAtUsageLimit(settings) === "wait",
+                snooze: settings.atUsageLimit === undefined && settings.snoozeLimitedThreads,
                 includePendingResumes: true,
               })
               .pipe(mapDispatchError(command));
@@ -19267,9 +19317,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               recovery &&
               limitRecoveryCommand(
                 recovery,
-                settings.autoResumeLimitedThreads,
+                resolveAtUsageLimit(settings) === "wait",
                 DateTime.toEpochMillis(now),
-                settings.snoozeLimitedThreads,
+                settings.atUsageLimit === undefined && settings.snoozeLimitedThreads,
               );
             const armed =
               recovery?.limitRecovery?.autoResume &&

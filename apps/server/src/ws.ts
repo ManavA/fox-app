@@ -3487,11 +3487,15 @@ export const layerSwarmWsRpc = (environmentId: EnvironmentId, sessionId: AuthSes
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId }) =>
+        [WS_METHODS.swarmSubscribe]: ({ threadId, includeActivity }) =>
           Stream.unwrap(
-            Effect.map(swarms.subscribeChanges, (changes) =>
-              Stream.fromEffect(swarms.list(scope, threadId)).pipe(
-                Stream.concat(changes.pipe(Stream.mapEffect(() => swarms.list(scope, threadId)))),
+            Effect.map(swarms.subscribeChanges(includeActivity), (changes) =>
+              Stream.fromEffect(swarms.list(scope, threadId, includeActivity)).pipe(
+                Stream.concat(
+                  changes.pipe(
+                    Stream.mapEffect(() => swarms.list(scope, threadId, includeActivity)),
+                  ),
+                ),
               ),
             ),
           ),

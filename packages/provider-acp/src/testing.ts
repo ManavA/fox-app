@@ -926,10 +926,16 @@ export function makeAcpContractDriver<E = never, R = never>(config: AcpContractD
         onPrompt: () =>
           Effect.fail(acpRequestError({ code: -32603, message: "Internal agent error" })),
       }),
-    usageLimitFailure: {
-      unsupported:
-        "AcpAdapter classifies ACP JSON-RPC prompt errors as provider_error rather than usage_limit",
-    } as const,
+    usageLimitFailure: (ctx: { readonly cwd: string; readonly model: string }) =>
+      build(ctx, {
+        onPrompt: () =>
+          Effect.fail(
+            acpRequestError({
+              code: -32603,
+              message: "API Error: 429 rate limit exceeded",
+            }),
+          ),
+      }),
     transportCrashMidTurn: Effect.fn("AcpContractDriver.transportCrashMidTurn")(function* (ctx: {
       readonly cwd: string;
       readonly model: string;

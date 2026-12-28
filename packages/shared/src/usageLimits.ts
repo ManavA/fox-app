@@ -1,3 +1,4 @@
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -151,6 +152,68 @@ export function exhaustedUsageWindow(
     default:
       return exhausted[0];
   }
+}
+
+export const LIMIT_CONTINUATION_PROMPT =
+  "Continue the unfinished task. Check the current state before acting. Do not repeat commands that already ran or assume an interrupted command made no changes.";
+
+export function limitContinuationChoices(
+  providers: ReadonlyArray<ServerProvider>,
+  sourceId: ProviderInstanceId,
+  now: number,
+  modes?: { runtimeMode: RuntimeMode; interactionMode: ProviderInteractionMode },
+): ReadonlyArray<ModelSelection> {
+  const source = providers.find((provider) => provider.instanceId === sourceId);
+  const sourceCredential = source?.usageLimits?.credentialFingerprint;
+  return providers
+    .flatMap((provider) => {
+      if (
+        provider.instanceId === sourceId ||
+        !provider.enabled ||
+        !provider.installed ||
+        provider.status !== "ready" ||
+        provider.auth.status !== "authenticated" ||
+        provider.availability === "unavailable" ||
+        (modes !== undefined &&
+          modes.runtimeMode !== "full-access" &&
+          provider.supportedRuntimeModes?.includes(modes.runtimeMode) !== true) ||
+        (modes?.interactionMode === "plan" && provider.showInteractionModeToggle !== true) ||
+        provider.usageLimits?.zeroSpendCap === true ||
+        (sourceCredential !== undefined &&
+          provider.usageLimits?.credentialFingerprint === sourceCredential)
+      )
+        return [];
+
+      const candidates = provider.models.filter(
+        (model) =>
+          !model.isCustom && !model.isLegacy && !exhaustedUsageWindow(provider, now, model.slug),
+      );
+      const sol =
+        provider.driver === "codex" &&
+        candidates
+          .filter((model) => /^gpt-[\d.]+-sol$/.test(model.slug))
+          .sort((left, right) => right.slug.localeCompare(left.slug, "en", { numeric: true }))[0];
+      const strong = candidates.filter(
+        (model) => !/(?:^|[-/])(mini|nano|lite|flash|haiku|luna)(?:[-.]|$)/i.test(model.slug),
+      );
+      const model =
+        sol ||
+        strong.find((model) => model.badge === "new") ||
+        strong.find((model) => model.isDefault) ||
+        strong[0] ||
+        candidates.find((model) => model.isDefault) ||
+        candidates[0];
+      return model === undefined
+        ? []
+        : [
+            {
+              selection: { instanceId: provider.instanceId, model: model.slug },
+              rank: sol ? 0 : strong.includes(model) ? (model.badge === "new" ? 1 : 2) : 3,
+            },
+          ];
+    })
+    .sort((left, right) => left.rank - right.rank)
+    .map(({ selection }) => selection);
 }
 
 export function resolveNewThreadModelSelection(input: {

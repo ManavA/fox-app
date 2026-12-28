@@ -1,3 +1,6 @@
+import { layer as layerProviderRegistryMock } from "../provider/testUtils/providerRegistryMock.ts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { LIMIT_CONTINUATION_PROMPT } from "@t3tools/shared/usageLimits";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -447,3 +450,152 @@ describe("limitRecoveryCommand arming", () => {
       }),
   );
 });
+
+it.effect("switches a limited thread in place with the original permissions", () =>
+  Effect.gen(function* () {
+    const cwd = yield* checkpointWorkspace("limit-switch");
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const codex = ProviderInstanceId.make("codex");
+    const source = { instanceId: claude, model: "claude-sonnet" };
+    const target = { instanceId: codex, model: "gpt-6.2-sol" };
+    const threadId = ThreadId.make("thread:limit-switch");
+    const turns: McpToolkitSupport.ScriptedStartedTurn[] = [];
+    const capabilities = ClaudeProviderCapabilities;
+    const adapters = ProviderAdapterRegistry.layerFromAdapters([
+      McpToolkitSupport.makeScriptedProviderAdapter({
+        ...source,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        cwd,
+        capabilities,
+        turns,
+      }),
+      McpToolkitSupport.makeScriptedProviderAdapter({
+        ...target,
+        driver: ProviderDriverKind.make("codex"),
+        cwd,
+        capabilities,
+        turns,
+      }),
+    ]);
+    const provider = {
+      instanceId: codex,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      supportedRuntimeModes: ["approval-required"],
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-27T00:00:00.000Z",
+      models: [{ slug: target.model, name: "Codex Sol", isCustom: false, capabilities: null }],
+      slashCommands: [],
+      skills: [],
+    } satisfies ServerProvider;
+    const registry = layerProviderRegistryMock([provider]);
+    const runtime = ProviderReplayHarness.layerWithRegistry({ name: "limit-switch" }, adapters, {
+      providerRegistry: registry,
+      runEffectWorker: false,
+    });
+
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const sink = yield* EventSink.EventSinkV2;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("switch-create"),
+        threadId,
+        projectId: ProjectId.make("project:limit-switch"),
+        title: "Limit switch",
+        modelSelection: source,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: "main",
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("switch-source"),
+        threadId,
+        messageId: MessageId.make("switch-source"),
+        text: "Fix the failing build.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const limited = projection.runs[0]!;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          runEvent(
+            "event:switch-limit",
+            "run.updated",
+            { ...limited, status: "failed", completedAt: now },
+            now,
+          ),
+          turnItemUpdatedEvent(
+            "event:switch-failure",
+            {
+              id: TurnItemId.make("switch-limit-error"),
+              threadId,
+              runId: limited.id,
+              nodeId: limited.rootNodeId,
+              providerThreadId: limited.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 99,
+              status: "failed",
+              title: "Plan limit reached",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "error",
+              failure: {
+                class: "usage_limit",
+                message: "Plan limit reached.",
+                code: null,
+                retryable: null,
+              },
+            },
+            now,
+          ),
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("switch-target"),
+        threadId,
+        manualContinuationOfRunId: limited.id,
+        messageId: MessageId.make("switch-target"),
+        modelSelection: target,
+        text: LIMIT_CONTINUATION_PROMPT,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const switched = yield* orchestrator.getThreadProjection(threadId);
+      assert.include(
+        turns.at(-1)?.turn.message.text ?? "",
+        "Do not repeat commands that already ran",
+      );
+      assert.equal(switched.thread.providerInstanceId, codex);
+      assert.equal(switched.thread.worktreePath, cwd);
+      assert.equal(switched.thread.branch, "main");
+      assert.equal(switched.thread.runtimeMode, "approval-required");
+      assert.equal(turns.at(-1)?.turn.runtimePolicy.runtimeMode, "approval-required");
+      assert.equal(switched.runs.at(-1)?.manualContinuationOfRunId, limited.id);
+      assert.isTrue(
+        switched.turnItems.some((item) => item.type === "handoff" && item.continuedAfterLimit),
+      );
+      assert.include(switched.contextHandoffs[0]?.summaryText ?? "", "Fix the failing build.");
+    }).pipe(Effect.provide(runtime));
+  }),
+);

@@ -2447,6 +2447,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     Schema.Struct({
       ...base,
       type: Schema.Literal("handoff"),
+      continuedAfterLimit: Schema.optionalKey(Schema.Boolean),
       contextHandoffId: ContextHandoffId,
       fromProviderThreadIds: Schema.Array(ProviderThreadId),
       toProviderThreadId: ProviderThreadId,

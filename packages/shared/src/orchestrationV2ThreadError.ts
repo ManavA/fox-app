@@ -115,7 +115,7 @@ export function usageLimitBlockedRun(
   return summary.lastErrorClass === "usage_limit" ? executed : null;
 }
 
-const REFUSED_CONTINUATION_BACKOFF_MINUTES = [2, 5, 15] as const;
+const REFUSED_CONTINUATION_BACKOFF_MINUTES = [2, 5, 15, 60] as const;
 
 /** A usage-limit failure's reset when it is after the run ended; null when not limited. */
 function laterUsageLimitReset(
@@ -130,19 +130,22 @@ function laterUsageLimitReset(
   };
 }
 
-/**
- * When usage-limit recovery may resume `run`: the provider's reset when it is after the run
- * ended. A continuation refused with no later reset retries after a backoff, giving up after
- * the last step; any other limited run without a later reset has nothing to wait for.
- */
+/** Uses the provider's reset time when available and backs off otherwise. */
 export function usageLimitRecoveryResetAt(
   run: OrchestrationV2Run | null,
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
+  recovery?: OrchestrationV2LimitRecovery | null,
 ): string | null {
   const limit = run === null ? null : laterUsageLimitReset(run, turnItems);
   if (run === null || limit === null) return null;
   if (limit.resetAt !== null) return limit.resetAt;
+  if (
+    recovery?.runId === run.id &&
+    Date.parse(recovery.resetAt) > DateTime.toEpochMillis(run.completedAt ?? run.requestedAt)
+  ) {
+    return recovery.resetAt;
+  }
   let refusals = 0;
   for (const current of usageLimitContinuationChain(run, runs)) {
     if (current.usageLimitContinuationOfRunId === undefined) break;
@@ -153,10 +156,10 @@ export function usageLimitRecoveryResetAt(
   return refusedContinuationRetryAt(run.completedAt ?? run.requestedAt, refusals);
 }
 
-/** When recovery retries a continuation refused `refusals` times in a row; null once it gives up. */
-export function refusedContinuationRetryAt(endedAt: DateTime.Utc, refusals: number): string | null {
-  const minutes = REFUSED_CONTINUATION_BACKOFF_MINUTES[refusals - 1];
-  return minutes === undefined ? null : DateTime.formatIso(DateTime.add(endedAt, { minutes }));
+/** When to retry a limit without a future reset. */
+export function refusedContinuationRetryAt(endedAt: DateTime.Utc, refusals: number): string {
+  const minutes = REFUSED_CONTINUATION_BACKOFF_MINUTES[refusals] ?? 60;
+  return DateTime.formatIso(DateTime.add(endedAt, { minutes }));
 }
 
 /**
@@ -170,7 +173,7 @@ export function usageLimitContinuationChain(
   const chain = [run];
   let current: OrchestrationV2Run | undefined = run;
   while (
-    chain.length <= REFUSED_CONTINUATION_BACKOFF_MINUTES.length &&
+    chain.length < REFUSED_CONTINUATION_BACKOFF_MINUTES.length &&
     current.usageLimitContinuationOfRunId !== undefined
   ) {
     const sourceRunId: string = current.usageLimitContinuationOfRunId;

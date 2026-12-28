@@ -355,7 +355,7 @@ function replaceUnsafeControlCharacters(value: string): string {
   return sanitized.join("");
 }
 
-function redactProviderFailureText(value: string): string {
+export function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
@@ -378,6 +378,16 @@ function boundedText(value: string, maxLength: number): string {
 }
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
+
+export function isProviderUsageLimitMessage(message: string | undefined): boolean {
+  if (!message || /\b(?:503|529|overload(?:ed)?|server (?:is )?busy)\b/iu.test(message)) {
+    return false;
+  }
+  return (
+    /\b(?:(?:usage|rate)[ _-]+limit|quota)[ _-]+(?:reached|exceeded|exhausted)\b/iu.test(message) ||
+    (/\b429\b/u.test(message) && /\b(?:rate[ _-]+limit|quota|too many requests)\b/iu.test(message))
+  );
+}
 
 export function makeProviderFailure(input: {
   readonly cause?: unknown;

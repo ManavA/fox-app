@@ -2973,7 +2973,10 @@ const SwarmTarget = {
   workerId: Schema.optionalKey(TrimmedNonEmptyString),
 };
 const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
-  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  payload: Schema.Struct({
+    threadId: Schema.optionalKey(ThreadId),
+    includeActivity: Schema.optionalKey(Schema.Boolean),
+  }),
   success: SwarmListResult,
   error: SwarmRpcError,
   stream: true,

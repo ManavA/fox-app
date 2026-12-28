@@ -1,3 +1,4 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -203,6 +204,11 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
           ),
         });
       }),
+    }),
+    swarmGroups: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:swarm-groups",
+      tag: WS_METHODS.swarmSubscribe,
+      idleTtlMs: 0,
     }),
     v2: {
       dispatchCommand: createEnvironmentRpcCommand(runtime, {

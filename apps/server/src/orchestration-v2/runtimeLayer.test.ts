@@ -6755,13 +6755,11 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       yield* sweep();
       let refused = yield* continuesAt(source.id, Date.parse(resetAt));
 
-      // Three refusals in a row retry after 2, 5 and 15 minutes; the fourth gives up.
-      for (const minutes of [2, 5, 15, null]) {
+      for (const minutes of [5, 15, 60, 60, 60]) {
         yield* TestClock.adjust("6 seconds");
-        // Codex reports no reset; a probe can report the window that just expired.
         yield* failRun(refused, row.reset === "none" ? null : resetAt);
-        let retryAt = DateTime.toEpochMillis(yield* DateTime.now) + (minutes ?? 0) * 60_000;
-        if (row.manualSnooze && minutes === 2) {
+        let retryAt = DateTime.toEpochMillis(yield* DateTime.now) + minutes * 60_000;
+        if (row.manualSnooze && minutes === 5) {
           const snoozedUntil = retryAt + 60 * 60_000;
           yield* sweep(
             orchestrator
@@ -6783,19 +6781,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         } else {
           yield* sweep();
         }
-        if (minutes === null) {
-          assert.notStrictEqual(
-            (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.runId,
-            refused.id,
-          );
-          yield* TestClock.adjust("20 minutes");
-          assert.isUndefined(yield* candidate(true), "a gave-up thread stays a candidate");
-          assert.isUndefined(yield* candidate(false), "a gave-up thread stays a candidate");
-          yield* sweep();
-          assert.isUndefined(yield* continuationOf(refused.id));
-        } else {
-          refused = yield* continuesAt(refused.id, retryAt);
-        }
+        refused = yield* continuesAt(refused.id, retryAt);
       }
     }),
   );

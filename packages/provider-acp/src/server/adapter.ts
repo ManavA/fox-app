@@ -176,6 +176,7 @@ import {
   backgroundWorkNotification,
 } from "@t3tools/provider-core/server/notification";
 import {
+  isProviderUsageLimitMessage,
   makeProviderFailure,
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
@@ -7674,19 +7675,29 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           return true;
         });
 
+        const withUsageLimitClass = (
+          failure: OrchestrationV2ProviderFailure,
+          message: string | undefined,
+        ) =>
+          failure.class === "provider_error" && isProviderUsageLimitMessage(message)
+            ? { ...failure, class: "usage_limit" as const }
+            : failure;
         const idleErrorFailure = (error: EffectAcpSchema.PromptResponse["error"]) =>
-          flavor.promptFailure?.(
-            new EffectAcpErrors.AcpRequestError({
-              code: error?.code ?? -32603,
-              errorMessage: error?.message ?? "Provider turn failed.",
-              ...(error?.data === undefined ? {} : { data: error.data }),
-            }),
-          ) ??
-          makeProviderFailure({
-            message: error?.message,
-            code: error == null ? null : String(error.code),
-            class: "provider_error",
-          });
+          withUsageLimitClass(
+            flavor.promptFailure?.(
+              new EffectAcpErrors.AcpRequestError({
+                code: error?.code ?? -32603,
+                errorMessage: error?.message ?? "Provider turn failed.",
+                ...(error?.data === undefined ? {} : { data: error.data }),
+              }),
+            ) ??
+              makeProviderFailure({
+                message: error?.message,
+                code: error == null ? null : String(error.code),
+                class: "provider_error",
+              }),
+            error?.message,
+          );
 
         const stopReasonFailure = (
           stopReason: EffectAcpSchema.StopReason | null | undefined,
@@ -12069,11 +12080,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   yield* finalizeTurn(
                     context,
                     interrupted ? "interrupted" : "failed",
-                    flavor.promptFailure?.(failure) ??
-                      makeProviderFailure({
-                        cause: failure,
-                        class: "provider_error",
-                      }),
+                    withUsageLimitClass(
+                      flavor.promptFailure?.(failure) ??
+                        makeProviderFailure({ cause: failure, class: "provider_error" }),
+                      agentAnswered ? error.success.errorMessage : undefined,
+                    ),
                   ).pipe(
                     Effect.andThen(
                       Effect.logWarning("orchestration-v2.acp-prompt-failed", {
