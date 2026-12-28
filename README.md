@@ -2,7 +2,7 @@
 
 # Fox
 
-One Mac app for all your coding agents. Run Codex, Claude Code and other agents in chats, or run their own terminal programs in tabs. Fox shows what each agent does, what it changed, and what the change breaks.
+Fox is a Mac app that runs Codex, Claude Code and other coding agents. Each agent works in a Fox chat or in its own terminal program inside a tab. Fox shows the commands, the changed files, and the callers and tests that a change reaches.
 
 ![A Codex chat beside the changes it made](./docs/images/fox-main.webp)
 
