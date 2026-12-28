@@ -4,7 +4,7 @@ import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 /** Companies whose models run in Claude Code through their own Anthropic-compatible endpoint. */
-export const ModelVendorId = Schema.Literals(["openrouter", "deepseek"]);
+export const ModelVendorId = Schema.Literals(["openrouter", "deepseek", "opencode"]);
 export type ModelVendorId = typeof ModelVendorId.Type;
 
 export const isModelVendorId = Schema.is(ModelVendorId);
@@ -26,6 +26,13 @@ export const MODEL_VENDORS: Readonly<Record<ModelVendorId, ModelVendor>> = {
     keysUrl: "https://openrouter.ai/settings/keys",
     creditUrl: "https://openrouter.ai/settings/credits",
   },
+  opencode: {
+    id: "opencode",
+    label: "OpenCode models",
+    baseUrl: "https://opencode.ai/inference/anthropic",
+    keysUrl: "https://opencode.ai/docs/console/api/#personal-api-keys",
+    creditUrl: "https://opencode.ai/console/billing",
+  },
   deepseek: {
     id: "deepseek",
     label: "DeepSeek",
@@ -34,6 +41,19 @@ export const MODEL_VENDORS: Readonly<Record<ModelVendorId, ModelVendor>> = {
     creditUrl: "https://platform.deepseek.com/top_up",
   },
 };
+
+export const OpenCodePlan = Schema.Literals(["go", "credits"]);
+export type OpenCodePlan = typeof OpenCodePlan.Type;
+export const isOpenCodePlan = Schema.is(OpenCodePlan);
+
+export const OPENCODE_FLASH = "deepseek-v4.1-flash";
+export const OPENCODE_REGION_HELP =
+  "For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.";
+
+export const modelVendorBaseUrl = (vendor: ModelVendorId, plan?: OpenCodePlan) =>
+  vendor === "opencode" && plan === "go"
+    ? "https://opencode.ai/inference/go/anthropic"
+    : MODEL_VENDORS[vendor].baseUrl;
 
 /** A model as its vendor's list describes it. What the list leaves out is absent. */
 export const ModelVendorModel = Schema.Struct({
@@ -60,17 +80,34 @@ const ModelVendorAccount = {
 export const CheckModelVendorInput = Schema.Struct(ModelVendorAccount);
 export type CheckModelVendorInput = typeof CheckModelVendorInput.Type;
 
-export const ModelVendorKeyStatus = Schema.Literals(["ok", "noCredit", "wrongKey", "unreachable"]);
+export const ModelVendorKeyStatus = Schema.Literals([
+  "ok",
+  "noCredit",
+  "wrongKey",
+  "unreachable",
+  "goLimit",
+  "region",
+]);
 export type ModelVendorKeyStatus = typeof ModelVendorKeyStatus.Type;
 
 export const CheckModelVendorResult = Schema.Struct({
   status: ModelVendorKeyStatus,
   models: Schema.Array(ModelVendorModel),
+  plan: Schema.optionalKey(OpenCodePlan),
+  plans: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        plan: OpenCodePlan,
+        models: Schema.Array(ModelVendorModel),
+      }),
+    ),
+  ),
 });
 export type CheckModelVendorResult = typeof CheckModelVendorResult.Type;
 
 export const SaveModelVendorInput = Schema.Struct({
   ...ModelVendorAccount,
+  plan: Schema.optionalKey(OpenCodePlan),
   /** The picked models' slugs. The first is what new chats start on. */
   models: Schema.NonEmptyArray(TrimmedNonEmptyString),
 });
@@ -80,7 +117,16 @@ export const SaveModelVendorResult = Schema.Struct({ instanceId: ProviderInstanc
 export type SaveModelVendorResult = typeof SaveModelVendorResult.Type;
 
 export class ModelVendorError extends Schema.TaggedError<ModelVendorError>()("ModelVendorError", {
-  reason: Schema.Literals(["noKey", "wrongKey", "unreachable", "unknownInstance", "notSaved"]),
+  reason: Schema.Literals([
+    "noKey",
+    "wrongKey",
+    "unreachable",
+    "unknownInstance",
+    "notSaved",
+    "noCredit",
+    "goLimit",
+    "region",
+  ]),
   detail: Schema.String,
 }) {
   override get message(): string {

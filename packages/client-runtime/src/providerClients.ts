@@ -55,6 +55,7 @@ const dshIcon: ProviderIcon = {
 const MODEL_VENDOR_ICONS: Readonly<Record<string, ProviderIcon>> = {
   openrouter: openRouterIcon,
   deepseek: deepSeekIcon,
+  opencode: openCodeClient.icon,
   [DSH_VENDOR]: dshIcon,
 };
 

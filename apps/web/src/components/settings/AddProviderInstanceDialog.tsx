@@ -24,7 +24,7 @@ import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
-import { isModelVendorId, type ModelVendorId } from "@t3tools/contracts/modelVendor";
+import type { ModelVendorId } from "@t3tools/contracts/modelVendor";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -74,6 +74,9 @@ import { SettingsRow } from "./settingsLayout";
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+const OPENCODE_DRIVER = ProviderDriverKind.make("opencode");
+const vendorTile = (vendor: ModelVendorId) =>
+  ProviderDriverKind.make(vendor === "opencode" ? "opencode-models" : vendor);
 const DSH_TILE = ProviderDriverKind.make(DSH_VENDOR);
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
 const PROVIDER_OPTIONS = [
@@ -129,7 +132,9 @@ const newDraft = (choice: Choice): Draft => ({
   environment: [],
 });
 
-type ProviderOption = Pick<ProviderClientDefinition, "driverKind" | "label" | "badgeLabel">;
+type ProviderOption = Pick<ProviderClientDefinition, "driverKind" | "label" | "badgeLabel"> & {
+  readonly vendor?: ModelVendorId;
+};
 
 function ProviderOptionGrid({
   options,
@@ -163,7 +168,7 @@ function ProviderOptionGrid({
         >
           <ProviderInstanceIcon
             driverKind={option.driverKind}
-            vendor={option.driverKind}
+            vendor={option.vendor ?? option.driverKind}
             displayName={option.label}
             iconClassName="size-4"
           />
@@ -319,19 +324,25 @@ export function AddProviderInstanceDialog({
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   // A vendor's tile stands beside the drivers', but opens its own steps: a key, then models.
   const vendorOptions = offeredModelVendors(serverConfig, managedPolicy).map(
-    ({ id, label }): ProviderOption => ({ driverKind: ProviderDriverKind.make(id), label }),
+    ({ id, label }): ProviderOption => ({
+      driverKind: vendorTile(id),
+      label: id === "opencode" ? gt`OpenCode models` : label,
+      vendor: id,
+    }),
   );
   const tiles: ReadonlyArray<ProviderOption> = [
-    ...options,
+    ...options.map((option) =>
+      option.driverKind === OPENCODE_DRIVER ? { ...option, label: gt`OpenCode (agent)` } : option,
+    ),
     ...vendorOptions,
     ...(offersDsh(serverConfig, managedPolicy) ? [{ driverKind: DSH_TILE, label: DSH_LABEL }] : []),
   ];
   const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
   const addedDrivers = new Set<string>(
-    deriveProviderInstanceRows(settings, serverProviders).map(
-      ({ driver, explicitInstance }) =>
-        (explicitInstance && instanceVendor(explicitInstance)) ?? driver,
-    ),
+    deriveProviderInstanceRows(settings, serverProviders).map(({ driver, explicitInstance }) => {
+      const vendor = explicitInstance && instanceVendor(explicitInstance);
+      return vendor === "opencode" ? vendorTile(vendor) : (vendor ?? driver);
+    }),
   );
 
   const [step, setStep] = useState(0);
@@ -437,8 +448,12 @@ export function AddProviderInstanceDialog({
       setAddingDsh(true);
       return;
     }
-    if (next.kind === "provider" && isModelVendorId(next.driver)) {
-      setAddingVendor(next.driver);
+    const vendor =
+      next.kind === "provider"
+        ? vendorOptions.find((option) => option.driverKind === next.driver)?.vendor
+        : undefined;
+    if (vendor !== undefined) {
+      setAddingVendor(vendor);
       return;
     }
     // Rendered before focusing: the name field exists only once the step shows.

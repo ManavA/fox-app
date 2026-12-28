@@ -9,6 +9,9 @@ import {
   type ModelVendorError,
   type ModelVendorId,
   type ModelVendorModel,
+  OPENCODE_FLASH,
+  isOpenCodePlan,
+  type OpenCodePlan,
   type SaveModelVendorInput,
 } from "@t3tools/contracts/modelVendor";
 import {
@@ -86,10 +89,14 @@ export const toggleVendorModel = (
 export function initialVendorModels(
   models: ReadonlyArray<ModelVendorModel>,
   saved: ReadonlyArray<string>,
+  plan?: OpenCodePlan,
 ): ReadonlyArray<string> {
   const kept = saved.filter((slug) => models.some((model) => model.slug === slug));
   if (kept.length > 0) return kept;
-  return models.length <= 4 ? models.map(({ slug }) => slug) : [];
+  if (models.length <= 4) return models.map(({ slug }) => slug);
+  return plan !== undefined && models.some(({ slug }) => slug === OPENCODE_FLASH)
+    ? [OPENCODE_FLASH]
+    : [];
 }
 
 export const isPickedModels = (
@@ -122,12 +129,15 @@ export function vendorModelDetail(
   },
   locale: string | undefined,
   resolve: M = mSource,
+  plan?: OpenCodePlan,
 ): string {
   const parts: string[] = [];
   if (contextWindowTokens !== undefined) {
     parts.push(resolve(msg`${{ size: compact(locale, contextWindowTokens) }} context`));
   }
-  if (inputPrice === 0 && outputPrice === 0) {
+  if (plan === "go") {
+    parts.push(resolve(msg`Included in Go`));
+  } else if (inputPrice === 0 && outputPrice === 0) {
     parts.push(resolve(msg({ context: "a model that costs nothing" })`Free`));
   } else if (inputPrice !== undefined && outputPrice !== undefined) {
     parts.push(
@@ -137,6 +147,23 @@ export function vendorModelDetail(
     );
   }
   return parts.join(" · ");
+}
+
+export function instanceOpenCodePlan(
+  instance: Pick<ProviderInstanceConfig, "config">,
+): OpenCodePlan | undefined {
+  const plan = readProviderConfigText(instance.config, "vendorPlan");
+  return isOpenCodePlan(plan) ? plan : undefined;
+}
+
+export function openCodePlanLabel(plan: OpenCodePlan, resolve: M = mSource): string {
+  return plan === "go" ? resolve(msg`Go subscription`) : resolve(msg`Pay as you go`);
+}
+
+export function openCodeRegionHelp(resolve: M = mSource): string {
+  return resolve(
+    msg`For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.`,
+  );
 }
 
 /** Why a key can't be used, in plain words. */
@@ -159,6 +186,16 @@ export function modelVendorProblem(
       return resolve(msg`Enter your ${{ vendor: label }} key.`);
     case "unknownInstance":
       return resolve(msg`This ${{ vendor: label }} provider was removed. Add it again.`);
+    case "noCredit":
+      return resolve(
+        msg`Your OpenCode account has no credit. Add credit in OpenCode Console and try again.`,
+      );
+    case "goLimit":
+      return resolve(
+        msg`Your OpenCode Go limit was reached. Check your usage in OpenCode Console.`,
+      );
+    case "region":
+      return openCodeRegionHelp(resolve);
     case "notSaved":
       return resolve(msg`Couldn't save ${{ vendor: label }}. Try again.`);
   }

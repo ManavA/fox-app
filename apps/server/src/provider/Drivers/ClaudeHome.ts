@@ -73,7 +73,10 @@ export const CLAUDE_HOST_SESSION_VARIABLES = [
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so T3 Code applies that override itself.
  */
 export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnvironment")(function* (
-  config: Pick<ClaudeSettings, "homePath" | "enabled" | "vendor" | "vendorModels">,
+  config: Pick<
+    ClaudeSettings,
+    "homePath" | "enabled" | "vendor" | "vendorModels" | "vendorPlan" | "vendorBackgroundModel"
+  >,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
 ) {

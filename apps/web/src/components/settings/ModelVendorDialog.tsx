@@ -4,6 +4,8 @@ import {
   isPickedModels,
   MODEL_VENDOR_ROW_LIMIT,
   modelVendorProblem,
+  openCodePlanLabel,
+  openCodeRegionHelp,
   searchVendorModels,
   toggleVendorModel,
   vendorModelDetail,
@@ -22,6 +24,8 @@ import {
   MODEL_VENDORS,
   ModelVendorError,
   type ModelVendorId,
+  OPENCODE_FLASH,
+  type OpenCodePlan,
   type SaveModelVendorInput,
   type SaveModelVendorResult,
 } from "@t3tools/contracts/modelVendor";
@@ -115,13 +119,15 @@ export function ModelVendorSteps({
   const m = useMessages();
   const locale = useFormattingLocale();
   const id = useId();
-  const { label, keysUrl, creditUrl } = MODEL_VENDORS[vendor];
+  const { keysUrl, creditUrl } = MODEL_VENDORS[vendor];
+  const label = vendor === "opencode" ? gt`OpenCode models` : MODEL_VENDORS[vendor].label;
   const editing = instanceId !== undefined;
 
   const [key, setKey] = useState("");
   const [source, setSource] = useState<KeySource>({});
   const [checked, setChecked] = useState<CheckModelVendorResult | null>(null);
   const [step, setStep] = useState(0);
+  const [plan, setPlan] = useState<OpenCodePlan | undefined>();
   const [picked, setPicked] = useState<ReadonlyArray<string>>([]);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -132,6 +138,7 @@ export function ModelVendorSteps({
     modelVendorProblem(vendor, isModelVendorError(cause) ? cause.reason : "unreachable", m);
 
   const check = async (next: KeySource) => {
+    setChecked(null);
     setBusy(true);
     setProblem(null);
     const result = await checkVendor({ vendor, ...(editing ? { instanceId } : {}), ...next });
@@ -140,15 +147,18 @@ export function ModelVendorSteps({
       setProblem(problemOf(squashAtomCommandFailure(result)));
       return;
     }
-    const { status, models } = result.value;
-    if (status === "wrongKey" || status === "unreachable") {
+    const { status, models, plan: checkedPlan } = result.value;
+    if (status !== "ok" && (vendor === "opencode" || status !== "noCredit")) {
       setProblem(modelVendorProblem(vendor, status, m));
       keyRef.current?.focus();
       return;
     }
     setSource(next);
-    setChecked({ status, models: withPickedFirst(models, savedModels) });
-    setPicked((current) => initialVendorModels(models, current.length > 0 ? current : savedModels));
+    setChecked(result.value);
+    setPlan(checkedPlan);
+    setPicked((current) =>
+      initialVendorModels(models, current.length > 0 ? current : savedModels, checkedPlan),
+    );
     setStep(1);
   };
 
@@ -160,6 +170,7 @@ export function ModelVendorSteps({
       vendor,
       ...(editing ? { instanceId } : {}),
       ...source,
+      ...(plan === undefined ? {} : { plan }),
       models: picked,
     });
     setBusy(false);
@@ -189,7 +200,20 @@ export function ModelVendorSteps({
     }
   };
 
-  const models = checked?.models ?? [];
+  const plans = checked?.plans ?? [];
+  const models =
+    plan === undefined
+      ? withPickedFirst(checked?.models ?? [], savedModels)
+      : (plans.find((option) => option.plan === plan)?.models ?? []);
+  const selectPlan = (next: OpenCodePlan) => {
+    if (next === plan) return;
+    setPlan(next);
+    setProblem(null);
+    setQuery("");
+    setPicked(
+      initialVendorModels(plans.find((option) => option.plan === next)?.models ?? [], [], next),
+    );
+  };
   const found = searchVendorModels(models, query);
   const shown = found.slice(0, MODEL_VENDOR_ROW_LIMIT);
   const first = models.find((model) => model.slug === picked[0]);
@@ -207,10 +231,16 @@ export function ModelVendorSteps({
             editing ? gt`${{ provider: label }} key and models` : gt`Add ${{ provider: label }}`
           }
           description={
-            <T>
-              <Var>{label}</Var> models run in Claude Code on <Var>{environmentLabel}</Var>, apart
-              from your Claude account.
-            </T>
+            vendor === "opencode" ? (
+              <T>
+                Use an OpenCode API key with Claude Code. The OpenCode agent is a separate install.
+              </T>
+            ) : (
+              <T>
+                <Var>{label}</Var> models run in Claude Code on <Var>{environmentLabel}</Var>, apart
+                from your Claude account.
+              </T>
+            )
           }
         >
           <WizardSteps
@@ -246,7 +276,11 @@ export function ModelVendorSteps({
                   />
                 ) : null}
                 <div className="grid gap-2">
-                  <Label htmlFor={`${id}-key`}>{gt`${{ provider: label }} API key`}</Label>
+                  <Label htmlFor={`${id}-key`}>
+                    {vendor === "opencode"
+                      ? gt`OpenCode API key`
+                      : gt`${{ provider: label }} API key`}
+                  </Label>
                   <Input
                     ref={keyRef}
                     id={`${id}-key`}
@@ -260,6 +294,7 @@ export function ModelVendorSteps({
                     aria-describedby={`${id}-help`}
                     placeholder={editing ? gt`Leave empty to keep the saved key` : undefined}
                     onChange={(event) => {
+                      setChecked(null);
                       setProblem(null);
                       setKey(event.target.value);
                     }}
@@ -283,6 +318,43 @@ export function ModelVendorSteps({
               </>
             ) : (
               <>
+                {plans.length > 1 ? (
+                  <fieldset disabled={busy} className="grid gap-2">
+                    <legend className="mb-2 text-sm font-medium">
+                      <T>Billing plan</T>
+                    </legend>
+                    {plans.map(({ plan: option }) => (
+                      <label key={option} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name={`${id}-plan`}
+                          checked={plan === option}
+                          onChange={() => selectPlan(option)}
+                          className="accent-primary"
+                        />
+                        {openCodePlanLabel(option, m)}
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : plan === undefined ? null : (
+                  <p className="text-sm font-medium">{openCodePlanLabel(plan, m)}</p>
+                )}
+                {plan === "go" ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      If Use balance is on in OpenCode Console, requests after your Go limit use
+                      workspace credit.
+                    </T>
+                  </p>
+                ) : null}
+                {plan === "go" &&
+                [OPENCODE_FLASH, "deepseek-v4-pro"].some(
+                  (slug) => !models.some((model) => model.slug === slug),
+                ) ? (
+                  <Alert variant="info" role="status">
+                    <AlertDescription>{openCodeRegionHelp(m)}</AlertDescription>
+                  </Alert>
+                ) : null}
                 {checked?.status === "noCredit" ? (
                   <Alert variant="warning" role="status">
                     <AlertDescription>
@@ -336,7 +408,7 @@ export function ModelVendorSteps({
                             {model.name}
                           </span>
                           <span className="block text-xs text-muted-foreground">
-                            {vendorModelDetail(model, locale, m)}
+                            {vendorModelDetail(model, locale, m, plan)}
                           </span>
                         </span>
                       </label>
@@ -345,7 +417,11 @@ export function ModelVendorSteps({
                 </ul>
                 {found.length === 0 ? (
                   <p className="text-sm text-muted-foreground" role="status">
-                    <T>No models match your search.</T>
+                    {models.length === 0 && plan !== undefined ? (
+                      <T>No models are available on this plan.</T>
+                    ) : (
+                      <T>No models match your search.</T>
+                    )}
                   </p>
                 ) : found.length > shown.length ? (
                   <p className="text-xs text-muted-foreground">

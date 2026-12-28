@@ -959,6 +959,15 @@ it("offers the vendors not added yet, and never guides one as if it were Claude"
   expect(pageText()).not.toContain("Sign in with OpenRouter");
 });
 
+it("offers OpenCode models during first-run setup", async () => {
+  setup([agent("codex", "Codex")]);
+  await using _screen = await mountWelcome();
+  await click("Add more agents");
+  await click("Add OpenCode models");
+  await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull());
+  expect(pageText()).toContain("The OpenCode agent is a separate install.");
+});
+
 it.each([
   { result: "turns on", answer: AsyncResult.success({ approved: true }), opens: true },
   { result: "stays off", answer: AsyncResult.success({ approved: false }), opens: false },

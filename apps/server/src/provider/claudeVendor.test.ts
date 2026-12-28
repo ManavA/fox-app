@@ -5,7 +5,11 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
-import { vendorFailureMessage, vendorModelCatalog } from "./claudeVendor.ts";
+import {
+  vendorClaudeEnvironment,
+  vendorFailureMessage,
+  vendorModelCatalog,
+} from "./claudeVendor.ts";
 import { mergeClaudeProcessEnvironment } from "./Drivers/ClaudeHome.ts";
 
 const coder: ModelVendorModel = {
@@ -171,4 +175,37 @@ describe("vendor models", () => {
     expect(vendorFailureMessage("openrouter", 402)).toContain("no credit left");
     expect(vendorFailureMessage("openrouter", 500)).toBeUndefined();
   });
+});
+
+it("keeps OpenCode background roles on a cheap model from the selected plan", () => {
+  const flash = {
+    slug: "deepseek-v4.1-flash",
+    name: "DeepSeek V4.1 Flash",
+    inputPrice: 0.15,
+  };
+  const pro = { slug: "deepseek-v4-pro", name: "DeepSeek V4 Pro", inputPrice: 0.66 };
+  expect(
+    vendorClaudeEnvironment(
+      {
+        vendor: "opencode",
+        vendorPlan: "go",
+        vendorModels: [pro, flash],
+      },
+      { ANTHROPIC_AUTH_TOKEN: "test-key", ANTHROPIC_BASE_URL: "https://example.com" },
+    ),
+  ).toMatchObject({
+    ANTHROPIC_BASE_URL: "https://opencode.ai/inference/go/anthropic",
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: flash.slug,
+    CLAUDE_CODE_SUBAGENT_MODEL: flash.slug,
+  });
+  expect(vendorModelCatalog("opencode", [pro, flash], "go").models[0]?.model).not.toHaveProperty(
+    "inputPrice",
+  );
+  expect(vendorFailureMessage("opencode", undefined, "go", "API Error: 429 rate limit")).toContain(
+    "Go limit",
+  );
+  expect(vendorFailureMessage("opencode", 429, "go")).toContain("Go limit");
+  expect(vendorFailureMessage("opencode", 403, "go", "No upstream allowed in region")).toContain(
+    "Settings, Privacy, Regions",
+  );
 });

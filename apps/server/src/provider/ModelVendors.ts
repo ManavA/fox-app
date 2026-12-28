@@ -2,9 +2,13 @@ import {
   type CheckModelVendorInput,
   type CheckModelVendorResult,
   MODEL_VENDORS,
+  modelVendorBaseUrl,
+  OPENCODE_FLASH,
+  OPENCODE_REGION_HELP,
+  isOpenCodePlan,
+  type OpenCodePlan,
   ModelVendorError,
   type ModelVendorId,
-  type ModelVendorKeyStatus,
   type ModelVendorModel,
   type SaveModelVendorInput,
   type SaveModelVendorResult,
@@ -36,6 +40,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as OpenRouterSignIn from "../speech/OpenRouterSignIn.ts";
+import { cheapestOpenCodeModel, listOpenCodePlans, OpenCodeCatalog } from "./openCodeModels.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const KEY_VARIABLE = "ANTHROPIC_AUTH_TOKEN";
@@ -251,16 +256,50 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const checkOpenCode = Effect.fn("ModelVendors.checkOpenCode")(function* (
+    key: Redacted.Redacted<string>,
+    preferredPlan: OpenCodePlan | undefined,
+  ): Effect.fn.Return<CheckModelVendorResult, ModelVendorError> {
+    const response = yield* get("opencode", "https://opencode.ai/console/api/v1/models", key);
+    switch (response.status) {
+      case 401:
+        return { status: "wrongKey", models: [] };
+      case 402:
+        return { status: "noCredit", models: [] };
+      case 403: {
+        const detail = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+        const status = /\b(?:privacy|region(?:s)?|global)\b/iu.test(detail) ? "region" : "wrongKey";
+        return { status, models: [] };
+      }
+      case 429:
+        return { status: "goLimit", models: [] };
+    }
+    const plans = listOpenCodePlans(yield* body("opencode", OpenCodeCatalog)(response));
+    const usable = plans.filter(({ models }) => models.length > 0);
+    const selected = usable.find(({ plan }) => plan === preferredPlan) ?? usable[0] ?? plans[0];
+    if (selected === undefined) return { status: "noCredit", models: [] };
+    return { status: "ok", ...selected, plans };
+  });
+
   const checkKey = (
     vendor: ModelVendorId,
     key: Redacted.Redacted<string>,
-  ): Effect.Effect<
-    {
-      readonly status: Exclude<ModelVendorKeyStatus, "unreachable">;
-      readonly models: ReadonlyArray<ModelVendorModel>;
-    },
-    ModelVendorError
-  > => (vendor === "openrouter" ? checkOpenRouter(key) : checkDeepSeek(key));
+    plan?: OpenCodePlan,
+  ): Effect.Effect<CheckModelVendorResult, ModelVendorError> => {
+    switch (vendor) {
+      case "openrouter":
+        return checkOpenRouter(key);
+      case "deepseek":
+        return checkDeepSeek(key);
+      case "opencode":
+        return checkOpenCode(key, plan);
+    }
+  };
+
+  const savedPlan = (instance: ProviderInstanceConfig | undefined) => {
+    const plan = (instance?.config as { vendorPlan?: unknown } | undefined)?.vendorPlan;
+    return isOpenCodePlan(plan) ? plan : undefined;
+  };
 
   const readSettings = settingsService.getSettings.pipe(
     Effect.tapError((error) =>
@@ -323,7 +362,7 @@ const make = Effect.gen(function* () {
   const check = Effect.fn("ModelVendors.check")(function* (input: CheckModelVendorInput) {
     const instance = yield* savedInstance(yield* readSettings, input);
     const key = yield* resolveKey(input, instance);
-    return yield* checkKey(input.vendor, key).pipe(
+    return yield* checkKey(input.vendor, key, savedPlan(instance)).pipe(
       Effect.catchIf(
         (error) => error.reason === "unreachable",
         () => Effect.succeed({ status: "unreachable" as const, models: [] }),
@@ -334,18 +373,48 @@ const make = Effect.gen(function* () {
   const newInstanceId = (settings: ServerSettings, vendor: ModelVendorId) => {
     const taken = (id: string) =>
       Object.hasOwn(settings.providerInstances, id) || Object.hasOwn(settings.textGenerators, id);
-    let id: string = vendor;
-    for (let suffix = 2; taken(id); suffix += 1) id = `${vendor}_${suffix}`;
+    const base = vendor === "opencode" ? "opencode-models" : vendor;
+    let id: string = base;
+    for (let suffix = 2; taken(id); suffix += 1) id = `${base}_${suffix}`;
     return ProviderInstanceId.make(id);
   };
 
   const save = Effect.fn("ModelVendors.save")(function* (input: SaveModelVendorInput) {
     const { vendor } = input;
-    const { label, baseUrl } = MODEL_VENDORS[vendor];
+    const { label } = MODEL_VENDORS[vendor];
     const settings = yield* readSettings;
     const existing = yield* savedInstance(settings, input);
     const key = yield* resolveKey(input, existing);
-    const listed = yield* checkKey(vendor, key);
+    const requestedPlan = input.plan ?? savedPlan(existing);
+    const listed = yield* checkKey(vendor, key, requestedPlan);
+    if (vendor === "opencode" && listed.status !== "ok") {
+      return yield* new ModelVendorError({
+        reason: listed.status,
+        detail: `OpenCode couldn't verify this key and plan (${listed.status}).`,
+      });
+    }
+    const plan = listed.plan;
+    const backgroundModel = plan === undefined ? undefined : cheapestOpenCodeModel(listed.models);
+    const openCodeName = (plan: OpenCodePlan) =>
+      `OpenCode models · ${plan === "go" ? "Go subscription" : "Pay as you go"}`;
+    const existingName = existing?.displayName;
+    const previousPlan = savedPlan(existing);
+    if (vendor === "opencode" && requestedPlan !== undefined && requestedPlan !== plan) {
+      return yield* new ModelVendorError({
+        reason: "notSaved",
+        detail: "This key no longer has access to the selected OpenCode plan.",
+      });
+    }
+    if (
+      plan === "go" &&
+      input.models.some(
+        (slug) =>
+          (slug === OPENCODE_FLASH || slug === "deepseek-v4-pro") &&
+          !listed.models.some((model) => model.slug === slug),
+      )
+    ) {
+      return yield* new ModelVendorError({ reason: "region", detail: OPENCODE_REGION_HELP });
+    }
     if (listed.status === "wrongKey") {
       return yield* new ModelVendorError({
         reason: "wrongKey",
@@ -385,13 +454,17 @@ const make = Effect.gen(function* () {
         // Usage reads Claude plans, which a vendor's key has none of.
         usageAccess: "denied",
       }),
+      ...(plan !== undefined &&
+      (!existingName || (previousPlan !== undefined && existingName === openCodeName(previousPlan)))
+        ? { displayName: openCodeName(plan) }
+        : {}),
       // The driver sets these again as it starts Claude Code. Saved too, so a terminal, or an
       // older version that doesn't know vendors, sends the key to the same host.
       environment: [
         replaceKey || savedKey === undefined
           ? { name: KEY_VARIABLE, value: Redacted.value(key), sensitive: true }
           : savedKey,
-        { name: "ANTHROPIC_BASE_URL", value: baseUrl, sensitive: false },
+        { name: "ANTHROPIC_BASE_URL", value: modelVendorBaseUrl(vendor, plan), sensitive: false },
         { name: "ANTHROPIC_API_KEY", value: "", sensitive: false },
         { name: "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", value: "1", sensitive: false },
         { name: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", value: "1", sensitive: false },
@@ -402,6 +475,8 @@ const make = Effect.gen(function* () {
         homePath,
         vendor,
         vendorModels,
+        ...(plan === undefined ? {} : { vendorPlan: plan }),
+        ...(backgroundModel === undefined ? {} : { vendorBackgroundModel: backgroundModel }),
       },
     };
     yield* settingsService

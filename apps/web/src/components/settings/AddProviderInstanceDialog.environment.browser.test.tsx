@@ -2,7 +2,7 @@ import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Atom from "effect/reactivity/Atom";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -182,6 +182,15 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(document.querySelector("#add-provider-instance-id")).toBeNull();
     await click("Back");
     expect(document.querySelectorAll('[role="radio"]').length).toBeGreaterThan(2);
+  });
+
+  it("keeps OpenCode models separate from the OpenCode agent", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await choose("OpenCode (agent)");
+    await choose("OpenCode models");
+    await click("Next");
+    await expect.element(page.getByLabelText("OpenCode API key")).toBeVisible();
   });
 
   it("marks a dsh that was added by hand as added", async () => {

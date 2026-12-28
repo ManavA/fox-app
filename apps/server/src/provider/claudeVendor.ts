@@ -1,5 +1,9 @@
 import {
   MODEL_VENDORS,
+  modelVendorBaseUrl,
+  OPENCODE_FLASH,
+  OPENCODE_REGION_HELP,
+  type OpenCodePlan,
   type ModelVendorId,
   type ModelVendorModel,
 } from "@t3tools/contracts/modelVendor";
@@ -10,7 +14,10 @@ import * as Schema from "effect/Schema";
 
 import type { ClaudeCatalogModel, ClaudeModelCatalog } from "./ClaudeModelCatalog.ts";
 
-type VendorSettings = Pick<ClaudeSettings, "vendor" | "vendorModels">;
+type VendorSettings = Pick<
+  ClaudeSettings,
+  "vendor" | "vendorModels" | "vendorPlan" | "vendorBackgroundModel"
+>;
 
 const KEY_VARIABLE = "ANTHROPIC_AUTH_TOKEN";
 /** Set per chat, from its model. */
@@ -60,7 +67,10 @@ export const claudeRoutingNames = (environment: NodeJS.ProcessEnv): ReadonlyArra
 function cheapestModel(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorModel>) {
   const price = (model: ModelVendorModel | undefined) =>
     model?.inputPrice ??
-    (vendor === "deepseek" && model?.slug.startsWith("deepseek-flash") ? 0 : Infinity);
+    ((vendor === "deepseek" && model?.slug.startsWith("deepseek-flash")) ||
+    (vendor === "opencode" && model?.slug === OPENCODE_FLASH)
+      ? 0
+      : Infinity);
   return models.reduce<ModelVendorModel | undefined>(
     (best, model) => (best === undefined || price(model) < price(best) ? model : best),
     undefined,
@@ -68,7 +78,11 @@ function cheapestModel(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorM
 }
 
 /** The models Claude Code uses on its own: the opus/sonnet/haiku aliases and subagents. */
-function roleVariables(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorModel>) {
+function roleVariables(
+  vendor: ModelVendorId,
+  models: ReadonlyArray<ModelVendorModel>,
+  backgroundModel: ModelVendorModel | undefined,
+) {
   if (vendor === "deepseek") {
     // From DeepSeek's Claude Code guide.
     const main = "deepseek-flash[1m]";
@@ -83,15 +97,16 @@ function roleVariables(vendor: ModelVendorId, models: ReadonlyArray<ModelVendorM
   }
   const [first] = models;
   if (first === undefined) return {};
-  const cheapest = cheapestModel(vendor, models);
+  const cheapest = backgroundModel ?? cheapestModel(vendor, models);
   const main = claudeModelId(first);
-  // Only picked models, so nothing is billed on one the person never chose. Subagents without a
-  // model of their own follow the chat's.
   return {
     ANTHROPIC_DEFAULT_FABLE_MODEL: main,
     ANTHROPIC_DEFAULT_OPUS_MODEL: main,
     ANTHROPIC_DEFAULT_SONNET_MODEL: main,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: claudeModelId(cheapest ?? first),
+    ...(vendor === "opencode"
+      ? { CLAUDE_CODE_SUBAGENT_MODEL: claudeModelId(cheapest ?? first) }
+      : {}),
   };
 }
 
@@ -104,9 +119,13 @@ export function vendorClaudeEnvironment(
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   return {
-    ...roleVariables(settings.vendor, settings.vendorModels ?? []),
+    ...roleVariables(
+      settings.vendor,
+      settings.vendorModels ?? [],
+      settings.vendor === "opencode" ? settings.vendorBackgroundModel : undefined,
+    ),
     ...withoutClaudeRouting(environment),
-    ANTHROPIC_BASE_URL: MODEL_VENDORS[settings.vendor].baseUrl,
+    ANTHROPIC_BASE_URL: modelVendorBaseUrl(settings.vendor, settings.vendorPlan),
     [KEY_VARIABLE]: environment[KEY_VARIABLE] ?? "",
     // Empty, or Claude Code may fall back to a direct Anthropic sign-in.
     ANTHROPIC_API_KEY: "",
@@ -121,6 +140,7 @@ function catalogModel(
   model: ModelVendorModel,
   isDefault: boolean,
   writesTitles: boolean,
+  plan?: OpenCodePlan,
 ): ClaudeCatalogModel {
   const { contextWindowTokens, inputPrice, outputPrice } = model;
   const efforts = (model.efforts ?? []).filter((effort) => effort in EFFORT_LABELS);
@@ -136,8 +156,8 @@ function catalogModel(
       ...(isDefault ? { isDefault } : {}),
       ...(writesTitles ? {} : { supportsTextGeneration: false }),
       ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-      ...(inputPrice === undefined ? {} : { inputPrice }),
-      ...(outputPrice === undefined ? {} : { outputPrice }),
+      ...(plan === "go" || inputPrice === undefined ? {} : { inputPrice }),
+      ...(plan === "go" || outputPrice === undefined ? {} : { outputPrice }),
       capabilities: {
         optionDescriptors:
           efforts.length === 0
@@ -181,10 +201,13 @@ function catalogModel(
 export const vendorModelCatalog = (
   vendor: ModelVendorId,
   models: ReadonlyArray<ModelVendorModel>,
+  plan?: OpenCodePlan,
 ): ClaudeModelCatalog => {
   const cheapest = cheapestModel(vendor, models);
   return {
-    models: models.map((model, index) => catalogModel(model, index === 0, model === cheapest)),
+    models: models.map((model, index) =>
+      catalogModel(model, index === 0, model === cheapest, plan),
+    ),
   };
 };
 
@@ -196,9 +219,34 @@ export const vendorKeyRejected = (vendor: ModelVendorId) => {
 /** Why a vendor refused a request, in plain words, or undefined when its own text says it best. */
 export function vendorFailureMessage(
   vendor: ModelVendorId,
-  status: number | null | undefined,
+  httpStatus: number | null | undefined,
+  plan?: OpenCodePlan,
+  detail?: string,
 ): string | undefined {
   const { label, creditUrl } = MODEL_VENDORS[vendor];
+  const reportedStatus =
+    vendor === "opencode" ? /^API Error:\s*(\d{3})\b/mu.exec(detail ?? "")?.[1] : undefined;
+  const status = httpStatus ?? (reportedStatus === undefined ? undefined : Number(reportedStatus));
+  if (vendor === "opencode") {
+    if (plan === "go" && (status === 429 || status === 402)) {
+      return "Your OpenCode Go limit was reached. Check your usage in OpenCode Console.";
+    }
+    if (
+      plan === "go" &&
+      (status === 403 || status === 404) &&
+      detail !== undefined &&
+      /\b(?:privacy|region(?:s)?|global)\b/iu.test(detail)
+    ) {
+      return OPENCODE_REGION_HELP;
+    }
+    if (
+      status == null &&
+      detail !== undefined &&
+      /unable to connect|connection error|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/iu.test(detail)
+    ) {
+      return "Couldn't reach OpenCode. Check your internet connection and try again.";
+    }
+  }
   switch (status) {
     case 401:
       return vendorKeyRejected(vendor);

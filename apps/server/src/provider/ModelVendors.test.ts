@@ -3,9 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The redirect test uses an isolated HTTP server.
+import * as NodeHttp from "node:http";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -63,7 +66,10 @@ const DEEPSEEK: Record<string, () => Response> = {
     }),
 };
 
-const setup = (routes: Record<string, () => Response>) => {
+const setup = (
+  routes: Record<string, () => Response>,
+  transport?: Layer.Layer<HttpClient.HttpClient>,
+) => {
   const requests: Array<{ url: URL; authorization: string | undefined }> = [];
   const httpLayer = Layer.succeed(
     HttpClient.HttpClient,
@@ -84,7 +90,7 @@ const setup = (routes: Record<string, () => Response>) => {
         Layer.provideMerge(CloudSpeech.layer.pipe(Layer.provide(SecretResolverLayer.layer))),
       ),
     ),
-    Layer.provide(httpLayer),
+    Layer.provide(transport ?? httpLayer),
     Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
     Layer.provideMerge(
       ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-model-vendors-" }),
@@ -280,3 +286,192 @@ it.effect("adds OpenRouter from a sign-in without touching the voice key", () =>
     expect(reused.reason).toBe("noKey");
   }).pipe(Effect.provide(fake.layer));
 });
+
+const openCodeModel = (id: string, price = 0.3) => ({
+  id,
+  name: id,
+  type: "chat",
+  limit: { context: 1_048_576 },
+  cost: { text: { input: { price }, output: { price } } },
+  capabilities: { tools: { supported: true }, reasoning: { effort: ["low", "high"] } },
+});
+const flash = "deepseek-v4.1-flash";
+const consoleModels = "/console/api/v1/models";
+const creditsModels = [
+  openCodeModel("credits-model", 0.1),
+  openCodeModel(flash),
+  openCodeModel("trial", 0),
+];
+const goModels = [openCodeModel("go-model")];
+const byId = (models: ReadonlyArray<ReturnType<typeof openCodeModel>>) =>
+  Object.fromEntries(models.map((model) => [model.id, model]));
+const openCodeRoutes = (credits: boolean, go: boolean) => ({
+  [consoleModels]: () =>
+    Response.json({
+      ...(credits ? { opencode: { models: byId(creditsModels) } } : {}),
+      ...(go ? { "opencode-go": { models: byId(goModels) } } : {}),
+      "console-custom": { models: byId([openCodeModel("private-model")]) },
+    }),
+});
+
+it.effect.each([
+  { credits: true, go: false },
+  { credits: false, go: true },
+  { credits: true, go: true },
+] as const)(
+  "discovers OpenCode plans from one request (credits: $credits, Go: $go)",
+  ({ credits, go }) => {
+    const fake = setup(openCodeRoutes(credits, go));
+    return Effect.gen(function* () {
+      const vendors = yield* ModelVendors.ModelVendors;
+      const result = yield* vendors.check({ vendor: "opencode", key: KEY });
+      expect(result.status).toBe("ok");
+      expect(
+        result.plans?.map(({ plan, models }) => [plan, models.map(({ slug }) => slug)]),
+      ).toEqual([
+        ...(go ? [["go", ["go-model"]]] : []),
+        ...(credits ? [["credits", [flash, "credits-model"]]] : []),
+      ]);
+      if (credits) {
+        expect(result.plans?.find(({ plan }) => plan === "credits")?.models[0]).toMatchObject({
+          contextWindowTokens: 1_048_576,
+          inputPrice: 0.3,
+          efforts: ["low", "high"],
+          defaultEffort: "high",
+        });
+      }
+      expect(fake.requests.map(({ url, authorization }) => [url.href, authorization])).toEqual([
+        [`https://opencode.ai${consoleModels}`, `Bearer ${KEY}`],
+      ]);
+    }).pipe(Effect.provide(fake.layer));
+  },
+);
+
+it.effect("defaults to the OpenCode plan with usable models when Go has none", () => {
+  const fake = setup({
+    [consoleModels]: () =>
+      Response.json({
+        opencode: { models: byId(creditsModels) },
+        "opencode-go": { models: byId([openCodeModel("trial", 0)]) },
+      }),
+  });
+  return Effect.gen(function* () {
+    const vendors = yield* ModelVendors.ModelVendors;
+    const result = yield* vendors.check({ vendor: "opencode", key: KEY });
+    expect(result.plan).toBe("credits");
+  }).pipe(Effect.provide(fake.layer));
+});
+
+it.effect("keeps the OpenCode plan on edit and rejects models from the other plan", () => {
+  const fake = setup(openCodeRoutes(true, true));
+  return Effect.gen(function* () {
+    const vendors = yield* ModelVendors.ModelVendors;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { instanceId } = yield* vendors.save({
+      vendor: "opencode",
+      key: KEY,
+      plan: "credits",
+      models: [flash],
+    });
+    expect(instanceId).not.toBe("opencode");
+    yield* vendors.save({ vendor: "opencode", instanceId, models: ["credits-model"] });
+    const afterEdit = yield* vendors.check({ vendor: "opencode", instanceId });
+    expect(afterEdit.plan).toBe("credits");
+    const bad = yield* vendors
+      .save({
+        vendor: "opencode",
+        instanceId,
+        plan: "go",
+        models: [flash],
+      })
+      .pipe(Effect.flip);
+    expect(bad.reason).toBe("region");
+    for (const [plan, slug, url] of [
+      ["credits", flash, "https://opencode.ai/inference/anthropic"],
+      ["go", "go-model", "https://opencode.ai/inference/go/anthropic"],
+    ] as const) {
+      yield* vendors.save({ vendor: "opencode", instanceId, plan, models: [slug] });
+      const saved = (yield* settings.getSettings).providerInstances[instanceId];
+      expect(saved?.config).toMatchObject({
+        vendorPlan: plan,
+        vendorBackgroundModel: { slug: plan === "credits" ? "credits-model" : "go-model" },
+      });
+      expect(saved?.environment).toContainEqual({
+        name: "ANTHROPIC_BASE_URL",
+        value: url,
+        sensitive: false,
+      });
+    }
+  }).pipe(Effect.provide(fake.layer));
+});
+
+it.effect.each([
+  { code: 401, expected: "wrongKey" },
+  { code: 402, expected: "noCredit" },
+  { code: 403, expected: "region" },
+  { code: 429, expected: "goLimit" },
+  { code: 503, expected: "unreachable" },
+  { code: 302, expected: "unreachable" },
+] as const)("reports OpenCode HTTP $code and saves nothing", ({ code, expected }) => {
+  const fake = setup({
+    [consoleModels]: () =>
+      new Response(code === 403 ? "This region is disabled by workspace privacy settings" : null, {
+        status: code,
+        headers: { location: "https://other.example/" },
+      }),
+  });
+  return Effect.gen(function* () {
+    const vendors = yield* ModelVendors.ModelVendors;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    expect((yield* vendors.check({ vendor: "opencode", key: KEY })).status).toBe(expected);
+    expect(
+      (yield* vendors.save({ vendor: "opencode", key: KEY, models: [flash] }).pipe(Effect.flip))
+        .reason,
+    ).toBe(expected);
+    expect((yield* settings.getSettings).providerInstances).toEqual({});
+    expect(fake.requests.map(({ url }) => url.host)).toEqual(["opencode.ai", "opencode.ai"]);
+  }).pipe(Effect.provide(fake.layer));
+});
+
+it.effect("does not follow an OpenCode redirect, even on the same origin", () =>
+  Effect.gen(function* () {
+    const received: Array<[string | undefined, string | undefined]> = [];
+    const server = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeHttp.Server>((resolve, reject) => {
+            const server = NodeHttp.createServer((request, response) => {
+              received.push([request.url, request.headers.authorization]);
+              if (request.url === consoleModels)
+                response.writeHead(302, { location: "/elsewhere" });
+              response.end();
+            });
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (server) =>
+        Effect.callback<void>((resume) => {
+          server.close(() => resume(Effect.void));
+        }),
+    );
+    const address = server.address();
+    if (address === null || typeof address === "string")
+      throw new Error("Missing test server port");
+    const fake = setup({}, FetchHttpClient.layer);
+    const result = yield* Effect.gen(function* () {
+      const vendors = yield* ModelVendors.ModelVendors;
+      return yield* vendors.check({ vendor: "opencode", key: KEY });
+    }).pipe(
+      Effect.provide(fake.layer),
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+        const url = new URL(String(input));
+        expect(url.origin).toBe("https://opencode.ai");
+        // oxlint-disable-next-line effecttsgo/global-fetch -- Use native redirect handling against the test server.
+        return fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init);
+      }),
+    );
+    expect(result.status).toBe("unreachable");
+    expect(received).toEqual([[consoleModels, `Bearer ${KEY}`]]);
+  }).pipe(Effect.scoped),
+);
