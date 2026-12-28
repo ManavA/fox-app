@@ -1,4 +1,4 @@
-import { CollisionRows } from "../fox/CollisionRows";
+import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { AgentListState } from "@t3tools/client-runtime/state/agent-list";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -6,7 +6,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { T, useGT, useMessages } from "gt-react";
 
-import { describeAgentRow } from "../../state/agentList";
+import { agentWorkingSince, describeAgentRow } from "../../state/agentList";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -75,6 +75,9 @@ export function AgentSubagentRow(props: {
   const m = useMessages();
   const { topStatus } = resolveSidebarThreadStatus(thread, undefined, null, gt);
   const detail = describeAgentRow(thread, m);
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const supported = useActivityLinesSupported(thread.environmentId);
+  const workingSince = supported ? agentWorkingSince(thread) : null;
   return (
     <li className="relative list-none ps-5">
       <span
@@ -87,7 +90,7 @@ export function AgentSubagentRow(props: {
         data-sidebar-parent={props.parentRowKey}
         aria-label={[thread.title, topStatus?.label, detail].filter(Boolean).join(", ")}
         aria-current={props.isActive ? "page" : undefined}
-        onClick={() => props.onOpen(scopeThreadRef(thread.environmentId, thread.id))}
+        onClick={() => props.onOpen(threadRef)}
         className={cn(
           "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md ps-3 pe-2.5 text-left text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive && "bg-sidebar-row-active text-sidebar-foreground",
@@ -95,7 +98,11 @@ export function AgentSubagentRow(props: {
       >
         <span className="min-w-0 flex-1 truncate" dir={textDirection(thread.title)}>
           {thread.title}
-          {detail === null ? null : <span className="ms-2 text-secondary-label">{detail}</span>}
+          {detail !== null ? (
+            <span className="ms-2 text-secondary-label">{detail}</span>
+          ) : workingSince !== null ? (
+            <AgentActivityLine threadRef={threadRef} since={workingSince} className="ms-2" />
+          ) : null}
         </span>
         {topStatus ? (
           <span className={cn("inline-flex shrink-0", topStatus.className)}>
@@ -103,9 +110,6 @@ export function AgentSubagentRow(props: {
           </span>
         ) : null}
       </button>
-      {thread.worktreePath === null ? null : (
-        <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
-      )}
     </li>
   );
 }

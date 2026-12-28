@@ -16,13 +16,19 @@ import type { DetailRoutes } from "../../routes.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { getCachedNativeReviewDiffData } from "../review/nativeReviewDiffAdapter.ts";
 import { ReviewDiffView } from "../review/ReviewDiffView.tsx";
 import { buildReviewParsedDiff } from "../review/reviewModel.ts";
 
-function useClashes(environmentId: EnvironmentId, threadId: ThreadId, group: boolean) {
+function useClashes(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  group: boolean,
+  workerThreadIds?: ReadonlyArray<ThreadId>,
+) {
   const result = useAtomValue(
     orchestrationEnvironment.swarm.subscribe({
       environmentId,
@@ -33,6 +39,7 @@ function useClashes(environmentId: EnvironmentId, threadId: ThreadId, group: boo
     AsyncResult.getOrElse(result, () => null),
     threadId,
     group,
+    workerThreadIds,
   );
 }
 
@@ -40,23 +47,33 @@ export function CollisionRows({
   environmentId,
   threadId,
   group = false,
+  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
+  readonly workerThreadIds?: ReadonlyArray<ThreadId>;
 }) {
   const m = useMessages();
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  return useClashes(environmentId, threadId, group).map((clash) => (
+  return useClashes(environmentId, threadId, group, workerThreadIds).map((clash) => (
     <Pressable
       key={clash.id}
-      layout={{ paddingLeft: 20, paddingRight: 12, paddingVertical: 4 }}
+      layout={{
+        paddingLeft: 20,
+        paddingRight: 12,
+        paddingVertical: 4,
+        gap: 6,
+        flexDirection: "row",
+        alignItems: "center",
+      }}
       onPress={() =>
         navigation.navigate("ThreadCollision", { environmentId, threadId, id: clash.id, group })
       }
     >
-      <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+      <Icon name="user.exclamation" size={12} color={theme.warningForeground} />
+      <Text fontSize={12} color={theme.warningForeground} numberOfLines={1} layout={{ flex: 1 }}>
         {m(
           msg`Clashes with ${{ agent: otherClashAgent(clash, threadId) }}: ${{ symbol: clash.symbol }}`,
         )}

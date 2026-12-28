@@ -1,5 +1,5 @@
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
-import type { SwarmListResult } from "@t3tools/contracts/swarm";
+import type { SwarmListResult, SwarmWorker } from "@t3tools/contracts/swarm";
 import { msg } from "gt-i18n";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { translatableMessage } from "../errors/translatable.ts";
@@ -366,21 +366,53 @@ export function clashesForThread(
   data: typeof SwarmListResult.Type | null | undefined,
   threadId: ThreadId,
   group: boolean,
+  anchorWorkerThreadIds?: ReadonlyArray<ThreadId>,
 ): ReadonlyArray<CollisionClash> {
   if (group) {
-    return [
+    const clashes = [
       ...new Map(
-        data?.swarms.flatMap(({ clashes }) =>
+        data?.swarms?.flatMap(({ clashes }) =>
           (clashes ?? []).map((clash) => [clash.id, clash] as const),
         ),
       ).values(),
     ];
+    return anchorWorkerThreadIds === undefined
+      ? clashes
+      : clashes.filter(({ right }) =>
+          anchorWorkerThreadIds.some((id) => id === right.threadIds[0]),
+        );
   }
   return (
     data?.clashes?.filter(
       ({ left, right }) => left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
     ) ?? []
   );
+}
+
+export function swarmWorkingChild(
+  data: typeof SwarmListResult.Type | null | undefined,
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+): SwarmWorker | null {
+  if (threadId === null) return null;
+  for (const { workers } of data?.swarms ?? []) {
+    const worker = workers.find(
+      (worker) =>
+        worker.threadId === threadId &&
+        worker.environmentId === environmentId &&
+        (worker.state === "working" || worker.state === "blocked"),
+    );
+    if (worker) return worker;
+  }
+  return null;
+}
+
+export function swarmWorkerLiveLine(
+  data: typeof SwarmListResult.Type | null | undefined,
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+): string | null {
+  return swarmWorkingChild(data, environmentId, threadId)?.lastLine ?? null;
 }
 
 export function otherClashAgent(clash: CollisionClash, threadId: ThreadId): string {

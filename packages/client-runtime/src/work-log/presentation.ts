@@ -32,7 +32,7 @@ import {
   fileChangeOperation,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
-import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import { compactDynamicToolOutput, toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
 
 import {
   computerToolSentence,
@@ -517,6 +517,54 @@ export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationE
     entry,
     false,
   ));
+}
+
+export function workEntryIsOrchestrationLookup(entry: WorkLogPresentationEntry): boolean {
+  const action = resolveT3McpToolDefinition(workEntryToolName(entry))?.summaryAction;
+  return (
+    (action === "capabilities" || action === "task-status") &&
+    entry.toolLifecycleStatus === "completed" &&
+    !workEntryDisplayIndicatesToolFailure(entry)
+  );
+}
+
+export function agentNotificationRepeatsWorkerRow(
+  item: OrchestrationV2TurnItem | undefined,
+  childIds: ReadonlySet<string>,
+): boolean {
+  return (
+    item?.type === "notification" &&
+    item.source.kind === "delegated_task" &&
+    item.source.childThreadId !== undefined &&
+    (item.outcome === "completed" || item.outcome === "cancelled" || item.outcome === "failed") &&
+    item.source.taskIds.length > 0 &&
+    item.source.taskIds.every((id) => childIds.has(id))
+  );
+}
+
+export function agentWorkHasWorkerRows(
+  item: OrchestrationV2TurnItem | undefined,
+  childrenByRun: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (
+    item?.type !== "dynamic_tool" ||
+    item.runId === null ||
+    (item.status !== "running" && item.status !== "completed")
+  ) {
+    return false;
+  }
+  const children = childrenByRun.get(item.runId);
+  if (!children?.size) return false;
+  const action = resolveT3McpToolDefinition(item.toolName)?.summaryAction;
+  const output = compactDynamicToolOutput(item.output, item.toolName);
+  if (output?.isError) return false;
+  if (action === "swarm") {
+    return (
+      asRecord(item.input)?.action === "start" &&
+      (output?.workerTaskIds?.every((id) => children.has(id)) ?? false)
+    );
+  }
+  return action === "delegate" && output?.taskId !== undefined && children.has(output.taskId);
 }
 
 export function isCommandCompletion(item: OrchestrationV2TurnItem | undefined): boolean {

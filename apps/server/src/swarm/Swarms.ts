@@ -256,6 +256,12 @@ const isEnded = (worker: SwarmWorker) =>
   worker.state === "done" || worker.state === "failed" || worker.state === "stopped";
 const isSettled = (worker: SwarmWorker) => isEnded(worker) || worker.state === "blocked";
 
+export function swarmClashText(clash: NonNullable<Swarm["clashes"]>[number]): string {
+  return clash.kind === "both"
+    ? `${clash.left.title} and ${clash.right.title} both changed ${clash.symbol} in ${clash.path}.`
+    : `${clash.left.title} and ${clash.right.title} have changes that clash at ${clash.symbol} in ${clash.path}.`;
+}
+
 const countsOf = (workers: ReadonlyArray<SwarmWorker>): SwarmCounts => {
   const counts = { queued: 0, working: 0, blocked: 0, done: 0, failed: 0, stopped: 0 };
   for (const worker of workers) counts[worker.state] += 1;
@@ -365,7 +371,7 @@ const make = Effect.gen(function* () {
   const outputChanged = yield* PubSub.sliding<void>(1);
   const output = yield* CommandOutputHub.CommandOutputHub;
   const watchOutput = yield* SubscriptionRef.make(false);
-  const activityLines = new Map<ThreadId, string>();
+  const activityLines = new Map<ThreadId, NonNullable<SwarmWorker["lastActivity"]>>();
   let activeWorkers = new Set<ThreadId>();
   yield* forkParked(
     SubscriptionRef.changes(watchOutput).pipe(
@@ -374,10 +380,18 @@ const make = Effect.gen(function* () {
       Stream.runForEach((frame) =>
         Effect.gen(function* () {
           let updated = false;
-          for (const { threadId, text } of frame) {
-            if (!activeWorkers.has(threadId) || activityLines.get(threadId) === text) continue;
+          for (const line of frame) {
+            const { threadId } = line;
+            const previous = activityLines.get(threadId);
+            if (
+              !activeWorkers.has(threadId) ||
+              (previous?.kind === line.kind &&
+                previous.text === line.text &&
+                previous.output === line.output)
+            )
+              continue;
             activityLines.delete(threadId);
-            activityLines.set(threadId, text);
+            activityLines.set(threadId, line);
             updated = true;
           }
           while (activityLines.size > ACTIVITY_THREADS_KEPT) {
@@ -475,6 +489,10 @@ const make = Effect.gen(function* () {
       pendingRequest !== null
         ? pendingRequest.blocking !== false
         : peer?.thread.status === "waiting" && peer.thread.pendingRequestCount > 0;
+    const lastActivity =
+      local && row.state === "running" && row.threadId !== null
+        ? activityLines.get(row.threadId)
+        : undefined;
     return {
       workerId: row.workerId,
       title: titleOf(row.task),
@@ -508,10 +526,9 @@ const make = Effect.gen(function* () {
         includeFiles && row.task.shared !== true && shell?.worktreePath != null
           ? yield* Cache.get(changedFiles, `${row.baseCommit ?? ""}\0${shell.worktreePath}`)
           : null,
+      ...(lastActivity === undefined ? {} : { lastActivity }),
       lastLine:
-        (local && row.state === "running" && row.threadId !== null
-          ? activityLines.get(row.threadId)
-          : undefined) ??
+        lastActivity?.text ??
         lastLineOf(shell?.latestVisibleMessage?.text ?? peer?.items.at(-1)?.text ?? undefined),
       createdAt: row.createdAt,
       startedAt: row.startedAt,
@@ -1087,6 +1104,65 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  if (guard !== undefined) {
+    const guardChanges = yield* guard.changes;
+    yield* forkParked(
+      Stream.succeed(undefined).pipe(
+        Stream.concat(guardChanges),
+        Stream.runForEach(() =>
+          Effect.gen(function* () {
+            for (const clash of yield* guard.list) {
+              const owners = (ids: ReadonlyArray<ThreadId>) =>
+                Effect.forEach(ids, (id) => store.workerOnThread(hereId, id));
+              const [left, right] = yield* Effect.all([
+                owners(clash.left.threadIds),
+                owners(clash.right.threadIds),
+              ]);
+              const workers = [...left, ...right].filter((worker) => worker !== undefined);
+              const leads = new Set(workers.map(({ parentThreadId }) => parentThreadId));
+              for (const groupId of new Set(workers.map(({ swarmId }) => swarmId))) {
+                const group = yield* store.swarm(groupId);
+                if (group !== undefined) leads.add(group.leadThreadId);
+              }
+              for (const threadId of leads) {
+                const key = `server:swarm-clash:${threadId}:${clash.id}`;
+                const commandId = CommandId.make(key);
+                if (yield* threads.hasReceipt(commandId)) continue;
+                const text = swarmClashText(clash);
+                yield* threads
+                  .dispatch({
+                    type: "message.dispatch",
+                    commandId,
+                    threadId,
+                    messageId: MessageId.make(key),
+                    text,
+                    notification: {
+                      source: { kind: "delegated_task", taskIds: [] },
+                      outcome: "updated",
+                      summary: text,
+                    },
+                    attachments: [],
+                    dispatchMode: { type: "queue_after_active" },
+                    createdBy: "agent",
+                    creationSource: "server",
+                  })
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("Could not send a clash to the lead", { threadId, cause }),
+                    ),
+                  );
+              }
+            }
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not deliver a group clash", { cause }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   const requireSwarm = Effect.fnUntraced(function* (scope: McpInvocationScope, swarmId?: string) {
     const caller = scope.thread?.threadId;
     const swarm =
@@ -1169,11 +1245,32 @@ const make = Effect.gen(function* () {
       ? yield* links.names.pipe(Effect.mapError((error) => invalid(error.message)))
       : [];
     const machine = yield* localMachine;
+    const project = yield* projects.getById(lead.projectId).pipe(Effect.option);
+    const root = Option.flatten(project).pipe(Option.map(({ workspaceRoot }) => workspaceRoot));
+    const cwd = lead.worktreePath ?? Option.getOrUndefined(root);
+    const plainFolder =
+      cwd !== undefined &&
+      input.tasks.some(({ shared }) => shared !== true) &&
+      (yield* git
+        .execute({
+          operation: "swarm.start.checkFolder",
+          cwd,
+          args: ["rev-parse", "--is-inside-work-tree"],
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.map(({ stderr }) => stderr.includes("not a git repository")),
+          Effect.orElseSucceed(() => false),
+        )) &&
+      (yield* taskFolders.plan({ projectId: lead.projectId }).pipe(
+        Effect.map((plan) => plan === null),
+        Effect.orElseSucceed(() => false),
+      ));
     const added = yield* Effect.forEach(
       input.tasks,
       Effect.fnUntraced(function* (task) {
         const name = task.machine;
-        let environmentId = name === "any" ? anyMachine : hereId;
+        let environmentId = name === "any" && !plainFolder ? anyMachine : hereId;
         if (name !== undefined && name !== "any" && name !== "local" && name !== hereId) {
           const matches = paired.filter(
             ({ label, environmentId }) => label === name || environmentId === name,
@@ -1183,6 +1280,11 @@ const make = Effect.gen(function* () {
             return yield* invalid(`Several machines are named "${name}". Use the machine id.`);
           if (task.shared === true)
             return yield* invalid("Workers on paired machines need their own worktree.");
+          if (plainFolder) {
+            return yield* invalid(
+              "Workers on paired machines need Git. Run the group here to share this folder.",
+            );
+          }
           environmentId = matches[0]!.environmentId;
         }
         if (environmentId === hereId && task.system !== undefined && task.system !== machine.os) {
@@ -1195,7 +1297,7 @@ const make = Effect.gen(function* () {
           parentThreadId: lead.id,
           depth,
           environmentId,
-          task,
+          task: plainFolder ? { ...task, shared: true, machine: "local" as const } : task,
         };
       }),
     );

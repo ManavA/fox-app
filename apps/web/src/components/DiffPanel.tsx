@@ -44,7 +44,6 @@ import { toolCallDiff } from "../lib/toolCallDiff";
 import { useCheckpointDiff, useTurnItemDetail } from "~/state/queries";
 import {
   branchChangesStatusRevision,
-  revisionedQuery,
   workingTreeStatusRevision,
 } from "@t3tools/client-runtime/state/revisionedQuery";
 import { cn } from "~/lib/utils";
@@ -129,7 +128,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { serverEnvironment } from "../state/server";
-import { reviewEnvironment } from "../state/review";
+import { reviewEnvironment, revisionedDiffPreview } from "../state/review";
 import { filesystemEnvironment } from "../state/filesystem";
 import { vcsEnvironment } from "../state/vcs";
 import { buildBaseRefChoices, filterBaseRefChoices } from "../lib/baseRefChoices";
@@ -654,13 +653,11 @@ export default function DiffPanel({
   // Read under the workspace mutation id so mutations made while hidden still refetch on show.
   const branchDiffPreviewAtom =
     branchDiffPreviewInput && activeThread
-      ? revisionedQuery(
-          reviewEnvironment.diffPreview({
-            environmentId: activeThread.environmentId,
-            input: branchDiffPreviewInput,
-          }),
+      ? revisionedDiffPreview(
+          activeThread.environmentId,
+          branchDiffPreviewInput,
           canRefreshGitDiff ? workspaceMutationId : undefined,
-          statusRevision === undefined ? {} : { detail: statusRevision },
+          statusRevision,
         )
       : null;
   const branchDiffPreview = useEnvironmentQuery(branchDiffPreviewAtom, messages);

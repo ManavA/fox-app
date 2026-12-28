@@ -1,4 +1,6 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import "~/index.css";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { scopeProject } from "@t3tools/client-runtime/state/models";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -173,4 +175,41 @@ it("changes how much of the agent's work chats show", async () => {
   // What the shortcut and the command palette run.
   cycleChatDetail();
   await expect.element(screen.getByRole("button", { name: "Chat detail: Brief" })).toBeVisible();
+});
+
+it("keeps chat controls as labelled icons in a narrow pane", async () => {
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+  const environmentId = EnvironmentId.make("environment");
+  await using screen = await render(
+    <div style={{ display: "flex", width: 430 }}>
+      <ChatHeader
+        activeThreadEnvironmentId={environmentId}
+        activeThreadId={ThreadId.make("thread")}
+        activeThreadTitle="Fix login redirects"
+        activeProject={scopeProject(environmentId, {
+          id: ProjectId.make("project"),
+          title: "Website",
+          workspaceRoot: "/website",
+          repositoryIdentity: null,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-03-17T19:12:28.000Z",
+          updatedAt: "2026-03-17T19:12:28.000Z",
+        })}
+        isServerThread
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
+        rightPanelOpen
+      />
+    </div>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Open Fox" })).toBeVisible();
+  await expect.element(screen.getByText("Fox", { exact: true })).not.toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Chat detail: Normal" })).toBeVisible();
+  await expect.element(screen.getByText("Normal", { exact: true })).not.toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Fix login redirects" })).toBeVisible();
 });

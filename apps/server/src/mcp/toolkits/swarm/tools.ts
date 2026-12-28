@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ProjectId,
+  NodeId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
@@ -40,6 +41,7 @@ export const SwarmWorkerRow = Schema.Struct({
   title: Schema.String,
   state: SwarmWorkerState,
   threadId: Schema.optional(ThreadId),
+  taskId: Schema.optional(NodeId),
   environmentId: Schema.optional(EnvironmentId),
   disconnected: Schema.optional(Schema.Literal(true)),
   branch: Schema.optional(Schema.String),
@@ -76,6 +78,7 @@ const SwarmTool = Tool.make("t3_swarm", {
     workers: Schema.optional(Schema.Array(SwarmWorkerRow)),
     failures: Schema.optional(Schema.Array(SwarmSendFailure)),
     timedOut: Schema.optional(Schema.Literal(true)),
+    clashes: Schema.optional(Schema.Array(Schema.String)),
     next: Schema.optional(Schema.String),
     /** For clients outside a thread. */
     swarms: Schema.optional(Schema.Array(Swarm)),

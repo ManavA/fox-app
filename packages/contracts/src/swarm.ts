@@ -3,7 +3,10 @@ import { CollisionClashes } from "./collisionGuard.ts";
 
 import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
-import { OrchestrationV2PendingRuntimeRequestSummary } from "./orchestrationV2.ts";
+import {
+  OrchestrationV2ActivityLine,
+  OrchestrationV2PendingRuntimeRequestSummary,
+} from "./orchestrationV2.ts";
 
 export const SwarmMachine = Schema.Struct({
   label: Schema.String,
@@ -56,6 +59,7 @@ export const SwarmWorker = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
+  lastActivity: Schema.optional(OrchestrationV2ActivityLine),
   changedFiles: Schema.NullOr(
     Schema.Struct({ count: Schema.Int, paths: Schema.Array(Schema.String) }),
   ),

@@ -56,7 +56,7 @@ interface Subscriber {
   readonly wake: Queue.Queue<void>;
 }
 
-type ActivityText = Pick<OrchestrationV2ActivityLine, "kind" | "text">;
+type ActivityText = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
 
 interface LineSubscriber {
   /** Each thread's newest step since the last frame. Null reads the command's live output. */
@@ -112,14 +112,19 @@ function itemActivityLine(item: OrchestrationV2TurnItem): ActivityText | null {
     return newest === "" ? null : { kind, text: newest };
   };
   switch (item.type) {
-    case "command_execution":
-      return line("output", item.output) ?? line("command", item.input.split("\n", 1)[0]);
+    case "command_execution": {
+      const command = line("command", item.input.split("\n", 1)[0]);
+      const output = newestLine(item.output ?? "");
+      return command === null
+        ? line("output", output)
+        : { ...command, ...(output ? { output } : {}) };
+    }
     case "reasoning":
       return line("thinking", item.text);
     case "file_change":
       return line("edit", item.changes?.[0]?.path ?? item.fileName);
     case "dynamic_tool":
-      return line("tool", item.title ?? item.toolName);
+      return line("tool", item.toolName ?? item.title);
     case "file_search":
       return line("tool", item.pattern);
     default:
@@ -169,6 +174,7 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const tails = new Map<string, TerminalOutputState>();
   const finished = new Map<string, TerminalOutputState>();
+  const activityCommands = new Map<string, string>();
   const subscribers = new Map<string, Set<Subscriber>>();
 
   const lineSubscribers = new Set<LineSubscriber>();
@@ -422,18 +428,36 @@ export const make = Effect.gen(function* () {
         nextFrameAt = now + ACTIVITY_LINES_INTERVAL_MS;
         const at = DateTime.formatIso(DateTime.makeUnsafe(now));
         const frame: OrchestrationV2ActivityLine[] = [];
-        for (const [threadId, { itemId, line }] of subscriber.changed) {
+        const pending = [...subscriber.changed];
+        subscriber.changed.clear();
+        for (const [threadId, { itemId, line }] of pending) {
           const key = commandKey({ threadId, itemId });
-          const { kind, text } = line ?? {
-            kind: "output" as const,
-            text: newestLine((tails.get(key) ?? finished.get(key))?.text ?? ""),
-          };
-          const step = `${itemId}\u0000${text}`;
+          let activity = line;
+          if (activity?.kind === "command") {
+            setBounded(activityCommands, key, activity.text, MAX_ACTIVITY_THREADS);
+          }
+          if (activity === null) {
+            let command = activityCommands.get(key);
+            if (command === undefined) {
+              const item = yield* projections
+                .getTurnItem({ threadId, itemId })
+                .pipe(Effect.orElseSucceed(() => null));
+              if (item?.type === "command_execution") {
+                command = newestLine(item.input.split("\n", 1)[0] ?? "");
+                setBounded(activityCommands, key, command, MAX_ACTIVITY_THREADS);
+              }
+            }
+            const output = newestLine((tails.get(key) ?? finished.get(key))?.text ?? "");
+            activity = command
+              ? { kind: "command", text: command, ...(output ? { output } : {}) }
+              : { kind: "output", text: output };
+          }
+          const { kind, text, output } = activity;
+          const step = `${itemId}\u0000${kind}\u0000${text}\u0000${output ?? ""}`;
           if (text === "" || sent.get(threadId) === step) continue;
           setBounded(sent, threadId, step, MAX_ACTIVITY_THREADS);
-          frame.push({ threadId, kind, text, at });
+          frame.push({ threadId, ...activity, at });
         }
-        subscriber.changed.clear();
         return frame;
       });
       return Stream.fromEffectRepeat(nextFrame).pipe(Stream.filter((frame) => frame.length > 0));

@@ -100,6 +100,7 @@ export interface AgentSection {
   readonly threads: readonly EnvironmentThreadShell[];
   /** The open agent's subagents at work, by the key of the thread they work for. */
   readonly subagents: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
+  readonly groupWorkers: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const NO_PLACEMENT: AgentListPlacement = [];
@@ -165,6 +166,14 @@ export function useAgentSections(input: {
         children.some((child) => keyOf(child) === input.openThreadKey),
     ),
   );
+  const groupWorkers = new Map<string, Set<string>>();
+  for (const { id, lineage, environmentId } of input.allThreads) {
+    if (lineage.relationshipToParent !== "subagent" || lineage.parentThreadId === null) continue;
+    const parent = `${environmentId}:${lineage.parentThreadId}`;
+    const workers = groupWorkers.get(parent) ?? new Set<string>();
+    workers.add(id);
+    groupWorkers.set(parent, workers);
+  }
   return AGENT_LIST_STATES.flatMap((state) => {
     const rows = placed.filter((row) => row.state === state);
     if (rows.length === 0) return [];
@@ -185,6 +194,7 @@ export function useAgentSections(input: {
           .filter((row) => expanded || row.key === input.openThreadKey)
           .map((row) => row.item),
         subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
+        groupWorkers,
       },
     ];
   });

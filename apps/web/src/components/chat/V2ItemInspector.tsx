@@ -44,6 +44,7 @@ import {
 } from "./CommandOutputPanel";
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import type { TurnItemSource } from "./timelineRowContext";
 import {
@@ -62,7 +63,7 @@ interface V2ItemInspectorProps {
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
   readonly rowLabel?: string | undefined;
-  rowShowsChangeCounts?: boolean | undefined;
+  rowShowsStepDetails?: boolean | undefined;
 }
 
 function jsonWithWrapPoints(text: string): ReactNode {
@@ -390,10 +391,18 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     item.type === "file_change" ? fileChangeInspectorPaths(item, props.workspaceRoot) : null;
   const showFileChangeCounts =
     item.type === "file_change" &&
-    !props.rowShowsChangeCounts &&
+    !props.rowShowsStepDetails &&
     (item.additions !== undefined || item.deletions !== undefined);
   const rowNamesFile =
     filePaths?.filePath != null && labelNamesFile(props.rowLabel ?? "", filePaths.filePath);
+  const command =
+    item.type === "command_execution" && item.input ? commandDisplayText(item.input) : undefined;
+  const rowShowsCommand =
+    props.rowShowsStepDetails &&
+    command &&
+    command.length < 60 &&
+    !command.includes("\n") &&
+    props.rowLabel?.endsWith(command);
   const fileSearchFailure = item.type === "file_search" ? fileSearchFailureText(item) : null;
   const outputState = fetched.output;
   const showsOutputStatus =
@@ -424,7 +433,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
 
       {item.type === "command_execution" ? (
         <ShellCommandBlock
-          command={item.input}
+          command={rowShowsCommand ? undefined : item.input}
           status={
             item.exitCode !== undefined && item.exitCode !== 0 ? (
               <span className="shrink-0 font-mono text-destructive">
@@ -467,7 +476,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           {filePaths.filePath &&
           !(
             rowNamesFile &&
-            (showFileChangeCounts || props.rowShowsChangeCounts || props.onOpenToolDiff)
+            (showFileChangeCounts || props.rowShowsStepDetails || props.onOpenToolDiff)
           ) ? (
             <div className={cn("wrap-anywhere text-foreground", monoClassName)}>
               {filePaths.filePath}

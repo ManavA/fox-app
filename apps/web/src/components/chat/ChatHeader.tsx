@@ -327,7 +327,7 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
@@ -505,7 +505,9 @@ export const ChatHeader = memo(function ChatHeader({
           label={gt`Check this branch, search its code and read its memory`}
         >
           <RadarIcon />
-          <span aria-hidden>{APP_BASE_NAME}</span>
+          <span aria-hidden className="@max-lg/chat-header:hidden">
+            {APP_BASE_NAME}
+          </span>
         </SharedTooltipTrigger>
       ) : null}
       {isServerThread ? (

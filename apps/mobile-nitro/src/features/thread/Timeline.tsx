@@ -9,6 +9,8 @@ import {
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
+import { swarmWorkerLiveLine } from "@t3tools/client-runtime/state/orchestration";
+import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   type SubagentThreadTarget,
@@ -132,6 +134,7 @@ import {
   UserMessageMedia,
 } from "./MessageAttachments.tsx";
 import { SubagentProviderMark, useSubagentProvider, SubagentStatusDot } from "./SubagentMeta.tsx";
+import { CollisionRows } from "./CollisionRows.tsx";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation.ts";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
 import { type WorktreeSetupCardProps, WorktreeSetupFoldChip } from "./WorktreeSetupCard.tsx";
@@ -1960,6 +1963,13 @@ function Subagents({
   const agents = entry.activities.flatMap(({ projectedItem }) =>
     projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
   );
+  const swarm = useAtomValue(
+    orchestrationEnvironment.swarm.subscribe({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    }),
+    (result) => AsyncResult.getOrElse(result, () => null),
+  );
   const reach = useLinkedThreadReach(threadRef.environmentId, agents);
   return (
     <View layout={ACTIVITY_GROUP_END}>
@@ -1971,6 +1981,15 @@ function Subagents({
           reach.isLinked,
         );
         const presentation = resolveSubagentRowPresentation(agent, target !== null, m);
+        const liveLine = presentation.live
+          ? swarmWorkerLiveLine(
+              swarm,
+              agent.remoteChild?.environmentId ?? threadRef.environmentId,
+              agent.remoteChild?.threadId ?? agent.childThreadId,
+            )
+          : null;
+        const detail = subagentCardDetail(liveLine) ?? presentation.detail;
+
         return (
           <Pressable
             key={agent.id}
@@ -1982,16 +2001,31 @@ function Subagents({
             <View layout={ICON_SLOT}>
               <AgentMark item={agent} />
             </View>
-            <Text
-              fontSize={14}
-              fontWeight="medium"
-              color={theme.foreground}
-              numberOfLines={1}
-              iosRenderer="label"
-              layout={{ flex: 1 }}
+            <View
+              layout={{ minWidth: 0, flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}
             >
-              {presentation.title}
-            </Text>
+              <Text
+                fontSize={14}
+                fontWeight="medium"
+                color={theme.foreground}
+                numberOfLines={1}
+                iosRenderer="label"
+                layout={{ flexShrink: 1 }}
+              >
+                {presentation.title}
+              </Text>
+              {detail ? (
+                <Text
+                  fontSize={12}
+                  color={theme.muted}
+                  numberOfLines={1}
+                  iosRenderer="label"
+                  layout={{ flex: 1 }}
+                >
+                  {detail}
+                </Text>
+              ) : null}
+            </View>
             <Text fontSize={12} color={theme.muted} numberOfLines={1} iosRenderer="label">
               {presentation.statusLabel}
             </Text>
@@ -1999,6 +2033,14 @@ function Subagents({
           </Pressable>
         );
       })}
+      <CollisionRows
+        environmentId={threadRef.environmentId}
+        threadId={threadRef.threadId}
+        group
+        workerThreadIds={agents.flatMap((agent) =>
+          agent.childThreadId === null ? [] : [agent.childThreadId],
+        )}
+      />
       {toggle ? (
         <Pressable
           onPress={() => toggleGroup(toggle.groupId)}

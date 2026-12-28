@@ -27,6 +27,8 @@ import {
 } from "./itemDetail.ts";
 import { commandDisplayText, commandProgramName } from "./commandLabel.ts";
 import {
+  agentNotificationRepeatsWorkerRow,
+  agentWorkHasWorkerRows,
   commandlessCommandLabel,
   workEntryCommandDescription,
   contextCompactionLabel,
@@ -53,7 +55,6 @@ import {
 } from "./presentation.ts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
-  resolveT3McpToolDefinition,
   type T3McpToolLogo,
   type T3McpToolPresentation,
 } from "@t3tools/shared/t3McpToolPresentation";
@@ -98,7 +99,6 @@ import { truncate } from "@t3tools/shared/String";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
-  compactDynamicToolOutput,
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
@@ -1296,23 +1296,12 @@ function groupAdjacentActivities(
 
   for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
     const entry = entries[entryIndex]!;
-    if (entry.type === "activity") {
-      const item = entry.activity.projectedItem.item;
-      if (
-        item.type === "dynamic_tool" &&
-        item.runId !== null &&
-        (item.status === "running" || item.status === "completed") &&
-        resolveT3McpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
-        !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
-      ) {
-        const output = compactDynamicToolOutput(item.output);
-        if (
-          !output?.isError &&
-          output?.taskId !== undefined &&
-          childrenByRun.get(item.runId)?.has(output.taskId)
-        )
-          continue;
-      }
+    if (
+      entry.type === "activity" &&
+      agentWorkHasWorkerRows(entry.activity.projectedItem.item, childrenByRun) &&
+      !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
+    ) {
+      continue;
     }
     if (isEmptyMessage(entry)) {
       continue;
@@ -2613,6 +2602,7 @@ export function deriveThreadFeedPresentation(
       : null;
   const agentsByRun = new Map<RunId, ReturnType<typeof mobileAgentRows>>();
   const agentRunByEntry = new Map<string, RunId>();
+  const appOwnedChildIds = new Set<string>();
   if (display.hasSubagents) {
     const foldIds = new Set<RunId>();
     for (const fold of foldsByAnchorId.values()) foldIds.add(fold.runId);
@@ -2623,6 +2613,13 @@ export function deriveThreadFeedPresentation(
       for (const entry of group.entries) {
         fold = foldsByAnchorId.get(entry.id) ?? fold;
         if (!isAgentGroup(entry)) continue;
+        for (const {
+          projectedItem: { item },
+        } of entry.activities) {
+          if (item.type === "subagent" && item.origin === "app_owned") {
+            appOwnedChildIds.add(item.subagentId);
+          }
+        }
         const foldId = fold?.hiddenEntryIds.has(entry.id) ? fold.runId : runId;
         agentRunByEntry.set(entry.id, foldId);
         const activities = byFold.get(foldId) ?? [];
@@ -2762,14 +2759,16 @@ export function deriveThreadFeedPresentation(
       continue;
     if (!collapsedEntryIds.has(entry.id)) {
       let visibleEntry: typeof entry | null = entry;
+      const filterToolCalls = toolCallVisibility !== "showAll" && toolCallVisibility !== "zen";
       if (
         visibleEntry.type === "activity-group" &&
-        toolCallVisibility !== "showAll" &&
-        toolCallVisibility !== "zen"
+        (filterToolCalls || appOwnedChildIds.size > 0)
       ) {
         const activities = visibleEntry.activities.filter(
           (activity) =>
-            !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
+            !agentNotificationRepeatsWorkerRow(activity.projectedItem.item, appOwnedChildIds) &&
+            (!filterToolCalls ||
+              !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility)),
         );
         visibleEntry =
           activities.length === 0

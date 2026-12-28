@@ -71,16 +71,18 @@ export function ChatDetailMenu({
         }
       >
         <ListTreeIcon />
-        <span aria-hidden className="@max-2xl:hidden">
+        <span aria-hidden className="@max-lg/chat-header:hidden">
           {m(CHAT_DETAIL_LABELS[detail])}
         </span>
         {shortcut ? (
-          <kbd className="text-xs text-muted-foreground @max-2xl:hidden">{shortcut}</kbd>
+          <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden">{shortcut}</kbd>
         ) : null}
       </MenuTrigger>
       <MenuPopup align="end" className="max-w-72">
         {shortcut ? (
-          <kbd className="px-2 text-xs text-muted-foreground @min-2xl:hidden">{shortcut}</kbd>
+          <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
+            {shortcut}
+          </kbd>
         ) : null}
         <MenuRadioGroup
           aria-label={gt`Chat detail`}

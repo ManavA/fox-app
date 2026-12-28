@@ -1071,7 +1071,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
               rowLabel={previewText}
-              rowShowsChangeCounts={detail !== undefined}
+              rowShowsStepDetails={detail !== undefined}
             />
           ) : showsPlainToolOutput && workEntry.projectedItem ? (
             <FetchedToolOutput

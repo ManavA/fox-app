@@ -54,6 +54,7 @@ interface CompactToolOutput {
   link?: string;
   messageId?: string;
   taskId?: string;
+  workerTaskIds?: string[];
   scheduledTaskId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
@@ -187,6 +188,17 @@ export function compactDynamicToolOutput(
       data.link.length <= 2048
     ) {
       output.link = data.link;
+    }
+    if (resolveT3McpToolId(toolName) === "t3_swarm") {
+      const taskIds = Array.isArray(data.workerTaskIds)
+        ? data.workerTaskIds
+        : Array.isArray(data.workers)
+          ? data.workers.map((worker: unknown) =>
+              Predicate.isObject(worker) ? worker.taskId : undefined,
+            )
+          : undefined;
+      const ids = taskIds?.slice(0, MAX_THREADS).map(boundedId);
+      if (ids?.length && ids.every((id) => id !== undefined)) output.workerTaskIds = ids;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";
     for (const key of ["linkedCount", "unlinkedCount"] as const) {
