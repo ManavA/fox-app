@@ -1,4 +1,5 @@
 import type { MacPermissionId, MacPermissionStatus } from "@t3tools/contracts/computerControl";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -33,6 +34,8 @@ export class MacPermissions extends Context.Service<
     readonly read: Effect.Effect<MacPermissionStatus | null>;
     /** Shows the one permission card, or moves it on to `start`. */
     readonly openCard: (start: MacPermissionId | null) => Effect.Effect<boolean>;
+    /** Goes on with a card that was open when Fox quit a moment ago, as macOS makes it do. */
+    readonly resumeCard: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/permissions/MacPermissions") {}
 
@@ -63,6 +66,10 @@ const encodeLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** macOS says nothing about notifications, so Fox keeps what it learned from the last one. */
 const NOTIFICATIONS_FILE = "notifications-allowed";
+/** There while the card is open, so it outlives a restart that macOS asks for. */
+const OPEN_FILE = "permission-card-open";
+/** A later start of Fox must not open the card by itself. */
+const RESUME_MS = 10 * 60_000;
 /** Between two tries while the person looks for the switch. The first that works is seen. */
 const TRY_AGAIN = "2 seconds";
 const READ_AGAIN = "1 second";
@@ -72,7 +79,7 @@ export interface MacPermissionPorts {
   /** Undefined where the card does not exist. */
   readonly bundle: string | undefined;
   readonly helper: Effect.Effect<string | undefined>;
-  readonly appId: string;
+  readonly about: Effect.Effect<{ readonly appId: string; readonly appName: string }>;
   readonly stateDir: string;
   readonly systemVersion: () => string;
   /** A PNG in base64. */
@@ -99,6 +106,12 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
   const owner = yield* Effect.scope;
   const opening = yield* Semaphore.make(1);
   const notificationsFile = path.join(mac.stateDir, NOTIFICATIONS_FILE);
+  const openFile = path.join(mac.stateDir, OPEN_FILE);
+  const markOpen = Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) => fileSystem.writeFileString(openFile, String(now))),
+    Effect.ignore,
+  );
+  const unmarkOpen = fileSystem.remove(openFile, { force: true }).pipe(Effect.ignore);
   const { bundle, helper } = mac;
   let card: Card | undefined;
   let warned = false;
@@ -120,12 +133,12 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
     const list = (granted: boolean): MacPermissionState => (granted ? "granted" : "unknown");
     return {
       accessibility: list(accessibility),
-      "screen-recording": list(screen),
-      "full-disk-access": list(disk),
       notifications: list(
         yield* fileSystem.exists(notificationsFile).pipe(Effect.orElseSucceed(() => false)),
       ),
+      "full-disk-access": list(disk),
       microphone: mac.media("microphone"),
+      "screen-recording": list(screen),
     } satisfies MacPermissionStates;
   });
 
@@ -154,7 +167,7 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
     send(
       macPermissionCardSetup({
         subject: app,
-        appId: mac.appId,
+        ...(yield* mac.about),
         icon: mac.icon(),
         systemVersion: mac.systemVersion(),
         states,
@@ -175,11 +188,13 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
       );
     const opened: Card = { send };
     card = opened;
+    yield* markOpen;
 
     const learn = Effect.fnUntraced(function* (id: MacPermissionId, state: MacPermissionState) {
       if (states[id] === state) return;
       states = { ...states, [id]: state };
       yield* announce(states);
+      yield* markOpen;
     });
     const tell = (id: MacPermissionId, state: MacPermissionState) => {
       send({
@@ -235,6 +250,7 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
             case "restart":
               return mac.restart();
             case "end":
+              yield* unmarkOpen;
               return comeBack(event.done);
           }
         }),
@@ -250,30 +266,45 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
     );
   });
 
+  const openCard = Effect.fn("MacPermissions.openCard")((start: MacPermissionId | null) =>
+    opening.withPermits(1)(
+      Effect.gen(function* () {
+        const helperPath = yield* helper;
+        if (bundle === undefined || helperPath === undefined) return false;
+        if (card !== undefined) {
+          if (start !== null) card.send({ type: "start", id: start });
+          return true;
+        }
+        yield* showCard(helperPath, bundle, start);
+        return true;
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not show the permission card", cause).pipe(Effect.as(false)),
+        ),
+      ),
+    ),
+  );
+
   return MacPermissions.of({
+    openCard,
+    resumeCard: Effect.gen(function* () {
+      const openedAt = Number(
+        yield* fileSystem.readFileString(openFile).pipe(Effect.orElseSucceed(() => "0")),
+      );
+      yield* unmarkOpen;
+      const helperPath = yield* helper;
+      if (bundle === undefined || helperPath === undefined) return;
+      if ((yield* Clock.currentTimeMillis) - openedAt > RESUME_MS) return;
+      const next = statusOf(yield* readStates(helperPath, bundle)).permissions.find(
+        ({ granted, optional }) => !granted && !optional,
+      );
+      if (next !== undefined) yield* openCard(next.id);
+    }),
     read: Effect.gen(function* () {
       const helperPath = yield* helper;
       if (bundle === undefined || helperPath === undefined) return null;
       return statusOf(yield* readStates(helperPath, bundle));
     }),
-    openCard: Effect.fn("MacPermissions.openCard")((start) =>
-      opening.withPermits(1)(
-        Effect.gen(function* () {
-          const helperPath = yield* helper;
-          if (bundle === undefined || helperPath === undefined) return false;
-          if (card !== undefined) {
-            if (start !== null) card.send({ type: "start", id: start });
-            return true;
-          }
-          yield* showCard(helperPath, bundle, start);
-          return true;
-        }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not show the permission card", cause).pipe(Effect.as(false)),
-          ),
-        ),
-      ),
-    ),
   });
 });
 
@@ -282,16 +313,44 @@ const make = Effect.gen(function* () {
   const services = yield* Effect.context<
     DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem
   >();
-  return yield* makeWith({
-    bundle:
-      environment.platform === "darwin" && environment.isPackaged
-        ? appBundlePath(Electron.app.getPath("exe"))
-        : undefined,
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const bundle =
+    environment.platform === "darwin" && environment.isPackaged
+      ? appBundlePath(Electron.app.getPath("exe"))
+      : undefined;
+  const plistValue = (key: string) =>
+    spawner
+      .string(
+        ChildProcess.make(
+          "/usr/bin/plutil",
+          ["-extract", key, "raw", "-o", "-", `${bundle}/Contents/Info.plist`],
+          { stdin: "ignore", stderr: "ignore" },
+        ),
+      )
+      .pipe(
+        Effect.timeout("4 seconds"),
+        Effect.map((value) => value.trim()),
+        Effect.orElseSucceed(() => ""),
+      );
+  const permissions = yield* makeWith({
+    bundle,
     helper: resolveHelperPath("computer-control", "t3-computer-control").pipe(
       Effect.provide(services),
       Effect.map(Option.getOrUndefined),
     ),
-    appId: environment.appUserModelId,
+    // A renamed copy has its own name and id, and System Settings lists it under those.
+    about: Effect.all(
+      {
+        appId: plistValue("CFBundleIdentifier"),
+        appName: plistValue("CFBundleDisplayName"),
+      },
+      { concurrency: "unbounded" },
+    ).pipe(
+      Effect.map(({ appId, appName }) => ({
+        appId: appId || environment.appUserModelId,
+        appName: appName || environment.displayName,
+      })),
+    ),
     stateDir: environment.stateDir,
     systemVersion: () => process.getSystemVersion(),
     icon: () =>
@@ -332,6 +391,13 @@ const make = Effect.gen(function* () {
       Electron.app.quit();
     },
   });
+  // The card leads away from Fox's window, so the person sees that first.
+  yield* Effect.callback<void>((resume) => {
+    const seen = () => resume(Effect.void);
+    Electron.app.once("browser-window-focus", seen);
+    return Effect.sync(() => Electron.app.off("browser-window-focus", seen));
+  }).pipe(Effect.andThen(permissions.resumeCard), Effect.forkScoped);
+  return permissions;
 });
 
 export const layer = Layer.effect(MacPermissions, make);

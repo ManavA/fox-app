@@ -4,14 +4,14 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 ## Turn it on
 
-1. On the computer that agents will use, press **Grant** in the **Agents and permissions** step of the [Welcome page](./welcome-page.md). On Linux, or later, use **Settings → Computer control → Set up**.
+1. On the computer that agents will use, press **Turn on computer control** in the **Agents and permissions** step of the [Welcome page](./welcome-page.md). On Linux, or later, use **Settings → Computer control → Set up**.
 2. Go through the steps. Fox shows one thing at a time: what it is for, one button, and on macOS a drawing of what to press. Each step turns green by itself once it is allowed, and the next one opens. Only you can answer the system's questions.
 3. At the end, press **Run the test**. Fox opens a small window of its own, reads its title and touches nothing else.
 4. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
 
 You can **Skip** any step; Fox says what will not work without it and lists it again at the end. When computer control is off or a permission is missing, the agent's answer has a button that opens the same steps. On a phone, in a browser or on another computer, Fox tells you to do this on the computer itself.
 
-The first step asks you in a window of the desktop app; click **Turn on computer control** there. Changing the settings file does not turn it on. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
+The page says what agents can do, and its button is your yes. When you turn it on from a phone, a browser or another computer, the desktop app on the computer asks you there first. Changing the settings file does not turn it on. To turn it off, use the switch in **Settings → Computer control**. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
 
 Agents then act without asking for each app or step. Other threads do not get these tools.
 
@@ -31,10 +31,10 @@ Agents then act without asking for each app or step. Other threads do not get th
 
 ## macOS
 
-- **Grant** opens the right page in System Settings with a small card beside it. Drag the Fox icon from the card into the list. If macOS asks for your password, only you can answer. The card turns green by itself, and its buttons lead to the next permission.
+- On macOS, **Turn on computer control** and then **Grant** open the right page in System Settings with a small card beside it. Drag the Fox icon from the card into the list. If macOS asks for your password, only you can answer. The card turns green by itself, and its buttons lead to the next permission.
 - The card also covers **Full Disk Access**, notifications and, if you use dictation, the microphone. You can close it at any time. Open it again from **Settings → Computer control → Permissions of this Mac**. It also opens the first time an agent needs a permission that is missing.
 - From macOS 27.3 a list takes no icons. Press **+** below it, then drag the icon into the window that opens.
-- After you allow **Screen & System Audio Recording** (**Screen Recording** before macOS 15), macOS may offer to quit Fox. The setup goes on at the same step when Fox opens again.
+- After you allow **Screen & System Audio Recording** (**Screen Recording** before macOS 15), macOS may offer to quit Fox. You can choose **Later**: agents can use the screen at once, and only your own screenshots in Fox wait for its next start. If you let macOS reopen Fox, setup goes on at the same step, and the card opens again while a permission is missing. This permission comes last on the card.
 - The permission that lets agents read windows and click is called **Accessibility** up to macOS 26, **Device Control and Data Access** in macOS 27.0 to 27.2, and **System & App Protection Override** from 27.3. There, press **Override System Protections** at the end. The setup shows the name and a drawing for your version.
 - Some commands, such as Copy and Paste, reach an app only while it is in front. The agent is told when a step had no visible effect.
 

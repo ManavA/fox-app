@@ -1324,6 +1324,8 @@ export interface DesktopBridge {
   readComputerSetup?: () => Promise<DesktopComputerSetup>;
   /** Resolves to whether it worked. */
   runComputerSetup?: (action: DesktopComputerSetupAction) => Promise<boolean>;
+  /** The person said yes to computer control on this page, so the app does not ask again. */
+  allowComputerControl?: () => Promise<void>;
   /** Null where the permission card does not exist: another system, or Fox from source. */
   readMacPermissions?: () => Promise<MacPermissionStatus | null>;
   /** Opens the permission card and starts with this permission. */

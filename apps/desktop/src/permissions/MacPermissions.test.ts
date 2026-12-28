@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -36,7 +37,7 @@ it.live("keeps one card and says at once what it learned", () =>
     const permissions = yield* MacPermissions.makeWith({
       bundle: "/Applications/Fox.app",
       helper: Effect.succeed(helper),
-      appId: "com.example.fox",
+      about: Effect.succeed({ appId: "com.example.fox", appName: "Fox" }),
       stateDir: folder,
       systemVersion: () => "27.2",
       icon: () => "",
@@ -58,8 +59,49 @@ it.live("keeps one card and says at once what it learned", () =>
       optional: false,
     });
     expect(yield* permissions.openCard("accessibility")).toBe(true);
-    expect(yield* Queue.take(told)).toEqual(["accessibility", "screen-recording", "microphone"]);
+    expect(yield* Queue.take(told)).toEqual(["accessibility", "microphone", "screen-recording"]);
     expect(yield* permissions.openCard("full-disk-access")).toBe(true);
     expect(yield* Queue.take(told)).toContain("full-disk-access");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("goes on with the card that was open when Fox quit a moment ago", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const helper = path.join(folder, "helper");
+    yield* fileSystem.writeFileString(helper, HELPER, { mode: 0o755 });
+    const mark = path.join(folder, "permission-card-open");
+    const told = yield* Queue.unbounded<ReadonlyArray<string>>();
+    const permissions = yield* MacPermissions.makeWith({
+      bundle: "/Applications/Fox.app",
+      helper: Effect.succeed(helper),
+      about: Effect.succeed({ appId: "com.example.fox", appName: "Fox" }),
+      stateDir: folder,
+      systemVersion: () => "27.2",
+      icon: () => "",
+      media: () => "granted",
+      mayControl: () => false,
+      askMicrophone: Effect.void,
+      notify: Effect.succeed(true),
+      announce: ({ permissions: list }) =>
+        void Queue.offerUnsafe(
+          told,
+          list.flatMap(({ id, granted }) => (granted ? [id] : [])),
+        ),
+      returnTo: () => () => undefined,
+      restart: () => undefined,
+    });
+    yield* permissions.resumeCard;
+    yield* fileSystem.writeFileString(mark, String((yield* Clock.currentTimeMillis) - 3_600_000));
+    yield* permissions.resumeCard;
+    expect(yield* Queue.size(told)).toBe(0);
+    expect(yield* fileSystem.exists(mark)).toBe(false);
+
+    yield* fileSystem.writeFileString(mark, String(yield* Clock.currentTimeMillis));
+    yield* permissions.resumeCard;
+    expect(yield* Queue.take(told)).toContain("accessibility");
+    expect(yield* fileSystem.exists(mark)).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

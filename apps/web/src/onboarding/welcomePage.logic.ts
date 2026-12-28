@@ -53,7 +53,8 @@ export const isBundledAgent = (driver: string) => driver === "cursor";
 /** What a user has to know before setting the agent up: the models it runs, or the plan it needs. */
 export function welcomeAgentNote(driver: string): string | null {
   if (driver === "antigravity") return msg("Use Gemini models with your Google account.");
-  if (driver === "cursor") return msg("Sign in at cursor.com. Needs a paid Grok Build plan.");
+  if (driver === "cursor")
+    return msg("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.");
   return null;
 }
 

@@ -11,7 +11,7 @@ function Stage({ children }: { readonly children: ReactNode }) {
   return (
     // Drawn at twice the size it is shown at.
     <div className="h-36 w-48">
-      <div className="relative flex h-72 w-96 origin-top-left scale-50 items-center justify-center overflow-hidden rounded-3xl border border-border/60 bg-muted/40 bg-linear-to-b from-primary/14 to-transparent select-none">
+      <div className="relative flex h-72 w-96 origin-top-left scale-50 items-center justify-center select-none">
         {children}
       </div>
     </div>
@@ -35,12 +35,12 @@ export function FoxIcon({ landing = false }: { readonly landing?: boolean }) {
   );
 }
 
-export function WelcomeDrawing() {
+export function FoxDrawing({ landing = false }: { readonly landing?: boolean }) {
   return (
     <div className="relative flex size-44 items-center justify-center" aria-hidden>
       <span className="absolute inset-0 rounded-full bg-primary/8" />
       <span className="absolute inset-5 rounded-full bg-primary/10" />
-      <FoxIcon />
+      <FoxIcon landing={landing} />
     </div>
   );
 }
@@ -137,15 +137,6 @@ export function PhoneDrawing() {
           <DeviceChat />
         </div>
       </div>
-    </Stage>
-  );
-}
-
-export function ReadyDrawing() {
-  return (
-    <Stage>
-      <span className="absolute bottom-[22%] h-3 w-32 rounded-full bg-foreground/12 blur-md" />
-      <FoxIcon landing />
     </Stage>
   );
 }

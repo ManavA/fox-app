@@ -34,7 +34,7 @@ import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissi
 import { LookStep } from "./steps/LookStep";
 import { PhoneStep } from "./steps/PhoneStep";
 import { ReadyStep } from "./steps/ReadyStep";
-import { AgentsDrawing, PhoneDrawing, ReadyDrawing, WelcomeDrawing } from "./steps/SetupDrawings";
+import { AgentsDrawing, PhoneDrawing, FoxDrawing } from "./steps/SetupDrawings";
 import { continueLabel, SetupFrame, type SetupAction } from "./steps/SetupFrame";
 import { TelemetryNotice } from "./steps/TelemetryNotice";
 import { useGhosttyLook } from "./steps/useGhosttyLook";
@@ -313,7 +313,7 @@ export function WelcomePage({
     welcome: {
       title: gt`Make Fox yours`,
       sentence: gt`Pick a look, connect an agent and bring in your projects. You can skip any step.`,
-      drawing: <WelcomeDrawing />,
+      drawing: <FoxDrawing />,
       main: { ...next, label: gt`Start setup` },
       skip: { label: gt`Skip for now`, onClick: close ?? (() => leave()) },
     },
@@ -409,7 +409,7 @@ export function WelcomePage({
       sentence: agentReady
         ? gt`You can change all of this later. Search for "setup" to come back here.`
         : gt`Fox needs an agent to chat. You can look around first and add one later.`,
-      drawing: <ReadyDrawing />,
+      drawing: <FoxDrawing landing />,
       main: {
         label: isFinishing
           ? gt`Starting…`

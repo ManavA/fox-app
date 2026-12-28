@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -145,6 +146,22 @@ it.effect("keeps nothing on disk without a real keyring, and ignores a forged fi
       yield* files.makeDirectory(environment.stateDir, { recursive: true });
       yield* files.writeFileString(file, "computer-control:approved");
       expect(yield* (yield* start(folder, { click: true, keyring: "kwallet6" })).read).toBe(false);
+    }),
+  ),
+);
+
+it.effect("asks nothing after a yes on the page, once and only for a moment", () =>
+  inFolder((folder) =>
+    Effect.gen(function* () {
+      const approval = yield* start(folder, { click: false, keyring: "kwallet6" });
+      yield* approval.allowFromPage;
+      expect(yield* approval.read).toBe(false);
+      expect(yield* approval.ask).toBe(true);
+      yield* approval.forget;
+      expect(yield* approval.ask).toBe(false);
+      yield* approval.allowFromPage;
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* approval.ask).toBe(false);
     }),
   ),
 );

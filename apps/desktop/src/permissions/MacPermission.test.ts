@@ -9,6 +9,7 @@ it("writes what the native permission card reads", () => {
     macPermissionCardSetup({
       subject: "/Applications/Fox.app",
       appId: "com.example.fox",
+      appName: "Fox",
       icon: "",
       systemVersion: "27.2",
       states: {

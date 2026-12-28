@@ -66,20 +66,28 @@ export function macPermissionCount({ permissions }: MacPermissionStatus) {
   };
 }
 
+/** Turns computer control on for this computer. The page with the button says what agents can do. */
+export function useTurnOnComputerControlHere() {
+  const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
+  return async (environmentId: EnvironmentId) => {
+    await window.desktopBridge?.allowComputerControl?.();
+    return turnOn({ environmentId, input: {} });
+  };
+}
+
 /** The count and the one button that Setup and Settings show for this Mac. Null elsewhere. */
 export function useMacPermissionCard(environmentId: EnvironmentId) {
   const gt = useGT();
   const navigate = useNavigate();
   const status = useMacPermissions();
-  const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
-  const help = useAtomCommand(computerControlEnvironment.requestPermission);
+  const turnOn = useTurnOnComputerControlHere();
   const computer = useEnvironmentQuery(
     status === null ? null : computerControlEnvironment.status({ environmentId, input: {} }),
   );
   if (status === null) return null;
   const { granted, needed, next } = macPermissionCount(status);
   const approved = computer.data?.approved ?? false;
-  const isReady = next === null && approved && !status.needsRestart;
+  const isReady = next === null && approved;
   const open = async () => {
     // macOS forgets what a Fox outside Applications may do, so that page moves Fox first.
     const place = await window.desktopBridge?.readComputerSetup?.().catch(() => null);
@@ -91,10 +99,9 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
       return;
     }
     if (!approved) {
-      await turnOn({ environmentId, input: {} });
+      await turnOn(environmentId);
       computer.refresh();
     }
-    // A no to computer control leaves the other permissions, which chats use too.
     if (next !== null) await window.desktopBridge?.openMacPermissions?.(next);
   };
   return {
@@ -105,26 +112,15 @@ export function useMacPermissionCard(environmentId: EnvironmentId) {
         : next === null
           ? gt`All ${{ count: needed }} granted`
           : gt`${{ count: granted }} of ${{ total: needed }} granted`,
-    detail:
-      next === null && !approved
-        ? gt`Computer control is still off.`
-        : status.needsRestart
-          ? gt`macOS gives Fox the screen after a restart.`
-          : gt`Agents can then use your apps and read your folders without a question each time.`,
-    action:
-      next !== null
+    detail: !approved
+      ? gt`Agents in threads with Full access can then see this screen and use your apps, without asking for each step. You can stop them at any time, and turn this off in Settings.`
+      : isReady && status.needsRestart
+        ? gt`Agents can use your apps now. Your own screenshots in Fox work after its next start.`
+        : gt`Agents can then use your apps and read your folders without a question each time.`,
+    action: !approved
+      ? { label: gt`Turn on computer control`, run: open }
+      : next !== null
         ? { label: gt`Grant`, run: open }
-        : !approved
-          ? { label: gt`Turn on`, run: open }
-          : status.needsRestart
-            ? {
-                label: gt`Restart Fox`,
-                run: () =>
-                  help({
-                    environmentId,
-                    input: { permission: "screen_recording", help: "restart" },
-                  }),
-              }
-            : { label: gt`Show`, run: () => window.desktopBridge?.openMacPermissions?.(null) },
+        : { label: gt`Show`, run: () => window.desktopBridge?.openMacPermissions?.(null) },
   };
 }

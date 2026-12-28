@@ -61,9 +61,9 @@ function useHostNote() {
   return (host: TelemetryHost): string | null => {
     switch (host.state) {
       case "locked":
-        return host.status?.lockDetail === undefined
-          ? gt`Locked`
-          : gt`Locked by ${{ source: host.status.lockDetail }}`;
+        return host.status?.lockedBy === "managed_policy"
+          ? gt`Set by your organization`
+          : gt`Set on that computer, outside Fox`;
       case "read_only":
         return gt`Read-only`;
       case "offline":
@@ -78,15 +78,15 @@ function useHostNote() {
 
 /**
  * What to say when an environment variable or a managed policy holds this device's own computer
- * at Off, such as "Telemetry is off on this computer. Locked by DO_NOT_TRACK."
+ * at Off. The variable has no place in a sentence for the person; the docs name it.
  */
 export function useTelemetryLockedOffMessage(): string | undefined {
   const gt = useGT();
-  const note = useHostNote();
   const lock = useAtomValue(primaryTelemetryLockAtom);
-  return lock?.status.effectiveTier === "off"
-    ? `${gt`Telemetry is off on this computer.`} ${note(lock)}.`
-    : undefined;
+  if (lock?.status.effectiveTier !== "off") return undefined;
+  return lock.status.lockedBy === "managed_policy"
+    ? gt`Fox sends no usage data from this computer. Your organization turned it off.`
+    : gt`Fox sends no usage data from this computer. It is turned off outside Fox, in the computer's own setup.`;
 }
 
 function HostList({ hosts }: { readonly hosts: ReadonlyArray<TelemetryHost> }) {

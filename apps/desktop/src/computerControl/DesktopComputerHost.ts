@@ -26,6 +26,8 @@ export class DesktopComputerHost extends Context.Service<
   {
     readonly events: Stream.Stream<Uint8Array>;
     readonly handleCommandLine: (line: string) => Effect.Effect<void>;
+    /** The person pressed the button of a page in this app that explains computer control. */
+    readonly allowFromPage: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/computerControl/DesktopComputerHost") {}
 
@@ -35,7 +37,7 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   readonly setPaused: (paused: boolean) => void;
   readonly hide: () => void;
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
-  readonly approval: ComputerApproval;
+  readonly approval: ComputerApproval & { readonly allowFromPage: Effect.Effect<void> };
   readonly superAgent: ComputerApproval;
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
@@ -82,6 +84,7 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   }));
 
   return DesktopComputerHost.of({
+    allowFromPage: ports.approval.allowFromPage,
     events: Stream.fromPubSub(outbox).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
       Stream.ensuring(hide),

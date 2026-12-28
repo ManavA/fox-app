@@ -1,4 +1,5 @@
 import {
+  allowComputerControl,
   openMacPermissions,
   readComputerSetup,
   readMacPermissions,
@@ -203,6 +204,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(checkSystemPermission);
   yield* ipc.handle(readMacPermissions);
   yield* ipc.handle(openMacPermissions);
+  yield* ipc.handle(allowComputerControl);
   yield* ipc.handle(readComputerSetup);
   yield* ipc.handle(runComputerSetup);
   yield* ipc.handle(appleSpeechAvailable);

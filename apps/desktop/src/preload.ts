@@ -309,6 +309,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   readMacPermissions: () => ipcRenderer.invoke(IpcChannels.READ_MAC_PERMISSIONS_CHANNEL),
+  allowComputerControl: () => ipcRenderer.invoke(IpcChannels.ALLOW_COMPUTER_CONTROL_CHANNEL),
   openMacPermissions: (start) =>
     ipcRenderer.invoke(IpcChannels.OPEN_MAC_PERMISSIONS_CHANNEL, start),
   onMacPermissionsChanged: (listener) => {

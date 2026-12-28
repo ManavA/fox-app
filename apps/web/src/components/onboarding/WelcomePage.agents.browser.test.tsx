@@ -841,7 +841,9 @@ it("signs in to Grok Build in one step, with its plan said first and nothing to 
   });
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("Sign in at cursor.com. Needs a paid Grok Build plan.");
+  expect(pageText()).toContain(
+    "Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.",
+  );
   await click("Sign in to Grok Build");
   await vi.waitFor(() =>
     expect(

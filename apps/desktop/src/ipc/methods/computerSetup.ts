@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as ComputerSetup from "../../computerControl/ComputerSetup.ts";
+import * as DesktopComputerHost from "../../computerControl/DesktopComputerHost.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as IpcChannels from "../channels.ts";
@@ -24,6 +25,14 @@ export const runComputerSetup = DesktopIpc.makeIpcMethod({
   payload: DesktopComputerSetupAction,
   result: Schema.Boolean,
   handler: ComputerSetup.run,
+});
+
+export const allowComputerControl = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ALLOW_COMPUTER_CONTROL_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () =>
+    Effect.flatMap(DesktopComputerHost.DesktopComputerHost, ({ allowFromPage }) => allowFromPage),
 });
 
 export const readMacPermissions = DesktopIpc.makeIpcMethod({

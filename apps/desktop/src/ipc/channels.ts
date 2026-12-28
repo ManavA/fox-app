@@ -152,6 +152,7 @@ export const PORT_FORWARD_SHARES_LOOPBACK_CHANNEL = "desktop:port-forward-shares
 
 export const CHECK_SYSTEM_PERMISSION_CHANNEL = "desktop:check-system-permission";
 export const READ_MAC_PERMISSIONS_CHANNEL = "desktop:read-mac-permissions";
+export const ALLOW_COMPUTER_CONTROL_CHANNEL = "desktop:allow-computer-control";
 export const OPEN_MAC_PERMISSIONS_CHANNEL = "desktop:open-mac-permissions";
 export const MAC_PERMISSIONS_CHANGED_CHANNEL = "desktop:mac-permissions-changed";
 export const READ_COMPUTER_SETUP_CHANNEL = "desktop:read-computer-setup";

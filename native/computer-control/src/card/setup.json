@@ -15,14 +15,14 @@
       "optional": false
     },
     {
-      "id": "screen-recording",
-      "source": "screen",
-      "name": "Screen & System Audio Recording",
-      "purpose": "Agents can see the app they work in.",
-      "symbol": "rectangle.dashed.badge.record",
-      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-      "granted": true,
-      "refused": false,
+      "id": "notifications",
+      "source": "app",
+      "name": "Notifications",
+      "purpose": "Fox tells you when an agent needs you or is done.",
+      "symbol": "bell.badge",
+      "page": "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.example.fox",
+      "granted": false,
+      "refused": true,
       "optional": false
     },
     {
@@ -37,17 +37,6 @@
       "optional": false
     },
     {
-      "id": "notifications",
-      "source": "app",
-      "name": "Notifications",
-      "purpose": "Fox tells you when an agent needs you or is done.",
-      "symbol": "bell.badge",
-      "page": "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.example.fox",
-      "granted": false,
-      "refused": true,
-      "optional": false
-    },
-    {
       "id": "microphone",
       "source": "app",
       "name": "Microphone",
@@ -57,6 +46,17 @@
       "granted": false,
       "refused": false,
       "optional": true
+    },
+    {
+      "id": "screen-recording",
+      "source": "screen",
+      "name": "Screen & System Audio Recording",
+      "purpose": "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.",
+      "symbol": "rectangle.dashed.badge.record",
+      "page": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+      "granted": true,
+      "refused": false,
+      "optional": false
     }
   ],
   "text": {

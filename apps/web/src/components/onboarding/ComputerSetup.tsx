@@ -457,15 +457,14 @@ function ApproveStep({ status, isDone, actions, onSkip }: StepProps) {
       >
         <p>
           <T>
-            Agents in threads with Full access can then see the screen and use your apps. A window
-            with a Stop button stays on the screen meanwhile.
+            Agents in threads with Full access can then see the screen and use your apps, without
+            asking for each step. A window with a Stop button stays on the screen meanwhile.
           </T>
         </p>
       </StepText>
-      <StepFailure cause={failure} fallback={gt`Could not ask.`} />
+      <StepFailure cause={failure} fallback={gt`Could not turn it on.`} />
       <StepControls
         isDone={isDone}
-        waiting={asking ? gt`Fox asks you once more in its own window. Answer there.` : null}
         button={
           <Button
             disabled={asking}

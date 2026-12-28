@@ -61,6 +61,7 @@ export function MacPermissionsTile({ environmentId }: { readonly environmentId: 
         </Button>
       ) : (
         <>
+          <p className="text-xs text-pretty text-muted-foreground">{card.detail}</p>
           <Button
             variant={isReady ? "ghost-muted" : "default"}
             aria-label={gt`${{ action: card.action.label }}: ${{ name: gt`Permissions of this Mac` }}`}
@@ -68,7 +69,6 @@ export function MacPermissionsTile({ environmentId }: { readonly environmentId: 
           >
             {card.action.label}
           </Button>
-          <p className="text-xs text-pretty text-muted-foreground">{card.detail}</p>
         </>
       )}
     </section>
