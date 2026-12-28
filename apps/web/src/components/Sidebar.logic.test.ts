@@ -455,6 +455,21 @@ describe("navigation after parking a thread", () => {
   );
 });
 
+it.each(["preparing", "working"] as const)(
+  "keeps normal contrast when an inactive row is %s",
+  (status) => {
+    expect(
+      shouldRecedeThreadListRow({
+        status,
+        isActive: false,
+        isSelected: false,
+        isUnread: false,
+        isWoke: false,
+      }),
+    ).toBe(false);
+  },
+);
+
 describe("unseen completion with background work", () => {
   it.each([
     {

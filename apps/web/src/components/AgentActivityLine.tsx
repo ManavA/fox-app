@@ -1,3 +1,4 @@
+import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import type { OrchestrationV2ActivityLine } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -43,18 +44,29 @@ export function AgentActivityLine(props: {
       AsyncResult.getOrElse(result, () => null)?.get(threadId) ?? null,
   );
   const current = line !== null && Date.parse(line.at) >= props.since ? line : null;
+  return <AgentActivityText line={current} className={props.className} />;
+}
+
+export function AgentActivityText({
+  line,
+  className,
+}: {
+  readonly line: Pick<OrchestrationV2ActivityLine, "kind" | "text"> | null;
+  readonly className?: string | undefined;
+}) {
+  const text = line?.kind === "command" ? commandDisplayText(line.text) : line?.text;
   return (
     <span
       data-testid="agent-activity-line"
-      dir={current === null ? undefined : textDirection(current.text)}
-      className={cn("truncate font-mono text-xs text-secondary-label", props.className)}
+      dir={text === undefined ? undefined : textDirection(text)}
+      className={cn("truncate font-mono text-xs text-secondary-label", className)}
     >
-      {current === null ? (
+      {line === null ? (
         <T>No output yet</T>
       ) : (
         <>
-          {current.kind === "command" ? "$ " : null}
-          {current.text}
+          {line.kind === "command" ? "$ " : null}
+          {text}
         </>
       )}
     </span>

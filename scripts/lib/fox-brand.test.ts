@@ -23,6 +23,20 @@ it.each([
 });
 
 it.layer(NodeServices.layer)("brandFoxDirectory", (it) => {
+  it.effect("keeps the theme and group labels in a branded web chunk", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const chunk = path.join(directory, "themes.js");
+      const names = 'const t={id:"fox-t3-code",label:"T3 Code"},g={fox:"Fox","t3-code":"T3 Code"};';
+      yield* fs.writeFileString(chunk, `${names}const help="Open T3 Code";`);
+
+      assert.equal(yield* brandFoxDirectory(directory), 1);
+      assert.equal(yield* fs.readFileString(chunk), `${names}const help="Open Fox";`);
+    }),
+  );
+
   it.effect("brands built text and keeps license notices", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

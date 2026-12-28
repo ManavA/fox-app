@@ -1,3 +1,5 @@
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import type { TimelineWorkEntry } from "./timelineRowContext";
 import {
@@ -85,6 +87,40 @@ describe("stepLabel", () => {
     const entry = command({ command: "pnpm test --filter auth", toolLifecycleStatus });
     expect(stepLabel(entry, undefined)).toBe(label);
     expect(stepTarget(entry, undefined)).toBe("pnpm test --filter auth");
+  });
+
+  it.each([
+    "/work/chats/2026-12-28-long-folder/hello.py",
+    "2026-12-28-long-folder/hello.py",
+    "hello.py",
+  ])("shows a path inside the chat folder for %s", (fileName) => {
+    const at = DateTime.makeUnsafe("2026-12-28T00:00:00Z");
+    const entry = command({
+      itemType: "file_change",
+      changedFiles: [fileName],
+      structuredPayload: {
+        type: "file_change",
+        fileName,
+        operation: "create",
+        id: TurnItemId.make("file"),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+      },
+    });
+    const root = "/work/chats/2026-12-28-long-folder";
+    expect(stepLabel(entry, root, undefined, false)).toBe("Created hello.py");
+    expect(stepLabel(entry, root)).toBe("Created 2026-12-28-long-folder/hello.py");
   });
 
   it("splits an MCP tool's wire name into server and tool", () => {

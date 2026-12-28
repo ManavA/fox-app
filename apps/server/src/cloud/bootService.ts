@@ -89,12 +89,17 @@ function escapeSystemdSpecifiers(value: string): string {
 function quoteSystemdValue(value: string): string {
   const escaped = escapeSystemdSpecifiers(value);
   return /[\s"'\\]/.test(escaped)
-    ? `"${escaped.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
+    ? `"${escaped.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\r", "\\r")}"`
     : escaped;
 }
 
 /** Windows paths cannot contain `"`; only backslashes before the closing quote need doubling. */
 const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, "$1$1")}"`;
+
+const persistedServiceEnvironment = ["FOXDB_HOME", "T3CODE_TELEMETRY_ENABLED"] as const;
+type PersistedServiceEnvironment = Partial<
+  Record<(typeof persistedServiceEnvironment)[number], string>
+>;
 
 export interface BootServicePlan {
   readonly program: ReadonlyArray<string>;
@@ -102,6 +107,8 @@ export interface BootServicePlan {
   readonly logPath: string;
   readonly unitPath: string;
   readonly installBinDir?: string;
+  readonly environment?: PersistedServiceEnvironment;
+  readonly bundleIdentifier?: string;
   /** The manager accepted a detached install; its outcome is written to `logPath`. */
   readonly handedOff?: boolean;
 }
@@ -130,6 +137,9 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     ...(plan.installBinDir === undefined
       ? []
       : [`Environment=T3CODE_INSTALL_BIN_DIR=${quoteSystemdValue(plan.installBinDir)}`]),
+    ...Object.entries(plan.environment ?? {}).map(
+      ([name, value]) => `Environment=${quoteSystemdValue(`${name}=${value}`)}`,
+    ),
     `Environment=${SERVICE_UNIT_ENV}=${BOOT_SERVICE_UNIT_FILE}`,
     `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
     // Let the launcher mark an explicit stop before it signals the server.
@@ -215,6 +225,7 @@ export function renderBootServicePlist(
     label: BOOT_SERVICE_LAUNCHD_LABEL,
     program: plan.program,
     environment: {
+      ...plan.environment,
       PATH: options.environmentPath,
       T3CODE_HOME: plan.baseDir,
       T3CODE_INSTALL_BIN_DIR: plan.installBinDir,
@@ -234,8 +245,12 @@ export function renderBootServicePlist(
       `  <key>ProcessType</key>`,
       `  <string>Interactive</string>`,
       // macOS lists the service under the app in Login Items instead of under a script's name.
-      `  <key>AssociatedBundleIdentifiers</key>`,
-      `  <string>com.foxapp.desktop</string>`,
+      ...(plan.bundleIdentifier === undefined
+        ? []
+        : [
+            `  <key>AssociatedBundleIdentifiers</key>`,
+            `  <string>${escapeXmlText(plan.bundleIdentifier)}</string>`,
+          ]),
     ],
   });
 }
@@ -938,6 +953,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const installBinDir = Option.getOrUndefined(
     yield* Config.String("T3CODE_INSTALL_BIN_DIR").pipe(Config.option),
   );
+  const installerEnvironment: PersistedServiceEnvironment = {};
+  for (const name of persistedServiceEnvironment) {
+    const value = yield* Config.String(name).pipe(Config.option);
+    if (Option.isSome(value)) installerEnvironment[name] = value.value;
+  }
   const xdgRuntimeDir = yield* Config.String("XDG_RUNTIME_DIR").pipe(Config.withDefault(""));
   // Root under sudo must not reach or start a separate root service.
   const rootUnderSudo =
@@ -1253,10 +1273,25 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         );
       }),
     ).pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
-  const planForUnit = (unit: string): BootServicePlan => {
+  const planForUnit = (unit: string, installerBundleIdentifier?: string): BootServicePlan => {
     const effectiveInstallBinDir =
       installBinDir || serviceUnitEnvironmentValueOf(unit, "T3CODE_INSTALL_BIN_DIR");
-    return effectiveInstallBinDir ? { ...plan, installBinDir: effectiveInstallBinDir } : plan;
+    const environment: PersistedServiceEnvironment = {};
+    for (const name of persistedServiceEnvironment) {
+      const value = installerEnvironment[name] ?? serviceUnitEnvironmentValueOf(unit, name);
+      if (value !== undefined) environment[name] = value;
+    }
+    const bundleIdentifier =
+      installerBundleIdentifier ??
+      /<key>AssociatedBundleIdentifiers<\/key>\s*<string>([A-Za-z0-9.-]+)<\/string>/.exec(
+        unit,
+      )?.[1];
+    return {
+      ...plan,
+      ...(bundleIdentifier === undefined ? {} : { bundleIdentifier }),
+      ...(effectiveInstallBinDir ? { installBinDir: effectiveInstallBinDir } : {}),
+      environment,
+    };
   };
   // `__service-launcher` loads only Node built-ins, so the executable alone is the launcher.
   const publishLauncher = Effect.tryPromise({
@@ -1301,6 +1336,20 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
   });
 
+  const readInstallerBundleIdentifier =
+    platform === "darwin" && input.appRuntime !== undefined
+      ? runStep("reading the app bundle identifier", "/usr/bin/plutil", [
+          "-extract",
+          "CFBundleIdentifier",
+          "raw",
+          "-o",
+          "-",
+          path.join(input.appRuntime.appDir, "Contents", "Info.plist"),
+        ]).pipe(
+          Effect.map(({ stdout }) => stdout.trim() || undefined),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : Effect.undefined;
   const runSteps = (steps: ReadonlyArray<BootServiceStep>) =>
     Effect.forEach(
       steps,
@@ -1742,7 +1791,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
           // Files can match the new version even when activation fails; keep that install retryable.
           yield* fs.writeFileString(restartPendingPath, `${input.cliVersion}\n`, { mode: 0o600 });
-          const plan = planForUnit(currentlyInstalled ? yield* readUnit() : "");
+          const plan = planForUnit(
+            currentlyInstalled ? yield* readUnit() : "",
+            yield* readInstallerBundleIdentifier,
+          );
           yield* writeDurably(
             statePath,
             // oxlint-disable-next-line effecttsgo/global-json-in-effect -- fixed launcher-owned document.
@@ -1972,6 +2024,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           ? [...(yield* readSchtasksProblems(Option.some(unit)))]
           : [...(yield* readLaunchdProblems())];
     if (yield* fs.exists(restartPendingPath)) problems.push("restart-pending");
+    const expectedPlan = planForUnit(unit, yield* readInstallerBundleIdentifier);
     return {
       supported: true,
       installed: true,
@@ -1981,8 +2034,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       problems,
       current:
         problems.length === 0 &&
-        !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit))) &&
+        !(manager.kind === "systemd" && systemdUnsafeValue(expectedPlan)) &&
+        normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(expectedPlan)) &&
         runtimeIsCurrent &&
         launcherIsCurrent &&
         state?.activeVersion === input.cliVersion &&

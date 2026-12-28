@@ -4,8 +4,9 @@ import * as Path from "effect/Path";
 
 // Profile folders, app bundles and user agents of upstream installs keep their name.
 // So does the text that says where data goes: "T3 Tools, the makers of T3 Code".
+// The built theme group and the theme with its own ID use upstream’s name.
 const UPSTREAM_NAME =
-  /(?<!T3 Tools[^"\n]{0,40})T3 Code(?! \((?:Alpha|Beta|Dev|Nightly)\)|\/|\.app)/g;
+  /(?<!T3 Tools[^"\n]{0,40})(?<!["'`]t3-code["'`]\s*:\s*["'`])(?<!["'`]fox-t3-code["'`]\s*,\s*["'`]?label["'`]?\s*:\s*["'`])T3 Code(?! \((?:Alpha|Beta|Dev|Nightly)\)|\/|\.app)/g;
 const GERMAN_COMPOUND = /T3-Code-(?=\p{Lu}\p{Ll})/gu;
 const BRANDED_FILE = /\.(?:js|mjs|cjs|json|html|webmanifest)$/;
 const LEGAL_FILE = "third-party-licenses.json";

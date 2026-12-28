@@ -361,7 +361,7 @@ export function startAppServices(): AppRouter {
     catalogValueAtom: environmentCatalog.catalogValueAtom,
   });
   installIdleThreadPages();
-  startMainAppLocationTracking(router);
+  startMainAppLocationTracking(router, { rememberThread: isElectron });
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();

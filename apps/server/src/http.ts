@@ -776,10 +776,15 @@ export const layerDesktopServiceActivityRoute = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
     const terminals = yield* TerminalManager.TerminalManager;
+    const terminalRunning = (yield* terminals.listMetadata).some(
+      (terminal) => terminal.hasRunningSubprocess,
+    );
+    const commandRunning =
+      terminalRunning ||
+      (yield* KeepAwake.hasRunningAgentCommand.pipe(Effect.orElseSucceed(() => false)));
     const working =
-      (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true))) ||
-      (yield* terminals.listMetadata).some((terminal) => terminal.hasRunningSubprocess);
-    return yield* encodeDesktopServiceActivity({ working });
+      commandRunning || (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true)));
+    return yield* encodeDesktopServiceActivity({ working, commandRunning });
   }),
 );
 

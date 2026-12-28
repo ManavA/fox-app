@@ -248,7 +248,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
                 ({
                   joined,
                   running: Effect.succeedNone,
-                  confirmQuit: Effect.succeed(true),
+                  confirmQuit: () => Effect.succeed(true),
                   finishQuit: Effect.void,
                 }) as unknown as DesktopBackgroundService.DesktopBackgroundService["Service"],
             ),

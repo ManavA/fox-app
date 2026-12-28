@@ -460,7 +460,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
-  const displayLabel = detail ? stepLabel(workEntry, workspaceRoot, m) : props.displayLabel;
+  const showWorkspaceName = ctx.showWorkspaceName ?? true;
+  const displayLabel =
+    detail || (!showWorkspaceName && workEntry.itemType === "file_change")
+      ? stepLabel(workEntry, workspaceRoot, m, showWorkspaceName)
+      : props.displayLabel;
   const { threadRef, onImageExpand, timestampFormat } = ctx;
   const { retryableWorkspacePreparationRunIds, onRetryWorkspacePreparation } = ctx;
   const threadTarget = useThreadReadTarget(
@@ -885,7 +889,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               ) : detail && threadNames.parts.length === 1 ? (
                 <StepLabel
                   label={previewText}
-                  target={stepTarget(workEntry, workspaceRoot)}
+                  target={stepTarget(workEntry, workspaceRoot, showWorkspaceName)}
                   input={stepInput(workEntry)}
                   command={showsPrompt}
                 />

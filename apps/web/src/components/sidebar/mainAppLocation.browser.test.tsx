@@ -1,9 +1,16 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  type AnyRouter,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import {
+  getStartupThread,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -35,6 +42,39 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
+  it("remembers the active thread across a reload while Settings is open", async () => {
+    const root = createRootRoute();
+    const thread = createRoute({ getParentRoute: () => root, path: "$environmentId/$threadId" });
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: [THREAD_PATH] }),
+      routeTree: root.addChildren([thread]),
+    });
+    await router.load();
+    startMainAppLocationTracking(router, { rememberThread: true })();
+    await using screen = await render(<ReturnControls />, { router: "/settings/general" });
+    using _tracking = {
+      [Symbol.dispose]: startMainAppLocationTracking(screen.router!, { rememberThread: true }),
+    };
+    try {
+      expect(getStartupThread()).toEqual({
+        environmentId: "environment-one",
+        threadId: "thread-one",
+      });
+    } finally {
+      localStorage.removeItem("t3code:last-open-thread");
+    }
+  });
+
+  it("returns to the underlying page when Settings replaces its history entry", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/issues" });
+    const router = screen.router!;
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+    await settled(router, router.navigate({ href: "/settings/general", replace: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/issues"));
+  });
+
   it("closes Usage without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;

@@ -16,6 +16,7 @@ function stripRelativePrefixes(path: string): string {
 export function formatWorkspaceRelativePath(
   pathWithPosition: string,
   workspaceRoot: string | undefined,
+  showWorkspaceName = true,
 ): string {
   const position = splitFilePathPosition(pathWithPosition);
   // A POSIX file name may contain `\`, so only Windows roots fold it into a separator.
@@ -39,15 +40,22 @@ export function formatWorkspaceRelativePath(
     const workspaceLabelWithSeparator = `${windows ? workspaceLabel.toLowerCase() : workspaceLabel}/`;
 
     if (pathForCompare === workspaceForCompare) {
-      displayPath = workspaceLabel;
+      displayPath = showWorkspaceName ? workspaceLabel : ".";
     } else if (pathForCompare.startsWith(workspaceWithSeparator)) {
       const relativeSuffix = normalizedPath.slice(normalizedWorkspaceRoot.length + 1);
-      displayPath = `${workspaceLabel}/${relativeSuffix}`;
+      displayPath = showWorkspaceName ? `${workspaceLabel}/${relativeSuffix}` : relativeSuffix;
     } else if (!isHostPath(normalizedPath)) {
       const relativePath = stripRelativePrefixes(normalizedPath);
-      displayPath = pathForCompare.startsWith(workspaceLabelWithSeparator)
-        ? normalizedPath
-        : `${workspaceLabel}/${relativePath}`;
+      const hasWorkspaceName = (windows ? relativePath.toLowerCase() : relativePath).startsWith(
+        workspaceLabelWithSeparator,
+      );
+      displayPath = hasWorkspaceName
+        ? showWorkspaceName
+          ? relativePath
+          : relativePath.slice(workspaceLabelWithSeparator.length)
+        : showWorkspaceName
+          ? `${workspaceLabel}/${relativePath}`
+          : relativePath;
     }
   }
 
