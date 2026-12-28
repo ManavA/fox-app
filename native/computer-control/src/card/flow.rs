@@ -225,9 +225,11 @@ impl Flow {
             Some(_) if self.settings && self.picker == Picker::Closed => Some(Line::Plus),
             _ => list_left.then_some(Line::Drag),
         };
-        let beside = self.settings && !self.moved;
+        // Settings may be open behind other windows from before; it matters only after a Grant.
+        let led = self.active.is_some();
+        let beside = led && self.settings && !self.moved;
         Look {
-            shown: self.dragging || !self.settings || !self.covered,
+            shown: self.dragging || !led || !self.settings || !self.covered,
             line,
             flight: self.settings
                 && !self.covered
@@ -417,6 +419,20 @@ mod tests {
         assert!(!card.look(ms(2)).follows);
         card.on(ms(3), Event::Grant("screen"));
         assert!(card.look(ms(3)).follows);
+    }
+
+    #[test]
+    fn opens_in_view_while_settings_is_behind_other_windows() {
+        let mut card = two();
+        let covered = Event::Settings {
+            open: true,
+            covered: true,
+        };
+        card.on(ms(0), covered);
+        let look = card.look(ms(0));
+        assert!(look.shown && !look.follows);
+        card.on(ms(1), Event::Grant("accessibility"));
+        assert!(!card.look(ms(1)).shown);
     }
 
     #[test]
