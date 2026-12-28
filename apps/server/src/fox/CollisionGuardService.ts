@@ -20,6 +20,9 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { clashWorkers, isRaceClash } from "../swarm/raceClashes.ts";
+import * as SwarmStore from "../swarm/SwarmStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeCollisionGit } from "./collisionGit.ts";
@@ -62,6 +65,9 @@ export class CollisionGuardService extends Context.Service<
 >()("t3/fox/CollisionGuardService") {}
 
 const make = Effect.gen(function* () {
+  const store = yield* SwarmStore.SwarmStore;
+  const environment = yield* ServerEnvironment;
+  const hereId = yield* environment.getEnvironmentId;
   const digester = yield* Digest.Digest;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -332,8 +338,10 @@ const make = Effect.gen(function* () {
     );
     byRepository = new Map(next.map((entry) => [entry.common, entry.clashes]));
     const pending = next.flatMap((entry) => entry.pending).sort();
-    const detected = [...byRepository.values()].flatMap((entries) =>
-      entries.map(({ clash }) => clash),
+    const detected = yield* Effect.filter(
+      [...byRepository.values()].flatMap((entries) => entries.map(({ clash }) => clash)),
+      (clash) =>
+        clashWorkers(store, hereId, clash).pipe(Effect.map((workers) => !isRaceClash(workers))),
     );
     if (encode(detected) !== encode(clashes) || encode(pending) !== encode(pendingThreadIds)) {
       const ids = new Set(
@@ -418,4 +426,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(CollisionGuardService, make);
+export const layer = Layer.effect(CollisionGuardService, make).pipe(
+  Layer.provide(SwarmStore.layer),
+);

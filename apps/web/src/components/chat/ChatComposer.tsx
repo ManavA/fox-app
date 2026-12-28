@@ -416,6 +416,7 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { RacePicker, raceAgentKey } from "./RacePicker";
@@ -1461,6 +1462,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         })
         .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
     : [];
+  const raceNames = raceAgents
+    .map(
+      (agent) =>
+        modelOptionsByInstance.get(agent.instanceId)?.find(({ slug }) => slug === agent.model)
+          ?.name ?? agent.model,
+    )
+    .join(", ");
   const defaultRaceAgents = [
     raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
     raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
@@ -3233,7 +3241,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       void startRace({
         environmentId,
-        input: { leadThreadId: activeThreadId, task, agents: raceAgents },
+        input: {
+          leadThreadId: activeThreadId,
+          task,
+          agents: raceAgents,
+          messageId: MessageId.make(randomUUID()),
+        },
       })
         .then((result) => {
           if (result._tag !== "Success") return;
@@ -3594,6 +3607,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             setRacePickerOpen(false);
           }}
         />
+      ) : null}
+      {raceAgents.length >= 2 ? (
+        <div className="flex min-w-0 items-center gap-1 px-2 pt-1">
+          <span className="truncate text-xs text-muted-foreground">{gt`Race: ${{ names: raceNames }}`}</span>
+          <Button type="button" size="xs" variant="ghost" onClick={() => setRaceSelection(null)}>
+            <T>Clear race</T>
+          </Button>
+        </div>
       ) : null}
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar

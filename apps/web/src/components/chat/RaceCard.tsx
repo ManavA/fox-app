@@ -7,12 +7,14 @@ export function RaceCard({
   group,
   canKeep,
   busy,
+  error,
   onAction,
   onSeeChanges,
 }: {
   readonly group: Swarm;
   readonly canKeep: boolean;
   readonly busy: boolean;
+  readonly error?: string | undefined;
   readonly onAction: (action: RaceAction["action"]) => void;
   readonly onSeeChanges: (worker: SwarmWorker) => void;
 }) {
@@ -43,7 +45,9 @@ export function RaceCard({
       <ul className="divide-y">
         {group.workers.map((worker) => {
           const evidence = race.results[worker.workerId];
-          const selected = race.kept === worker.workerId;
+          const selected = !race.undone && race.kept === worker.workerId;
+          const available = race.availableWorkerIds?.includes(worker.workerId) ?? !race.undone;
+          const canSelect = available && (race.kept === null || race.undone);
           const seconds =
             worker.endedAt !== null && worker.startedAt !== null
               ? Math.max(
@@ -56,7 +60,7 @@ export function RaceCard({
           return (
             <li key={worker.workerId} className="space-y-1.5 px-3 py-2">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="font-medium">{worker.model ?? worker.title}</span>
+                <span className="font-medium">{worker.title}</span>
                 <span className="text-muted-foreground">{states[worker.state]}</span>
                 {seconds !== null ? (
                   <span className="text-muted-foreground">{gt`${{ seconds }} s`}</span>
@@ -72,23 +76,29 @@ export function RaceCard({
                   </span>
                 ) : null}
               </div>
-              {(worker.reason ?? worker.lastLine) ? (
+              {(worker.reason ?? worker.lastActivity?.text ?? worker.lastLine) ? (
                 <p className="text-muted-foreground [overflow-wrap:anywhere]">
-                  {worker.reason ?? worker.lastLine}
+                  {worker.reason ?? worker.lastActivity?.text ?? worker.lastLine}
                 </p>
               ) : null}
               {evidence ? (
                 <p className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
                   <span>
                     {evidence.checks === "passed"
-                      ? gt`Checks passed`
+                      ? evidence.checkCommands?.length
+                        ? gt`Checks passed: ${{ commands: evidence.checkCommands.join(", ") }}`
+                        : gt`Checks passed`
                       : evidence.checks === "failed"
                         ? gt`Checks failed: ${{ names: evidence.failedChecks.join(", ") }}`
                         : evidence.checks === "none"
                           ? gt`No checks found`
                           : gt`Checks unavailable`}
                   </span>
-                  <span>{gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}</span>
+                  <span>
+                    {evidence.files === 1
+                      ? gt`1 file, ${{ lines: evidence.lines }} lines changed`
+                      : gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}
+                  </span>
                   {evidence.callers === null ? null : (
                     <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>
                   )}
@@ -99,7 +109,7 @@ export function RaceCard({
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-1">
-                {worker.threadId !== null && ((race.kept === null && !race.undone) || selected) ? (
+                {worker.threadId !== null && (canSelect || selected) ? (
                   <Button size="xs" variant="outline" onClick={() => onSeeChanges(worker)}>
                     <T>See changes</T>
                   </Button>
@@ -116,7 +126,7 @@ export function RaceCard({
                     <T>Try cleanup again</T>
                   </Button>
                 ) : null}
-                {canKeep && evidence && evidence.files > 0 && race.kept === null && !race.undone ? (
+                {canKeep && evidence && evidence.files > 0 && canSelect ? (
                   <Button
                     size="xs"
                     disabled={busy}
@@ -132,6 +142,11 @@ export function RaceCard({
           );
         })}
       </ul>
+      {error ? (
+        <p role="alert" className="border-t px-3 py-2 text-destructive">
+          {error}
+        </p>
+      ) : null}
       {race.canUndo || race.undone ? (
         <div className="border-t px-3 py-2">
           {race.undone ? (

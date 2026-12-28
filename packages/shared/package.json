@@ -75,6 +75,7 @@
     "./agentTools": "./src/agentTools.ts",
     "./backgroundActivitySettings": "./src/backgroundActivitySettings.ts",
     "./scriptNumber": "./src/scriptNumber.ts",
+    "./recorded-checks": "./src/recordedChecks.ts",
     "./graphemes": "./src/graphemes.ts",
     "./String": "./src/String.ts",
     "./projectScripts": "./src/projectScripts.ts",

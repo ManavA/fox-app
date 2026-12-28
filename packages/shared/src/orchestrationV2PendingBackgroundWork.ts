@@ -3,6 +3,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   isOrchestrationV2WorkActive,
@@ -169,6 +170,7 @@ type PendingBackgroundWorkTurnItem = {
   readonly remoteChild?: { readonly environmentId: string; readonly threadId: string } | undefined;
   readonly origin?: string;
   readonly subagentId?: string;
+  readonly raceWorker?: true;
 };
 
 /** Follow-ups sent to one child thread, here or on a linked environment, are one agent. */
@@ -277,6 +279,7 @@ export function derivePendingBackgroundWork(input: {
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
   readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
   readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
+  readonly subagents?: ReadonlyArray<Pick<OrchestrationV2Subagent, "id" | "completionWake">>;
 }): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
@@ -332,7 +335,12 @@ export function derivePendingBackgroundWork(input: {
   }
 
   const remoteChildKeyByTaskId = new Map<string, string>();
+  const quietTasks = new Set<string>(
+    input.subagents?.filter((task) => task.completionWake === "never").map(({ id }) => id),
+  );
   for (const item of pendingBackgroundTurnItems(input)) {
+    if (item.raceWorker || (item.subagentId !== undefined && quietTasks.has(item.subagentId)))
+      continue;
     const taskId = nativeTaskIdFromTurnItem(item);
     const existing = byTaskId.get(taskId);
     if (existing !== undefined) {
