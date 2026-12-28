@@ -503,6 +503,140 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         }
       }),
   );
+  it.effect("reads Codex 0.180 items between exec calls and their outputs", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const codexHomePath = yield* makeTempDir("codex-items-");
+      const cwd = yield* makeTempDir("native-workspace-");
+      const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+      const timestamp = "2026-03-17T19:12:20.000Z";
+      const event = (payload: object) => ({ type: "event_msg", payload });
+      const response = (payload: object) => ({ type: "response_item", payload });
+      const call = (call_id: string, input: string) =>
+        response({ type: "custom_tool_call", call_id, name: "exec", input });
+      const output = (call_id: string) =>
+        response({
+          type: "custom_tool_call_output",
+          call_id,
+          output: [{ type: "input_text", text: "Script completed\n" }],
+        });
+      const item = (type: string, item: object) =>
+        event({
+          type,
+          turn_id: "turn-1",
+          item,
+          started_at_ms: Date.parse(timestamp) - 50,
+          completed_at_ms: type === "item_completed" ? Date.parse(timestamp) : null,
+        });
+      const command = {
+        type: "CommandExecution",
+        id: "exec-1",
+        command: ["/bin/zsh", "-lc", "ls -la"],
+        cwd: new URL(`file://${cwd}`).href,
+        parsed_cmd: [{ type: "list_files", cmd: "ls -la", path: null }],
+      };
+      const records = [
+        { type: "session_meta", payload: { id: sessionId, cwd } },
+        event({ type: "user_message", message: "Fix the slug tests" }),
+        call("call_A", 'text(await tools.exec_command({cmd:"ls -la"}))\n'),
+        item("item_started", { ...command, status: "inProgress", exit_code: null }),
+        item("item_completed", {
+          ...command,
+          status: "completed",
+          aggregated_output: "total 24\n",
+          exit_code: 0,
+          duration: { secs: 0, nanos: 50_000_000 },
+        }),
+        item("item_completed", { ...command, id: "exec-2", status: "failed", exit_code: 1 }),
+        output("call_A"),
+        call("call_B", 'text(await tools.apply_patch("patch"))\n'),
+        item("item_completed", {
+          type: "FileChange",
+          id: "exec-3",
+          changes: {
+            "README.md": {
+              type: "update",
+              unified_diff: "@@ -1 +1,2 @@\n a\n+b\n",
+              move_path: null,
+            },
+          },
+          status: "completed",
+          stdout: "",
+          stderr: "",
+        }),
+        output("call_B"),
+        call("call_C", 'text(await tools.exec_command({cmd:"ls -la"}))\n'),
+        item("item_completed", { ...command, id: "exec-4", status: "declined", exit_code: null }),
+        item("item_started", { ...command, id: "exec-5", status: "inProgress" }),
+        output("call_C"),
+        call("call_D", 'text("fixture")'),
+        output("call_D"),
+        item("item_completed", {
+          type: "McpToolCall",
+          id: "mcp-1",
+          server: "docs",
+          tool: "lookup",
+          arguments: { query: "slug" },
+          result: { content: [] },
+          status: "completed",
+        }),
+        item("item_completed", {
+          type: "WebSearch",
+          id: "search-1",
+          query: "slug tests",
+          action: { type: "search" },
+        }),
+        response({
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "Done" }],
+        }),
+      ];
+      yield* writeTranscript({
+        filePath: path.join(
+          codexHomePath,
+          "sessions",
+          "2026",
+          "03",
+          "17",
+          `rollout-2026-03-17T19-12-20-${sessionId}.jsonl`,
+        ),
+        contents: records.map((record) => JSON.stringify({ ...record, timestamp })).join("\n"),
+        mtimeMs: Date.parse(timestamp),
+      });
+      const history = yield* Effect.gen(function* () {
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+        return yield* scanner.readNativeHistory({
+          source: "codex",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          sessionId,
+          cwd,
+          since: Number.NEGATIVE_INFINITY,
+        });
+      }).pipe(Effect.provide(layerScannerTest({ claudeHomePath: codexHomePath, codexHomePath })));
+      expect(history).toMatchObject([
+        { role: "user", text: "Fix the slug tests" },
+        {
+          type: "command_execution",
+          input: "ls -la",
+          cwd,
+          output: "total 24\n",
+          exitCode: 0,
+          durationMs: 50,
+          status: "completed",
+        },
+        { type: "command_execution", status: "failed", exitCode: 1 },
+        { type: "file_change", fileName: "README.md", diffStr: "@@ -1 +1,2 @@\n a\n+b\n" },
+        { type: "command_execution", status: "cancelled" },
+        { type: "command_execution", status: "running", completedAt: null },
+        { type: "dynamic_tool", toolName: "exec" },
+        { type: "dynamic_tool", toolName: "docs.lookup", input: { query: "slug" } },
+        { type: "web_search", patterns: ["slug tests"] },
+        { role: "assistant", text: "Done" },
+      ]);
+    }),
+  );
+
   describe("scan", () => {
     it.effect("reads Claude project cwds from transcripts, newest first", () =>
       Effect.gen(function* () {

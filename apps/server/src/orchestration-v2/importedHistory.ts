@@ -15,7 +15,13 @@ export interface ImportedHistoryMessage {
 
 export type ImportedHistoryEntry =
   | ImportedHistoryMessage
-  | ({ readonly createdAt: string } & (
+  | ({
+      readonly createdAt: string;
+      readonly startedAt?: number;
+      readonly completedAt?: number | null;
+      readonly durationMs?: number;
+      readonly status?: OrchestrationV2TurnItem["status"];
+    } & (
       | {
           readonly type: "dynamic_tool";
           readonly toolName: string;
@@ -26,11 +32,21 @@ export type ImportedHistoryEntry =
           Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
           "type" | "input" | "output" | "cwd" | "exitCode"
         >
+      | Pick<Extract<OrchestrationV2TurnItem, { type: "web_search" }>, "type" | "patterns">
       | Pick<
           Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
           "type" | "fileName" | "operation" | "diffStr" | "oldStr" | "newStr" | "changes"
         >
     ));
+
+// Extra items inherit the old wrapper's position. The padded suffix orders them within it.
+export const importedExecItemId = (wrapper: TurnItemId, index: number): TurnItemId =>
+  TurnItemId.make(`${wrapper}:exec-item:${String(index).padStart(6, "0")}`);
+
+export const importedExecAnchorId = (id: TurnItemId): TurnItemId | undefined => {
+  const match = /^((?:agent-session-import:v2|native-return):.+):exec-item:\d{6}$/u.exec(id);
+  return match === null ? undefined : TurnItemId.make(match[1]!);
+};
 
 /**
  * The run-less events for one imported message. A thread marked `v1_import` hands these to its
@@ -73,14 +89,33 @@ export function importedMessageEvents(input: {
     payload,
   });
   if ("type" in input.message) {
-    const { createdAt: _createdAt, ...activity } = input.message;
+    const {
+      createdAt: _createdAt,
+      startedAt,
+      completedAt,
+      durationMs,
+      status: recorded,
+      ...activity
+    } = input.message;
+    const end = completedAt === null ? null : (completedAt ?? DateTime.toEpochMillis(at));
+    const start =
+      startedAt ?? (end === null ? DateTime.toEpochMillis(at) : end - (durationMs ?? 0));
     const status =
-      activity.type === "command_execution" &&
+      recorded ??
+      (activity.type === "command_execution" &&
       activity.exitCode !== undefined &&
       activity.exitCode !== 0
         ? "failed"
-        : common.status;
-    return [turnItemEvent({ ...common, ...activity, status })];
+        : common.status);
+    return [
+      turnItemEvent({
+        ...common,
+        ...activity,
+        status,
+        startedAt: DateTime.makeUnsafe(start),
+        completedAt: end === null ? null : DateTime.makeUnsafe(end),
+      }),
+    ];
   }
   if (input.message.role === "reasoning") {
     return [

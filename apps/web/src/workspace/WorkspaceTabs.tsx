@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { observeResize } from "../lib/observeResize";
+import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "../textDirection";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -124,8 +125,9 @@ function WorkspaceTabItem({
   const ids = tabIds(workspaceId, tab.id);
   const shell = useQuietThreadShell(tab.draftId === undefined ? tab.thread : null);
   const terminal = useWorkspaceTerminal(tab.thread, tab.terminalTabId);
+  const chatTitle = tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`;
   const title =
-    terminal?.title ?? (tab.draftId === undefined ? (shell?.title ?? gt`Chat`) : gt`New chat`);
+    tab.terminalTabId === AGENT_TERMINAL_ID ? chatTitle : (terminal?.title ?? chatTitle);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const attention =

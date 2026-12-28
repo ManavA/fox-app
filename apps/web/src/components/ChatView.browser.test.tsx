@@ -3093,7 +3093,7 @@ it("offers a finished Codex session in the chat title menu", async () => {
 it.each(["standard", "terminal"] as const)(
   "returns keyboard focus after a native terminal in %s look",
   async (look) => {
-    const thread = coldClaudeThread();
+    const thread = { ...coldClaudeThread(), title: "Fix slug tests" };
     using _environment = installFakeEnvironment([thread], {
       acceptCommands: true,
       providers: [CLAUDE_PROVIDER],
@@ -3113,6 +3113,8 @@ it.each(["standard", "terminal"] as const)(
     await page.getByRole("menuitem", { name: /Open in program/ }).click();
     const returnButton = page.getByRole("button", { name: "Continue in Fox view" }).last();
     await expect.element(returnButton).toBeVisible();
+    const tab = document.querySelector('[data-workspace-tab-strip] [aria-selected="true"]');
+    expect(tab?.textContent?.trim()).toBe("Fix slug tests");
     await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
 
     await returnButton.click();

@@ -22,6 +22,7 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderThread,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -40,6 +41,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
@@ -242,6 +244,7 @@ const webChatThreadId = (chat: Pick<WebChat, "source" | "id">, version = 1) =>
 
 const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+  const sql = yield* SqlClient.SqlClient;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projects = yield* ProjectService.ProjectService;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -990,12 +993,124 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
+  const repairNativeExec = Effect.fn("AgentSessionImporter.repairNativeExec")(function* (
+    threadId: ThreadId,
+  ) {
+    const readWrapperIds = sql<{ readonly id: string }>`
+      SELECT turn_item_id AS id
+      FROM orchestration_v2_projection_turn_items
+      WHERE thread_id = ${threadId}
+        AND run_id IS NULL AND type = 'dynamic_tool'
+        AND (turn_item_id GLOB 'agent-session-import:v2:turn-item:*' OR turn_item_id GLOB 'native-return:*')
+        AND json_extract(payload_json, '$.toolName') = 'exec'
+        AND EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_provider_threads
+          WHERE thread_id = ${threadId} AND driver = 'codex'
+        )
+    `;
+    const readWrappers = Effect.gen(function* () {
+      const ids = yield* readWrapperIds;
+      const items = yield* Effect.forEach(ids, ({ id }) =>
+        orchestrator.getTurnItem({ threadId, itemId: TurnItemId.make(id) }),
+      );
+      return items.filter(
+        (item): item is Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }> =>
+          item?.type === "dynamic_tool" && item.toolName === "exec",
+      );
+    });
+    const wrappers = yield* readWrappers;
+    if (wrappers.length === 0) return;
+    const { thread, providerThreads } = yield* orchestrator.getThreadRecords(threadId, [
+      "providerThreads",
+    ]);
+    if (thread.deletedAt !== null || thread.projectId === null) return;
+    const project = yield* requireProject(thread.projectId);
+    const since = Math.min(
+      ...wrappers.map((item) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt)),
+    );
+    const replacements = new Map<
+      string,
+      {
+        readonly call: NonNullable<AgentSessionScanner.RecordedHistoryEntry["replacesExec"]>;
+        readonly items: ImportedHistory.ImportedHistoryEntry[];
+      }
+    >();
+    for (const providerThread of providerThreads) {
+      const sessionId = providerThread.nativeThreadRef?.nativeId;
+      if (providerThread.driver !== "codex" || sessionId == null) continue;
+      const entries = yield* scanner
+        .readNativeHistory({
+          source: providerThread.driver,
+          providerInstanceId: providerThread.providerInstanceId,
+          sessionId,
+          cwd: thread.worktreePath ?? project.workspaceRoot,
+          since,
+          includeExecReplacements: true,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+      for (const { replacesExec, ...item } of entries ?? []) {
+        if (replacesExec === undefined) continue;
+        const key = `${providerThread.id}:${replacesExec.callId}`;
+        const existing = replacements.get(key);
+        if (existing === undefined) replacements.set(key, { call: replacesExec, items: [item] });
+        else existing.items.push(item);
+      }
+    }
+    if (replacements.size === 0) return;
+    yield* threadCommands.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const { thread: current } = yield* orchestrator.getThreadRecords(threadId, []);
+        if (current.deletedAt !== null) return;
+        const events: OrchestrationV2DomainEvent[] = [];
+        const wrapperKey = (createdAt: number, input: unknown, output: unknown) =>
+          JSON.stringify([createdAt, input, output]);
+        const callsByKey = Map.groupBy(replacements.values(), ({ call }) =>
+          wrapperKey(Date.parse(call.createdAt), call.input, call.output),
+        );
+        const remaining = new Set((yield* readWrapperIds).map(({ id }) => id));
+        const wrappersByKey = Map.groupBy(
+          wrappers.filter(({ id }) => remaining.has(id)),
+          (item) =>
+            wrapperKey(
+              DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
+              item.input,
+              item.output,
+            ),
+        );
+        for (const [key, existing] of wrappersByKey) {
+          const matches = callsByKey.get(key);
+          if (matches?.length !== 1 || existing.length !== 1) continue;
+          const wrapper = existing[0]!;
+          for (const [index, message] of matches[0]!.items.entries()) {
+            const [event] = ImportedHistory.importedMessageEvents({
+              prefix: IMPORT_EVENT_PREFIX,
+              threadId,
+              index,
+              message,
+            });
+            if (event?.type !== "turn-item.updated") continue;
+            const id =
+              index === 0 ? wrapper.id : ImportedHistory.importedExecItemId(wrapper.id, index);
+            events.push({
+              ...event,
+              id: yield* idAllocator.allocate.event({ threadId }),
+              payload: { ...event.payload, id },
+            });
+          }
+        }
+        if (events.length > 0) yield* eventSink.write({ events });
+      }),
+    );
+  });
+
   return {
     importRecentAgentThreads,
     importPeriod,
     importWebChats,
     findWebChats,
     importNativeHistory,
+    repairNativeExec,
   };
 });
 

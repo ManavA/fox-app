@@ -2,6 +2,7 @@ import type { ImportedHistoryEntry } from "../orchestration-v2/importedHistory.t
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
 import {
@@ -171,6 +172,56 @@ const CodexTurnMetadata = Schema.Struct({
   turn_id: Schema.optional(Schema.Union([Schema.String, Schema.Null])),
 });
 
+const TranscriptChanges = Schema.optional(
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      type: Schema.optional(Schema.String),
+      unified_diff: Schema.optional(Schema.String),
+      content: Schema.optional(Schema.String),
+      move_path: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+
+const CodexTranscriptItem = Schema.Struct({
+  type: Schema.String,
+  id: Schema.String,
+  status: Schema.optional(Schema.String),
+  command: Schema.optional(Schema.Array(Schema.String)),
+  cwd: Schema.optional(Schema.String),
+  aggregated_output: Schema.optional(Schema.NullOr(Schema.String)),
+  exit_code: Schema.optional(Schema.NullOr(Schema.Int)),
+  duration: Schema.optional(Schema.NullOr(Schema.Struct({ secs: Schema.Int, nanos: Schema.Int }))),
+  changes: TranscriptChanges,
+  server: Schema.optional(Schema.String),
+  tool: Schema.optional(Schema.String),
+  namespace: Schema.optional(Schema.NullOr(Schema.String)),
+  content_items: Schema.optional(Schema.Unknown),
+  success: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  arguments: Schema.optional(Schema.Unknown),
+  invocation: Schema.optional(
+    Schema.Struct({
+      server: Schema.optional(Schema.String),
+      tool: Schema.optional(Schema.String),
+      arguments: Schema.optional(Schema.Unknown),
+    }),
+  ),
+  result: Schema.optional(Schema.Unknown),
+  error: Schema.optional(Schema.Unknown),
+  query: Schema.optional(Schema.String),
+  action: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        queries: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+        query: Schema.optional(Schema.NullOr(Schema.String)),
+        url: Schema.optional(Schema.NullOr(Schema.String)),
+        pattern: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
+});
+
 const TranscriptRecord = Schema.Struct({
   type: Schema.optional(Schema.String),
   // Pi entries form a tree through id/parentId; session_info entries carry its name.
@@ -213,17 +264,11 @@ const TranscriptRecord = Schema.Struct({
       arguments: Schema.optional(Schema.String),
       input: Schema.optional(Schema.String),
       output: Schema.optional(Schema.Unknown),
-      changes: Schema.optional(
-        Schema.Record(
-          Schema.String,
-          Schema.Struct({
-            type: Schema.optional(Schema.String),
-            unified_diff: Schema.optional(Schema.String),
-            content: Schema.optional(Schema.String),
-            move_path: Schema.optional(Schema.NullOr(Schema.String)),
-          }),
-        ),
-      ),
+      changes: TranscriptChanges,
+      turn_id: Schema.optional(Schema.String),
+      started_at_ms: Schema.optional(Schema.NullOr(Schema.Int)),
+      completed_at_ms: Schema.optional(Schema.NullOr(Schema.Int)),
+      item: Schema.optional(CodexTranscriptItem),
       content: Schema.optional(Schema.Array(TranscriptContentBlock)),
       internal_chat_message_metadata_passthrough: Schema.optional(Schema.Unknown),
     }),
@@ -250,6 +295,7 @@ const selectNativeTranscriptPath = createTranscriptJsonSelector(TranscriptRecord
 const selectTranscriptPath: typeof selectNativeTranscriptPath = (path) => {
   const field = path.at(-1);
   if (
+    field === "item" ||
     field === "arguments" ||
     field === "output" ||
     field === "input" ||
@@ -381,6 +427,17 @@ export interface AgentSessionPeriod {
   readonly includeArchived?: boolean | undefined;
 }
 
+interface RecordedExecCall {
+  readonly callId: string;
+  readonly createdAt: string;
+  readonly input: unknown;
+  readonly output: unknown;
+}
+
+export type RecordedHistoryEntry = ImportedHistoryEntry & {
+  readonly replacesExec?: RecordedExecCall;
+};
+
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
@@ -391,7 +448,8 @@ export class AgentSessionScanner extends Context.Service<
       readonly sessionId: string;
       readonly cwd: string;
       readonly since: number;
-    }) => Effect.Effect<ReadonlyArray<ImportedHistoryEntry> | null, AgentSessionScanError>;
+      readonly includeExecReplacements?: boolean;
+    }) => Effect.Effect<ReadonlyArray<RecordedHistoryEntry> | null, AgentSessionScanError>;
     /** Counts only sessions of the period, and reads past the limits of `scan`. */
     readonly scanPeriod: (
       period: AgentSessionPeriod,
@@ -884,8 +942,9 @@ function parseAgentSessionRecords(
     message: AgentSessionThreadMessage & { readonly codexResponseUser: boolean },
     titleText = message.text,
   ) => {
+    const retained = nativeSince === undefined ? message : { ...message, sourceIndex: recordIndex };
     if (firstUserMessage === undefined && message.role === "user") {
-      firstUserMessage = message;
+      firstUserMessage = retained;
     }
     if (derivedTitle === undefined && message.role === "user") {
       derivedTitle = deriveTitle(input.source, titleText);
@@ -893,7 +952,7 @@ function parseAgentSessionRecords(
     }
     hasAssistantMessage ||= message.role === "assistant";
     conversationMessageCount += 1;
-    messages.push(nativeSince === undefined ? message : { ...message, sourceIndex: recordIndex });
+    messages.push(retained);
     if (messages.length > maxMessages) messages.shift();
   };
 
@@ -1052,10 +1111,172 @@ function extractDecodedCwd(record: DecodedTranscriptRecord): string | null {
   return nonBlankCwd(record.cwd) ?? nonBlankCwd(record.payload?.cwd);
 }
 
+type IndexedActivity = RecordedHistoryEntry & { readonly sourceIndex: number };
+
+function fileChanges(
+  changes: typeof TranscriptChanges.Type,
+  common: Pick<IndexedActivity, "sourceIndex" | "createdAt">,
+): IndexedActivity[] {
+  return Object.entries(changes ?? {}).map(([fileName, change]) => {
+    const destination = change.move_path || undefined;
+    const operation =
+      destination !== undefined
+        ? "move"
+        : change.type === "add"
+          ? "create"
+          : change.type === "delete"
+            ? "delete"
+            : change.type === "update"
+              ? "edit"
+              : undefined;
+    return {
+      ...common,
+      type: "file_change",
+      fileName: destination ?? fileName,
+      ...(operation === undefined ? {} : { operation }),
+      ...(change.unified_diff === undefined ? {} : { diffStr: change.unified_diff }),
+      ...(change.type === "add" && change.content !== undefined ? { newStr: change.content } : {}),
+      ...(change.type === "delete" && change.content !== undefined
+        ? { oldStr: change.content }
+        : {}),
+      ...(destination === undefined
+        ? {}
+        : { changes: [{ operation: "move", path: destination, oldPath: fileName }] }),
+    };
+  });
+}
+
+function commandWithoutShell(command: ReadonlyArray<string>): string {
+  const shell = command[0]?.split(/[/\\]/u).at(-1)?.toLowerCase();
+  return command.length === 3 &&
+    shell !== undefined &&
+    ((/^(?:bash|sh|zsh|fish|dash|ksh)$/u.test(shell) && /^-[il]*c$/u.test(command[1]!)) ||
+      (/^(?:powershell|pwsh)(?:\.exe)?$/u.test(shell) && /^-command$/iu.test(command[1]!)) ||
+      (/^cmd(?:\.exe)?$/u.test(shell) && /^\/c$/iu.test(command[1]!)))
+    ? command[2]!
+    : command.join(" ");
+}
+
+function codexItemCwd(cwd: string): string {
+  if (!cwd.startsWith("file:")) return cwd;
+  try {
+    return NodeURL.fileURLToPath(cwd);
+  } catch {
+    return cwd;
+  }
+}
+
+function codexItemActivity(
+  payload: NonNullable<DecodedTranscriptRecord["payload"]>,
+  common: Pick<IndexedActivity, "sourceIndex" | "createdAt">,
+): IndexedActivity[] {
+  const item = payload.item;
+  if (item === undefined) return [];
+  const status =
+    item.status === "declined" || item.status === "cancelled"
+      ? "cancelled"
+      : item.status === "failed" ||
+          item.success === false ||
+          (item.exit_code != null && item.exit_code !== 0)
+        ? "failed"
+        : payload.type === "item_started" ||
+            item.status === "inProgress" ||
+            item.status === "in_progress"
+          ? "running"
+          : "completed";
+  const durationMs =
+    item.duration == null
+      ? undefined
+      : item.duration.secs * 1_000 + Math.round(item.duration.nanos / 1_000_000);
+  const timing = {
+    status,
+    ...(payload.started_at_ms == null ? {} : { startedAt: payload.started_at_ms }),
+    ...(status === "running"
+      ? { completedAt: null }
+      : payload.completed_at_ms == null
+        ? {}
+        : { completedAt: payload.completed_at_ms }),
+    ...(durationMs === undefined ? {} : { durationMs }),
+  } as const;
+  switch (item.type) {
+    case "CommandExecution":
+      if (item.command === undefined) return [];
+      return [
+        {
+          ...common,
+          ...timing,
+          type: "command_execution",
+          input: commandWithoutShell(item.command),
+          ...(item.cwd === undefined ? {} : { cwd: codexItemCwd(item.cwd) }),
+          ...(item.aggregated_output == null ? {} : { output: item.aggregated_output }),
+          ...(item.exit_code == null ? {} : { exitCode: item.exit_code }),
+        },
+      ];
+    case "FileChange":
+      return fileChanges(item.changes, common).map((change) => ({ ...change, ...timing }));
+    case "McpToolCall": {
+      const { server, tool } = item.invocation ?? item;
+      if (!tool) return [];
+      return [
+        {
+          ...common,
+          ...timing,
+          type: "dynamic_tool",
+          toolName: server ? `${server}.${tool}` : tool,
+          input: item.invocation?.arguments ?? item.arguments ?? null,
+          output: item.error ?? item.result,
+        },
+      ];
+    }
+    case "DynamicToolCall":
+      if (!item.tool) return [];
+      return [
+        {
+          ...common,
+          ...timing,
+          type: "dynamic_tool",
+          toolName: item.namespace ? `${item.namespace}.${item.tool}` : item.tool,
+          input: item.arguments ?? null,
+          output: item.content_items,
+        },
+      ];
+    case "WebSearch":
+      return [
+        {
+          ...common,
+          ...timing,
+          type: "web_search",
+          patterns: [
+            ...new Set(
+              [
+                ...(item.action?.queries ?? []),
+                item.action?.query,
+                item.action?.pattern,
+                item.action?.url,
+                item.query,
+              ].filter((value): value is string => Boolean(value?.trim())),
+            ),
+          ],
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+function decodeToolInput(input: unknown): unknown {
+  if (typeof input !== "string") return input ?? null;
+  try {
+    return (JSON.parse(input) as unknown) ?? null;
+  } catch {
+    return input;
+  }
+}
+
 function nativeTranscriptActivity(
   records: ReadonlyArray<DecodedTranscriptRecord>,
   since: number,
-): ReadonlyArray<ImportedHistoryEntry & { readonly sourceIndex: number }> {
+): ReadonlyArray<IndexedActivity> {
   const results = new Map<string, unknown>();
   const successfulClaudeTools = new Set<string>();
   const patches = new Set<string>();
@@ -1083,7 +1304,68 @@ function nativeTranscriptActivity(
     }
   }
   const activity: Array<ImportedHistoryEntry & { readonly sourceIndex: number }> = [];
-  const seen = new Set<string>();
+  const execCalls = new Map<string, RecordedExecCall & { readonly sourceIndex: number }>();
+  const replacedCalls = new Set<number>();
+  const items = new Map<
+    string,
+    {
+      readonly entries: IndexedActivity[];
+      readonly call: (RecordedExecCall & { readonly sourceIndex: number }) | undefined;
+    }
+  >();
+  const itemIds = new Set<string>();
+  for (const [sourceIndex, { timestamp, payload, isSidechain }] of records.entries()) {
+    if (timestamp === undefined || isSidechain || !(Date.parse(timestamp) >= since)) continue;
+    if (payload?.type === "custom_tool_call" && payload.name === "exec" && payload.call_id) {
+      execCalls.set(payload.call_id, {
+        sourceIndex,
+        callId: payload.call_id,
+        createdAt: timestamp,
+        input: decodeToolInput(payload.input),
+        output: results.get(payload.call_id),
+      });
+    } else if (payload?.type === "custom_tool_call_output" && payload.call_id) {
+      execCalls.delete(payload.call_id);
+    } else if (payload?.type === "task_complete" || payload?.type === "task_started") {
+      execCalls.clear();
+    } else if (
+      payload?.item &&
+      (payload.type === "item_started" || payload.type === "item_completed")
+    ) {
+      const key = JSON.stringify([payload.turn_id, payload.item.id]);
+      const previous = items.get(key);
+      const first = previous?.entries[0];
+      const entries = codexItemActivity(payload, {
+        sourceIndex: first?.sourceIndex ?? sourceIndex,
+        createdAt: first?.createdAt ?? timestamp,
+      });
+      if (entries.length === 0) continue;
+      itemIds.add(payload.item.id);
+      const call = execCalls.size === 1 ? execCalls.values().next().value : undefined;
+      const isExecTool =
+        payload.item.type === "CommandExecution" || payload.item.type === "FileChange";
+      const input = typeof call?.input === "string" ? call.input : "";
+      const { server, tool } = payload.item.invocation ?? payload.item;
+      const isCalledTool =
+        (payload.item.type === "McpToolCall" &&
+          server !== undefined &&
+          tool !== undefined &&
+          input.includes(`mcp__${server}__${tool}`)) ||
+        (payload.item.type === "WebSearch" && input.includes("tools.web__run"));
+      const owner = isExecTool || isCalledTool ? call : undefined;
+      const replacesExec = previous?.call ?? (previous === undefined ? owner : undefined);
+      if (replacesExec !== undefined) replacedCalls.add(replacesExec.sourceIndex);
+      items.set(key, { entries, call: replacesExec });
+    }
+  }
+  for (const { entries, call } of items.values()) {
+    activity.push(
+      ...(call === undefined
+        ? entries
+        : entries.map((entry) => ({ ...entry, replacesExec: call }))),
+    );
+  }
+  const seen = itemIds;
   const recordTool = (
     sourceIndex: number,
     createdAt: string,
@@ -1094,14 +1376,7 @@ function nativeTranscriptActivity(
     if (!name.trim() || (id && (seen.has(id) || patches.has(id)))) return;
     if (id) seen.add(id);
     const output = id ? results.get(id) : undefined;
-    let args: unknown = input;
-    if (typeof input === "string") {
-      try {
-        args = JSON.parse(input) as unknown;
-      } catch {
-        /* Some tools take plain text. */
-      }
-    }
+    const args = decodeToolInput(input);
     const object = args !== null && typeof args === "object" ? args : {};
     const execution = id ? commands.get(id) : undefined;
     const command = "command" in object ? object.command : "cmd" in object ? object.cmd : undefined;
@@ -1146,7 +1421,11 @@ function nativeTranscriptActivity(
   };
   for (const [sourceIndex, { timestamp, payload, message, isSidechain }] of records.entries()) {
     if (timestamp === undefined || isSidechain || !(Date.parse(timestamp) >= since)) continue;
-    if (payload?.name && (payload.type === "function_call" || payload.type === "custom_tool_call"))
+    if (
+      !replacedCalls.has(sourceIndex) &&
+      payload?.name &&
+      (payload.type === "function_call" || payload.type === "custom_tool_call")
+    )
       recordTool(
         sourceIndex,
         timestamp,
@@ -1158,36 +1437,7 @@ function nativeTranscriptActivity(
       recordTool(sourceIndex, timestamp, payload.call_id, "exec_command", undefined);
     }
     if (payload?.type === "patch_apply_end" && payload.success !== false) {
-      for (const [fileName, change] of Object.entries(payload.changes ?? {})) {
-        const destination = change.move_path || undefined;
-        const operation =
-          destination !== undefined
-            ? "move"
-            : change.type === "add"
-              ? "create"
-              : change.type === "delete"
-                ? "delete"
-                : change.type === "update"
-                  ? "edit"
-                  : undefined;
-        activity.push({
-          sourceIndex,
-          createdAt: timestamp,
-          type: "file_change",
-          fileName: destination ?? fileName,
-          ...(operation === undefined ? {} : { operation }),
-          ...(change.unified_diff === undefined ? {} : { diffStr: change.unified_diff }),
-          ...(change.type === "add" && change.content !== undefined
-            ? { newStr: change.content }
-            : {}),
-          ...(change.type === "delete" && change.content !== undefined
-            ? { oldStr: change.content }
-            : {}),
-          ...(destination === undefined
-            ? {}
-            : { changes: [{ operation: "move", path: destination, oldPath: fileName }] }),
-        });
-      }
+      activity.push(...fileChanges(payload.changes, { sourceIndex, createdAt: timestamp }));
     }
     if (!Array.isArray(message?.content)) continue;
     for (const block of message.content) {
@@ -3275,7 +3525,7 @@ export const make = Effect.gen(function* () {
       home.homePath,
       home.providerInstanceId,
       QUICK_LIMITS.discoveryOperations,
-      false,
+      source === "codex" && input.includeExecReplacements === true,
     );
     const candidates = transcripts
       .filter(({ filePath }) =>
@@ -3323,7 +3573,11 @@ export const make = Effect.gen(function* () {
           : history.messages.filter(({ createdAt }) => Date.parse(createdAt) >= input.since);
       return [...messages, ...nativeTranscriptActivity(snapshot.records, input.since)]
         .sort((a, b) => (a.sourceIndex ?? 0) - (b.sourceIndex ?? 0))
-        .map(({ sourceIndex: _index, ...entry }) => entry);
+        .map(({ sourceIndex: _index, ...entry }): RecordedHistoryEntry => {
+          if (!("replacesExec" in entry) || input.includeExecReplacements) return entry;
+          const { replacesExec: _call, ...historyEntry } = entry;
+          return historyEntry;
+        });
     }
     return null;
   });

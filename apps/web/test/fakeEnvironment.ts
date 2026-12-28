@@ -539,7 +539,7 @@ const handlers: Record<string, RpcHandler> = {
       pid: 4242,
       exitCode: null,
       exitSignal: null,
-      label: "Claude",
+      label: `${threads.find((thread) => thread.id === threadId)?.title ?? "Claude"} | render`,
       updatedAt: "2026-03-17T19:12:28.000Z",
     };
     return Effect.sync(() => {

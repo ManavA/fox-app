@@ -3146,6 +3146,13 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
+    const importer = yield* Effect.serviceOption(AgentSessionImporter.AgentSessionImporter);
+    const repairNativeExec = (threadId: ThreadId) =>
+      Option.match(importer, {
+        onNone: () => Effect.void,
+        onSome: (service) =>
+          service.repairNativeExec(threadId).pipe(Effect.timeoutOption("8 seconds"), Effect.ignore),
+      });
     // Rows the shell can omit, read with the same snapshot sequence the shell uses.
     const readOmittableShellRows = Effect.fn("ws.orchestrationV2.readOmittableShellRows")(
       function* (
@@ -3226,6 +3233,7 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
         const canReadRecordSlice =
           fields !== undefined && !fields.includes("turnItems") && !fields.includes("messages");
         return Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+          Effect.andThen(canReadRecordSlice ? Effect.void : repairNativeExec(input.threadId)),
           Effect.andThen(
             (canReadRecordSlice
               ? threadManagement
@@ -3291,6 +3299,7 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
         Stream.unwrap(
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(threadViewers.view(input.threadId)),
+            Effect.andThen(repairNativeExec(input.threadId)),
             Effect.andThen(subscribeOrchestrationV2Thread(input, providers.preloadAdapter)),
           ),
         ),
@@ -3662,7 +3671,14 @@ const layerWsRpc = (
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerSwarmWsRpc(environmentId, currentSession.sessionId, currentSession.scopes),
-    layerOrchestrationReadWsRpc,
+    layerOrchestrationReadWsRpc.pipe(
+      Layer.provide(
+        Layer.effect(
+          AgentSessionImporter.AgentSessionImporter,
+          AgentSessionImporter.AgentSessionImporter,
+        ),
+      ),
+    ),
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,

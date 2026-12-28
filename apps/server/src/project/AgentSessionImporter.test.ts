@@ -248,6 +248,8 @@ const makeImporter = Effect.fn(function* (
     ServerSettings.ServerSettingsService,
     ServerSettingsError
   > = ServerSettings.layerTest(),
+  readNativeHistory: AgentSessionScanner.AgentSessionScanner["Service"]["readNativeHistory"] = () =>
+    Effect.succeed(null),
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.EventStoreV2;
@@ -395,7 +397,7 @@ const makeImporter = Effect.fn(function* (
             AgentSessionScanner.AgentSessionScanner.of({
               scan: Effect.succeed({ candidates: [], scannedAt: timestamp }),
               scanPeriod: () => Effect.succeed({ candidates: [], scannedAt: timestamp }),
-              readNativeHistory: () => Effect.succeed(null),
+              readNativeHistory,
               recentThreads: (_root, _completed, options) =>
                 Stream.unwrap(
                   (options?.onTotal(candidates.length) ?? Effect.void).pipe(
@@ -419,6 +421,7 @@ const makeImporter = Effect.fn(function* (
     importWebChats: importer.importWebChats,
     findWebChats: importer.findWebChats,
     importNativeHistory: importer.importNativeHistory,
+    repairNativeExec: importer.repairNativeExec,
     published,
   };
 });
@@ -818,6 +821,74 @@ it.effect("re-import leaves an import thread that has runs at its stored message
         (message) => message.text,
       ),
     ).toEqual(["Fix it", "Fixed", "Continue here", "Continued here"]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("repairs imported Exec rows in place when the recording becomes available", () =>
+  Effect.gen(function* () {
+    const threadId = yield* seedOwner(candidate(CODEX_MODEL_SELECTION, "native-exec"));
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const prefix = "native-return:fixture";
+    const entries: ImportedHistory.ImportedHistoryEntry[] = [
+      { role: "user", text: "Fix the build", createdAt: timestamp },
+      {
+        type: "dynamic_tool",
+        toolName: "exec",
+        input: "text(await tools.exec_command())",
+        createdAt: timestamp,
+      },
+      { role: "assistant", text: "Done", createdAt: timestamp },
+    ];
+    yield* sink.write({
+      events: entries.flatMap((message, index) =>
+        ImportedHistory.importedMessageEvents({ prefix, threadId, index, message }),
+      ),
+    });
+    const read = () => projections.getThreadRecords(threadId, ["turnItems"]);
+    const before = (yield* read()).turnItems;
+    let available = false;
+    const replacesExec = {
+      callId: "call-A",
+      output: undefined,
+      createdAt: timestamp,
+      input: "text(await tools.exec_command())",
+    };
+    const importer = yield* makeImporter([], Effect.void, undefined, undefined, undefined, () =>
+      Effect.succeed(
+        available
+          ? [
+              {
+                type: "command_execution",
+                input: "pwd",
+                output: "/workspace\n",
+                exitCode: 0,
+                createdAt: timestamp,
+                replacesExec,
+              },
+              {
+                type: "file_change",
+                fileName: "README.md",
+                diffStr: "@@\n-old\n+new",
+                createdAt: timestamp,
+                replacesExec,
+              },
+            ]
+          : null,
+      ),
+    );
+    yield* importer.repairNativeExec(threadId);
+    expect((yield* read()).turnItems).toEqual(before);
+    available = true;
+    yield* importer.repairNativeExec(threadId);
+    yield* importer.repairNativeExec(threadId);
+    const { turnItems } = yield* read();
+    expect(turnItems).toMatchObject([
+      { type: "user_message", id: before[0]?.id },
+      { type: "command_execution", id: before[1]?.id, ordinal: before[1]?.ordinal, input: "pwd" },
+      { type: "file_change", ordinal: before[1]?.ordinal, fileName: "README.md" },
+      { type: "assistant_message", id: before[2]?.id, ordinal: before[2]?.ordinal },
+    ]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

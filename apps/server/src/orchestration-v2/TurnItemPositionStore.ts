@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { importedExecAnchorId } from "./importedHistory.ts";
 
 export class TurnItemPositionStoreError extends Schema.TaggedError<TurnItemPositionStoreError>()(
   "TurnItemPositionStoreError",
@@ -48,14 +49,17 @@ export function preparePosition(
   sql: SqlClient.SqlClient,
   {
     threadId,
-    turnItemId,
+    turnItemId: requestedId,
     runId,
     runOrdinal,
     placement,
     keepExisting,
-    moveToEnd,
+    moveToEnd: requestedMoveToEnd,
   }: Parameters<TurnItemPositionStoreV2Shape["allocate"]>[0],
 ) {
+  const anchor = runId === null ? importedExecAnchorId(requestedId) : undefined;
+  const turnItemId = anchor ?? requestedId;
+  const moveToEnd = anchor === undefined && requestedMoveToEnd;
   const run =
     runOrdinal !== undefined
       ? sql`${runOrdinal}`
