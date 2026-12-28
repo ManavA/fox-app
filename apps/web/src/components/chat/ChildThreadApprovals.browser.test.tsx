@@ -14,10 +14,14 @@ vi.mock("../../state/session", async (original) => ({
   useEnvironmentScope: () => true,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
-vi.mock("../../state/threads", () => ({
-  childThreadApprovalsAtom: () => state.approvalsAtom,
-  threadEnvironment: { respondToApproval: {} },
-}));
+vi.mock("../../state/threads", async (original) => {
+  const threads = await original<typeof import("../../state/threads")>();
+  return {
+    ...threads,
+    childThreadApprovalsAtom: () => state.approvalsAtom,
+    threadEnvironment: { ...threads.threadEnvironment, respondToApproval: {} },
+  };
+});
 
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 

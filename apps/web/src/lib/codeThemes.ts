@@ -240,6 +240,9 @@ export function useCodePalette(appearance: Appearance) {
     path: colors.type,
     subcommand: colors.keyword,
     redirect: colors.operator,
+    value: colors.text,
+    expansion: colors.variable,
+    substitution: colors.escape,
   };
 }
 

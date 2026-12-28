@@ -8501,5 +8501,17 @@
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
   "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
   "b18e3e588eda37c4": "Genehmigt",
+  "4d0df5282d73a152": "Nicht geschlossenes Anführungszeichen",
+  "7b64221bed532bc2": "Nicht geschlossene Klammer",
+  "796e98c56d1ef30b": "Nicht geschlossener Shell-Block",
+  "fe3ce5128705afab": "Nicht geschlossenes Here-Dokument",
+  "ed2b89da8dbe2e4e": "Variable ohne Anführungszeichen kann in mehrere Argumente aufgeteilt werden",
+  "29f08452c0adcddb": "Pfad existiert nicht",
+  "90ee7bb736578df2": "Programm existiert nicht",
+  "c3a6e286c8dac635": "Wird als Administrator ausgeführt",
+  "5aa6292d9b6487d1": "Löscht Dateien",
+  "92524aaa0dad4416": "Lädt ein Skript herunter und führt es aus",
+  "92c0b417e710b111": "Schreibt außerhalb des Projekts",
+  "7a23f27a14868707": "Erzwingt den Push",
   "a834b9c36f29aa87": "Dieser Befehl kann einmal ohne Sandbox erneut ausgeführt werden."
 }

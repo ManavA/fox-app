@@ -1,6 +1,6 @@
 import { GhosttyTerminalCore } from "@t3tools/terminal-ghostty/core";
 import { GhosttyTerminalSurface } from "@t3tools/terminal-ghostty/surface";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 const COLS = 20;
 const ROWS = 6;
@@ -29,6 +29,27 @@ const outputAt = (core: GhosttyTerminalCore, row: number, cols = COLS) => {
 };
 
 describe("terminal commands", () => {
+  it("tracks input only when a plain input prompt opts in", async () => {
+    using core = await createCore();
+    core.write(PROMPT + "echo unknown");
+    expect(core.commands.plainInputStart()).toBeNull();
+    core.write("\r\n\x1b]133;A;redraw=0\x07$ \x1b]133;B;fox_plain_");
+    expect(core.commands.plainInputStart()).toBeNull();
+    core.write("input=1\x07echo typed");
+    expect(core.commands.plainInputStart()).toEqual({ x: 2, y: 1 });
+    core.write("\r\n\x1b]133;C\x07echo output");
+    expect(core.commands.plainInputStart()).toBeNull();
+    core.resetAndWrite(PROMPT);
+    expect(core.commands.plainInputStart()).toBeNull();
+  });
+
+  it("does not use an alternate-screen marker for a primary-screen prompt", async () => {
+    using core = await createCore();
+    const plain = PROMPT.replace("133;B", "133;B;fox_plain_input=1");
+    core.write(PROMPT + "echo primary\x1b[?1049h" + plain + "\x1b[?1049l");
+    expect(core.commands.plainInputStart()).toBeNull();
+  });
+
   it("marks how each command ended, and none for an empty line", async () => {
     using core = await createCore();
     core.write(run("true", "") + run("false", "no\r\n", 1) + `${PROMPT}\r\n` + PROMPT);
@@ -139,6 +160,25 @@ async function createSurface() {
 }
 
 describe("terminal surface commands", () => {
+  it("colors only plain shell input and clears the overlay when disabled", async () => {
+    using surface = await createSurface();
+    const highlight = vi.fn(() => [{ start: 0, end: 4, color: { r: 255, g: 0, b: 0 } }]);
+    surface.setInputHighlighter(highlight);
+    surface.focus();
+    surface.write(PROMPT + "echo ordinary");
+    expect(highlight).not.toHaveBeenCalled();
+    surface.write("\r\n" + PROMPT.replace("133;B", "133;B;fox_plain_input=1") + "echo typed");
+    await vi.waitFor(() => expect(highlight).toHaveBeenCalledWith("echo typed"));
+    const hasRed = () => {
+      const canvas = surface.canvas;
+      const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((red, index) => index % 4 === 0 && red > 180 && pixels[index + 1]! < 15);
+    };
+    expect(hasRed()).toBe(true);
+    surface.setInputHighlighter(null);
+    await vi.waitFor(() => expect(hasRed()).toBe(false));
+  });
+
   it("jumps between prompts and reads the command under the pointer", async () => {
     using surface = await createSurface();
     const lines = (name: string) =>

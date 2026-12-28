@@ -73,7 +73,12 @@ _fox_precmd() {
   if [[ $PS1 != *']133;'* ]]; then
     # A lone % at the end would swallow the mark that follows it.
     [[ $PS1 == (|*[^%])%(%%)# ]] && PS1+=%
-    PS1=$'%{\e]${PROMPT_START}\a%}'$PS1$'%{\e]133;B\a%}'
+    local input_mark='133;B'
+    if (( ! \${+functions[_zsh_highlight]} && ! \${+functions[_fast_highlight]} &&
+          ! \${+functions[fast-highlight-process]} )); then
+      input_mark+=';fox_plain_input=1'
+    fi
+    PS1=$'%{\e]${PROMPT_START}\a%}'$PS1$'%{\e]'$input_mark$'\a%}'
   fi
 }
 
@@ -147,7 +152,7 @@ __fox_encode() {
 
 __fox_after() {
   if [[ $PS1 != *']133;'* ]]; then
-    PS1='\[\e]${PROMPT_START}\a\]'$PS1'\[\e]133;B\a\]'
+    PS1='\[\e]${PROMPT_START}\a\]'$PS1'\[\e]133;B;fox_plain_input=1\a\]'
   fi
   local __fox_encoded
   __fox_encode "$PWD"

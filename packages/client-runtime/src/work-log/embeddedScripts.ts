@@ -55,6 +55,25 @@ interface Interpreter {
 
 const MAX_DEPTH = 4;
 export const MAX_HIGHLIGHTED_COMMAND_LENGTH = 8_192;
+const shellParseCache = new Map<string, ReturnType<typeof parse>>();
+
+export function parseShellCommand(source: string): ReturnType<typeof parse> {
+  const cached = shellParseCache.get(source);
+  if (cached) return cached;
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse(source);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return parse("");
+  }
+  if (source.length <= 2_048) {
+    if (shellParseCache.size === 128) shellParseCache.delete(shellParseCache.keys().next().value!);
+    shellParseCache.set(source, parsed);
+  }
+  return parsed;
+}
+
 const embeddedCache = new Map<string, EmbeddedScript[]>();
 
 const flagIn =
@@ -362,7 +381,7 @@ function scriptsIn(
   source: MappedText | { readonly text: string },
   depth: number,
 ): EmbeddedScript[] {
-  const script = parse(source.text);
+  const script = parseShellCommand(source.text);
   if (script.errors?.length) return [];
   const found: EmbeddedScript[] = [];
   forEachCommand(script.commands, (command) => {

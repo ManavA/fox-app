@@ -23,15 +23,17 @@ export function keyedLines<Token extends SyntaxToken>(
   });
 }
 
-interface TokenWord {
+interface TokenWord<Token extends SyntaxToken> {
   readonly key: string;
-  readonly pieces: Array<{ key: string; text: string; token: SyntaxToken }>;
+  readonly pieces: Array<{ key: string; text: string; token: Token }>;
 }
 
 /** Groups a line's tokens into whitespace-separated words, each piece keeping its own token. */
-export function wordsOf(tokens: ReadonlyArray<SyntaxToken>): Array<string | TokenWord> {
-  const parts: Array<string | TokenWord> = [];
-  let word: TokenWord | null = null;
+export function wordsOf<Token extends SyntaxToken>(
+  tokens: ReadonlyArray<Token>,
+): Array<string | TokenWord<Token>> {
+  const parts: Array<string | TokenWord<Token>> = [];
+  let word: TokenWord<Token> | null = null;
   for (const token of tokens) {
     let offset = token.offset;
     for (const text of token.content.split(/(\s+)/u)) {
