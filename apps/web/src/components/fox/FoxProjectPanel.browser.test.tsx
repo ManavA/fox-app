@@ -90,3 +90,32 @@ it("opens a handoff directly from a stable project link", async () => {
     input: { projectId: project.projectId, view: "board" },
   });
 });
+
+it("refreshes open memories when the window regains focus", async () => {
+  let title = "First note";
+  const memories = Atom.make(() =>
+    AsyncResult.success({
+      entries: [
+        {
+          handle: "g:1",
+          kind: "fact",
+          at: null,
+          author: null,
+          title,
+          body: null,
+          topic: null,
+          claimedBy: null,
+          parent: null,
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  read.mockReset().mockReturnValue(memories);
+  await using screen = await render(<FoxProjectPanel project={project} workspaceRoot="/demo" />);
+  await screen.getByRole("button", { name: "Memory and handoffs" }).click();
+  await expect.element(page.getByText("First note")).toBeVisible();
+  title = "New note";
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(page.getByText("New note")).toBeVisible();
+});

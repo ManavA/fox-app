@@ -507,3 +507,9 @@ it("defaults math rendering on and preserves a saved Off", () => {
   const saved = encodeClientSettings(decodeClientSettings({ mathRenderingEnabled: false }));
   expect(decodeClientSettings(saved).mathRenderingEnabled).toBe(false);
 });
+
+it("drops the retired GitHub star prompt dismissal from saved settings", () => {
+  expect(
+    encodeClientSettings(decodeClientSettings({ githubStarPromptDismissed: true })),
+  ).not.toHaveProperty("githubStarPromptDismissed");
+});

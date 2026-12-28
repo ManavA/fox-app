@@ -8,9 +8,16 @@ import {
   recordedCheckKind,
   recordedHeredocWrite,
   recordedCheckKinds,
+  nodeTestSummary,
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
 export { recordedCheckKind, type CheckKind } from "@t3tools/shared/recorded-checks";
+import {
+  isAbsolutePath,
+  normalizeProjectPathForComparison,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -27,16 +34,16 @@ export interface RecordedCheck {
 }
 export interface ProofFile {
   readonly path: string;
-  readonly additions: number;
-  readonly deletions: number;
+  readonly additions: number | null;
+  readonly deletions: number | null;
 }
 export interface TurnProof {
   readonly result: ProofResult;
   readonly checks: ReadonlyArray<RecordedCheck>;
   readonly totals: {
     readonly files: number;
-    readonly additions: number;
-    readonly deletions: number;
+    readonly additions: number | null;
+    readonly deletions: number | null;
   };
   readonly files: ReadonlyArray<ProofFile>;
   readonly visual: boolean;
@@ -51,6 +58,7 @@ interface TurnCommand {
   readonly completedAt?: string;
   readonly startedAt?: string;
   readonly cwd?: string;
+  readonly output?: string;
 }
 
 export const READY_TEST_COMMAND = "fox tests diff --run";
@@ -76,6 +84,7 @@ function recordedTurnCommands(
                 }),
             ...(item.startedAt === null ? {} : { startedAt: DateTime.formatIso(item.startedAt) }),
             ...(item.cwd === undefined ? {} : { cwd: item.cwd }),
+            ...(item.output === undefined ? {} : { output: item.output }),
           },
         ]
       : [],
@@ -101,6 +110,51 @@ type ProofSummaries = ReadonlyArray<
     | "sharedCheckoutChangedAt"
   >
 >;
+
+type LineCounts = Pick<ProofFile, "additions" | "deletions">;
+const unknownCounts: LineCounts = { additions: null, deletions: null };
+
+function attributedFiles(
+  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  checkout: string,
+  through: number,
+): ReadonlyMap<string, LineCounts> {
+  const paths = new Map<string, LineCounts>();
+  const add = (path: string, cwd: string, counts = unknownCounts) => {
+    const absolute = isAbsolutePath(path) ? path : resolveWorkspaceFilePath(path, cwd);
+    const relative = workspaceRelativeFilePath(absolute, checkout);
+    if (relative === null) return;
+    const key = normalizeProjectPathForComparison(relative);
+    paths.set(key, paths.has(key) ? unknownCounts : counts);
+  };
+  for (const { item } of rows) {
+    if (
+      item.status !== "completed" ||
+      item.toolNonExecutionKind !== undefined ||
+      item.completedAt === null ||
+      DateTime.toEpochMillis(item.completedAt) > through
+    )
+      continue;
+    if (item.type === "file_change") {
+      for (const change of item.changes ?? [{ path: item.fileName, oldPath: undefined }]) {
+        const counts =
+          (item.changes?.length ?? 1) === 1 &&
+          item.additions !== undefined &&
+          item.deletions !== undefined
+            ? { additions: item.additions, deletions: item.deletions }
+            : unknownCounts;
+        add(change.path, checkout, counts);
+        if (change.oldPath !== undefined) add(change.oldPath, checkout);
+      }
+    } else if (item.type === "command_execution" && item.exitCode === 0 && item.cwd !== undefined) {
+      const target =
+        recordedHeredocWrite(item.input)?.target ??
+        /^(?:echo|printf|cat)[^<>|;&\n]*\s>>?\s*([\w./-]+)\s*$/.exec(commandLine(item.input))?.[1];
+      if (target !== undefined) add(target, item.cwd);
+    }
+  }
+  return paths;
+}
 
 const settledProofs = new WeakMap<
   ProofSummaries[number],
@@ -153,10 +207,14 @@ export function deriveRecordedTurnProofs(
       const at = item.completedAt ?? item.startedAt;
       return at === null ? latest : Math.max(latest, DateTime.toEpochMillis(at));
     }, -Infinity);
-    const proof = deriveTurnProofs([summary], commands, {
-      partialRuns,
-      lastChange,
-    }).get(runId);
+    const proof =
+      summary.sharedCheckoutChangedAt === undefined && summary.checkout !== undefined
+        ? deriveTurnProofs([summary], commands, {
+            partialRuns,
+            lastChange,
+            attributed: attributedFiles(rows, summary.checkout, Date.parse(summary.completedAt)),
+          }).get(runId)
+        : undefined;
     settledProofs.set(summary, { rows, proof });
     if (proof !== undefined) proofs.set(runId, proof);
   }
@@ -189,10 +247,12 @@ export function deriveTurnProofs(
     onlyRunId,
     partialRuns,
     lastChange = -Infinity,
+    attributed,
   }: {
     readonly onlyRunId?: RunId | undefined;
     readonly partialRuns?: ReadonlySet<RunId>;
     readonly lastChange?: number;
+    readonly attributed?: ReadonlyMap<string, LineCounts>;
   } = {},
 ): ReadonlyMap<RunId, TurnProof> {
   const summariesByRun = new Map(summaries.map((summary) => [summary.runId, summary]));
@@ -214,7 +274,7 @@ export function deriveTurnProofs(
       latest.previous = at;
     }
   }
-  for (const { id, runId, command, exitCode, startedAt, completedAt, cwd } of commands) {
+  for (const { id, runId, command, exitCode, startedAt, completedAt, cwd, output } of commands) {
     if (onlyRunId !== undefined && runId !== onlyRunId) continue;
     const summary = summariesByRun.get(runId);
     if (
@@ -233,7 +293,10 @@ export function deriveTurnProofs(
     const checkCommand = beforeHeredoc ?? write?.check ?? command;
     const noTestsRan =
       exitCode === 5 && /^(?:\S+\/)?fox\s+tests\s+diff\s+--run$/.test(commandLine(checkCommand));
-    const kind = noTestsRan ? null : recordedCheckKind(checkCommand);
+    const nodeResult = nodeTestSummary(checkCommand, output);
+    const kind = noTestsRan
+      ? null
+      : (recordedCheckKind(checkCommand) ?? (nodeResult ? "tests" : null));
     if (kind === null && !noTestsRan && !isKnownNonCheck(command)) uncertainRuns.add(runId);
     const started = startedAt === undefined ? NaN : Date.parse(startedAt);
     const sharedChange = summary.sharedCheckoutChangedAt;
@@ -248,13 +311,16 @@ export function deriveTurnProofs(
       (sharedChange === undefined || started > Date.parse(sharedChange));
     const latest = latestWrites.get(runId);
     const lastWrite = latest?.id === id ? latest.previous : (latest?.at ?? -Infinity);
-    const result = !verified
-      ? "incomplete"
-      : beforeHeredoc !== undefined || started <= Math.max(lastChange, lastWrite)
-        ? "beforeChange"
-        : exitCode === 0
-          ? "passed"
-          : "failed";
+    const result =
+      nodeResult !== null && verified && (nodeResult === "failed" || exitCode !== 0)
+        ? "failed"
+        : !verified || nodeResult === "empty"
+          ? "incomplete"
+          : beforeHeredoc !== undefined || started <= Math.max(lastChange, lastWrite)
+            ? "beforeChange"
+            : exitCode === 0
+              ? "passed"
+              : "failed";
     const check: RecordedCheck = { id, kind, command, exitCode, result };
     const existing = commandsByRun.get(runId);
     if (existing === undefined) commandsByRun.set(runId, [check]);
@@ -267,7 +333,7 @@ export function deriveTurnProofs(
       continue;
     const { rootFiles, repositories, totals } = turnChanges(summary);
     if (totals.count === 0) continue;
-    const files = [
+    const changed = [
       ...rootFiles,
       ...repositories.flatMap((repository) =>
         repository.files.map((file) => ({
@@ -279,6 +345,26 @@ export function deriveTurnProofs(
         })),
       ),
     ];
+    const files =
+      attributed === undefined
+        ? changed
+        : changed.flatMap(({ path }) => {
+            const counts = attributed.get(normalizeProjectPathForComparison(path));
+            return counts === undefined ? [] : [{ path, ...counts }];
+          });
+    if (files.length === 0) continue;
+    const counts =
+      attributed === undefined
+        ? totals
+        : {
+            count: files.length,
+            additions: files.every((file) => file.additions !== null)
+              ? files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
+              : null,
+            deletions: files.every((file) => file.deletions !== null)
+              ? files.reduce((sum, file) => sum + (file.deletions ?? 0), 0)
+              : null,
+          };
     const checks = commandsByRun.get(summary.runId) ?? [];
     const tests = checks.filter(
       ({ kind, command }) =>
@@ -308,7 +394,7 @@ export function deriveTurnProofs(
     proofs.set(summary.runId, {
       checks,
       result,
-      totals: { files: totals.count, additions: totals.additions, deletions: totals.deletions },
+      totals: { files: counts.count, additions: counts.additions, deletions: counts.deletions },
       files,
       visual: files.some(({ path }) => isVisualFile(path)),
       assistantMessageId: summary.assistantMessageId,

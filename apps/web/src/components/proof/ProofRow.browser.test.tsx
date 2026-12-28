@@ -85,3 +85,43 @@ it.each(["click", "Enter", "Space"] as const)(
     await expect.element(screen.getByText("slug.js")).toBeVisible();
   },
 );
+
+it("omits Proof for a notes-only turn with changes from another tab", async () => {
+  const { EnvironmentId, MessageId, RunId, ThreadId } =
+    await import("@t3tools/contracts/baseSchemas");
+  const { deriveRecordedTurnProofs } = await import("@t3tools/client-runtime/state/turn-proof");
+  const { AssistantTurnProof, ThreadProofContext } = await import("./ThreadProofs");
+  const runId = RunId.make("notes");
+  const messageId = MessageId.make("saved");
+  const proof = deriveRecordedTurnProofs(
+    [
+      {
+        runId,
+        assistantMessageId: messageId,
+        status: "ready",
+        checkout: "/project",
+        completedAt: "2026-01-01T00:01:00Z",
+        files: [{ path: "berths.js", kind: "modified", additions: 27, deletions: 3 }],
+      },
+    ],
+    [],
+  ).get(runId);
+  await using screen = await render(
+    <ThreadProofContext
+      value={{
+        byMessage: proof ? new Map([[messageId, { runId, proof }]]) : new Map(),
+        threadRef: {
+          threadId: ThreadId.make("thread"),
+          environmentId: EnvironmentId.make("local"),
+        },
+        currentRunId: runId,
+        workspace: null,
+      }}
+    >
+      <p>Notes saved.</p>
+      <AssistantTurnProof messageId={messageId} />
+    </ThreadProofContext>,
+  );
+  await expect.element(screen.getByText("Notes saved.")).toBeVisible();
+  await expect.element(screen.getByText("No checks ran")).not.toBeInTheDocument();
+});

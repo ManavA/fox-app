@@ -33,7 +33,7 @@ export function FoxMapChanges({
         <ul className="flex w-full flex-col gap-2">
           {(all ? checkouts : checkouts.slice(0, CHECKOUTS)).map((checkout) => {
             const look = looks.get(checkout.name)!;
-            const running = checkout.agents.filter(({ status }) => status === "running").length;
+            const running = model.running.get(checkout.name) ?? 0;
             const more = checkout.modules.length - MODULES;
             return (
               <li key={checkout.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">

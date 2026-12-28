@@ -214,6 +214,13 @@ function PreviewPanelShellFrame(
           : undefined
       }
       data-preview-panel-mode={props.mode}
+      data-notification-panel={
+        props.workspaceArea && open && props.mode !== "sidebar"
+          ? maximized
+            ? "maximized"
+            : "open"
+          : undefined
+      }
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}

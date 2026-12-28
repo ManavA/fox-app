@@ -29,7 +29,6 @@ import { startPhoneAlerts } from "./phoneAlertsClient";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startTerminalNotifications } from "./components/terminal/terminalNotifications";
 import { startWorkflowNotifications } from "./components/workflows/workflowNotifications";
-import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
@@ -334,7 +333,6 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
-  startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();

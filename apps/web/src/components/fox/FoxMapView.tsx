@@ -31,6 +31,7 @@ export interface FoxMapModel {
   readonly changes: ReturnType<typeof foxMapChanges>;
   /** By checkout name, for each checkout with changes. */
   readonly looks: ReadonlyMap<string, FoxCheckoutLook>;
+  readonly running: ReadonlyMap<string, number>;
   readonly select: (module: string) => void;
   readonly openThread: (id: ThreadId) => void;
 }
@@ -121,7 +122,7 @@ function ProjectMap({
   const { module, mapForm } = useFoxPanelSelection(threadRef);
   const openThread = useOpenFoxThread(workspace);
   // The folders of all checkouts together show where the main one is.
-  const threads = useFoxCheckoutThreads(workspace, map.checkouts);
+  const threads = useFoxCheckoutThreads(workspace, map.checkouts, true);
   const changed = map.checkouts.filter(({ changedFiles }) => changedFiles > 0);
   const slots = foxCheckoutSlots(
     changed.map(({ name }) => name),
@@ -130,7 +131,12 @@ function ProjectMap({
   const looks = new Map(
     changed.map(({ name, current }) => [
       name,
-      { name, slot: slots.get(name)!, current, thread: threads.get(name)?.[0] ?? null },
+      {
+        name,
+        slot: slots.get(name)!,
+        current,
+        thread: threads.get(name)?.find(({ id }) => id !== workspace.threadId) ?? null,
+      },
     ]),
   );
   // A module without calls would hide what the map is for.
@@ -146,6 +152,9 @@ function ProjectMap({
     calls: foxModuleCalls(map, selected.id),
     changes: foxMapChanges(changed),
     looks,
+    running: new Map(
+      [...threads].map(([name, rows]) => [name, rows.filter((row) => row.running).length]),
+    ),
     select: (id) => useFoxPanelStore.getState().select(threadRef, { module: id }),
     openThread,
   };

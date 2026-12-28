@@ -63,7 +63,11 @@ export class FoxWorkspace extends Context.Service<
       readonly projectId: ProjectId;
       readonly threadId?: ThreadId | undefined;
     }) => Effect.Effect<string, FoxError>;
-    readonly inspect: (cwd: string) => Effect.Effect<FoxInstallation, FoxError>;
+    readonly memoryStorePath: string;
+    readonly inspect: (
+      cwd: string,
+      allowLegacy?: boolean,
+    ) => Effect.Effect<FoxInstallation, FoxError>;
     /** One fox process that answers JSON, its keys in camelCase. */
     readonly answer: <A>(
       executable: string,
@@ -182,7 +186,7 @@ const make = Effect.gen(function* () {
       maxOutputBytes: 1024 * 1024,
     });
   const inspect: FoxWorkspace["Service"]["inspect"] = Effect.fn("FoxWorkspace.inspect")(
-    function* (cwd) {
+    function* (cwd, allowLegacy) {
       const executable = yield* findExecutable("fox");
       if (executable === undefined) return yield* new FoxError({ reason: "missing" });
       const stdout = (args: ReadonlyArray<string>) =>
@@ -201,7 +205,8 @@ const make = Effect.gen(function* () {
         executable,
         status ? `fox ${status.fox_version}` : yield* stdout(["--version"]),
       );
-      if (version.state === "too-old") return yield* new FoxError({ reason: "too-old" });
+      if (version.state === "too-old" && !allowLegacy)
+        return yield* new FoxError({ reason: "too-old" });
       // Several verbs create a missing store; a view must not.
       if (status?.store.schema === null) return yield* new FoxError({ reason: "unindexed" });
       return { executable, root: status && (status.indexed ? status.root : null) };
@@ -342,6 +347,7 @@ const make = Effect.gen(function* () {
           );
 
   return FoxWorkspace.of({
+    memoryStorePath: path.join(env.FOXDB_HOME, "fox.db"),
     resolve,
     inspect,
     answer,
