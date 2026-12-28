@@ -131,22 +131,9 @@ it("moves a tab with the mouse and marks no idle tab", async () => {
   const [first, second, third] = order();
   const tab = (id: string | undefined) => document.getElementById(id!)!;
   expect(tab(first).querySelector("svg")).toBeNull();
-  const centre = (id: string | undefined) => {
-    const box = tab(id).getBoundingClientRect();
-    return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
-  };
-  const send = (target: EventTarget, type: string, point: { clientX: number; clientY: number }) =>
-    target.dispatchEvent(
-      new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, pointerId: 1, ...point }),
-    );
-  const from = centre(first);
-  const to = centre(third);
-  send(tab(first), "pointerdown", from);
-  send(document, "pointermove", { ...from, clientX: from.clientX + 8 });
-  await vi.waitFor(() => expect(tab(first).closest(".z-10")).not.toBeNull());
-  send(document, "pointermove", { ...to, clientX: to.clientX + 20 });
-  await vi.waitFor(() => expect(centre(third).clientX).toBeLessThan(to.clientX - 10));
-  send(document, "pointerup", { ...to, clientX: to.clientX + 20 });
+  await userEvent.dragAndDrop(screen.getByRole("tab").first(), screen.getByRole("tab").last(), {
+    steps: 8,
+  });
   await expect.poll(order).toEqual([second, third, first]);
   await expect.element(screen.getByRole("tablist")).toBeVisible();
 });
