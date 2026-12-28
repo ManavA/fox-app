@@ -11383,6 +11383,7 @@
   "02ae34c0ca4240e6": "Retrospectiva",
   "89029e69269f5026": ["Voltar para: ", ["title"]],
   "e60b02cf6546b6f4": ["Avançar para: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Configurações, ", ["count"], " servidor de ferramentas falhou"], "other": ["Configurações, ", ["count"], " servidores de ferramentas falharam"] }]],
   "caf9dab7c6bc4634": "Este segredo foi salvo para a URL antiga. Escolha outro ou remova esta fonte e adicione-a novamente.",
   "cafb1572aed1f86a": "Enfileirar mensagem",
   "cafc2ce42bda1f8e": [

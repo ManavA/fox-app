@@ -20,6 +20,43 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
+
+vi.mock(import("../state/presentation"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
+  const first = {
+    environmentId: EnvironmentId.make("test-machine"),
+    failure: {
+      instanceId: ProviderInstanceId.make("codex"),
+      provider: "Codex",
+      name: "issue tracker",
+      definedBy: "settings",
+      projectId: null,
+      canDisable: true,
+    },
+  } as const;
+  return { ...actual, mcpFailureNoticeAtom: Atom.make({ count: 2, first }) };
+});
+
+it("names tool server failures on Settings and opens their Tools row", async () => {
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <AppSidebarLayout>
+      <SidebarChromeFooter isElectron={false} />
+    </AppSidebarLayout>,
+  );
+  await screen.getByRole("button", { name: "Settings, 2 tool servers failed" }).click();
+  await vi.waitFor(() => {
+    expect(screen.router?.state.location).toMatchObject({
+      pathname: "/settings/tools",
+      search: { machine: "test-machine" },
+    });
+    expect(screen.router?.state.location.hash).toContain("issue:20tracker");
+  });
+});
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {

@@ -11568,6 +11568,7 @@
   "02ae34c0ca4240e6": "Jahresrückblick",
   "89029e69269f5026": ["Zurück zu: ", ["title"]],
   "e60b02cf6546b6f4": ["Weiter zu: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Einstellungen, ", ["count"], " Toolserver ausgefallen"], "other": ["Einstellungen, ", ["count"], " Toolserver ausgefallen"] }]],
   "caf9dab7c6bc4634": "Dieses Geheimnis wurde für die alte URL gespeichert. Wähle ein anderes oder entferne diese Quelle und füge sie neu hinzu.",
   "cafb1572aed1f86a": "Nachricht einreihen",
   "cafc2ce42bda1f8e": [

@@ -2202,3 +2202,44 @@ it("renders repaired agent Markdown with semantic definitions and keeps streamed
   expect(screen.container.textContent).not.toContain("**");
   expect(screen.container.querySelector("p strong")?.textContent).toBe("the entry");
 });
+
+it("streams TeX, scrolls a wide display formula, and copies the authored source", async () => {
+  setup();
+  settingsOverrides.mathRenderingEnabled = true;
+  const html = document.documentElement;
+  const previousLook = html.getAttribute("data-app-look");
+  html.setAttribute("data-app-look", "terminal");
+  using _look = {
+    [Symbol.dispose]() {
+      if (previousLook === null) html.removeAttribute("data-app-look");
+      else html.setAttribute("data-app-look", previousLook);
+    },
+  };
+  const inline = String.raw`\( x_1 + y \)`;
+  const display = `\\[\n  ${Array.from({ length: 32 }, (_, index) => `x_{${index}}`).join(" + ")}\n\\]`;
+  const reply = (text: string) => (
+    <div style={{ width: 240 }}>
+      <ChatMarkdown cwd={undefined} text={text} isStreaming />
+    </div>
+  );
+  await using screen = await render(reply(`Inline ${inline}\n\n${display.slice(0, -1)}`));
+  expect(screen.container.querySelector('[data-markdown-math="display"]')).toBeNull();
+  expect(screen.container.textContent).toContain("\\[");
+  await screen.rerender(reply(`Inline ${inline}\n\n${display}`));
+
+  const formula = screen.container.querySelector<HTMLElement>('[data-markdown-math="display"]')!;
+  expect(formula).toBeTruthy();
+  expect(formula.clientWidth).toBeLessThanOrEqual(240);
+  expect(formula.scrollWidth).toBeGreaterThan(formula.clientWidth);
+  const selection = window.getSelection()!;
+  for (const [element, source] of [
+    [screen.container.querySelector('[data-markdown-math="inline"]')!, inline],
+    [formula, display],
+  ] as const) {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(source);
+  }
+});

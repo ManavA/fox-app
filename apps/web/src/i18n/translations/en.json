@@ -11028,6 +11028,7 @@
   "02ae34c0ca4240e6": "Wrapped",
   "89029e69269f5026": ["Back to: ", ["title"]],
   "e60b02cf6546b6f4": ["Forward to: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Settings, ", ["count"], " tool server failed"], "other": ["Settings, ", ["count"], " tool servers failed"] }]],
   "caf9dab7c6bc4634": "This secret was saved for the old URL. Pick another one, or remove this source and add it again.",
   "cafb1572aed1f86a": "Queue message",
   "cafc2ce42bda1f8e": [

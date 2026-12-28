@@ -11405,6 +11405,7 @@
   "02ae34c0ca4240e6": "Resumen",
   "89029e69269f5026": ["Volver a: ", ["title"]],
   "e60b02cf6546b6f4": ["Ir a: ", ["title"]],
+  "65c9209f92b9a926": [["count", "plural", { "one": ["Ajustes, ", ["count"], " servidor de herramientas falló"], "other": ["Ajustes, ", ["count"], " servidores de herramientas fallaron"] }]],
   "caf9dab7c6bc4634": "Este secreto se guardó para la URL anterior. Elige otro, o quita esta fuente y vuelve a añadirla.",
   "cafb1572aed1f86a": "Poner mensaje en cola",
   "cafc2ce42bda1f8e": [
