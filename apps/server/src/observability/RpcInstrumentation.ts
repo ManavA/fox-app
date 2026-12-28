@@ -47,6 +47,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.swarmSubscribe]: "orchestration",
   [WS_METHODS.swarmStart]: "orchestration",
   [WS_METHODS.swarmSend]: "orchestration",
+  [WS_METHODS.swarmTellClash]: "orchestration",
   [WS_METHODS.swarmStop]: "orchestration",
   [WS_METHODS.projectsMutate]: "orchestration",
   [WS_METHODS.serverProbe]: "server",
