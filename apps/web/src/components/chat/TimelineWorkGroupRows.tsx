@@ -1,3 +1,5 @@
+import { StepLabel } from "./TimelineStepRow";
+import { stepLabel, stepTarget } from "./TimelineStepRow.logic";
 import { CommandStepOutput } from "./TimelineStepRow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import {
@@ -819,6 +821,14 @@ export function LiveWorkEntryTimelineRow({
               />
             ) : threadLabel ? (
               <ThreadReadLabel label={threadLabel} linked={false} />
+            ) : row.entry.itemType === "command_execution" && row.entry.command ? (
+              <StepLabel
+                label={stepLabel(row.entry, ctx.workspaceRoot, m)}
+                target={stepTarget(row.entry, ctx.workspaceRoot)}
+                input={null}
+                command
+                showPrompt={false}
+              />
             ) : (
               label
             )

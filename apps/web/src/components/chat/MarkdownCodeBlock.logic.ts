@@ -11,39 +11,7 @@ export function extractFenceLanguage(className: string | undefined): string {
   return match?.[1] ?? "text";
 }
 
-const LANGUAGE_SIGNS: ReadonlyArray<readonly [language: string, pattern: RegExp]> = [
-  ["diff", /^(?:diff --git |@@ -\d+(?:,\d+)? \+\d+)/m],
-  ["html", /^\s*<(?:!doctype html|html|head|body|div|script)\b/i],
-  ["bash", /^#!.*\b(?:ba|z)?sh\b/],
-  ["python", /^#!.*\bpython|^(?:def \w+\(.*\).*:|class \w+.*:|from [\w.]+ import |@\w+$)/m],
-  [
-    "swift",
-    /^\s*(?:import (?:SwiftUI|UIKit|Foundation)\b|(?:struct|class) \w+: \w+ \{|func \w+\(.*\) (?:-> .+ )?\{)/m,
-  ],
-  ["rust", /^\s*(?:pub )?(?:fn \w+.*\{|impl\b.*\{|use \w+(?:::\w+)+|let mut )/m],
-  ["go", /^(?:package \w+$|func (?:\(.+\) )?\w+\(.*\{)/m],
-  ["sql", /^\s*(?:select\b[\s\S]+\bfrom\b|insert into\b|create table\b|update \w+ set\b)/i],
-  [
-    "typescript",
-    /^\s*(?:(?:export |default |async )*(?:const|let|function|interface|type) [\w${[].*(?:[={(]|=>)|import .+ from ["']|\} from ["'])/m,
-  ],
-  [
-    "bash",
-    /^\s*(?:\$ )?(?:sudo |npm |npx |pnpm |yarn |bun |git |cd |curl |docker |brew |cargo |pip3? |python3? |node |ls |cat |mkdir |export \w+=)/,
-  ],
-];
-
-/** The language of a fence that names none, when its text leaves little doubt. */
-export function guessFenceLanguage(code: string): string | null {
-  const text = code.slice(0, 4_000).trim();
-  if (/^[{[]/.test(text) && code.length <= 100_000) {
-    try {
-      JSON.parse(code);
-      return "json";
-    } catch {}
-  }
-  return LANGUAGE_SIGNS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
-}
+export { guessFenceLanguage } from "@t3tools/client-runtime/code-language";
 
 export function highlighterLanguageOf(language: string): string {
   // Shiki doesn't bundle a gitignore grammar; ini is a close match.

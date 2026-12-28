@@ -1897,7 +1897,7 @@ function isPowerShellCmdlet(word: string): boolean {
   return cmdlet !== null && POWERSHELL_VERBS.has(cmdlet[1]!);
 }
 
-export function commandHighlightLanguage(command: string): "powershell" | "shellscript" {
+export function commandHighlightLanguage(command: string): "powershell" | "fish" | "shellscript" {
   const program = /^(?:&\s*)?(?:"([^"]*)"|'([^']*)'|(\S+))/u.exec(command.trim());
   const name = (program?.[1] ?? program?.[2] ?? program?.[3] ?? "")
     .split(/[\\/]/u)
@@ -1905,6 +1905,12 @@ export function commandHighlightLanguage(command: string): "powershell" | "shell
     ?.toLowerCase()
     .replace(/\.exe$/u, "");
   if (name && POWERSHELL_PROGRAMS.has(name)) return "powershell";
+  if (
+    name === "fish" ||
+    /^#![^\r\n]*\bfish(?:\s|$)/u.test(command) ||
+    /^\s*set\s+-(?:[lgUx]+|local|global|universal)\s+\w/u.test(command)
+  )
+    return "fish";
   return isPowerShellScript(command) ? "powershell" : "shellscript";
 }
 

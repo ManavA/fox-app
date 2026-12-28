@@ -1,11 +1,14 @@
+import { useSyntaxVisibility } from "./useSyntaxVisibility";
 import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
 } from "@t3tools/client-runtime/work-log/command-label";
+import { MAX_HIGHLIGHTED_COMMAND_LENGTH } from "@t3tools/client-runtime/work-log/command-syntax";
 import { msg, useGT, useMessages } from "gt-react";
-import { Suspense, use, useId, useState, type ReactNode } from "react";
+import { Suspense, use, useDeferredValue, useId, useState, type ReactNode } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
+import { useCodePalette } from "../../lib/codeThemes";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -24,6 +27,7 @@ function loadEmbeddedScripts() {
 
 // Match highlighted layout to prevent reflow when the grammar arrives.
 function PlainWords({ code }: { code: string }) {
+  if (code.length > MAX_HIGHLIGHTED_COMMAND_LENGTH) return code;
   return code.split(/(\s+)/u).map((part, index) =>
     index % 2 === 1 || part === "" ? (
       part
@@ -36,24 +40,59 @@ function PlainWords({ code }: { code: string }) {
   );
 }
 
+let commandSyntaxModule:
+  | Promise<typeof import("@t3tools/client-runtime/work-log/command-syntax")>
+  | undefined;
+function loadCommandSyntax() {
+  commandSyntaxModule ??= import("@t3tools/client-runtime/work-log/command-syntax");
+  return commandSyntaxModule;
+}
+
 function HighlightedCommand({ code, theme }: { code: string; theme: "light" | "dark" }) {
   const { embeddedScripts } = use(loadEmbeddedScripts());
+  const { commandSyntaxRanges, hasCommandSyntaxGrammar } = use(loadCommandSyntax());
+  const palette = useCodePalette(theme);
   const language = commandHighlightLanguage(code);
-  const embedded = language === "shellscript" ? embeddedScripts(code) : [];
+  const embedded = embeddedScripts(code);
+  const overlays = commandSyntaxRanges(code, embedded).map(({ role, start, end }) => ({
+    start,
+    end,
+    color: palette[role],
+  }));
   return (
     <HighlightedTokens
       code={code}
       language={language}
-      embedded={embedded}
+      embedded={embedded.filter(hasCommandSyntaxGrammar)}
+      overlays={overlays}
       theme={theme}
       wordClassName={WORD_CLASS_NAME}
     />
   );
 }
 
-function CollapsibleCommand({ code }: { code: string }) {
-  const resolvedTheme = useRenderedAppearance();
+export function InlineShellCommand({ code }: { code: string }) {
+  const theme = useRenderedAppearance();
   const plain = <PlainWords code={code} />;
+  const { visible, observe } = useSyntaxVisibility();
+  const deferredCode = useDeferredValue(visible ? code : "", "");
+  if (code.length > MAX_HIGHLIGHTED_COMMAND_LENGTH || !code.trim()) return plain;
+  return (
+    <span ref={observe}>
+      {visible && deferredCode === code ? (
+        <RenderErrorBoundary fallback={plain} resetKeys={[code]}>
+          <Suspense fallback={plain}>
+            <HighlightedCommand code={code} theme={theme} />
+          </Suspense>
+        </RenderErrorBoundary>
+      ) : (
+        plain
+      )}
+    </span>
+  );
+}
+
+function CollapsibleCommand({ code }: { code: string }) {
   const gt = useGT();
   const id = useId();
   const [expanded, setExpanded] = useState(false);
@@ -74,11 +113,7 @@ function CollapsibleCommand({ code }: { code: string }) {
           !expanded && "line-clamp-4",
         )}
       >
-        <RenderErrorBoundary fallback={plain} resetKeys={[code]}>
-          <Suspense fallback={plain}>
-            <HighlightedCommand code={code} theme={resolvedTheme} />
-          </Suspense>
-        </RenderErrorBoundary>
+        <InlineShellCommand code={code} />
       </div>
       {clipped || expanded ? (
         <InlineButton
@@ -105,10 +140,11 @@ export function ShellCommandBlock({
   children: ReactNode;
 }) {
   const m = useMessages();
-  const code = withVisibleControlCharacters(command?.trim() ?? "");
+  const code = withVisibleControlCharacters(command ?? "");
+  const hasCommand = code.trim().length > 0;
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text terminal-look:rounded-none terminal-look:border-0 terminal-look:border-s terminal-look:bg-transparent">
-      {code || status ? (
+      {hasCommand || status ? (
         <div
           className={cn(
             "flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5",
@@ -116,7 +152,7 @@ export function ShellCommandBlock({
             code.length < 60 && !code.includes("\n") && "terminal-view:hidden",
           )}
         >
-          {code ? (
+          {hasCommand ? (
             <>
               <span aria-hidden className="font-mono text-muted-foreground select-none">
                 $

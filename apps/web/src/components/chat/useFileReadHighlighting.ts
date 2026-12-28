@@ -1,4 +1,4 @@
-import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
+import { sourceHighlightLanguage } from "@t3tools/client-runtime/highlighting-extensions";
 import type { DiffsStreamTokenizer, ThemedToken } from "@pierre/diffs";
 import type { FileReadExcerpt } from "@t3tools/client-runtime/work-log/item-detail";
 import { startTransition, useState } from "react";
@@ -22,14 +22,14 @@ export function useFileReadHighlighting(excerpt: FileReadExcerpt) {
   const [highlight, setHighlight] = useState<FileReadHighlight>();
 
   function attachViewport(root: HTMLDivElement | null) {
-    const language = getFiletypeFromFileName(excerpt.path);
+    const language = sourceHighlightLanguage(excerpt.path);
     if (!root || language === "text") return;
 
     const source = excerpt.lines;
     const chunkSize = FILE_READ_HIGHLIGHT_CHUNK_SIZE;
     const chunks: FileReadHighlightedChunk[] = [];
     let lineCount = 0;
-    let requestedLineCount = Math.min(chunkSize, source.length);
+    let requestedLineCount = 0;
     let frame: number | undefined;
     let tokenizer: DiffsStreamTokenizer | undefined;
     let stopped = false;

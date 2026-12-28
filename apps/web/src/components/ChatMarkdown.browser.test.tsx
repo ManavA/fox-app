@@ -2138,3 +2138,20 @@ it("leads from an agent's answer to the computer control setup", async () => {
     .element(screen.getByRole("link", { name: "Set up computer control" }))
     .toHaveAttribute("href", "/setup/computer?from=chat");
 });
+
+it("keeps literal HTML and classifies inline code without changing its text", async () => {
+  await using screen = await render(
+    <ChatMarkdown
+      cwd={undefined}
+      parseRawHtml={false}
+      text={'Use <div onclick="alert(1)">literal</div>, `<section>`, `--quiet`, and `git status`.'}
+    />,
+  );
+  expect(screen.container.textContent).toContain('<div onclick="alert(1)">literal</div>');
+  expect(screen.container.querySelector("[onclick]")).toBeNull();
+  expect(
+    Array.from(screen.container.querySelectorAll("[data-inline-syntax]"), (el) =>
+      el.getAttribute("data-inline-syntax"),
+    ),
+  ).toEqual(["tag", "flag", "command"]);
+});

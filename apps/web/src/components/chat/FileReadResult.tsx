@@ -1,3 +1,7 @@
+import {
+  dotenvNameLine,
+  sourceHighlightLanguage,
+} from "@t3tools/client-runtime/highlighting-extensions";
 import type { FileReadExcerpt } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { memo } from "react";
@@ -62,13 +66,17 @@ const FileReadCodeChunk = memo(function FileReadCodeChunk({
 });
 
 export function FileReadResult({
-  excerpt,
+  excerpt: source,
   workspaceRoot,
 }: {
   readonly excerpt: FileReadExcerpt;
   readonly workspaceRoot: string | undefined;
 }) {
   const gt = useGT();
+  const excerpt =
+    sourceHighlightLanguage(source.path) === "dotenv"
+      ? { ...source, lines: source.lines.map(dotenvNameLine) }
+      : source;
   const { attachViewport, highlighted } = useFileReadHighlighting(excerpt);
   const lineStart = excerpt.startLine;
   const lineEnd = lineStart === null ? null : lineStart + excerpt.lines.length - 1;

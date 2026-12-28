@@ -22,6 +22,9 @@ const command = (fields: Partial<TimelineWorkEntry>) =>
   }) as TimelineWorkEntry;
 
 describe("outputTail", () => {
+  it("keeps the color in effect at the start of a clipped tail", () => {
+    expect(outputTail("\u001b[31mone\ntwo\nthree", 1).tail).toMatch(/\u001b\[[\d;]+mthree$/);
+  });
   it("follows the newest lines and counts the ones above them", () => {
     const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
     expect(outputTail(`${text}\n`, 3)).toEqual({ hidden: 17, tail: "line 18\nline 19\nline 20" });

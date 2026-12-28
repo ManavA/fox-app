@@ -6,12 +6,7 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { liveThoughtLine, toolGroupAction } from "@t3tools/client-runtime/work-log/presentation";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
-import {
-  appendTerminalOutput,
-  EMPTY_TERMINAL_OUTPUT,
-  TERMINAL_PALETTES,
-  terminalOutputSpans,
-} from "@t3tools/shared/terminalOutput";
+import { appendTerminalOutput, EMPTY_TERMINAL_OUTPUT } from "@t3tools/shared/terminalOutput";
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
@@ -19,7 +14,6 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { use, useState, type ReactNode } from "react";
 import { useSyncLayout } from "@legendapp/list/react";
 
-import { useRenderedAppearance } from "../../hooks/useTheme";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { toolCallDiff } from "../../lib/toolCallDiff";
 import { cn } from "../../lib/utils";
@@ -27,6 +21,9 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { useTurnItemDetail } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { InlineButton } from "../ui/button";
+import { CommandOutputText } from "./CommandOutputText";
+import { InlineShellCommand } from "./ShellCommandBlock";
+import { FileReadStepPreview } from "./FileReadStepPreview";
 import { useCommandOutputStreaming } from "./CommandOutputPanel";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
 import { StepDiff } from "./DiffFence";
@@ -65,24 +62,18 @@ function useStepItem(entry: TimelineWorkEntry) {
   return fetched?.type === projected?.item.type ? fetched : projected?.item;
 }
 
-function TerminalText({ text }: { text: string }) {
-  const palette = TERMINAL_PALETTES[useRenderedAppearance()];
-  return terminalOutputSpans(text, palette).map((span, index) =>
-    span.style === null ? (
-      span.text
-    ) : (
-      // oxlint-disable-next-line react/no-array-index-key -- spans never reorder and are rebuilt on each update
-      <span key={index} style={span.style}>
-        {span.text}
-      </span>
-    ),
-  );
-}
-
-function CommandExcerpt({ text }: { readonly text: string }) {
+function CommandExcerpt({
+  text,
+  command,
+  inference,
+}: {
+  readonly text: string;
+  readonly command: string | undefined;
+  readonly inference: boolean;
+}) {
   return (
     <div className="overflow-hidden whitespace-pre" data-command-excerpt="">
-      <TerminalText text={text} />
+      <CommandOutputText text={text} command={command} inference={inference} />
     </div>
   );
 }
@@ -123,17 +114,27 @@ export function CommandStepOutput({
     (running ? live.data?.output.text : undefined) ||
     (settled ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text : "");
   if (!text.trim()) return null;
+  const inference = !/\x1b|\u009b/u.test(text);
+  const command = item?.type === "command_execution" ? item.input : entry.command;
   if (detail === "brief") {
     return (
       <div className={cn(stepBodyClassName, outputClassName, "truncate")} data-live-output="">
-        <TerminalText text={outputTail(text, 1).tail} />
+        <CommandOutputText
+          text={outputTail(text, 1).tail}
+          command={command}
+          inference={inference}
+        />
       </div>
     );
   }
   if (terminalLook && detail === "normal" && entry.toolLifecycleStatus === "completed") {
     return (
       <div className={cn(stepBodyClassName, outputClassName)}>
-        <CommandExcerpt text={outputTail(text, OUTPUT_LINES.tail).tail} />
+        <CommandExcerpt
+          text={outputTail(text, OUTPUT_LINES.tail).tail}
+          command={command}
+          inference={inference}
+        />
       </div>
     );
   }
@@ -142,7 +143,7 @@ export function CommandStepOutput({
     return (
       <div className={cn(stepBodyClassName, outputClassName)} data-live-output="">
         {hidden > 0 ? <ShowMoreLines count={hidden} earlier onShow={onExpand} /> : null}
-        <TerminalText text={tail} />
+        <CommandOutputText text={tail} command={command} inference={inference} />
       </div>
     );
   }
@@ -152,11 +153,19 @@ export function CommandStepOutput({
   );
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
-      {running ? <TerminalText text={head} /> : <CommandExcerpt text={head} />}
+      {running ? (
+        <CommandOutputText text={head} command={command} inference={inference} />
+      ) : (
+        <CommandExcerpt text={head} command={command} inference={inference} />
+      )}
       {hidden > 0 ? (
         <>
           <ShowMoreLines count={hidden} onShow={onExpand} />
-          {running ? <TerminalText text={tail} /> : <CommandExcerpt text={tail} />}
+          {running ? (
+            <CommandOutputText text={tail} command={command} inference={inference} />
+          ) : (
+            <CommandExcerpt text={tail} command={command} inference={inference} />
+          )}
         </>
       ) : null}
     </div>
@@ -224,7 +233,8 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
   const [showsAll, setShowsAll] = useState(false);
   if (item?.type !== "file_change") return null;
   const { patch } = toolCallDiff(item, workspaceRoot, m);
-  const lines = patch ? stepDiffLines(patch) : null;
+  const fileName = item.changes?.[0]?.path ?? item.fileName;
+  const lines = patch ? stepDiffLines(patch, fileName) : null;
   if (!lines) return null;
   const limit = showsAll ? lines.length : DIFF_LINES[detail];
   const shown = lines.length > limit ? lines.slice(0, limit) : lines;
@@ -236,7 +246,7 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
     <div className={stepBodyClassName} data-thread-find-ignore="">
       <StepDiff
         lines={shown}
-        fileName={item.changes?.[0]?.path ?? item.fileName}
+        fileName={fileName}
         // An edit recorded only as old and new text doesn't say where in the file it was.
         numbered={item.diffStr !== undefined || item.oldStr === undefined}
       />
@@ -247,6 +257,12 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
       ) : null}
     </div>
   );
+}
+
+function ReadStepPreview({ entry }: { entry: TimelineWorkEntry }) {
+  const item = useStepItem(entry);
+  const excerpt = item ? fileReadExcerpt(item) : null;
+  return excerpt ? <FileReadStepPreview excerpt={excerpt} /> : null;
 }
 
 /** What a step shows under its line before the reader opens it. */
@@ -264,6 +280,8 @@ export function StepPreview({
       return <CommandStepOutput entry={entry} detail={detail} onExpand={onExpand} />;
     case "file_change":
       return <FileStepDiff entry={entry} detail={detail} />;
+    case "dynamic_tool":
+      return toolGroupAction(entry) === "read" ? <ReadStepPreview entry={entry} /> : null;
     default:
       return null;
   }
@@ -384,16 +402,24 @@ export function StepLabel({
   target,
   input,
   command,
+  showPrompt,
 }: {
   label: string;
   command: boolean;
+  showPrompt: boolean;
   target: string | null;
   input: string | null;
 }) {
   const terminalLook = use(TerminalLookContext);
   const at = target ? label.indexOf(target) : -1;
   // The prompt mark beside a command already says that it ran.
-  if (command && terminalLook && target) return <span className="text-foreground">{target}</span>;
+  if (command && showPrompt && terminalLook && target) {
+    return (
+      <span className="text-foreground">
+        <InlineShellCommand code={target} />
+      </span>
+    );
+  }
   if (!target || at === -1) {
     return input === null ? (
       label
@@ -406,7 +432,9 @@ export function StepLabel({
   return (
     <>
       {label.slice(0, at)}
-      <span className="font-mono text-foreground">{target}</span>
+      <span className="font-mono text-foreground">
+        {command ? <InlineShellCommand code={target} /> : target}
+      </span>
       {label.slice(at + target.length)}
     </>
   );

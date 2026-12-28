@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+import { getAppliedThemeSyntax, getCodeTheme, subscribeToThemeSyntax } from "../themePalette";
 import { getResolvedOrResolveTheme, registerCustomTheme, type DiffsTheme } from "@pierre/diffs";
 import type { CodeTheme } from "@t3tools/contracts/settings";
 
@@ -189,7 +191,57 @@ const PALETTES: Record<Exclude<CodeTheme, "pierre">, Record<Appearance, CodePale
   },
 };
 
-type Role = keyof CodePalette;
+type Role = keyof CodePalette | "heading";
+const PALETTE_SCOPES = {
+  text: "foreground",
+  comment: "comment",
+  punctuation: "punctuation",
+  string: "string",
+  escape: "string.escape",
+  number: "number",
+  keyword: "keyword",
+  operator: "operator",
+  function: "function",
+  type: "type",
+  variable: "variable",
+  property: "property",
+  builtin: "variable.builtin",
+  attribute: "attribute",
+  tag: "tag",
+  heading: "markup.heading",
+  added: "diff.plus",
+  removed: "diff.minus",
+} satisfies Record<Role, string>;
+
+const paletteVariants = new Map<string, Record<Role, string>>();
+
+export function useCodePalette(appearance: Appearance) {
+  const theme = useSyncExternalStore(subscribeToThemeSyntax, getCodeTheme);
+  const syntax = useSyncExternalStore(subscribeToThemeSyntax, () =>
+    theme === "fox" ? getAppliedThemeSyntax(appearance) : undefined,
+  );
+  const key = `${theme}:${appearance}`;
+  let palette = paletteVariants.get(key);
+  if (!palette) {
+    palette = readablePalette(theme === "pierre" ? "fox" : theme, appearance);
+    paletteVariants.set(key, palette);
+  }
+  const colors = syntax
+    ? (Object.fromEntries(
+        Object.entries(PALETTE_SCOPES).map(([role, scope]) => [
+          role,
+          syntax[scope]?.color ?? palette[role as Role],
+        ]),
+      ) as Record<Role, string>)
+    : palette;
+  return {
+    ...colors,
+    flag: colors.attribute,
+    path: colors.type,
+    subcommand: colors.keyword,
+    redirect: colors.builtin,
+  };
+}
 
 // The highlighter's own scope names, most specific first.
 const SCOPE_ROLES: ReadonlyArray<readonly [pattern: RegExp, role: Role]> = [
@@ -207,7 +259,10 @@ const SCOPE_ROLES: ReadonlyArray<readonly [pattern: RegExp, role: Role]> = [
   [/^(?:variable|embedded)/, "variable"],
   [/^(?:property|shorthand_property)/, "property"],
   [/^attribute/, "attribute"],
-  [/^(?:tag|selector|markup\.(?:heading|list)|title|id_name|pseudo_)/, "tag"],
+  [/^markup\.bold/, "property"],
+  [/^markup\.italic/, "type"],
+  [/^(?:title|markup\.heading)/, "heading"],
+  [/^(?:tag|selector|markup\.list|id_name|pseudo_)/, "tag"],
   [/^diff\.plus/, "added"],
   [/^diff\.minus/, "removed"],
 ];
@@ -222,13 +277,16 @@ export function codeThemeName(theme: CodeTheme, appearance: Appearance): string 
 }
 
 /** The palette with every colour readable on that appearance's code surfaces. */
-export function readablePalette(theme: Exclude<CodeTheme, "pierre">, appearance: Appearance) {
+export function readablePalette(
+  theme: Exclude<CodeTheme, "pierre">,
+  appearance: Appearance,
+): Record<Role, string> {
   return Object.fromEntries(
-    Object.entries(PALETTES[theme][appearance]).map(([role, color]) => [
-      role,
-      readableCodeColor(color, appearance),
-    ]),
-  ) as unknown as CodePalette;
+    Object.entries({
+      ...PALETTES[theme][appearance],
+      heading: PALETTES[theme][appearance].property,
+    }).map(([role, color]) => [role, readableCodeColor(color, appearance)]),
+  ) as Record<Role, string>;
 }
 
 export const CODE_THEME_NAMES: Record<CodeTheme, string> = {
@@ -269,7 +327,7 @@ export const codePreviewColors = (
 
 type ZedTheme = NonNullable<DiffsTheme["zed"]>;
 
-function withPalette(base: ZedTheme, name: string, palette: CodePalette): ZedTheme {
+function withPalette(base: ZedTheme, name: string, palette: Record<Role, string>): ZedTheme {
   const syntax = Object.fromEntries(
     Object.entries(base.style.syntax ?? {}).map(([scope, style]) => [
       scope,

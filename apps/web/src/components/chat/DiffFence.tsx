@@ -1,5 +1,6 @@
-import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
-import { Suspense, use } from "react";
+import { useSyntaxVisibility } from "./useSyntaxVisibility";
+import { sourceHighlightLanguage } from "@t3tools/client-runtime/highlighting-extensions";
+import { Suspense, use, useDeferredValue } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -133,7 +134,7 @@ export function DiffFence({
   const source = diffSource(lines);
   const file = diffFenceFile(code) ?? fileName;
   const language =
-    (file ? getFiletypeFromFileName(file) : null) ?? guessFenceLanguage(source) ?? "text";
+    (file ? sourceHighlightLanguage(file) : null) ?? guessFenceLanguage(source) ?? "text";
   const highlighter = use(getSyntaxHighlighterPromise(language));
   const { tokens } = highlighter.codeToTokens(source, { lang: language, theme: themeName });
   return (
@@ -147,6 +148,8 @@ export function DiffFence({
   );
 }
 
+const EMPTY_DIFF_LINES: ReadonlyArray<StepDiffLine> = [];
+
 interface StepDiffProps {
   lines: ReadonlyArray<StepDiffLine>;
   fileName: string;
@@ -155,21 +158,53 @@ interface StepDiffProps {
 
 /** The change an edit made, in its row. Its colors arrive without moving a line. */
 export function StepDiff(props: StepDiffProps) {
+  const { visible, observe } = useSyntaxVisibility();
+  const lines = useDeferredValue(visible ? props.lines : EMPTY_DIFF_LINES, EMPTY_DIFF_LINES);
+  const canHighlight =
+    lines === props.lines &&
+    lines.length <= 400 &&
+    lines.every((line) => line.text.length <= 1_000) &&
+    lines.reduce((total, line) => total + line.text.length, 0) <= 48 * 1024;
   const plain = <StepDiffFrame {...props} tokens={null} />;
   return (
-    <RenderErrorBoundary resetKeys={[props.lines]} fallback={plain}>
-      <Suspense fallback={plain}>
-        <ColoredStepDiff {...props} />
-      </Suspense>
-    </RenderErrorBoundary>
+    <div ref={observe}>
+      <RenderErrorBoundary resetKeys={[props.lines]} fallback={plain}>
+        <Suspense fallback={plain}>
+          {canHighlight ? <ColoredStepDiff {...props} /> : plain}
+        </Suspense>
+      </RenderErrorBoundary>
+    </div>
   );
 }
 
 function ColoredStepDiff(props: StepDiffProps) {
   const theme = useDiffThemeName(useRenderedAppearance());
-  const language = getFiletypeFromFileName(props.fileName) ?? "text";
-  const highlighter = use(getSyntaxHighlighterPromise(language));
-  const { tokens } = highlighter.codeToTokens(diffSource(props.lines), { lang: language, theme });
+  const groups: Array<{ language: string; lines: StepDiffLine[] }> = [];
+  const languages = new Map<string, string>();
+  let fileName = props.fileName;
+  for (const line of props.lines) {
+    const startsFile = line.fileName !== undefined && line.kind === "meta";
+    fileName = line.fileName ?? fileName;
+    let language = languages.get(fileName);
+    if (language === undefined) {
+      language = sourceHighlightLanguage(fileName);
+      languages.set(fileName, language);
+    }
+    const group = groups.at(-1);
+    if (group?.language === language && !startsFile) {
+      group.lines.push(line);
+    } else {
+      groups.push({ language, lines: [line] });
+    }
+  }
+  const needed = new Set(languages.values());
+  const highlighter = use(getSyntaxHighlighterPromise(needed.values().next().value ?? "text"));
+  for (const language of needed) use(getSyntaxHighlighterPromise(language));
+  const tokens = groups.flatMap(
+    ({ language, lines }) =>
+      highlighter.codeToTokens(diffSource(lines), { lang: language, theme }).tokens,
+  );
+
   return <StepDiffFrame {...props} tokens={tokens} />;
 }
 

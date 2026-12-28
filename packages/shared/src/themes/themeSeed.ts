@@ -152,14 +152,23 @@ const CODE_SCOPES = {
     "selector.pseudo",
     "pseudo_class_selector",
     "pseudo_element_selector",
-    "title",
-    "markup.heading",
+
     "markup.list",
     "markup.list.numbered",
     "markup.list.unnumbered",
   ],
+  heading: [
+    "title",
+    "markup.heading",
+    "markup.heading.1",
+    "markup.heading.2",
+    "markup.heading.3",
+    "markup.heading.4",
+    "markup.heading.5",
+    "markup.heading.6",
+  ],
 } as const;
-export type CodeRole = keyof typeof CODE_SCOPES;
+export type CodeRole = Exclude<keyof typeof CODE_SCOPES, "heading">;
 
 const rgb = (color: string): ThemeRgbColor => themeOklchToRgb(parseThemeColor(color)!.color);
 
@@ -176,18 +185,58 @@ export function readableOnAll(color: string, surfaces: ReadonlyArray<string>, co
     .reduce((readable, surface) => readableThemeColorOn(readable, surface, contrast), color);
 }
 
-export const seedSyntax = (code: ThemeSeed["code"], states: ThemeStates): ThemeSyntax => ({
-  ...Object.fromEntries(
-    (Object.keys(CODE_SCOPES) as CodeRole[]).flatMap((role) =>
-      CODE_SCOPES[role].map((scope) => [scope, { color: code[role] }]),
+export function seedSyntax(
+  code: ThemeSeed["code"],
+  states: ThemeStates,
+  colors: ThemeColors,
+  minContrast = 4.5,
+): ThemeSyntax {
+  const surfaces = [colors.canvas, colors.surface, colors.codeBackground, colors.accentSurface];
+  const resolved = new Map<string, string>();
+  const readable = (color: string) => {
+    const cached = resolved.get(color);
+    if (cached !== undefined) return cached;
+    const result = readableOnAll(color, surfaces, minContrast + 0.02);
+    resolved.set(color, result);
+    return result;
+  };
+  const palette = { ...code, heading: code.property };
+  const used = new Set<string>();
+  const main = [
+    "string",
+    "keyword",
+    "function",
+    "number",
+    "attribute",
+    "operator",
+    "comment",
+    "tag",
+    "heading",
+  ] as const;
+  for (const role of main) {
+    const options = [palette[role], code.type, code.builtin, code.property, code.escape, code.text];
+    for (const amount of [0, 0.16, 0.32, 0.48]) {
+      const color = options
+        .map((option) => readable(amount ? mixThemeColors(option, code.text, amount) : option))
+        .find((candidate) => !used.has(candidate));
+      if (!color) continue;
+      palette[role] = color;
+      used.add(color);
+      break;
+    }
+  }
+  return {
+    ...Object.fromEntries(
+      (Object.keys(CODE_SCOPES) as Array<keyof typeof CODE_SCOPES>).flatMap((role) =>
+        CODE_SCOPES[role].map((scope) => [scope, { color: readable(palette[role]) }]),
+      ),
     ),
-  ),
-  "markup.bold": { font_weight: 700 },
-  "markup.italic": { font_style: "italic" },
-  "diff.plus": { color: states.added },
-  "diff.minus": { color: states.removed },
-});
-
+    "markup.bold": { color: readable(code.property), font_weight: 700 },
+    "markup.italic": { color: readable(code.type), font_style: "italic" },
+    "diff.plus": { color: readable(states.added) },
+    "diff.minus": { color: readable(states.removed) },
+  };
+}
 export function seedColors(seed: ThemeSeed, contrast = 4.5): ThemeColors {
   const { canvas, sidebar, panel, raised, line, accent, terminal } = seed;
   const message = seed.message ?? raised;
@@ -306,15 +355,19 @@ export function seedTheme(
     >;
   const [appearance, other] = modes;
   const states = perMode((seed) => seedStates(seed, contrast));
+  const colors = perMode((seed) => seedColors(seed, contrast));
   return {
     id,
     label,
     appearance: appearance!,
-    colors: seedColors(seeds[appearance!]!, contrast),
-    ...(other ? { variants: { [other]: seedColors(seeds[other]!, contrast) } } : {}),
+    colors: colors[appearance!]!,
+    ...(other ? { variants: { [other]: colors[other]! } } : {}),
     states,
     syntax: Object.fromEntries(
-      modes.map((mode) => [mode, seedSyntax(seeds[mode]!.code, states[mode]!)]),
+      modes.map((mode) => [
+        mode,
+        seedSyntax(seeds[mode]!.code, states[mode]!, colors[mode]!, contrast),
+      ]),
     ),
     terminalPalette: perMode((seed) => seed.terminal.ansi.split(" ")),
   };

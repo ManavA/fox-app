@@ -92,8 +92,8 @@ export const T3_CODE_THEME: ThemeDefinition = {
   },
   states: T3_CODE_STATES,
   syntax: {
-    light: seedSyntax(T3_CODE_LIGHT_CODE, T3_CODE_STATES.light),
-    dark: seedSyntax(T3_CODE_DARK_CODE, T3_CODE_STATES.dark),
+    light: seedSyntax(T3_CODE_LIGHT_CODE, T3_CODE_STATES.light, T3_CODE_LIGHT_THEME_COLORS),
+    dark: seedSyntax(T3_CODE_DARK_CODE, T3_CODE_STATES.dark, T3_CODE_DARK_THEME_COLORS),
   },
 };
 

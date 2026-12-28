@@ -165,3 +165,20 @@ describe("keyedLines", () => {
     expect(rendered).toBe(code);
   });
 });
+
+it("maps AWK programs while leaving input filenames and script-file flags alone", () => {
+  expect(scriptsOf(`awk -v min=2 '$1 > min { print $2 }' report.txt`)).toEqual([
+    ["awk", "$1 > min { print $2 }", "$1 > min { print $2 }"],
+  ]);
+  expect(scriptsOf(`gawk --source='BEGIN { print 1 }' report.txt`)).toEqual([
+    ["awk", "BEGIN { print 1 }", "BEGIN { print 1 }"],
+  ]);
+  expect(scriptsOf("awk -f report.awk report.txt")).toEqual([]);
+});
+
+it("recognizes JSON payloads in curl and leaves arbitrary request bodies alone", () => {
+  expect(scriptsOf(`curl --json='{"count":1}' https://example.test`)).toEqual([
+    ["json", '{"count":1}', '{"count":1}'],
+  ]);
+  expect(scriptsOf(`curl -X POST -d 'name=hello' https://example.test`)).toEqual([]);
+});

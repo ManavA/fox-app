@@ -1,3 +1,4 @@
+import { terminalOutputSlice } from "@t3tools/shared/terminalOutput";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { toolGroupAction, workEntryFileLabel } from "@t3tools/client-runtime/work-log/presentation";
 import { claudeSkillInvocation, collectToolFilePaths } from "@t3tools/shared/toolActivity";
@@ -19,7 +20,8 @@ export function outputExcerpt(
   text: string,
   keep: { readonly head: number; readonly tail: number },
 ) {
-  const lines = text.replace(BLANK_EDGES, "").split("\n");
+  const trimmed = text.replace(BLANK_EDGES, "");
+  const lines = trimmed.split("\n");
   const hidden = lines.length - keep.head - keep.tail;
   // Hiding one or two lines costs the reader more than it saves.
   if (hidden <= 2) return { head: lines.join("\n"), hidden: 0, tail: "" };
@@ -28,18 +30,21 @@ export function outputExcerpt(
   while (start > 1 && isBlank(lines[start - 1]!)) start -= 1;
   let end = lines.length - keep.tail;
   while (end < lines.length - 1 && isBlank(lines[end]!)) end += 1;
+  const tail = lines.slice(end).join("\n");
   return {
     head: lines.slice(0, start).join("\n"),
     hidden: end - start,
-    tail: lines.slice(end).join("\n"),
+    tail: terminalOutputSlice(trimmed, trimmed.length - tail.length),
   };
 }
 
 /** The newest lines of a running step's output, as its own terminal would show them. */
 export function outputTail(text: string, keep: number) {
-  const lines = text.replace(BLANK_EDGES, "").split("\n");
+  const trimmed = text.replace(BLANK_EDGES, "");
+  const lines = trimmed.split("\n");
   const start = Math.max(0, lines.length - keep);
-  return { hidden: start, tail: lines.slice(start).join("\n") };
+  const tail = lines.slice(start).join("\n");
+  return { hidden: start, tail: terminalOutputSlice(trimmed, trimmed.length - tail.length) };
 }
 
 function shownCommand(entry: TimelineWorkEntry): string | null {
