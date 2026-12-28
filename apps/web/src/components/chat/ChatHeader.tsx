@@ -75,6 +75,7 @@ interface ChatHeaderProps {
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
   rightPanelOpen: boolean;
+  reservePanelControls?: boolean;
   /** Omitted where the project is a plain label. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -105,6 +106,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadEnvironmentId,
   originThreadId,
   rightPanelOpen,
+  reservePanelControls = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -259,6 +261,7 @@ export const ChatHeader = memo(function ChatHeader({
     onStartRename: startRename,
     onFind: onFindInThread,
     canShareWithGuest,
+    compact: true,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
   const { openMenu: openOriginMenu } = useThreadActionMenu({
@@ -350,8 +353,8 @@ export const ChatHeader = memo(function ChatHeader({
       data-chat-title-panel-open={rightPanelOpen ? "" : undefined}
       ref={breadcrumbContainerRef}
       className={cn(
-        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        "chat-content-lane @container/chat-header flex items-center gap-2 sm:gap-3",
+        reservePanelControls && (rightPanelOpen ? "pr-10" : "pr-24"),
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -534,7 +537,7 @@ export const ChatHeader = memo(function ChatHeader({
           label={gt`Check & search`}
         >
           <RadarIcon />
-          <span aria-hidden className="@max-lg/chat-header:hidden app-terminal-look:inline">
+          <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
             {gt`Check & search`}
           </span>
         </SharedTooltipTrigger>

@@ -188,7 +188,12 @@ export function LiveChatActivity(
             {props.onStop ? (
               <>
                 {startedAt !== null ? " · " : ""}
-                <button type="button" className="hover:underline" onClick={props.onStop}>
+                <button
+                  type="button"
+                  aria-label={gt`Stop generation`}
+                  className="hover:underline"
+                  onClick={props.onStop}
+                >
                   {props.stopShortcut
                     ? gt`${{ shortcut: props.stopShortcut.toLowerCase() }} to stop`
                     : gt`Stop`}

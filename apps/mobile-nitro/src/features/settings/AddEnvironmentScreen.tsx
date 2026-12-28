@@ -152,7 +152,7 @@ export function AddEnvironmentScreen() {
       <Button
         fullWidth
         tone="primary"
-        label={m(msg`Sign in to ${{ product: "T3 Connect" }}`)}
+        label={m(msg`Sign in to ${{ product: "Fox Connect" }}`)}
         disabled={!loaded}
         onPress={openAccount}
       />

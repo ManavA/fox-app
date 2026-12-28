@@ -110,13 +110,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const gt = useGT();
   const panel = useWorkspaceRightPanel();
   const portalContainer = usePortalContainer();
-  const label = gt`Thread details`;
+  const label = gt`Chat details`;
   const docked = panel?.detailsInPanel === true;
   const expanded = docked ? panel.detailsExpanded : props.expanded;
   const content = (
     <div
       {...workspaceAreaProps("details", 3, label)}
-      className={docked ? "min-w-0 border-b px-1" : "chat-content-lane"}
+      className={docked ? "min-w-0 border-b px-1" : "chat-content-lane -mt-2"}
       data-thread-details-panel={docked ? "docked" : "timeline"}
     >
       <button

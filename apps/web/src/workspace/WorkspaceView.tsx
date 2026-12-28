@@ -857,60 +857,59 @@ export function WorkspaceView({
         {phone ? (
           <div className="flex-1" />
         ) : (
-          <>
-            <WorkspaceTabs
-              workspaceId={workspaceId}
-              tabs={space?.tabs ?? []}
-              active={active}
-              canReopen={layout.closedTab !== null}
-              onSelect={select}
-              onClose={close}
-              onReopen={reopen}
-              onMove={(tab, by) =>
-                workspaceLayoutStore
-                  .getState()
-                  .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
-              }
-            />
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    ref={newTabButton}
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={gt`New tab`}
-                  />
-                }
-                className="mb-0.5"
-              >
-                <PlusIcon aria-hidden />
-              </MenuTrigger>
-              <MenuPopup align="start">
-                {tabLaunch.choices.map(({ kind, title }) => (
-                  <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
-                    {title}
-                  </MenuItem>
-                ))}
-                {tabLaunch.hasWorktree ? (
-                  <MenuSub>
-                    <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
-                    <MenuSubPopup>
-                      {tabLaunch.choices
-                        .filter(({ kind }) => kind !== "chat")
-                        .map(({ kind, title }) => (
-                          <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
-                            {title}
-                          </MenuItem>
-                        ))}
-                    </MenuSubPopup>
-                  </MenuSub>
-                ) : null}
-              </MenuPopup>
-            </Menu>
-          </>
+          <WorkspaceTabs
+            workspaceId={workspaceId}
+            tabs={space?.tabs ?? []}
+            active={active}
+            canReopen={layout.closedTab !== null}
+            onSelect={select}
+            onClose={close}
+            onReopen={reopen}
+            onMove={(tab, by) =>
+              workspaceLayoutStore
+                .getState()
+                .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
+            }
+            newTab={
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      ref={newTabButton}
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={gt`New tab`}
+                    />
+                  }
+                >
+                  <PlusIcon aria-hidden />
+                </MenuTrigger>
+                <MenuPopup align="start">
+                  {tabLaunch.choices.map(({ kind, title }) => (
+                    <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
+                      {title}
+                    </MenuItem>
+                  ))}
+                  {tabLaunch.hasWorktree ? (
+                    <MenuSub>
+                      <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+                      <MenuSubPopup>
+                        {tabLaunch.choices
+                          .filter(({ kind }) => kind !== "chat")
+                          .map(({ kind, title }) => (
+                            <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
+                              {title}
+                            </MenuItem>
+                          ))}
+                      </MenuSubPopup>
+                    </MenuSub>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+            }
+          />
         )}
-        <div className="flex min-h-(--workspace-tab-height) shrink-0 items-center gap-1 pe-2 pb-0.5">
+        <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center gap-1 pe-2">
           {pinned !== "none" &&
           available.includes(pinned) &&
           !(pinned === "changes" && (changedFiles > 0 || isPaneOpen("changes"))) &&

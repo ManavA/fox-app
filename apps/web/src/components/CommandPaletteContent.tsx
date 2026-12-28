@@ -46,7 +46,6 @@ type CommandPaletteContentProps = Omit<ComponentProps<typeof Command>, "children
   readonly inputProps: ComponentProps<typeof CommandInput>;
   readonly pendingSelectionRef?: RefObject<PendingInputSelection | null>;
   readonly panelSize?: "list" | "tall-list" | "fill";
-  readonly showBackHint?: boolean;
   readonly testId?: string;
 };
 
@@ -59,7 +58,6 @@ export function CommandPaletteContent({
   inputProps,
   pendingSelectionRef,
   panelSize = "list",
-  showBackHint,
   testId,
   ...commandProps
 }: CommandPaletteContentProps) {
@@ -110,14 +108,6 @@ export function CommandPaletteContent({
               <KbdGroup>
                 <Kbd>Enter</Kbd>
                 <span>{footerActionLabel}</span>
-              </KbdGroup>
-            ) : null}
-            {showBackHint ? (
-              <KbdGroup>
-                <Kbd>Backspace</Kbd>
-                <span>
-                  <T>Back</T>
-                </span>
               </KbdGroup>
             ) : null}
             <KbdGroup>

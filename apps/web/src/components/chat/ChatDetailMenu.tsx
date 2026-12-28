@@ -9,6 +9,7 @@ import {
   useClientSettings,
 } from "../../hooks/useSettings";
 import { toggleTerminalView, useTerminalView } from "../../terminalViewStore";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -53,36 +54,24 @@ export function ChatDetailMenu({
   const detail = useClientSettings((settings) => settings.chatDetail);
   const terminal = useClientSettings((settings) => settings.look === "terminal");
   const terminalView = useTerminalView(threadRef);
+  const label = gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`;
   return (
     <Menu>
-      <MenuTrigger
+      <SharedTooltipTrigger
+        label={label}
         render={
-          <Button
-            type="button"
-            data-quiet-chat-header
-            variant="ghost"
-            size="sm"
+          <MenuTrigger
+            render={<Button type="button" data-quiet-chat-header variant="ghost" size="sm" />}
             aria-description={shortcut ?? undefined}
-            aria-label={gt`Detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`}
+            aria-label={label}
           />
         }
       >
-        {terminal ? (
-          m(CHAT_DETAIL_LABELS[detail])
-        ) : (
-          <>
-            <ListTreeIcon />
-            <span aria-hidden className="@max-lg/chat-header:hidden">
-              {m(CHAT_DETAIL_LABELS[detail])}
-            </span>
-            {shortcut ? (
-              <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden">
-                {shortcut}
-              </kbd>
-            ) : null}
-          </>
-        )}
-      </MenuTrigger>
+        <ListTreeIcon />
+        <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
+          {m(CHAT_DETAIL_LABELS[detail])}
+        </span>
+      </SharedTooltipTrigger>
       <MenuPopup align="end" className="max-w-72">
         <>
           {terminal ? null : (
@@ -130,7 +119,7 @@ export function ChatDetailMenu({
                   <T>Terminal view</T>
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  <T>This thread as a full terminal transcript</T>
+                  <T>This chat as a full terminal transcript</T>
                 </span>
               </span>
             </MenuCheckboxItem>

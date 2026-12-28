@@ -41,7 +41,7 @@ function ChatsEmptyDetail() {
   const showAction = Platform.OS !== "android" && !duoDetailCompose && environments.length > 0;
   return (
     <EmptyDetailFrame
-      headerTitle={m(msg("Threads"))}
+      headerTitle={m(msg("Chats"))}
       icon="sidebar.left"
       title={m(msg("Select a thread"))}
       detail={m(msg("Choose a thread from the sidebar or start a new thread."))}

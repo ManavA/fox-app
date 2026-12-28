@@ -193,6 +193,7 @@ function IndexDraftLanding() {
     workspaceEmpty,
   ]);
   if (workspaceEmpty && windowLayout === "tabs") {
+    if (bootstrapped && projects.length === 0) return <NoProjectsHero />;
     return (
       <SidebarInset className="h-dvh min-h-0">
         {isElectron ? <WorkspacePageHeader electron /> : null}

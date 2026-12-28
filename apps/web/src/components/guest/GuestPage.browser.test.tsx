@@ -14,7 +14,7 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -204,7 +204,7 @@ describe("GuestPage", () => {
     using _session = vi
       .spyOn(window, "fetch")
       .mockImplementation(async () => new Response(null, { status: 204 }));
-    using _stream = vi
+    using stream = vi
       .spyOn(window, "EventSource")
       .mockImplementation(fakeEventSource(opening([run("run-1", 1, "completed")], items)) as never);
     using socket = vi.spyOn(window, "WebSocket");
@@ -223,7 +223,15 @@ describe("GuestPage", () => {
     ).toEqual(["Owner", "Fox", "Fox"]);
     // Expanding the command shows its output, read through the guest route.
     await userEvent.click(screen.getByText("vp run check:changed"));
-    await expect.element(screen.getByText("4 files checked")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(stream).toHaveBeenCalledWith(
+        `${GUEST_COMMAND_OUTPUT_ROUTE}?share=${SHARE_ID}&item=command`,
+      ),
+    );
+    const output = screen.container.querySelector('[data-v2-item-inspector="command_execution"]');
+    expect(output).not.toBeNull();
+    await expect.element(page.elementLocator(output!)).toBeVisible();
+    await expect.poll(() => output?.textContent).toContain("4 files checked");
     await expect
       .element(screen.getByTitle("Chart"))
       .toHaveAttribute(

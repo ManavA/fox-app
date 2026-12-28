@@ -53,6 +53,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { NoProjectsHero } from "./NoProjectsHero";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -176,18 +177,27 @@ it("lists a project that has no threads by default", async () => {
   await expect.element(screen.getByRole("button", { name: "New chat in empty" })).toBeVisible();
 });
 
-it("opens the add-project flow from the Add project button", async () => {
-  vi.mocked(openCommandPalette).mockClear();
-  await using screen = await render(
-    <SidebarProvider>
-      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-    </SidebarProvider>,
-  );
+it.each([false, true])(
+  "shows one Add project action when projects exist: %s",
+  async (hasProjects) => {
+    const projects = hasProjects ? [project("one")] : [];
+    using cleanup = new DisposableStack();
+    vi.mocked(useProjects).mockReturnValue(projects);
+    cleanup.defer(() => vi.mocked(useProjects).mockRestore());
+    vi.mocked(openCommandPalette).mockClear();
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        {hasProjects ? null : <NoProjectsHero />}
+      </SidebarProvider>,
+    );
 
-  await userEvent.click(screen.getByRole("button", { name: "Add project", exact: true }));
-
-  expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
-});
+    const add = screen.getByRole("button", { name: "Add project", exact: true });
+    await expect.element(add).toHaveLength(1);
+    await userEvent.click(add);
+    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+  },
+);
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
   using stack = new DisposableStack();

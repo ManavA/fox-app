@@ -14,7 +14,8 @@ import {
   SuperAgentEnvironmentContext,
   useSuperAgentMode,
 } from "../../state/superAgent";
-import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { SettingsRow } from "../settings/settingsLayout";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
@@ -59,10 +60,10 @@ export function SuperAgentSettingsSection({
   const searchable = useSearchableSetting();
   const hint = useSuperAgentHint(mode);
   return (
-    <SettingsSection title={gt`Super agent mode`}>
+    <SettingsGroup>
       <SettingsRow
         {...searchable("super-agent-mode")}
-        description={gt`Gives every agent all permissions, in every chat and project, without asking you: your files, commands, all apps on this computer, passwords, system settings and connected computers. Fox tells you more before it turns on. When you turn it off, every chat goes back to its own permissions and agents that need more than those stop.`}
+        description={gt`Gives every agent all permissions without asking.`}
         status={hint === null ? null : <span role="status">{hint}</span>}
         control={
           <Switch
@@ -74,7 +75,7 @@ export function SuperAgentSettingsSection({
         }
       />
       {missing}
-    </SettingsSection>
+    </SettingsGroup>
   );
 }
 

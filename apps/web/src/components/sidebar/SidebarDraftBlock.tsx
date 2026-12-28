@@ -132,6 +132,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
   composer: ComposerThreadDraftState | null;
   fallbackLabel: string | null;
+  terminalLabel: string | null;
   thread: { environmentId: EnvironmentId; threadId: ThreadId };
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
@@ -185,6 +186,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.reviewComments.length;
   const preview =
     terminal?.title ??
+    props.terminalLabel ??
     (promptPreview.length > 0
       ? promptPreview
       : attachmentCount === 0 && props.fallbackLabel !== null
@@ -196,6 +198,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               other: part`${{ count: attachmentCount }} attachments`,
             },
           )}`);
+  const singleLine = terminalId !== undefined || props.terminalLabel !== null;
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
     statusLabel: terminal
@@ -247,7 +250,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive
             ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-            : draftSurfaceClassName,
+            : singleLine
+              ? "hover:bg-sidebar-row-hover"
+              : draftSurfaceClassName,
           isFileDragOver && "ring-1 ring-inset ring-primary/70",
         )}
         {...fileDropHandlers}
@@ -256,8 +261,15 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onKeyDown={handleKeyDown}
       >
         <div
-          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
-          style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
+          className={cn(
+            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            !singleLine && "h-(--sidebar-card-height)",
+          )}
+          style={
+            singleLine
+              ? undefined
+              : ({ "--sidebar-card-height": props.cardHeight } as CSSProperties)
+          }
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             {terminal ? (
@@ -273,10 +285,19 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               />
             ) : null}
             <span
-              className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              className={cn(
+                "min-w-0 flex-1 truncate font-medium",
+                singleLine ? "text-sm text-foreground/90" : "text-xs text-secondary-label",
+              )}
+              dir={
+                singleLine
+                  ? markdownProseDirection(preview)
+                  : props.projectDisplayName
+                    ? textDirection(props.projectDisplayName)
+                    : undefined
+              }
             >
-              {props.projectDisplayName}
+              {singleLine ? preview : props.projectDisplayName}
             </span>
             <span
               className={cn(
@@ -304,12 +325,14 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
             </span>
           </div>
-          <div
-            className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
-            dir={markdownProseDirection(preview)}
-          >
-            {preview}
-          </div>
+          {!singleLine ? (
+            <div
+              className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
+              dir={markdownProseDirection(preview)}
+            >
+              {preview}
+            </div>
+          ) : null}
         </div>
       </div>
     </li>
@@ -438,10 +461,8 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             draftId={draftId}
             composer={composer}
             thread={session}
-            fallbackLabel={
-              draftTerminalLabel(session, props.terminalLabels) ??
-              (pendingOwners.has(draftId) ? gt`API key` : null)
-            }
+            terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
+            fallbackLabel={pendingOwners.has(draftId) ? gt`API key` : null}
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={
               props.projectIconFallbacksByKey?.get(projectKey) ?? EMPTY_PROJECTS

@@ -188,11 +188,13 @@ export function WorkspaceTabs({
   onClose,
   onReopen,
   onMove,
+  newTab,
 }: {
   readonly workspaceId: string;
   readonly tabs: readonly WorkspaceTab[];
   readonly active: string;
   readonly canReopen: boolean;
+  readonly newTab?: ReactNode;
   readonly onSelect: (tab: WorkspaceTab) => void;
   readonly onClose: (tab: WorkspaceTab) => void;
   readonly onReopen: () => void;
@@ -278,14 +280,14 @@ export function WorkspaceTabs({
       ?.focus();
   };
   return (
-    <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 workspace-tab-titlebar">
+    <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 items-end gap-1 workspace-tab-titlebar">
       <div
         role="tablist"
         data-workspace-tab-strip=""
         data-terminal-tabs={terminal ? tabs.length : undefined}
         aria-label={gt`Workspace tabs`}
         ref={strip}
-        className="workspace-tabs-scroll flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden pe-2 pt-1"
+        className="workspace-tabs-scroll flex min-w-0 items-end gap-1 overflow-x-auto overflow-y-hidden pt-1"
       >
         {tabs.map((tab, index) => (
           <WorkspaceTabItem
@@ -300,6 +302,11 @@ export function WorkspaceTabs({
           />
         ))}
       </div>
+      {newTab ? (
+        <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center">
+          {newTab}
+        </div>
+      ) : null}
       {canReopen ? (
         <button
           type="button"
