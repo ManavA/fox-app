@@ -41,7 +41,7 @@ Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the ser
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
 | Full-size pane on or off   | `Cmd+Shift+Enter`                  | `Ctrl+Shift+Enter`                           |
 
-Every terminal action is also in the command palette, under **Terminal**. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keybindings**.
+Every terminal action is also in the command palette, under **Terminal**. In a terminal, open the palette with `Cmd+Shift+P` on a Mac or `Ctrl+Shift+P` elsewhere; `Ctrl+K` goes to the shell. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keybindings**.
 
 Find marks every match and counts them; Enter and Shift+Enter step through them. In a full-screen program such as an editor, `Cmd+K` only makes the program draw its screen again. `Ctrl+L` clears the screen and keeps the history.
 

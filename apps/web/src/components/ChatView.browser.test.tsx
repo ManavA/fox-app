@@ -1,3 +1,4 @@
+import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
   scopeProjectRef,
@@ -2152,7 +2153,8 @@ it("the palette makes a terminal pane full size, and a fifth split opens a tab",
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
   const runFromPalette = async (search: string, title: string) => {
-    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    await vi.waitFor(() => expect(getTerminalFocusOwner()).toBe("drawer"));
+    await userEvent.keyboard("{ControlOrMeta>}{Shift>}p{/Shift}{/ControlOrMeta}");
     await page.getByRole("dialog").getByRole("combobox").fill(search);
     await page
       .getByRole("option", { name: new RegExp(`^${title}`) })
