@@ -1,6 +1,6 @@
 use crate::image::Frame;
 use crate::keys::{Chord, Modifiers};
-use crate::model::{App, Permission, Point, RawNode, Rect, Result, Via, Window};
+use crate::model::{App, Permission, Point, RawNode, Rect, Result, Via, Window, fail};
 use serde::Serialize;
 use std::hash::Hash;
 use std::time::Duration;
@@ -92,6 +92,12 @@ pub fn moves(path: &[Point]) -> Vec<Point> {
         .collect()
 }
 
+pub struct MenuBarItem<H> {
+    pub app: App,
+    pub name: String,
+    pub handle: H,
+}
+
 /// One operating system. Rules about what an agent may do live in `session`, not here.
 pub trait Backend {
     type Handle: Eq + Hash + Clone;
@@ -112,6 +118,33 @@ pub trait Backend {
         let mut windows = self.windows()?;
         windows.retain(|window| window.app.pid == pid);
         Ok(windows)
+    }
+    fn menu_bar_items(
+        &mut self,
+        _wanted: &dyn Fn(&App) -> bool,
+        _stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Vec<MenuBarItem<Self::Handle>>> {
+        Err(fail(
+            "unsupported",
+            "Menu bar icons are available on macOS.",
+        ))
+    }
+    /// False if the press only succeeds when the menu or window can be read.
+    fn press_menu_bar_item(
+        &mut self,
+        _item: &MenuBarItem<Self::Handle>,
+        _stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<bool> {
+        Err(fail(
+            "unsupported",
+            "Menu bar icons are available on macOS.",
+        ))
+    }
+    fn menu_bar_contents(
+        &mut self,
+        _item: &MenuBarItem<Self::Handle>,
+    ) -> Option<RawNode<Self::Handle>> {
+        None
     }
     fn displays(&mut self) -> Result<Vec<Rect>>;
     fn window_at(&mut self, point: Point) -> Result<Option<Window>>;

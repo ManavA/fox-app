@@ -1,3 +1,4 @@
+import { approvalCommandText, approvalDirectory } from "@t3tools/shared/approvalCommand";
 import type { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -64,6 +65,7 @@ export interface ThreadPendingApproval {
   readonly detail?: string;
   readonly command?: { readonly text: string; readonly cwd?: string };
   readonly reason?: string;
+  readonly mayRetryWithoutSandbox?: true;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
   readonly appName?: string;
   /** Set when T3 Code itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
@@ -71,6 +73,24 @@ export interface ThreadPendingApproval {
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
+}
+
+export const APPROVAL_SANDBOX_RETRY = msg("This command may retry once without the sandbox.");
+
+export function approvalCommandPresentation(approval: ThreadPendingApproval) {
+  if (approval.requestKind !== "command" || !approval.command) return undefined;
+  const { text, cwd } = approval.command;
+  const command = approvalCommandText(text);
+  const directory = cwd ? approvalDirectory(cwd) : undefined;
+  return {
+    command,
+    directory,
+    cwd,
+    original:
+      command !== text || cwd !== directory || approvalTextParts(text).hiddenLength > 0
+        ? text
+        : undefined,
+  };
 }
 
 export interface ApprovalTextPart {
@@ -242,6 +262,15 @@ function scanApprovalText(shown: string, namedRuns: number) {
  * text ends with is always shown. Only the shown text is read, in one pass, and a cut never falls
  * inside a code point.
  */
+export function fullApprovalTextParts(text: string): ApprovalTextScan {
+  return approvalTextParts(text, {
+    length: text.length,
+    tailLength: 0,
+    namedRuns: Number.POSITIVE_INFINITY,
+    tailNamedRuns: 0,
+  });
+}
+
 export function approvalTextParts(
   text: string,
   limit: ApprovalTextLimit = APPROVAL_TEXT_LIMIT,
@@ -586,6 +615,9 @@ export function derivePendingThreadRequests(
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
       ...(item?.type === "approval_request" && item.command ? { command: item.command } : {}),
+      ...(item?.type === "approval_request" && item.mayRetryWithoutSandbox
+        ? { mayRetryWithoutSandbox: true }
+        : {}),
       ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
       ...(item?.type === "approval_request" && item.fullAccessOverride
         ? { fullAccessOverride: item.fullAccessOverride }

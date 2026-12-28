@@ -239,6 +239,11 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
                             dir="auto"
                           >
                             {describeAgentRow(item, m)}
+                            {item.source?.pendingRuntimeRequest?.commandDirectory ? (
+                              <small className="block truncate font-mono text-xs" dir="auto">
+                                {item.source.pendingRuntimeRequest.commandDirectory}
+                              </small>
+                            ) : null}
                           </span>
                         ) : null}
                       </button>

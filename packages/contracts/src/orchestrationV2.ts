@@ -2395,6 +2395,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       command: Schema.optionalKey(
         Schema.Struct({ text: Schema.String, cwd: Schema.optionalKey(Schema.String) }),
       ),
+      mayRetryWithoutSandbox: Schema.optionalKey(Schema.Literal(true)),
+      decision: Schema.optionalKey(ProviderApprovalDecision),
       reason: Schema.optional(Schema.String),
       fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
       appName: Schema.optional(Schema.String),
@@ -2810,6 +2812,7 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   userOnly: Schema.optional(Schema.Boolean),
   /** The command or first question on one line, cut short. Absent from older servers. */
   summary: Schema.optional(Schema.String),
+  commandDirectory: Schema.optionalKey(Schema.String),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;

@@ -1,3 +1,4 @@
+import type { CommandApprovalOutcome } from "./commandApprovals.ts";
 import type { AssetImageDimensions, AssetResource } from "@t3tools/contracts/assets";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -180,6 +181,7 @@ export interface WorkLogPresentationEntry {
   readonly tone: "thinking" | "tool" | "info" | "error";
   readonly command?: string;
   readonly rawCommand?: string;
+  readonly commandApproval?: CommandApprovalOutcome;
   readonly detail?: string;
   readonly viewedImagePath?: string;
   readonly changedFiles?: ReadonlyArray<string>;

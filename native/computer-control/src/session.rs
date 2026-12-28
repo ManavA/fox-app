@@ -1,5 +1,5 @@
 //! Runs an agent's requests against a backend: ids, batches, waiting, refusals and changes.
-use crate::backend::{Backend, Button, ElementAction, Pointer};
+use crate::backend::{Backend, Button, ElementAction, MenuBarItem, Pointer};
 use crate::image::{self, Frame, Shot};
 use crate::keys;
 use crate::model::{Ability, App, Point, Rect, Result, Via, Window, fail};
@@ -422,9 +422,128 @@ impl<B: Backend> Session<B> {
             .cloned()
     }
 
+    fn menu_bar_items(&mut self) -> Result<Vec<MenuBarItem<B::Handle>>> {
+        let own = &self.own;
+        let cancelled = self.cancelled.clone();
+        self.backend
+            .menu_bar_items(&|app| refuse::check(app, own).is_ok(), &|| {
+                not_stopped(&cancelled)
+            })
+    }
+
+    fn click_menu_bar(&mut self, input: &ActInput) -> Result<Value> {
+        let [step] = input.steps.as_slice() else {
+            return Err(fail("invalid", "Send one menu bar click at a time."));
+        };
+        let name = step
+            .at
+            .on
+            .as_deref()
+            .filter(|_| {
+                step.action == Do::Click
+                    && step.button.unwrap_or(Button::Left) == Button::Left
+                    && step.count.unwrap_or(1) == 1
+                    && step.modifiers.is_empty()
+                    && step.at.x.is_none()
+                    && step.at.y.is_none()
+                    && step.repeat.is_none()
+            })
+            .ok_or_else(|| fail("invalid", "Click a menu bar icon by name."))?;
+        self.stopped()?;
+        let items = self.menu_bar_items()?;
+        let mut matching = items.iter().filter(|item| {
+            item.name.eq_ignore_ascii_case(name) || menu_bar_label(item).eq_ignore_ascii_case(name)
+        });
+        let item = matching.next().ok_or_else(|| {
+            fail(
+                "not_found",
+                format!(r#"No menu bar icon is named "{name}"."#),
+            )
+        })?;
+        if matching.next().is_some() {
+            return Err(fail(
+                "ambiguous",
+                "Use the icon name and owner shown by look.",
+            ));
+        }
+        refuse::check_act(&item.app, &self.own)?;
+        let before = self.backend.app_windows(item.app.pid)?;
+        let cancelled = self.cancelled.clone();
+        let confirmed = self
+            .backend
+            .press_menu_bar_item(item, &|| not_stopped(&cancelled))?;
+        self.settle(Settle::between_steps(SETTLE_LIMIT));
+        self.stopped()?;
+        if let Some(menu) = self.backend.menu_bar_contents(item) {
+            self.stopped()?;
+            let text = tree::all(&menu, &mut Ids::new('m'))
+                .lines
+                .into_iter()
+                .map(|line| format!("{}{}", "  ".repeat(line.depth), line.text))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !text.is_empty() {
+                return Ok(json!({ "done": 1, "screen_text": text }));
+            }
+        }
+
+        self.stopped()?;
+        let after = self.backend.app_windows(item.app.pid)?;
+        self.stopped()?;
+        let opened = after.iter().find(|window| {
+            !window.minimized
+                && !before.iter().any(|old| {
+                    old.key == window.key
+                        && !old.minimized
+                        && (!window.focused || old.focused)
+                        && (!window.app.active || old.app.active)
+                })
+        });
+        if let Some(window) = opened {
+            refuse::check(&window.app, &self.own)?;
+            self.current = Some(Target::Window(window.key.clone()));
+            self.last_pid = Some(window.app.pid);
+            let mut out = json!({
+                "done": 1,
+                "window": self.describe(window),
+                "screen_text": self.read(window)?.text(),
+            });
+            self.note(window, &mut out);
+            return Ok(out);
+        }
+        if !confirmed {
+            return Err(fail(
+                "failed",
+                "The icon did not respond and no menu or window appeared.",
+            ));
+        }
+        Ok(json!({ "done": 1, "screen_text": "No menu or window was reported." }))
+    }
+
     pub fn look(&mut self, input: &LookInput) -> Result<Value> {
         self.latest = None;
         self.stopped()?;
+        if input.window.is_none() && is_menu_bar(input.app.as_deref()) {
+            if input.inside.is_some()
+                || input.region.is_some()
+                || wants(input.picture.as_deref()) == Some(true)
+            {
+                return Err(fail("invalid", "Menu bar look lists icons by name."));
+            }
+            let items = self.menu_bar_items()?;
+            self.stopped()?;
+            let query = input.find.as_deref().map(str::to_lowercase);
+            let list = items
+                .iter()
+                .map(menu_bar_label)
+                .filter(|label| {
+                    query
+                        .as_ref()
+                        .is_none_or(|query| label.to_lowercase().contains(query))
+                })
+                .collect::<Vec<_>>();
+            return Ok(json!({ "screen_text": list.join("\n") }));
+        }
         let target = self.target(input.window.as_deref(), input.app.as_deref())?;
         self.current = Some(target.clone());
         let mut out = json!({});
@@ -490,6 +609,9 @@ impl<B: Backend> Session<B> {
 
     pub fn act(&mut self, input: &ActInput) -> Result<Value> {
         self.latest = None;
+        if input.window.is_none() && is_menu_bar(input.app.as_deref()) {
+            return self.click_menu_bar(input);
+        }
         if input.steps.is_empty() || input.steps.len() > MAX_STEPS {
             return Err(fail("invalid", format!("Pass 1 to {MAX_STEPS} steps.")));
         }
@@ -2098,6 +2220,14 @@ fn places<'a>(texts: &'a [(String, Rect)], words: &'a str) -> impl Iterator<Item
 fn is_beside(one: &Rect, other: &Rect) -> bool {
     let gap = (one.y - other.y - other.height).max(other.y - one.y - one.height);
     gap <= 2.0 * one.height.max(other.height)
+}
+
+fn is_menu_bar(app: Option<&str>) -> bool {
+    app.is_some_and(|name| name.eq_ignore_ascii_case("menu bar"))
+}
+
+fn menu_bar_label<H>(item: &MenuBarItem<H>) -> String {
+    format!("{} — {}", item.name, item.app.name)
 }
 
 fn is_app(app: &App, name: &str) -> bool {

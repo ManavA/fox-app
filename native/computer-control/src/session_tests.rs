@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::{PermissionState, moves};
+use crate::backend::{MenuBarItem, PermissionState, moves};
 use crate::image::Frame;
 use crate::keys::Chord;
 use crate::model::{App, Permission, RawNode};
@@ -13,6 +13,7 @@ type Reaction = Box<dyn Fn(&mut World)>;
 #[derive(Default)]
 struct World {
     windows: Vec<Window>,
+    menu_bar_items: Vec<(App, String, String)>,
     trees: HashMap<String, RawNode<String>>,
     log: Vec<String>,
     log_reads: Vec<String>,
@@ -102,6 +103,52 @@ impl Backend for Fake {
     }
     fn app_windows(&mut self, pid: i32) -> Result<Vec<Window>> {
         self.windows_where(&|app| app.pid == pid)
+    }
+    fn menu_bar_items(
+        &mut self,
+        wanted: &dyn Fn(&App) -> bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Vec<MenuBarItem<String>>> {
+        stopped()?;
+        Ok(self
+            .0
+            .borrow()
+            .menu_bar_items
+            .iter()
+            .filter(|(app, _, _)| wanted(app))
+            .map(|(app, name, handle)| MenuBarItem {
+                app: app.clone(),
+                name: name.clone(),
+                handle: handle.clone(),
+            })
+            .collect())
+    }
+    fn press_menu_bar_item(
+        &mut self,
+        item: &MenuBarItem<String>,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<bool> {
+        stopped()?;
+        self.did(format!("menu bar {}", item.handle));
+        Ok(true)
+    }
+    fn menu_bar_contents(&mut self, item: &MenuBarItem<String>) -> Option<RawNode<String>> {
+        if item.handle != "timer" {
+            return None;
+        }
+        Some(RawNode {
+            handle: "menu".into(),
+            role: "menu".into(),
+            name: "Timer".into(),
+            children: vec![RawNode {
+                handle: "start".into(),
+                role: "menuitem".into(),
+                name: "Start timer".into(),
+                children: Vec::new(),
+                ..serde_json::from_str(EDITOR).unwrap()
+            }],
+            ..serde_json::from_str(EDITOR).unwrap()
+        })
     }
     fn displays(&mut self) -> Result<Vec<Rect>> {
         Ok(vec![rect(0.0, 0.0, 1_600.0, 900.0)])
@@ -1632,4 +1679,79 @@ fn a_control_that_stays_as_it_was_is_named_with_its_state() {
     );
     let changes = out["changes"].as_str().unwrap();
     assert!(changes.contains("button \"New note\""), "{changes}");
+}
+
+#[test]
+fn menu_bar_lists_allowed_owners_and_reads_the_menu_after_a_named_click() {
+    let (mut session, world) = setup(|_| {});
+    let clock = window("clock", 12, "Clock", "").app;
+    let settings = App {
+        name: "System Settings".into(),
+        ..window("settings", 13, "Settings", "").app
+    };
+    world.borrow_mut().menu_bar_items = vec![
+        (clock, "Timer".into(), "timer".into()),
+        (settings, "Privacy".into(), "privacy".into()),
+    ];
+    let listed = session
+        .look(&LookInput {
+            app: Some("menu bar".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        listed["screen_text"]
+            .as_str()
+            .unwrap()
+            .contains("Timer — Clock")
+    );
+    assert!(!listed["screen_text"].as_str().unwrap().contains("Privacy"));
+
+    let click = |name: &str| {
+        serde_json::from_value::<ActInput>(json!({
+            "app": "menu bar",
+            "steps": [{"do": "click", "on": name}]
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        session.act(&click("Privacy")).unwrap_err().code,
+        "not_found"
+    );
+    let answer = session.act(&click("Timer")).unwrap();
+    assert!(
+        answer["screen_text"]
+            .as_str()
+            .unwrap()
+            .contains("Start timer")
+    );
+    assert_eq!(world.borrow().log, ["menu bar timer"]);
+}
+
+#[test]
+fn a_menu_bar_icon_can_open_a_readable_window() {
+    let (mut session, world) = setup(|world| {
+        let popup = window("preferences", 12, "Clock", "Clock preferences");
+        world
+            .menu_bar_items
+            .push((popup.app.clone(), "Clock".into(), "clock".into()));
+        world.reactions.push((
+            "menu bar clock".into(),
+            Box::new(move |world| {
+                world
+                    .trees
+                    .insert(popup.key.clone(), serde_json::from_str(EDITOR).unwrap());
+                world.windows.push(popup.clone());
+            }),
+        ));
+    });
+    let answer = act(
+        &mut session,
+        json!({
+            "app": "menu bar", "steps": [{"do": "click", "on": "Clock — Clock"}],
+        }),
+    );
+    assert_eq!(answer["window"]["title"], "Clock preferences");
+    assert!(!answer["screen_text"].as_str().unwrap().is_empty());
+    assert_eq!(world.borrow().log, ["menu bar clock"]);
 }

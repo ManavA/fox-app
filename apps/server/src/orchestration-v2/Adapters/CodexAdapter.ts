@@ -320,6 +320,9 @@ function codexFileChangeApprovalPrompt(input: {
   return [...described, ...(grantRoot ? [`write ${grantRoot}`] : [])].join("\n") || undefined;
 }
 
+// The app-server has no separate decision for a same-command sandbox retry.
+const CODEX_SANDBOX_RETRY_REASON = "command failed; retry without sandbox?";
+
 function codexCommandApprovalPrompt(
   input: Pick<
     CodexSchema.CommandExecutionRequestApprovalParams,
@@ -1577,6 +1580,14 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   turnRetryAttempts?: Partial<Record<"capacity" | "lateInterrupt", number>>;
   turnRetryPending?: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
   closedCommandItemIds?: ReadonlySet<string>;
+  approvedSandboxRetries?: Map<
+    string,
+    {
+      readonly command: string;
+      readonly cwd: string;
+      readonly environmentId: string | null | undefined;
+    }
+  >;
   /** Auto-review rationale by the command it denied; the declined item arrives after it. */
   autoReviewDenials?: Map<string, string>;
   recoveredProviderRetries?: number;
@@ -6194,6 +6205,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           readonly requestKind: ProviderRequestKind;
           readonly prompt?: string | null;
           readonly command?: { readonly text: string; readonly cwd?: string };
+          readonly mayRetryWithoutSandbox?: true;
           readonly reason?: string | null | undefined;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
@@ -6281,6 +6293,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ? {}
               : { prompt: input.prompt }),
             ...(input.command ? { command: input.command } : {}),
+            ...(input.mayRetryWithoutSandbox ? { mayRetryWithoutSandbox: true } : {}),
             ...(reason === undefined ? {} : { reason }),
             ...(input.appName === undefined ? {} : { appName: input.appName }),
             ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
@@ -7254,6 +7267,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.type === "commandExecution") {
+              context.approvedSandboxRetries?.delete(payload.item.id);
               // Other tools can retain the context after thread closure.
               if (context.closedCommandItemIds?.has(payload.item.id)) return;
               const userStopped = yield* Ref.modify(userStoppedCommandItemIds, (current) => {
@@ -7552,6 +7566,37 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
+            const retryTarget =
+              context.input.runtimePolicy.runtimeMode === "approval-required" &&
+              context.input.runtimePolicy.approvalPolicy === undefined &&
+              context.input.runtimePolicy.sandboxPolicy === undefined &&
+              payload.approvalId == null &&
+              payload.kind !== "writeStdin" &&
+              payload.networkApprovalContext == null &&
+              !payload.proposedExecpolicyAmendment?.length &&
+              !payload.proposedNetworkPolicyAmendments?.length &&
+              payload.command?.trim() &&
+              payload.cwd?.trim()
+                ? {
+                    command: payload.command,
+                    cwd: payload.cwd,
+                    environmentId: payload.environmentId,
+                  }
+                : null;
+            const approved = context.approvedSandboxRetries?.get(payload.itemId);
+            context.approvedSandboxRetries?.delete(payload.itemId);
+            const isSandboxRetry = payload.reason === CODEX_SANDBOX_RETRY_REASON;
+            if (
+              isSandboxRetry &&
+              retryTarget &&
+              approved?.command === retryTarget.command &&
+              approved.cwd === retryTarget.cwd &&
+              approved.environmentId === retryTarget.environmentId
+            ) {
+              return {
+                decision: "accept",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+            }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("command")) {
               return {
@@ -7578,6 +7623,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     },
                   }
                 : {}),
+              ...(retryTarget && !isSandboxRetry ? { mayRetryWithoutSandbox: true } : {}),
               reason: payload.reason,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
@@ -7616,6 +7662,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            if (resolved === "accept" && retryTarget && !isSandboxRetry) {
+              (context.approvedSandboxRetries ??= new Map()).set(payload.itemId, retryTarget);
+            }
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("command");
             }

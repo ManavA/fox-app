@@ -1,3 +1,4 @@
+import { commandApprovalLabel } from "@t3tools/client-runtime/work-log/command-approvals";
 import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
@@ -785,6 +786,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? "text-secondary-label"
         : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
+  const commandApproval = workEntry.commandApproval;
   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
     .filter(Boolean)
     .join(": ");
@@ -964,6 +966,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
       trailing={
         <>
+          {commandApproval ? (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {m(commandApprovalLabel[commandApproval])}
+            </span>
+          ) : null}
           {detail ? <StepResult entry={workEntry} /> : null}
           {/* Notices skip the timestamp so hovering never moves Sign in. */}
           {item?.type !== "system_notice" ? (

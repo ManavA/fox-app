@@ -2230,13 +2230,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {agentDetail !== null ? (
-            <span
-              dir={textDirection(agentDetail)}
-              data-testid="sidebar-agent-detail"
-              className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
-            >
-              {agentDetail}
-            </span>
+            <>
+              <span
+                dir={textDirection(agentDetail)}
+                data-testid="sidebar-agent-detail"
+                className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
+              >
+                {agentDetail}
+              </span>
+              {thread.source?.pendingRuntimeRequest?.commandDirectory ? (
+                <small
+                  className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
+                  dir="auto"
+                >
+                  {thread.source.pendingRuntimeRequest.commandDirectory}
+                </small>
+              ) : null}
+            </>
           ) : workingSince !== null ? (
             <AgentActivityLine
               threadRef={scopeThreadRef(thread.environmentId, thread.id)}

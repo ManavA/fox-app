@@ -14452,5 +14452,7 @@
   "fff08167428f5fd4": [["term", "select", { "cr": "Diese Änderungsanfrage erklären", "mr": "Diesen MR erklären", "other": "Diesen PR erklären" }]],
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "fff9042daecc812e": "Dieser Link verweist auf einen Pull Request, den Fox nicht lesen kann.",
-  "fffe0c4762768026": "Alle zurücksetzen"
+  "fffe0c4762768026": "Alle zurücksetzen",
+  "b18e3e588eda37c4": "Genehmigt",
+  "a834b9c36f29aa87": "Dieser Befehl kann einmal ohne Sandbox erneut ausgeführt werden."
 }

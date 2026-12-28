@@ -101,13 +101,19 @@ const agent = (
   shell: Partial<OrchestrationV2ThreadShell>,
   extra: Partial<FakeThread> = {},
 ): FakeThread => ({ ...threadWithHistory(name, 1), title: name, shell, ...extra });
-const request = (kind: "command" | "user_input", summary: string, asked: string) => ({
+const request = (
+  kind: "command" | "user_input",
+  summary: string,
+  asked: string,
+  commandDirectory?: string,
+) => ({
   status: "waiting" as const,
   pendingRuntimeRequest: {
     id: RuntimeRequestId.make(`request-${asked}`),
     kind,
     createdAt: at(asked),
     summary,
+    ...(commandDirectory ? { commandDirectory } : {}),
   },
 });
 const working = { status: "running" as const, activityRunStatus: "running" as const };
@@ -175,6 +181,7 @@ it.each(["peek", "alert panel"] as const)(
     const asking = threadWithHistory("Rename the column", 1);
     const requestId = RuntimeRequestId.make("request-20:01");
     const sessionId = ProviderSessionId.make("session");
+    const command = { text: "/bin/zsh -lc 'pnpm db:migrate'", cwd: "/work/project" };
     const approval: OrchestrationV2TurnItem = {
       id: TurnItemId.make("approval"),
       threadId: asking.id,
@@ -193,7 +200,8 @@ it.each(["peek", "alert panel"] as const)(
       type: "approval_request",
       requestId,
       requestKind: "command",
-      prompt: "pnpm db:migrate",
+      prompt: `${command.text}\ncwd ${command.cwd}`,
+      command,
     };
     using _environment = installFakeEnvironment(
       [
@@ -201,7 +209,7 @@ it.each(["peek", "alert panel"] as const)(
         {
           ...asking,
           title: "Rename the column",
-          shell: request("command", "pnpm db:migrate", "20:01"),
+          shell: request("command", "pnpm db:migrate", "20:01", "…/project"),
           runs: [{ ...asking.runs[0]!, status: "waiting", completedAt: null }],
           items: [...asking.items, approval],
           runtimeRequests: [
@@ -225,6 +233,7 @@ it.each(["peek", "alert panel"] as const)(
     await page.viewport(1400, 900);
     await using app = await openAgents("Old question");
     await expect.element(page.getByText("Wants to run pnpm db:migrate")).toBeVisible();
+    await expect.element(page.getByText("…/project", { exact: true })).toBeVisible();
 
     if (surface === "alert panel") {
       const frame = document.createElement("iframe");
@@ -250,6 +259,7 @@ it.each(["peek", "alert panel"] as const)(
             "pnpm db:migrate",
           );
           expect(child.querySelector("[data-attention-panel]")?.textContent).toContain("Needs you");
+          expect(child.querySelector("[data-attention-panel]")?.textContent).toContain("…/project");
         });
         await vi.waitFor(() => {
           const approve = [...child.querySelectorAll("button")].find(

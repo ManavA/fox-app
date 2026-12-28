@@ -14152,5 +14152,7 @@
   "fff08167428f5fd4": ["Explicar ", ["term", "select", { "cr": "esta solicitação de alteração", "mr": "este MR", "other": "este PR" }]],
   "fff4e0dabbb7668d": "Nova thread no grupo",
   "fff9042daecc812e": "Este link aponta para um pull request que o Fox não consegue ler.",
-  "fffe0c4762768026": "Redefinir tudo"
+  "fffe0c4762768026": "Redefinir tudo",
+  "b18e3e588eda37c4": "Aprovado",
+  "a834b9c36f29aa87": "Este comando pode ser executado novamente uma vez sem a sandbox."
 }

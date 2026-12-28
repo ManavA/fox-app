@@ -1,3 +1,8 @@
+import {
+  foldCommandApprovals,
+  type CommandApprovalRow,
+  type CommandApprovalOutcome,
+} from "@t3tools/client-runtime/work-log/command-approvals";
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
@@ -79,6 +84,7 @@ export interface WorkLogEntry {
   readonly detail?: string;
   readonly command?: string;
   readonly rawCommand?: string;
+  readonly commandApproval?: CommandApprovalOutcome;
   readonly changedFiles?: ReadonlyArray<string>;
   readonly tone: "thinking" | "tool" | "info" | "error";
   readonly toolTitle?: string;
@@ -368,7 +374,7 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
 }
 
 function projectedWorkEntry(
-  row: OrchestrationV2ProjectedTurnItem,
+  row: CommandApprovalRow,
   resolve: MessageResolver,
   locale?: string,
 ): WorkLogEntry {
@@ -411,6 +417,7 @@ function projectedWorkEntry(
         label: title ?? resolve(msg("Ran command")),
         command: item.input,
         rawCommand: item.input,
+        ...(row.commandApproval ? { commandApproval: row.commandApproval } : {}),
         toolTitle: title ?? resolve(msg({ context: "noun, a shell command tool" })`Command`),
         toolData: item,
       };
@@ -597,7 +604,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
-  for (const row of input.visibleTurnItems) {
+  for (const row of foldCommandApprovals(input.visibleTurnItems)) {
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
@@ -1128,6 +1135,8 @@ export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
 ): TimelineEntriesProjection {
+  const folded = foldCommandApprovals(input.visibleTurnItems);
+  if (folded !== input.visibleTurnItems) input = { ...input, visibleTurnItems: folded };
   const reused = previous === null ? null : reuseTimelineEntries(input, previous);
   if (reused !== null) return { input, entries: reused };
   const entries = deriveTimelineEntriesFromVisibleTurnItems(

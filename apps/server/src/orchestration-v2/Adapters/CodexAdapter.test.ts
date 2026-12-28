@@ -2783,6 +2783,71 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { name: "same command", change: {}, reuses: true },
+    { name: "different item", change: { itemId: "other-exec" }, reuses: false },
+    { name: "different command", change: { command: "touch other" }, reuses: false },
+    { name: "different folder", change: { cwd: "/other" }, reuses: false },
+    { name: "different environment", change: { environmentId: "other" }, reuses: false },
+  ] as const)(
+    "reuses a supervised approval for a sandbox retry: $name",
+    ({ name, change, reuses }) =>
+      Effect.gen(function* () {
+        const retry = yield* Deferred.make<unknown>();
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: `supervised-sandbox-retry-${name}`,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                const params = {
+                  threadId,
+                  turnId,
+                  itemId: "exec",
+                  command: "/bin/zsh -lc 'touch result'",
+                  cwd: "/workspace",
+                  startedAtMs: 0,
+                };
+                const ask = (
+                  overrides: Partial<CodexSchema.CommandExecutionRequestApprovalParams> = {},
+                ) =>
+                  controller.sendServerRequest("item/commandExecution/requestApproval", {
+                    ...params,
+                    ...overrides,
+                  });
+                assert.deepEqual(yield* ask(), { decision: "accept" });
+                const reason = "command failed; retry without sandbox?";
+                const reply = yield* ask({ reason, ...change });
+                yield* Deferred.succeed(retry, reply);
+                if (reuses) {
+                  assert.deepEqual(yield* ask({ reason }), { decision: "decline" });
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        const turn = yield* thread.startTurn("Write a result.", {
+          runtimePolicy: { runtimeMode: "approval-required" },
+        });
+        const request = yield* turn.awaitRequest();
+        yield* turn.respond({ requestId: request.id, decision: "accept" });
+        const next = harness
+          .awaitRequest((item) => item.id !== request.id)
+          .pipe(
+            Effect.flatMap(() => Deferred.isDone(retry)),
+            Effect.flatMap((done) =>
+              done ? Deferred.await(retry) : Effect.succeed({ decision: "prompted" }),
+            ),
+          );
+        assert.deepEqual(yield* Effect.race(Deferred.await(retry), next), {
+          decision: reuses ? "accept" : "prompted",
+        });
+        const unapproved = yield* harness.awaitRequest((item) => item.id !== request.id);
+        yield* turn.respond({ requestId: unapproved.id, decision: "decline" });
+        if (!reuses) assert.deepEqual(yield* Deferred.await(retry), { decision: "decline" });
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("stops asking for commands the user allowed for the session", () =>
     Effect.gen(function* () {
       const decisions: Array<[string, unknown]> = [];

@@ -2,6 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   approvalTextParts,
+  fullApprovalTextParts,
+  approvalCommandPresentation,
+  APPROVAL_SANDBOX_RETRY,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
   PROJECT_APPROVAL_LABEL,
@@ -206,7 +209,14 @@ export function PendingApprovalCard(props: {
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = approval.responseCapability === "live";
   const { pushHooks } = approval;
-  const detail = !pushHooks && approval.detail ? approvalTextParts(approval.detail) : null;
+  const command = approvalCommandPresentation(approval);
+  const detailTextValue = command?.command ?? approval.detail;
+  const detail = !pushHooks && detailTextValue ? approvalTextParts(detailTextValue) : null;
+  const [commandDetailsOpen, setCommandDetailsOpen] = useState(false);
+  const original =
+    commandDetailsOpen && command?.original !== undefined
+      ? fullApprovalTextParts([command.original, command.cwd].filter(Boolean).join("\n"))
+      : null;
   const detailText = (parts: ReadonlyArray<{ readonly text: string }>) =>
     parts.map((part) => part.text).join("");
   return (
@@ -242,6 +252,31 @@ export function PendingApprovalCard(props: {
             </>
           ) : null}
         </>
+      ) : null}
+      {command?.directory ? (
+        <Text fontSize={12} color={theme.muted}>
+          {command.directory}
+        </Text>
+      ) : null}
+      {command?.original !== undefined ? (
+        <Pressable onPress={() => setCommandDetailsOpen((open) => !open)}>
+          <Text fontSize={12} color={theme.secondary}>
+            {m(msg("Details"))}
+          </Text>
+        </Pressable>
+      ) : null}
+      {original ? (
+        <>
+          <ApprovalTextScroll text={detailText(original.parts)} />
+          {original.tail.length > 0 ? (
+            <ApprovalTextScroll text={detailText(original.tail)} />
+          ) : null}
+        </>
+      ) : null}
+      {approval.mayRetryWithoutSandbox ? (
+        <Text fontSize={12} color={theme.warningForeground}>
+          {m(APPROVAL_SANDBOX_RETRY)}
+        </Text>
       ) : null}
       {approval.reason ? (
         <Text fontSize={12} lineHeight={18} color={theme.warningForeground}>

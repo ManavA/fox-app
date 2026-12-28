@@ -8,6 +8,9 @@ import type {
 import {
   type ApprovalTextPart,
   approvalTextParts,
+  fullApprovalTextParts,
+  approvalCommandPresentation,
+  APPROVAL_SANDBOX_RETRY,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
   PROJECT_APPROVAL_LABEL,
@@ -53,8 +56,14 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const [explanationOpen, setExplanationOpen] = useState(false);
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
-  const detail =
-    !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
+  const command = approvalCommandPresentation(props.approval);
+  const detailTextValue = command?.command ?? props.approval.detail;
+  const detail = !pushHooks && detailTextValue ? approvalTextParts(detailTextValue) : null;
+  const [commandDetailsOpen, setCommandDetailsOpen] = useState(false);
+  const original =
+    commandDetailsOpen && command?.original !== undefined
+      ? fullApprovalTextParts([command.original, command.cwd].filter(Boolean).join("\n"))
+      : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <Text className="font-t3-bold text-2xs tracking-[1.1px] text-foreground-secondary">
@@ -96,6 +105,24 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             </>
           ) : null}
         </>
+      ) : null}
+      {command?.directory ? (
+        <Text className="font-mono text-xs text-foreground-muted">{command.directory}</Text>
+      ) : null}
+      {command?.original !== undefined ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: commandDetailsOpen }}
+          onPress={() => setCommandDetailsOpen((open) => !open)}
+        >
+          <Text className="text-xs text-foreground-secondary underline">{gt`Details`}</Text>
+        </Pressable>
+      ) : null}
+      {original ? <ApprovalTextScroll parts={original.parts} /> : null}
+      {props.approval.mayRetryWithoutSandbox ? (
+        <Text className="font-sans text-xs text-warning-foreground">
+          {m(APPROVAL_SANDBOX_RETRY)}
+        </Text>
       ) : null}
       {props.approval.reason ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">

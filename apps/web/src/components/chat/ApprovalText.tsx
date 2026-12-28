@@ -1,8 +1,12 @@
 import {
   type ApprovalTextPart,
   approvalTextParts,
+  fullApprovalTextParts,
+  approvalCommandPresentation,
+  APPROVAL_SANDBOX_RETRY,
+  type ThreadPendingApproval,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { T, useGT, plural, part as gtPart } from "gt-react";
+import { T, useMessages, useGT, plural, part as gtPart } from "gt-react";
 import { Suspense, useState } from "react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -10,6 +14,55 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { HighlightedTokens } from "./HighlightedTokens";
+
+export function ApprovalRequestText({
+  approval,
+  label,
+  fallback,
+}: {
+  approval: ThreadPendingApproval;
+  label?: string | undefined;
+  fallback: string;
+}) {
+  const m = useMessages();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const display = approvalCommandPresentation(approval);
+  const command = approval.requestKind === "command";
+  return (
+    <>
+      <ApprovalText
+        text={display?.command ?? (approval.detail || fallback)}
+        label={label}
+        command={command}
+        className={command ? undefined : "font-sans text-muted-foreground"}
+      />
+      {display?.directory ? (
+        <small className="block font-mono text-muted-foreground wrap-anywhere">
+          {display.directory}
+        </small>
+      ) : null}
+      {display?.original !== undefined ? (
+        <details
+          className="text-muted-foreground"
+          onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer">
+            <T>Details</T>
+          </summary>
+          {detailsOpen ? (
+            <>
+              <ApprovalText text={display.original} command showAll />
+              {display.cwd ? <ApprovalText text={display.cwd} showAll /> : null}
+            </>
+          ) : null}
+        </details>
+      ) : null}
+      {approval.mayRetryWithoutSandbox ? (
+        <p className="text-muted-foreground">{m(APPROVAL_SANDBOX_RETRY)}</p>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * What an approval asks to run, as it will run: characters a screen would not draw are shown by
@@ -21,18 +74,22 @@ export function ApprovalText({
   label,
   className,
   command = false,
+  showAll = false,
 }: {
   text: string;
-  label?: string;
-  className?: string;
+  label?: string | undefined;
+  className?: string | undefined;
   /** A shell command takes the code colors, unless it has characters to warn about. */
   command?: boolean;
+  showAll?: boolean;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
   const [clipped, setClipped] = useState(false);
   const [endClipped, setEndClipped] = useState(false);
-  const { parts, tail, hiddenLength } = approvalTextParts(text);
+  const { parts, tail, hiddenLength } = showAll
+    ? fullApprovalTextParts(text)
+    : approvalTextParts(text);
   const cut = hiddenLength > 0;
   return (
     <>

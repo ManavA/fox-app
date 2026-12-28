@@ -13656,5 +13656,7 @@
   "fff08167428f5fd4": ["Explain this ", ["term", "select", { "cr": "change request", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "New thread in group",
   "fff9042daecc812e": "This link names a pull request Fox cannot read.",
-  "fffe0c4762768026": "Reset all"
+  "fffe0c4762768026": "Reset all",
+  "b18e3e588eda37c4": "Approved",
+  "a834b9c36f29aa87": "This command may retry once without the sandbox."
 }

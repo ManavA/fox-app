@@ -4,7 +4,9 @@ mod card;
 mod keyboard;
 pub mod text;
 
-use crate::backend::{Backend, Button, ElementAction, PermissionState, Pointer, moves};
+use crate::backend::{
+    Backend, Button, ElementAction, MenuBarItem, PermissionState, Pointer, moves,
+};
 use crate::image::Frame;
 use crate::keys::{Chord, Key, Modifiers};
 use crate::model::{
@@ -883,6 +885,88 @@ impl Backend for Mac {
             return Ok(Vec::new());
         };
         Ok(self.windows_of(&app, &on_screen(), true))
+    }
+
+    fn menu_bar_items(
+        &mut self,
+        wanted: &dyn Fn(&App) -> bool,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<Vec<MenuBarItem<Ax>>> {
+        need_accessibility()?;
+        let mut items = Vec::new();
+        for running in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+            stopped()?;
+            let app = describe_app(&running);
+            if !wanted(&app) {
+                continue;
+            }
+            let element = Ax::app(app.pid);
+            element.set_timeout(ax::LIST_LIMIT);
+            let Some(bar) = element.element("AXExtrasMenuBar") else {
+                continue;
+            };
+            for handle in bar.elements("AXChildren") {
+                stopped()?;
+                if handle.pid() != Some(app.pid) || handle.flag("AXHidden") {
+                    continue;
+                }
+                let name = ["AXTitle", "AXDescription", "AXHelp"]
+                    .into_iter()
+                    .find_map(|attribute| {
+                        handle
+                            .text(attribute)
+                            .filter(|value| !value.trim().is_empty())
+                    })
+                    .unwrap_or_else(|| app.name.clone());
+                items.push(MenuBarItem {
+                    app: app.clone(),
+                    name,
+                    handle,
+                });
+            }
+        }
+        Ok(items)
+    }
+
+    fn press_menu_bar_item(
+        &mut self,
+        item: &MenuBarItem<Ax>,
+        stopped: &dyn Fn() -> Result<()>,
+    ) -> Result<bool> {
+        need_accessibility()?;
+        if matches!(item.handle.get("AXEnabled"), Some(Attribute::Flag(false))) {
+            return Err(fail("disabled", format!(r#""{}" is disabled."#, item.name)));
+        }
+        let actions = item.handle.actions();
+        let action = ["AXPress", "AXShowMenu"]
+            .into_iter()
+            .find(|action| actions.iter().any(|available| available == action))
+            .unwrap_or("AXPress");
+        stopped()?;
+        match item.handle.perform(action) {
+            Ok(()) => Ok(true),
+            Err(AXError::CannotComplete) => Ok(false),
+            Err(error) => Err(ax::failure(error, "press the menu bar icon")),
+        }
+    }
+
+    fn menu_bar_contents(&mut self, item: &MenuBarItem<Ax>) -> Option<RawNode<Ax>> {
+        need_accessibility().ok()?;
+        let menu = item.handle.element("AXShownMenuUIElement").or_else(|| {
+            item.handle
+                .elements("AXChildren")
+                .into_iter()
+                .find(|child| {
+                    matches!(
+                        child.text("AXRole").as_deref(),
+                        Some("AXMenu" | "AXPopover")
+                    ) && !child.flag("AXHidden")
+                })
+        })?;
+        if menu.pid() != Some(item.app.pid) {
+            return None;
+        }
+        self.node(&menu, &mut { MAX_NODES }, Instant::now())
     }
 
     fn displays(&mut self) -> Result<Vec<Rect>> {

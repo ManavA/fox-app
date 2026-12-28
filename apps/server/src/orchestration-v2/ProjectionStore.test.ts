@@ -9080,12 +9080,20 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         status: "waiting",
         requestId: approvalId,
         requestKind: "command",
-        prompt: `pnpm db:migrate ${"x".repeat(500)}`,
+        prompt: `/bin/zsh -lc 'pnpm db:migrate ${"x".repeat(500)}'\ncwd /workspace/project`,
+        command: {
+          text: `/bin/zsh -lc 'pnpm db:migrate ${"x".repeat(500)}'`,
+          cwd: "/workspace/project",
+        },
       });
       for (const summary of yield* pendingSummaries) {
         assert.match(summary ?? "", /^pnpm db:migrate x+\.\.\.$/);
         assert.isAtMost(summary?.length ?? 0, 203);
       }
+      assert.equal(
+        (yield* projectionStore.getThreadShell(threadId))?.pendingRuntimeRequest?.commandDirectory,
+        "…/project",
+      );
       yield* setApproval("resolved");
       assert.deepEqual(yield* pendingSummaries, ["Which scope?", "Which scope?"]);
 

@@ -14249,5 +14249,7 @@
   "fff08167428f5fd4": ["Expliquer cette ", ["term", "select", { "cr": "demande de modification", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "Nouveau fil dans le groupe",
   "fff9042daecc812e": "Ce lien désigne une pull request que Fox ne peut pas lire.",
-  "fffe0c4762768026": "Tout réinitialiser"
+  "fffe0c4762768026": "Tout réinitialiser",
+  "b18e3e588eda37c4": "Approuvé",
+  "a834b9c36f29aa87": "Cette commande peut être relancée une fois hors du bac à sable."
 }

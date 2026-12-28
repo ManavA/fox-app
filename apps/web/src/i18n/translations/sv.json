@@ -13930,5 +13930,7 @@
   "fff08167428f5fd4": ["Förklara den här ", ["term", "select", { "cr": "ändringsbegäran", "mr": "MR:en", "other": "PR:en" }]],
   "fff4e0dabbb7668d": "Ny tråd i gruppen",
   "fff9042daecc812e": "Den här länken pekar på en pull request som Fox inte kan läsa.",
-  "fffe0c4762768026": "Återställ alla"
+  "fffe0c4762768026": "Återställ alla",
+  "b18e3e588eda37c4": "Godkänd",
+  "a834b9c36f29aa87": "Kommandot kan köras igen en gång utan sandlådan."
 }

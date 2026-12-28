@@ -13217,5 +13217,7 @@
   "fff08167428f5fd4": ["解释此 ", ["term", "select", { "cr": "change request", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "在分组中新建会话",
   "fff9042daecc812e": "此链接指向 Fox 无法读取的 pull request。",
-  "fffe0c4762768026": "全部重置"
+  "fffe0c4762768026": "全部重置",
+  "b18e3e588eda37c4": "已批准",
+  "a834b9c36f29aa87": "此命令可能在不使用沙盒的情况下重试一次。"
 }

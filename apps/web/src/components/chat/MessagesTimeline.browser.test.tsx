@@ -3035,6 +3035,96 @@ it("shows Fox's push hooks approval as its own question and another server's as 
   expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
 });
 
+it.each(["completed", "cancelled"] as const)(
+  "shows the inner command and folds a %s approval into its command row",
+  async (status) => {
+    using _brief = briefChat();
+    setup();
+    const fixture = makeStreamingTimelineFixture();
+    const source = fixture.visibleTurnItems[4]!;
+    const nativeItemRef = {
+      driver: ProviderDriverKind.make("codex"),
+      nativeId: "shell-command",
+      strength: "strong",
+    } as const;
+    const command = { text: "/bin/zsh -lc 'touch result'", cwd: "/workspace/project" };
+    const approval = {
+      requestId: RuntimeRequestId.make("shell-approval"),
+      requestKind: "command" as const,
+      createdAt: fixture.time(6),
+      detail: `${command.text}\ncwd ${command.cwd}`,
+      command,
+      responseCapability: "live" as const,
+    };
+    const entries = (settled: boolean) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          ...(settled
+            ? [
+                {
+                  ...source,
+                  item: {
+                    ...fixture.base("shell-command", fixture.runId, 6),
+                    nativeItemRef,
+                    type: "command_execution" as const,
+                    input: command.text,
+                    status,
+                  },
+                },
+              ]
+            : []),
+          {
+            ...source,
+            position: source.position + 1,
+            sourceItemId: TurnItemId.make("shell-approval"),
+            item: {
+              ...fixture.base("shell-approval", fixture.runId, 7),
+              nativeItemRef,
+              type: "approval_request",
+              requestId: approval.requestId,
+              requestKind: "command",
+              command,
+              prompt: approval.detail,
+              status: settled ? status : "waiting",
+              ...(settled
+                ? { decision: status === "completed" ? ("accept" as const) : ("decline" as const) }
+                : {}),
+            },
+          },
+        ],
+        optimisticMessages: [],
+      });
+    const ui = (settled: boolean) => (
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={entries(settled)}
+        pendingApprovals={settled ? [] : [approval]}
+        canOperateThread
+        isWorking={!settled}
+        runningRunId={settled ? null : fixture.runId}
+      />
+    );
+    await using screen = await renderElement(ui(false));
+    const card = screen.getByRole("group", { name: "Command approval" });
+    const shown = card.getByLabelText("Command", { exact: true });
+    await expect.element(shown).toBeVisible();
+    expect(shown.element().textContent?.replace(/\s+/g, " ").trim()).toBe("touch result");
+    await expect.element(card.getByText("…/project", { exact: true })).toBeVisible();
+    await card.getByText("Details", { exact: true }).click();
+    const details = card.element().querySelector("details");
+    expect(details?.open).toBe(true);
+    await vi.waitFor(() => expect(details?.textContent).toContain(command.text));
+    await screen.rerender(ui(true));
+    await expect.element(card).not.toBeInTheDocument();
+    const verdict = status === "completed" ? "Approved" : "Declined";
+    if (!screen.text().includes(verdict)) {
+      await screen.getByRole("button", { expanded: false }).click();
+    }
+    await expect.element(screen.getByText(verdict, { exact: true })).toBeVisible();
+    expect(document.querySelector('[data-v2-item-type="approval_request"]')).toBeNull();
+  },
+);
+
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
   using _brief = briefChat();
   setup();

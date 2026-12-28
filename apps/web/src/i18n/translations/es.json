@@ -14190,5 +14190,7 @@
   "fff08167428f5fd4": ["Explicar esta ", ["term", "select", { "cr": "solicitud de cambios", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "Nuevo hilo en el grupo",
   "fff9042daecc812e": "Este enlace apunta a una pull request que Fox no puede leer.",
-  "fffe0c4762768026": "Restablecer todo"
+  "fffe0c4762768026": "Restablecer todo",
+  "b18e3e588eda37c4": "Aprobado",
+  "a834b9c36f29aa87": "Este comando puede volver a ejecutarse una vez sin el entorno aislado."
 }

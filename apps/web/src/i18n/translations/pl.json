@@ -15034,5 +15034,7 @@
   "fff08167428f5fd4": ["Wyjaśnij ten ", ["term", "select", { "cr": "change request", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "Nowy wątek w grupie",
   "fff9042daecc812e": "Ten link wskazuje pull request, którego Fox nie może odczytać.",
-  "fffe0c4762768026": "Zresetuj wszystkie"
+  "fffe0c4762768026": "Zresetuj wszystkie",
+  "b18e3e588eda37c4": "Zatwierdzono",
+  "a834b9c36f29aa87": "To polecenie może zostać ponowione raz bez piaskownicy."
 }

@@ -1,3 +1,8 @@
+import {
+  commandApprovalLabel,
+  foldCommandApprovals,
+  type CommandApprovalRow,
+} from "./commandApprovals.ts";
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Projection.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
@@ -368,6 +373,9 @@ export function workEntryRowLabel(
   // A retry's message outlives its outcome, so the collapsed row shows its lifecycle instead.
   if (entry.structuredPayload?.type === "error" && entry.structuredPayload.retry !== undefined) {
     return expanded ? entry.detail || entry.label : entry.label;
+  }
+  if (entry.commandApproval && entry.command) {
+    return `${compactWorkEntryText(commandDisplayText(entry.command))} · ${resolve(commandApprovalLabel[entry.commandApproval])}`;
   }
   if (entry.questionAnswer) {
     const heading = getQuestionTextPreview(entry.questionAnswer);
@@ -1170,7 +1178,7 @@ export function createWorkRowCopyCoordinator(
 }
 
 function toFeedActivity(
-  row: OrchestrationV2ProjectedTurnItem,
+  row: CommandApprovalRow,
   attemptId: RunAttemptId | null,
   resolve: M,
   locale: string | undefined,
@@ -1180,7 +1188,10 @@ function toFeedActivity(
   const summary = itemSummary(item, toolPresentation, resolve, locale);
   const detail = item.type === "notification" ? null : itemPreview(item, resolve, locale);
   const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
-  const workEntry = toWorkLogEntry(item, createdAt, summary, detail, resolve);
+  const baseWorkEntry = toWorkLogEntry(item, createdAt, summary, detail, resolve);
+  const workEntry = row.commandApproval
+    ? { ...baseWorkEntry, commandApproval: row.commandApproval }
+    : baseWorkEntry;
   const readPaths =
     item.type === "dynamic_tool" && toolGroupAction(workEntry) === "read"
       ? collectToolFilePaths(item)
@@ -1238,6 +1249,8 @@ function singleToolCallLabel(activity: ThreadFeedActivity, expanded: boolean, re
     return expanded
       ? resolve(msg("Thought"))
       : compactWorkEntryText(activity.workEntry.detail ?? "") || resolve(msg("Thought"));
+  if (activity.workEntry.commandApproval)
+    return workEntryRowLabel(activity.workEntry, expanded, resolve);
   const fileLabel = workEntryFileLabel(activity.workEntry, resolve);
   if (fileLabel) return compactWorkEntryText(fileLabel);
   const presentation = resolveWorkEntryToolPresentation(activity.workEntry, "completed", resolve);
@@ -3343,6 +3356,8 @@ function liveToolActivitySummary(
   windowsHost: boolean,
   resolve: M,
 ): string {
+  if (activity.workEntry.commandApproval)
+    return workEntryRowLabel(activity.workEntry, false, resolve);
   const status = liveActivityToolStatus(activity.lifecycleStatus, presentTense);
   if (activity.workEntry.itemType === "reasoning") {
     return compactWorkEntryText(
@@ -3461,6 +3476,7 @@ export function buildThreadFeed(
     readonly locale?: string;
   },
 ): ReadonlyArray<ThreadFeedEntry> {
+  visibleTurnItems = foldCommandApprovals(visibleTurnItems);
   const anchoredMessages = options?.anchoredMessages ?? [];
   const resolve = options?.resolve ?? mSource;
   const locale = options?.locale;

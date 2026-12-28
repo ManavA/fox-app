@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./approvalCommand": "./src/approvalCommand.ts",
     "./attentionTones": "./src/attentionTones.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",

@@ -1,3 +1,4 @@
+import { approvalCommandText, approvalDirectory } from "@t3tools/shared/approvalCommand";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -2509,10 +2510,17 @@ const isPendingRequestItem = (item: OrchestrationV2TurnItem) =>
   (item.status === "pending" || item.status === "running" || item.status === "waiting");
 
 /** Every client gets this text in its thread list, so it stays short however long the request is. */
-function pendingRequestText(item: OrchestrationV2TurnItem | null): { readonly summary?: string } {
+function pendingRequestText(item: OrchestrationV2TurnItem | null): {
+  readonly summary?: string;
+  readonly commandDirectory?: string;
+} {
+  const command =
+    item?.type === "approval_request" && item.requestKind === "command" ? item.command : undefined;
   const text =
     item?.type === "approval_request"
-      ? (item.prompt ?? item.reason)
+      ? command
+        ? approvalCommandText(command.text)
+        : (item.prompt ?? item.reason)
       : item?.type === "user_input_request"
         ? item.questions[0]?.question
         : item?.type === "secret_request"
@@ -2524,7 +2532,17 @@ function pendingRequestText(item: OrchestrationV2TurnItem | null): { readonly su
     ?.slice(0, 4 * PENDING_REQUEST_SUMMARY_LENGTH)
     .replace(/\s+/g, " ")
     .trim();
-  return line ? { summary: truncate(line, PENDING_REQUEST_SUMMARY_LENGTH) } : {};
+  return {
+    ...(line ? { summary: truncate(line, PENDING_REQUEST_SUMMARY_LENGTH) } : {}),
+    ...(command?.cwd
+      ? {
+          commandDirectory: truncate(
+            approvalDirectory(command.cwd),
+            PENDING_REQUEST_SUMMARY_LENGTH,
+          ),
+        }
+      : {}),
+  };
 }
 
 function pendingRuntimeRequestSummary(
