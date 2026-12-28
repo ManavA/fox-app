@@ -223,6 +223,29 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun foregroundGroupOpensAnUnwatchedThread() {
+    lifecycle.currentState = Lifecycle.State.RESUMED
+    val first = "/threads/environment/first"
+    val second = "/threads/environment/second"
+    AgentNotifications.setThreadOnScreen(first)
+    try {
+      AgentNotifications.receive(context, update("group-watched", false) - "alert_group" + mapOf(
+        "alert_grouped" to "true",
+        "alert_title" to "2 agents need attention",
+        "alert_body" to "First, Second",
+        "alert_path" to first,
+        "alert_attention_paths" to """["$first","$second"]""",
+        "alert_attention_titles" to """["First","Second"]""",
+      ))
+      val alert = manager.activeNotifications.single()
+      assertEquals("Second", alert.notification.extras.getString(Notification.EXTRA_TITLE))
+      assertEquals("t3code-dev://threads/environment/second", shadowOf(alert.notification.contentIntent).savedIntent.dataString)
+    } finally {
+      AgentNotifications.setThreadOnScreen(null)
+    }
+  }
+
+  @Test
   fun foregroundGroupForOtherThreadsAlertsOnceAcrossBackgroundRetry() {
     val grouped = update("group-attention", true) - "alert_group" + mapOf(
       "alert_title" to "2 agents need attention",

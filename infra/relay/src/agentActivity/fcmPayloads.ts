@@ -61,7 +61,8 @@ export function fitFcmData(input: Readonly<Record<string, string>>): Record<stri
   const textKeys = Object.keys(data).filter(
     (key) => key.endsWith("_body") || key.endsWith("_title") || key.startsWith("activity_line_"),
   );
-  while (encoder.encode(JSON.stringify(data)).length > 3800) {
+  const oversized = () => encoder.encode(JSON.stringify(data)).length > 3800;
+  while (oversized()) {
     const key = textKeys.sort(
       (a, b) => encoder.encode(data[b]!).length - encoder.encode(data[a]!).length,
     )[0];
@@ -84,6 +85,39 @@ export function fitFcmData(input: Readonly<Record<string, string>>): Record<stri
         .join("")
         .trimEnd() + "…";
     data[key] = parts.join("\t");
+  }
+  const prefix = data.alert_attention_paths ? "alert_attention" : "alert_group";
+  const pathsKey = `${prefix}_paths`;
+  const titlesKey = `${prefix}_titles`;
+  if (oversized() && data[pathsKey] && data[titlesKey]) {
+    const paths = JSON.parse(data[pathsKey]) as string[];
+    const titles = JSON.parse(data[titlesKey]) as string[];
+    while (oversized() && paths.length > 1) {
+      paths.pop();
+      titles.pop();
+      data[pathsKey] = JSON.stringify(paths);
+      data[titlesKey] = JSON.stringify(titles);
+      data.alert_title =
+        paths.length === 1
+          ? titles[0]!
+          : `${paths.length} agents ${prefix === "alert_attention" ? "need attention" : "finished"}`;
+      data.alert_body = paths.length === 1 ? "" : titles.join(", ");
+    }
+  }
+  if (oversized()) {
+    for (const key of Object.keys(data)) {
+      if (key.startsWith("activity_")) delete data[key];
+    }
+    data.active = "false";
+  }
+  if (oversized()) {
+    for (const key of Object.keys(data)) {
+      if (key.startsWith("alert_")) delete data[key];
+    }
+  }
+  if (oversized()) {
+    delete data.clear_attention_group;
+    delete data.clear_attention_path;
   }
   return data;
 }

@@ -162,17 +162,18 @@ object T3AgentNotifications {
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
       }.getOrDefault(false)
       val visibleThread = threadOnScreen
-      val onScreen = resumed && data["alert_grouped"] != "true" &&
-        visibleThread != null && data["alert_path"] == visibleThread
+      val alert = if (resumed && visibleThread != null) {
+        withoutWatchedThread(data, visibleThread)
+      } else data
       val current = advanceThreadAlert(prefs, data)
-      if (!onScreen && current) {
-        postAlert(context, scheme, data, alertId)
+      if (alert != null && current) {
+        postAlert(context, scheme, alert, alertId)
       }
       prefs.edit().remove("seenAlerts").putString(
         "seenAlertsOrdered",
         (seen.takeLast(63) + alertId).joinToString("\n"),
       ).apply()
-      return !onScreen && current && (
+      return alert != null && current && (
         Build.VERSION.SDK_INT < 26 ||
           manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
           NotificationManager.IMPORTANCE_NONE
@@ -180,6 +181,38 @@ object T3AgentNotifications {
     }
     return false
   }
+
+  private fun withoutWatchedThread(
+    data: Map<String, String>,
+    path: String,
+  ): Map<String, String>? {
+    val attention = data.containsKey("alert_attention_paths")
+    val prefix = if (attention) "alert_attention" else "alert_group"
+    val pathsKey = "${prefix}_paths"
+    val titlesKey = "${prefix}_titles"
+    val paths = data[pathsKey]?.let(::stringArray)
+    val titles = data[titlesKey]?.let(::stringArray)
+    if (paths == null || titles == null || paths.size != titles.size) {
+      return data.takeUnless { it["alert_path"] == path }
+    }
+    if (path !in paths) return data
+    val remaining = paths.zip(titles).filterNot { (target, _) -> target == path }
+    val first = remaining.firstOrNull() ?: return null
+    val title = if (remaining.size == 1) first.second
+      else "${remaining.size} agents ${if (attention) "need attention" else "finished"}"
+    return data + mapOf(
+      pathsKey to org.json.JSONArray(remaining.map { it.first }).toString(),
+      titlesKey to org.json.JSONArray(remaining.map { it.second }).toString(),
+      "alert_path" to first.first,
+      "alert_title" to title,
+      "alert_body" to if (remaining.size == 1) "" else remaining.joinToString(", ") { it.second },
+    )
+  }
+
+  private fun stringArray(encoded: String): List<String>? = runCatching {
+    val values = org.json.JSONArray(encoded)
+    (0 until values.length()).map { values.getString(it) }
+  }.getOrNull()
 
   private fun clearAnsweredAlert(
     context: Context,
@@ -260,11 +293,8 @@ object T3AgentNotifications {
     metadata.putBoolean("agent_attention", data["alert_attention"] == "true")
     for (key in listOf("alert_attention_paths", "alert_attention_titles")) {
       data[key]?.let { encoded ->
-        runCatching {
-          val values = org.json.JSONArray(encoded)
-          metadata.putStringArrayList("agent_${key.removePrefix("alert_")}", ArrayList(
-            (0 until values.length()).map { values.getString(it) },
-          ))
+        stringArray(encoded)?.let { values ->
+          metadata.putStringArrayList("agent_${key.removePrefix("alert_")}", ArrayList(values))
         }
       }
     }

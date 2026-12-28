@@ -260,6 +260,39 @@ describe("shared agent activity policy", () => {
     ).toBeNull();
   });
 
+  it("keeps a usable grouped alert when long routes and emoji exceed the FCM budget", () => {
+    const paths = Array.from(
+      { length: 5 },
+      (_, i) => `/threads/${"e".repeat(200)}/${i}${"t".repeat(280)}`,
+    );
+    const nextAggregate = aggregate(
+      paths.map((deepLink, i) => ({
+        ...state,
+        threadId: ThreadId.make(`thread-${i}`),
+        threadTitle: "🤖".repeat(120),
+        phase: "waiting_for_approval",
+        deepLink,
+      })),
+    );
+    const data = fitFcmData({
+      ...androidActivityData(nextAggregate),
+      ...androidAlertForAggregate({
+        previousAggregate: { activities: [] },
+        nextAggregate,
+        preferences,
+        nowMs: 0,
+      }),
+      alert_id: "a".repeat(64),
+    });
+    expect(new TextEncoder().encode(JSON.stringify(data)).length).toBeLessThanOrEqual(3800);
+    expect(data.alert_path).toBe(paths[0]);
+    const retainedPaths: string[] = JSON.parse(data.alert_attention_paths!);
+    const retainedTitles: string[] = JSON.parse(data.alert_attention_titles!);
+    expect(retainedPaths).toEqual(paths.slice(0, retainedPaths.length));
+    expect(retainedPaths.length).toBeGreaterThan(0);
+    expect(retainedTitles).toHaveLength(retainedPaths.length);
+  });
+
   it("fits five Unicode rows and a grouped alert in the FCM budget without corrupting text or routes", () => {
     const longTitle = '🤖漢字"\\'.repeat(30);
     const fiveRows = aggregate(

@@ -125,14 +125,11 @@ export function androidAlertForAggregate(input: {
         .map((row) => [row.environmentId, row.threadId, row.phase, row.updatedAt])
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     ),
-    ...(isAttentionPhase(first.phase)
-      ? {
-          alert_attention_paths: JSON.stringify(activities.map((row) => row.deepLink)),
-          alert_attention_titles: JSON.stringify(
-            activities.map((row) => Array.from(row.threadTitle).slice(0, 48).join("")),
-          ),
-        }
-      : {}),
+    [isAttentionPhase(first.phase) ? "alert_attention_paths" : "alert_group_paths"]: JSON.stringify(
+      activities.map((row) => row.deepLink),
+    ),
+    [isAttentionPhase(first.phase) ? "alert_attention_titles" : "alert_group_titles"]:
+      JSON.stringify(activities.map((row) => Array.from(row.threadTitle).slice(0, 48).join(""))),
     alert_title: alert.title,
     alert_body: alert.body,
     ...(alert.quiet ? { alert_quiet: "true" } : {}),
