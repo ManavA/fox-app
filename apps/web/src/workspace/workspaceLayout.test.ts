@@ -1,7 +1,8 @@
+import { workspaceDisplayTree } from "./workspacePaneSizing";
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { paneIds } from "../panes/paneTree";
+import { layoutPanes, paneIds } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
   closeWorkspaceTab,
@@ -95,4 +96,21 @@ describe("workspace layout", () => {
     expect(closed.spaces[0]!.tabs).toEqual([tabB]);
     expect(reopenWorkspaceTab(closed).spaces[0]!.tabs).toEqual([tabA, tabB]);
   });
+});
+
+it("fits the panel beside chat without giving up another chat when all three fit", () => {
+  const [tab] = openWorkspaceTab(EMPTY_WORKSPACE_LAYOUT, project, first).spaces[0]!.tabs;
+  const split = addWorkspacePalettePane(
+    tab!,
+    "side",
+    { kind: "chat", thread: second },
+    "horizontal",
+  );
+  const withFiles = setWorkspaceSecondPane(split, { kind: "files", thread: first });
+  const measurePanes = (width: number) => layoutPanes(workspaceDisplayTree(withFiles, width)).panes;
+  const wide = measurePanes(1144);
+  expect([...wide.keys()]).toEqual(["chat", "beside", "side"]);
+  expect(wide.get("chat")!.width * 1144).toBeCloseTo(420);
+  expect(wide.get("beside")!.width * 1144).toBeGreaterThanOrEqual(319.5);
+  expect([...measurePanes(1000).keys()]).toEqual(["chat", "side"]);
 });

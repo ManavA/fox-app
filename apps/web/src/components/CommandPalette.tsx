@@ -1,5 +1,4 @@
 import { cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
   addWorkspacePalettePane,
   findWorkspaceTab,
@@ -587,9 +586,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const terminalLook = useClientSettings((settings) => settings.look === "terminal");
-  const phone = useMediaQuery("max-sm");
-  const workspaceEnabled =
-    useClientSettings((settings) => settings.windowLayout === "tabs") && !phone;
+  const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
   const workspaceLayout = useStore(workspaceLayoutStore, (state) => state.layout);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
@@ -1682,11 +1679,14 @@ function OpenCommandPaletteDialog(props: {
     const tabId = scopedThreadKey(thread);
     const workspaceTab = findWorkspaceTab(workspaceLayout, project, tabId);
     if (workspaceTab) {
-      const updateTab = async (update: (tab: WorkspaceTab) => WorkspaceTab) => {
+      const storeRequest = (paneId: string) =>
+        workspaceLayoutStore.setState({ paneRequest: { tabId, paneId } });
+      const updateTab = async (update: (tab: WorkspaceTab) => WorkspaceTab, paneId?: string) => {
         const store = workspaceLayoutStore.getState();
         const previous = findWorkspaceTab(store.layout, project, tabId);
         store.updateLayout((layout) => updateWorkspaceTab(layout, project, tabId, update));
         const next = findWorkspaceTab(workspaceLayoutStore.getState().layout, project, tabId);
+        if (paneId && next?.panes[paneId]) storeRequest(paneId);
         if (!previous || !next || previous.focusedPane === next.focusedPane) return;
         const address = workspaceTabFocus(next).address;
         if (scopedThreadKey(address) === scopedThreadKey(workspaceTabFocus(previous).address))
@@ -1719,7 +1719,14 @@ function OpenCommandPaletteDialog(props: {
           title,
           searchTerms: [title, "split", "pane"],
           icon: <Icon className={ITEM_ICON_CLASS} />,
-          run: async () => updateTab((tab) => setWorkspaceSecondPane(tab, { kind, thread })),
+          run: async () =>
+            updateTab(
+              (tab) =>
+                tab.panes.beside?.kind === kind
+                  ? tab
+                  : setWorkspaceSecondPane(tab, { kind, thread }),
+              "beside",
+            ),
         });
       }
       const nearbyThreads = readVisibleThreadShells()
@@ -1744,8 +1751,10 @@ function OpenCommandPaletteDialog(props: {
             searchTerms: [title, candidate.title, "chat", "agent", "split"],
             icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
             run: async () =>
-              updateTab((tab) =>
-                addWorkspacePalettePane(tab, paneId, { kind: "chat", thread: ref }, "horizontal"),
+              updateTab(
+                (tab) =>
+                  addWorkspacePalettePane(tab, paneId, { kind: "chat", thread: ref }, "horizontal"),
+                paneId,
               ),
           });
         }
@@ -1757,7 +1766,8 @@ function OpenCommandPaletteDialog(props: {
           title: gt`Zoom pane`,
           searchTerms: ["zoom", "pane", "full size"],
           icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
-          run: async () => updateTab((tab) => ({ ...tab, zoomed: !tab.zoomed })),
+          run: async () =>
+            workspaceLayoutStore.setState({ paneRequest: { tabId, paneId: "beside", zoom: true } }),
         });
       }
       if (workspaceTab.panes.beside || available[0]) {
@@ -1776,7 +1786,7 @@ function OpenCommandPaletteDialog(props: {
               return typeof next.root === "string"
                 ? next
                 : { ...next, root: { ...next.root, direction: "vertical" } };
-            }),
+            }, "beside"),
         });
       }
     }

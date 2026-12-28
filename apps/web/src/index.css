@@ -159,6 +159,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --glass-saturation: 1.14;
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
+  --workspace-tab-height: 2rem;
+
+  @media (pointer: coarse) {
+    --workspace-tab-height: 2.75rem;
+  }
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
   --workspace-titlebar-control-gap: 0.75rem;
@@ -216,6 +221,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   background-size: 100% 1px;
 }
 
+[data-slot="sidebar-wrapper"]:has(.workspace-titlebar) [data-sidebar-control] {
+  top: calc(
+    var(--workspace-controls-top) + var(--workspace-topbar-height) - var(--workspace-tab-height) -
+      2px
+  );
+  height: calc(var(--workspace-tab-height) + 2px);
+}
+
 .workspace-pane {
   position: relative;
 }
@@ -234,8 +247,8 @@ html[data-theme-id="fox-hacker"] body {
 }
 
 @media (pointer: fine) {
-  html[data-theme-id="fox-hacker"] .workspace-tabs-scroll [role="tab"] {
-    min-height: 28px;
+  html[data-theme-id="fox-hacker"] {
+    --workspace-tab-height: 1.75rem;
   }
 }
 

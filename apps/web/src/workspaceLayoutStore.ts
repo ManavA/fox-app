@@ -63,6 +63,7 @@ const SavedTab = Schema.Struct({
   focusedPane: Schema.String,
   zoomed: Schema.optionalKey(Schema.Boolean),
   terminalId: Schema.optionalKey(Schema.String),
+  paneWidths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 });
 
@@ -101,6 +102,17 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
       ? stored
       : "chat";
   const restoredIds = paneIds(root);
+  const beside = tab.panes.beside;
+  const paneRatios =
+    tab.paneRatios ??
+    (beside &&
+    typeof root !== "string" &&
+    root.first === "chat" &&
+    root.second === "beside" &&
+    root.direction === "horizontal" &&
+    root.ratio !== 0.5
+      ? { [beside.kind]: root.ratio }
+      : undefined);
   return {
     id: scopedThreadKey(tab.thread),
     ...(tab.draftId === undefined ? {} : { draftId: tab.draftId }),
@@ -110,11 +122,12 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
     focusedPane: restoredIds.includes(tab.focusedPane) ? tab.focusedPane : "chat",
     ...(tab.zoomed === undefined ? {} : { zoomed: tab.zoomed }),
     ...(tab.terminalId === undefined ? {} : { terminalId: tab.terminalId }),
-    ...(tab.paneRatios === undefined
+    ...(tab.paneWidths === undefined ? {} : { paneWidths: tab.paneWidths }),
+    ...(paneRatios === undefined
       ? {}
       : {
           paneRatios: Object.fromEntries(
-            Object.entries(tab.paneRatios).map(([kind, ratio]) => [
+            Object.entries(paneRatios).map(([kind, ratio]) => [
               kind,
               Math.max(0.1, Math.min(0.9, ratio)),
             ]),
@@ -188,6 +201,7 @@ function seedLayout(tabs: readonly WorkspaceSeedTab[]): WorkspaceLayout {
 interface WorkspaceLayoutState {
   readonly layout: WorkspaceLayout;
   readonly initialized: boolean;
+  readonly paneRequest?: { readonly tabId: string; readonly paneId: string; readonly zoom?: true };
   initialize: (tabs: readonly WorkspaceSeedTab[]) => void;
   restore: () => void;
   updateLayout: (update: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
@@ -241,11 +255,7 @@ export const workspaceLayoutStore = createWorkspaceLayoutStore({
 });
 
 function workspacePanelsEnabled(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    getClientSettings().windowLayout === "tabs" &&
-    window.matchMedia("(min-width: 640px)").matches
-  );
+  return typeof window !== "undefined" && getClientSettings().windowLayout === "tabs";
 }
 
 export function hasWorkspacePanel(thread: ScopedThreadRef): boolean {

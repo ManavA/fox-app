@@ -269,9 +269,8 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect
       .element(page.getByRole("navigation").getByRole("button", { name: /Antigravity/ }))
       .toBeVisible();
-    expect(screen.container.querySelector("[data-provider-detail]")?.textContent).toContain(
-      "Needs a paid Grok Build plan",
-    );
+    await expect.element(screen.getByText(/needs a paid Grok Build plan/i)).toBeVisible();
+    await expect.element(screen.getByRole("link", { name: "Sign in to Grok Build" })).toBeVisible();
   });
 
   it("updates one provider instance without sending a stale whole map", async () => {

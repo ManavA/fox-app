@@ -668,6 +668,10 @@ export function showPanelOnPage(ref: ScopedThreadRef, show: () => void): () => v
   };
 }
 
+export function isOpeningPanelInPlace(): boolean {
+  return openingInPlace;
+}
+
 /** Runs a panel open that leaves the user where they are: not their click, or it navigates itself. */
 export function openPanelInPlace<T>(open: () => T): T {
   const outer = openingInPlace;

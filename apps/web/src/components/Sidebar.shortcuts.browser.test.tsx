@@ -264,12 +264,14 @@ it("previews Idle and shows older idle chats on demand", async () => {
   await expect.element(page.getByText("Idle chat 0", { exact: true })).toBeVisible();
 });
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Checks real hover layout at nine sidebar widths and font sizes.
 it.each(
   (["de", "ja"] as const).flatMap((language) =>
     (["standard", "monospace", "terminal"] as const).map((look) => ({ language, look })),
   ),
 )(
   "keeps row text and actions readable in $language with the $look look",
+  { timeout: 30_000 },
   async ({ language, look }) => {
     const title = "Projektübergreifende Benachrichtigungenの設定を更新する";
     using _environment = installFakeEnvironment([

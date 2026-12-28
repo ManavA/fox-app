@@ -1,5 +1,12 @@
 import { useGT } from "gt-react";
-import { CircleAlertIcon, CircleDotIcon, CircleIcon, Undo2Icon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CircleAlertIcon,
+  CircleDotIcon,
+  CircleIcon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -22,21 +29,35 @@ function tabIds(workspaceId: string, tabId: string) {
 export function WorkspaceTabPanel({
   workspaceId,
   tabId,
+  hideTab,
   ...props
-}: ComponentProps<"div"> & { readonly workspaceId: string; readonly tabId: string }) {
+}: ComponentProps<"div"> & {
+  readonly workspaceId: string;
+  readonly tabId: string;
+  readonly hideTab?: boolean;
+}) {
   const ids = tabIds(workspaceId, tabId);
-  return <div {...props} id={ids.panel} role="tabpanel" aria-labelledby={ids.tab} />;
+  return (
+    <div
+      {...props}
+      id={ids.panel}
+      role={hideTab ? undefined : "tabpanel"}
+      aria-labelledby={hideTab ? undefined : ids.tab}
+    />
+  );
 }
 
 export function WorkspaceChatPane({
   thread,
   focused,
+  back,
   onFocusPane,
   onClose,
   children,
 }: {
   readonly thread: ScopedThreadRef;
   readonly focused: boolean;
+  readonly back?: boolean;
   readonly onFocusPane: () => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -58,11 +79,18 @@ export function WorkspaceChatPane({
         </span>
         <button
           type="button"
-          aria-label={gt`Close ${{ title }}`}
+          aria-label={back ? undefined : gt`Close ${{ title }}`}
           onClick={onClose}
-          className="grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+          className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         >
-          <XIcon aria-hidden className="size-3.5" />
+          {back ? (
+            <span className="flex items-center gap-1">
+              <ArrowLeftIcon aria-hidden className="size-3.5" />
+              {gt`Back`}
+            </span>
+          ) : (
+            <XIcon aria-hidden className="size-3.5" />
+          )}
         </button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
@@ -110,7 +138,7 @@ function WorkspaceTabItem({
         tabIndex={selected ? 0 : -1}
         onClick={onSelect}
         onKeyDown={onKeyDown}
-        className="flex min-h-8 max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+        className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <Mark
           className={

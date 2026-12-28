@@ -1,4 +1,3 @@
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import { getAppModalReturnWorkspacePrimary } from "./sidebar/mainAppLocation";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -100,8 +99,7 @@ export function ThreadRouteView({
 }) {
   const navigate = useNavigate();
   const windowLayout = useClientSettings((settings) => settings.windowLayout);
-  const phone = useMediaQuery("max-sm");
-  const workspaceEnabled = windowLayout === "tabs" && !phone;
+  const workspaceEnabled = windowLayout === "tabs";
   const historyWorkspacePrimary = useRouterState({
     select: (state) => state.location.state.workspacePrimary,
   });

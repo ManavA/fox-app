@@ -1,3 +1,4 @@
+import { PortalContainerContext, usePortalContainer } from "./ui/portal-container";
 import { AwayThreads } from "./proof/AwayThreads";
 import { readThreadPreviewState } from "../previewStateStore";
 import { createPortal } from "react-dom";
@@ -259,6 +260,7 @@ import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider"
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
 import { PopoverCreateHandle } from "./ui/popover";
 import {
+  openPanelInPlace,
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   withoutConversationSurfaces,
@@ -651,8 +653,13 @@ const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
 export default function ChatView(props: ChatViewProps) {
   const rightPanelStore = useChatRightPanelStore();
   const workspacePanel = useWorkspaceRightPanel();
+  const portalContainer = usePortalContainer();
+  const panelPortalContainer = workspacePanel?.sheet
+    ? (workspacePanel.mount ?? undefined)
+    : portalContainer;
   const workspaceTitlebar = useWorkspaceTitlebar();
   const workspacePanelKind = workspacePanel?.kind ?? null;
+  const workspacePanelVisible = workspacePanel?.visible === true;
   const workspaceTerminalId = workspacePanel?.terminalId;
 
   const gt = useGT();
@@ -2454,13 +2461,13 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const detailsCardThread = embedded ? null : activeThreadRef;
+  const detailsCardThread = embedded || workspacePanel?.detailsInPanel ? null : activeThreadRef;
   const threadPanelInlineOpen = useChatRightPanelState((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
-  const threadPanelPresentation = useStore(
+  const canvasThreadPanelPresentation = useStore(
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
@@ -2471,13 +2478,19 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardInlineOpen: threadPanelInlineOpen,
       }).detailsCardMode,
   );
-  const threadPanelOpen = useChatRightPanelState((state) =>
+  const threadPanelPresentation = workspacePanel?.detailsInPanel
+    ? "inline"
+    : canvasThreadPanelPresentation;
+  const classicThreadPanelOpen = useChatRightPanelState((state) =>
     selectThreadPanelOpen(
       state.threadPanelVisibilityByThreadKey,
       activeThreadRef,
       threadPanelPresentation,
     ),
   );
+  const threadPanelOpen = workspacePanel?.detailsInPanel
+    ? workspacePanel.detailsExpanded
+    : classicThreadPanelOpen;
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -3028,6 +3041,7 @@ export default function ChatView(props: ChatViewProps) {
     serverSettings: serverConfig?.settings ?? null,
     pullRequestPanelTarget,
     threadPanelPresentation,
+    toggleDockedDetails: workspacePanel?.detailsInPanel ? workspacePanel.toggleDetails : undefined,
     isServerThread,
     embedded,
     diffAvailable,
@@ -4126,7 +4140,7 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes panel content with the workspace pane the user selected
   useLayoutEffect(() => {
-    if (!activeThreadRef || workspacePanelKind === null) return;
+    if (!activeThreadRef || !workspacePanelVisible || workspacePanelKind === null) return;
     const state = rightPanelStore.getState();
     const panel = selectThreadRightPanelState(state.byThreadKey, activeThreadRef);
     const expected = WORKSPACE_SPLIT_PANES[workspacePanelKind].surface;
@@ -4140,31 +4154,34 @@ export default function ChatView(props: ChatViewProps) {
       panel.surfaces.findLast((surface) => workspacePaneShowsSurface(workspacePanelKind, surface));
     if (existing) {
       if (!panel.isOpen || panel.activeSurfaceId !== existing.id) {
-        state.activateSurface(activeThreadRef, existing.id);
+        openPanelInPlace(() => state.activateSurface(activeThreadRef, existing.id));
       }
       return;
     }
-    switch (workspacePanelKind) {
-      case "terminal":
-        if (workspaceTerminalId) state.openTerminal(activeThreadRef, workspaceTerminalId);
-        else addTerminalSurfaceStable();
-        break;
-      case "preview": {
-        const previews = readThreadPreviewState(activeThreadRef);
-        state.openBrowser(
-          activeThreadRef,
-          previews.activeTabId ?? Object.keys(previews.sessions).at(-1) ?? null,
-        );
-        break;
+    openPanelInPlace(() => {
+      switch (workspacePanelKind) {
+        case "terminal":
+          if (workspaceTerminalId) state.openTerminal(activeThreadRef, workspaceTerminalId);
+          else addTerminalSurfaceStable();
+          break;
+        case "preview": {
+          const previews = readThreadPreviewState(activeThreadRef);
+          state.openBrowser(
+            activeThreadRef,
+            previews.activeTabId ?? Object.keys(previews.sessions).at(-1) ?? null,
+          );
+          break;
+        }
+        default:
+          if (expected !== "terminal") state.open(activeThreadRef, expected);
       }
-      default:
-        if (expected !== "terminal") state.open(activeThreadRef, expected);
-    }
+    });
   }, [
     activeThreadRef,
     addTerminalSurfaceStable,
     rightPanelStore,
     workspacePanelKind,
+    workspacePanelVisible,
     workspaceTerminalId,
   ]);
 
@@ -4348,7 +4365,7 @@ export default function ChatView(props: ChatViewProps) {
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
     rightPanelAvailable: activeProject !== null,
-    rightPanelOpen,
+    rightPanelOpen: workspacePanel?.visible ?? rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
@@ -4519,7 +4536,7 @@ export default function ChatView(props: ChatViewProps) {
             !rightPanelControlsInPanel
               ? panelLayoutControls
               : null}
-            {inlineRightPanelOwnsTitleBar && workspaceTitlebar === null
+            {inlineRightPanelOwnsTitleBar && workspaceTitlebar === null && workspacePanel === null
               ? threadPanelHeaderControl
               : null}
             <ChatHeader
@@ -4547,6 +4564,13 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {workspacePanel !== null && !workspacePanel.detailsInPanel ? (
+              <PanelLayoutControls
+                {...panelToggleControlProps}
+                showTerminalControl={false}
+                showRightPanelControl={false}
+              />
+            ) : null}
           </header>
         )}
 
@@ -5096,6 +5120,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
 
                 <ThreadDetailsPanelHost
+                  summaryBranch={activeThreadBranch}
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
                   forceNewWorktree={multipleModelSelections !== null}
@@ -5205,13 +5230,15 @@ export default function ChatView(props: ChatViewProps) {
       workspacePanelKind !== "panel" &&
       workspacePaneShowsSurface(workspacePanelKind, renderedRightPanelSurface)
         ? createPortal(
-            <div
-              className="contents"
-              onFocusCapture={workspacePanel.focus}
-              onPointerDownCapture={workspacePanel.focus}
-            >
-              {rightPanelContent}
-            </div>,
+            <PortalContainerContext value={panelPortalContainer}>
+              <div
+                className="contents"
+                onFocusCapture={workspacePanel.focus}
+                onPointerDownCapture={workspacePanel.focus}
+              >
+                {rightPanelContent}
+              </div>
+            </PortalContainerContext>,
             workspacePanel.mount,
           )
         : null}
@@ -5224,6 +5251,7 @@ export default function ChatView(props: ChatViewProps) {
           ref={rightPanelTabsRef}
           threadRef={activeThreadRef}
           mount={workspacePanelKind === "panel" ? workspacePanel?.mount : undefined}
+          mountPopupsInPanel={workspacePanel?.sheet === true}
           onFocusPane={workspacePanel?.focus}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}

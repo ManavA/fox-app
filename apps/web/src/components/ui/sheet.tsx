@@ -67,6 +67,7 @@ function SheetPopup({
   side = "right",
   variant = "default",
   layer = "docked",
+  dock,
   style,
   ...props
 }: SheetPrimitive.Popup.Props & {
@@ -77,6 +78,7 @@ function SheetPopup({
   variant?: "default" | "inset";
   /** "dialog" also covers the page's own layout controls. */
   layer?: "docked" | "dialog";
+  dock?: { container: HTMLElement; inline: boolean } | undefined;
 }) {
   const gt = useGT();
   const transitionStyle =
@@ -84,12 +86,17 @@ function SheetPopup({
       ? undefined
       : ({ transitionDuration: `${transitionDurationMs}ms` } satisfies CSSProperties);
   const instant = transitionDurationMs === 0;
+  const inline = dock?.inline === true;
 
   return (
-    <SheetPortal keepMounted={keepMounted}>
+    <SheetPortal
+      keepMounted={keepMounted}
+      {...(dock && { container: dock.container, className: "contents" })}
+    >
       <SheetBackdrop
         className={cn(
           layer === "dialog" && "z-50",
+          inline && "hidden",
           instant &&
             "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!",
         )}
@@ -98,7 +105,11 @@ function SheetPopup({
       <SheetViewport
         side={side}
         variant={variant}
-        className={layer === "dialog" ? "z-50" : undefined}
+        className={cn(
+          layer === "dialog" && "z-50",
+          inline && "static! block! h-full pointer-events-auto!",
+        )}
+        {...(inline && { hidden: false })}
       >
         <SheetPrimitive.Popup
           className={cn(
@@ -116,7 +127,11 @@ function SheetPopup({
             instant &&
               "transition-none! will-change-auto! data-ending-style:translate-x-0! data-starting-style:translate-x-0! data-ending-style:translate-y-0! data-starting-style:translate-y-0! data-ending-style:opacity-100! data-starting-style:opacity-100!",
             className,
+            inline &&
+              "h-full w-full! max-w-none! border-0 bg-background shadow-none before:hidden transition-none! translate-none! opacity-100! will-change-auto!",
           )}
+          {...(inline && { hidden: false, role: "presentation", "aria-labelledby": undefined })}
+          finalFocus={dock ? false : undefined}
           data-slot="sheet-popup"
           render={keepMounted ? undefined : renderRetainedPopup}
           style={{ ...transitionStyle, ...style }}

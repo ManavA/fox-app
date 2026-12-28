@@ -31,7 +31,7 @@ it.each([
       >
         <Sidebar />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex items-center">
+          <div className="workspace-titlebar flex items-end">
             <WorkspaceTabs
               workspaceId="test"
               tabs={tabs}
@@ -44,7 +44,10 @@ it.each([
             />
           </div>
         </div>
-        <div className="fixed left-(--workspace-controls-left) top-0 flex h-(--workspace-topbar-height) items-center">
+        <div
+          data-sidebar-control=""
+          className="fixed left-(--workspace-controls-left) top-(--workspace-controls-top) flex h-(--workspace-topbar-height) items-center"
+        >
           <SidebarTrigger aria-label="Toggle main sidebar" />
         </div>
       </SidebarProvider>,

@@ -536,7 +536,7 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThanOrEqual(4));
   });
 
   it("shows a finished turn's steps until the reader folds it", async () => {

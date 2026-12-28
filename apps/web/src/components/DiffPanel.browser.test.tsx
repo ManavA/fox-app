@@ -61,16 +61,30 @@ const state = vi.hoisted(() => ({
 vi.mock("~/state/server", () => ({
   serverEnvironment: { configValueAtom: () => state.config },
 }));
-vi.mock("~/state/review", () => ({
-  reviewEnvironment: {
-    diffPreview: ({ input }: { input: { baseRef?: string } }) =>
-      state.previews.get(input.baseRef ?? null)!,
-    branchCommits: () => state.commits,
-    diffFilePatch: ({ input }: { input: { request: { file: { path: string } } } }) =>
-      state.patchByPath.get(input.request.file.path) ?? state.patch,
-    diffFileContents: {},
-  },
-}));
+vi.mock("~/state/review", async () => {
+  const { revisionedQuery } = await import("@t3tools/client-runtime/state/revisionedQuery");
+  return {
+    revisionedDiffPreview: (
+      _environmentId: EnvironmentId,
+      input: { baseRef?: string },
+      workspaceRevision: string | null | undefined,
+      statusRevision: string | undefined,
+    ) =>
+      revisionedQuery(
+        state.previews.get(input.baseRef ?? null)!,
+        workspaceRevision,
+        statusRevision === undefined ? {} : { detail: statusRevision },
+      ),
+    reviewEnvironment: {
+      diffPreview: ({ input }: { input: { baseRef?: string } }) =>
+        state.previews.get(input.baseRef ?? null)!,
+      branchCommits: () => state.commits,
+      diffFilePatch: ({ input }: { input: { request: { file: { path: string } } } }) =>
+        state.patchByPath.get(input.request.file.path) ?? state.patch,
+      diffFileContents: {},
+    },
+  };
+});
 vi.mock("~/state/vcs", () => ({
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) =>

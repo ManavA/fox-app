@@ -65,7 +65,9 @@ it("installs dsh in a terminal, then adds it with a key", async () => {
 
   await expect.element(page.getByText("dsh 0.3.0 is installed on Laptop.")).toBeVisible();
   await button("Add").click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Enter your DeepSeek key.");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Run dsh web to sign in, or enter a DeepSeek API key.");
   await key.fill(" made-up ");
   await button("Add").click();
   await vi.waitFor(() => expect(events).toEqual(["dsh", "closed"]));
@@ -82,7 +84,9 @@ it("keeps the dialog open when DeepSeek refuses the key", async () => {
   await button("Add").click();
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("DeepSeek didn't accept this key. Copy it again and paste the whole key.");
+    .toHaveTextContent(
+      "DeepSeek didn't accept this key. Run dsh web to sign in and choose a DeepSeek account model, or enter a different API key.",
+    );
   expect(events).toEqual([]);
 });
 

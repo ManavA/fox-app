@@ -7,6 +7,7 @@ import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { TypographySection } from "./TypographySettings";
 
 const state = vi.hoisted(() => ({
@@ -74,10 +75,18 @@ async function dispatchEscape(input: { element(): Element }) {
   return { defaultPrevented: event.defaultPrevented, propagated };
 }
 
+function renderTypography() {
+  return render(
+    <SettingsScopeProvider search={{}} onChange={() => {}} deviceOnly>
+      <TypographySection />
+    </SettingsScopeProvider>,
+  );
+}
+
 describe("TypographySection", () => {
   it("sets the code colors and puts them back", async () => {
     using _storage = setup(null);
-    await using screen = await render(<TypographySection />);
+    await using screen = await renderTypography();
     await screen.getByRole("combobox", { name: "Code colors" }).click();
     await page.getByRole("option", { name: "GitHub" }).click();
     await expect
@@ -90,7 +99,7 @@ describe("TypographySection", () => {
 
   it("trims whitespace from font family input before saving", async () => {
     using _storage = setup(null);
-    await using screen = await render(<TypographySection />);
+    await using screen = await renderTypography();
     using _timers = fakeTimers();
     const input = screen.getByRole("textbox", { name: "Interface font family" });
     const resetButton = screen.getByRole("button", { name: "Reset interface font to default" });
