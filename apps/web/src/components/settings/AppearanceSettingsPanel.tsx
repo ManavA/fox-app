@@ -318,8 +318,8 @@ export function AppearanceSettingsPanel() {
                   <SelectValue>{m(CHAT_WIDTH_LABELS[settings.chatWidth])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="comfortable">{gt`Comfortable (default)`}</SelectItem>
-                  <SelectItem value="wide">{m(CHAT_WIDTH_LABELS.wide)}</SelectItem>
+                  <SelectItem value="comfortable">{m(CHAT_WIDTH_LABELS.comfortable)}</SelectItem>
+                  <SelectItem value="wide">{gt`Wide (default)`}</SelectItem>
                   <SelectItem value="full">{m(CHAT_WIDTH_LABELS.full)}</SelectItem>
                 </SelectPopup>
               </Select>
