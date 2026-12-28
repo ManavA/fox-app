@@ -2,7 +2,22 @@
 
 Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
 
-> **Fox cannot install the service yet.** The service runs a published release, and Fox has none. Keep the desktop app open or run `fox-app serve` instead.
+> **In Fox, the desktop app installs the service.** `fox-app service install`, `fox-app up` and `fox-app update` need a published release, and Fox has none yet. On a computer without the desktop app, run `fox-app serve` instead.
+
+## Keep agents working after you quit Fox
+
+On macOS and Linux, the installed desktop app can hand its work to the background service. The first time you quit, Fox asks:
+
+- **Keep working**: agents and terminals go on while Fox is closed. When you open Fox again, it connects to them.
+- **Stop everything**: agents and terminals stop, and Fox removes the background service. Your chats and settings stay.
+
+Fox remembers the answer. Change it in **Settings → General → When you quit Fox**; it applies the next time you quit.
+
+- The first time you choose **Keep working**, commands in open terminals end once, because the service has to start in place of the app's own server. Agents resume by themselves if [Continue threads after restarts](./updating.md#continue-threads-after-restarts) is on. After that, terminals go on too.
+- [Computer control](./computer-control.md) does not work while the service runs. While it is on, Fox does not ask and stops everything when you quit, unless you choose **Keep working** in the settings.
+- Agents use a browser of the service instead of the browser tab in the Fox window.
+- After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal command is running. If something is running, Fox tells you and offers **Switch now**, which stops it.
+- If the service cannot start, Fox says why, runs its own server and asks again when you quit.
 
 ## Manage the service
 
@@ -24,9 +39,9 @@ Install the `fox-app` CLI first ([Command line](./install.md#command-line)), the
 
 ## Use the desktop app on the same computer
 
-Only one server can use a T3 home at a time. If the service is already running when you open the desktop app, choose **Turn off and open**. This turns off **Settings → Environments → Local environment** and leaves the service running.
+Only one server can use a T3 home at a time. On macOS and Linux, the desktop app connects to a running service by itself. To go back to the app's own server, set **Settings → General → When you quit Fox** to **Stop everything**, then quit and open Fox again.
 
-If your projects don't appear, sign in to T3 Connect, or run `fox-app pair` and add the link in **Settings → Environments**. To go back to the app's own server, run `fox-app service uninstall`, then turn **Local environment** back on.
+On Windows, choose **Turn off and open** if the service is already running when you open the desktop app. This turns off **Settings → Environments → Local environment** and leaves the service running. If your projects don't appear, sign in to T3 Connect, or run `fox-app pair` and add the link in **Settings → Environments**. To go back to the app's own server, run `fox-app service uninstall`, then turn **Local environment** back on.
 
 ## Local network access
 
