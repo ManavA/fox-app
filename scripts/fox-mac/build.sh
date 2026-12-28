@@ -39,7 +39,9 @@ T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=true node scripts/build-desktop-artifact.t
 (cd apps/desktop/dist-electron && { grep -ohE 'require\("\./[^"]+"\)' main.cjs || true; } | sort -u | cut -d'"' -f2 |
   while read -r file; do [[ -f $file ]] || { echo "main.cjs needs a missing file: $file" >&2; exit 1; }; done)
 
+python3 "$here/check-permissions.py" release/fox-mac/mac-arm64/Fox.app "$here/entitlements.plist"
+
 "${ssh[@]}" "rm -rf '$FOX_MAC_DIR/Fox.app' '$FOX_MAC_DIR/apple-speech'"
 tar -C release/fox-mac/mac-arm64 -cf - Fox.app | "${ssh[@]}" "tar -xf - -C '$FOX_MAC_DIR'"
-scp -qB "$here/sign.sh" "$here/release-mac.sh" "$here/entitlements.plist" "$FOX_MAC_HOST:$FOX_MAC_DIR/"
+scp -qB "$here/sign.sh" "$here/release-mac.sh" "$here/check-permissions.py" "$here/entitlements.plist" "$FOX_MAC_HOST:$FOX_MAC_DIR/"
 scp -qB apps/desktop/resources/dmg/dmg-background-latest.svg "$FOX_MAC_HOST:$FOX_MAC_DIR/dmg-background.svg"

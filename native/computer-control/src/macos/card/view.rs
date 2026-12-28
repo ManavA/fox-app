@@ -453,6 +453,8 @@ impl View {
         }
         let restart = button(main, &setup.text.restart, handler, sel!(restart:), 0);
         content.addArrangedSubview(&restart);
+        let not_now = button(main, &setup.text.not_now, handler, sel!(close:), 0);
+        content.addArrangedSubview(&not_now);
         content.setEdgeInsets(NSEdgeInsets {
             top: 28.0,
             left: INSET,

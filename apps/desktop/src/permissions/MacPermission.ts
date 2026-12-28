@@ -97,6 +97,7 @@ export function macPermissionCardSetup(input: {
     text: {
       title: m(msg`Allow ${{ app: appName }} on this Mac`),
       grant: m(msg("Grant")),
+      notNow: m(msg("Not now")),
       granted: m(msg("Granted")),
       drag: m(msg("Drag this icon into the list")),
       plus: m(msg("Press + below the list, then drag this icon into the window that opens")),
