@@ -1,3 +1,4 @@
+import { AwayThreads } from "./proof/AwayThreads";
 import { readThreadPreviewState } from "../previewStateStore";
 import { createPortal } from "react-dom";
 import { WORKSPACE_SPLIT_PANES } from "../workspace/SplitMenu";
@@ -4193,6 +4194,20 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
+  const foxWorkspace =
+    activeThreadRef && activeProject && foxSurfaceAvailable
+      ? {
+          threadRef: activeThreadRef,
+          project: {
+            id: activeProject.id,
+            workspaceRoot: activeProject.workspaceRoot,
+            gitRoot: activeProject.repositoryIdentity?.rootPath,
+          },
+          threadId: isServerThread ? activeThreadRef.threadId : null,
+          worktreePath: isServerThread ? activeThread.worktreePath : null,
+          onRunCommand: runFoxCommandStable,
+        }
+      : null;
   const rightPanelContent = activeThreadRef ? (
     <ThreadRightPanelSurfaceContent
       surface={renderedRightPanelSurface}
@@ -4249,22 +4264,7 @@ export default function ChatView(props: ChatViewProps) {
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onPendingChange: handleFilePendingChangeStable,
       }}
-      fox={
-        activeProject && foxSurfaceAvailable
-          ? {
-              threadRef: activeThreadRef,
-              project: {
-                id: activeProject.id,
-                workspaceRoot: activeProject.workspaceRoot,
-                gitRoot: activeProject.repositoryIdentity?.rootPath,
-              },
-              threadId: isServerThread ? activeThreadRef.threadId : null,
-              worktreePath: isServerThread ? activeThread.worktreePath : null,
-              onInsertText: insertFoxText,
-              onRunCommand: runFoxCommandStable,
-            }
-          : null
-      }
+      fox={foxWorkspace === null ? null : { ...foxWorkspace, onInsertText: insertFoxText }}
     />
   ) : null;
   const panelToggleControlProps = {
@@ -4462,6 +4462,7 @@ export default function ChatView(props: ChatViewProps) {
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
                   entriesInput={timelineEntriesInput}
+                  proofWorkspace={isServerThread && !runsOutsideHostCheckout ? foxWorkspace : null}
                   draftEntries={isServerThread ? null : draftTimelineEntries}
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
@@ -4625,6 +4626,8 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
+                  {isDraftHeroState ? <AwayThreads /> : null}
+
                   <div
                     ref={draftHeroComposerAnchorRef}
                     className="relative z-10"

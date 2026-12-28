@@ -2884,6 +2884,27 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     };
   });
 
+  const captureProofImage = Effect.fn("PreviewManager.captureProofImage")(function* (
+    tabId: string,
+  ) {
+    const wc = yield* requireWebContents(tabId);
+    const context = { operation: "captureProofImage", tabId, webContentsId: wc.id };
+    const image = yield* captureStillImage(context, tabId, wc);
+    return yield* attempt(context, () => {
+      const { width, height } = image.getSize();
+      const scale = Math.min(1, 960 / width, 720 / height);
+      const fitted =
+        scale === 1
+          ? image
+          : image.resize({
+              width: Math.max(1, Math.round(width * scale)),
+              height: Math.max(1, Math.round(height * scale)),
+              quality: "good",
+            });
+      return new Uint8Array(fitted.toJPEG(78));
+    });
+  });
+
   const captureStillImage = Effect.fn("PreviewManager.captureStillImage")(function* (
     errorContext: PreviewOperationContext,
     tabId: string,
@@ -3940,6 +3961,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   return {
     cancelPickElement,
     captureScreenshot,
+    captureProofImage,
     closeTab,
     copyArtifactToClipboard,
     createTab,
@@ -4234,6 +4256,7 @@ export class PreviewManager extends Context.Service<
     readonly captureScreenshot: (
       tabId: string,
     ) => Effect.Effect<DesktopPreviewScreenshotArtifact, PreviewManagerError>;
+    readonly captureProofImage: (tabId: string) => Effect.Effect<Uint8Array, PreviewManagerError>;
     readonly revealArtifact: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly copyArtifactToClipboard: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly readArtifact: (
@@ -4404,6 +4427,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     updateAnnotationVoice: operations.updateAnnotationVoice,
     cancelPickElement: operations.cancelPickElement,
     captureScreenshot: operations.captureScreenshot,
+    captureProofImage: operations.captureProofImage,
     revealArtifact: operations.revealArtifact,
     copyArtifactToClipboard: operations.copyArtifactToClipboard,
     readArtifact: operations.readArtifact,

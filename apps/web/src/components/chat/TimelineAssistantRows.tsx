@@ -1,3 +1,4 @@
+import { AssistantTurnProof } from "../proof/ThreadProofs";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
@@ -135,6 +136,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           />
         ) : null}
       </div>
+      {row.assistantMetaBelow ? null : <AssistantTurnProof messageId={row.message.id} />}
     </>
   );
 }
@@ -260,6 +262,7 @@ export function AssistantMetaTimelineRow({
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
       />
+      <AssistantTurnProof messageId={row.message.id} />
     </div>
   );
 }

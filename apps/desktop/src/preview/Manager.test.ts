@@ -1442,6 +1442,22 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("captures proof from an existing preview without saving an artifact", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        expect(yield* manager.captureProofImage("missing").pipe(Effect.option)).toEqual(
+          Option.none(),
+        );
+        const { capturePage } = yield* setupStill(manager);
+        expect(Buffer.from(yield* manager.captureProofImage("tab_still")).toString()).toBe(
+          "fresh-png",
+        );
+        expect(capturePage).toHaveBeenCalled();
+        expect(writeFile).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
   effectIt.effect("preserves both screenshots of the same site in the same millisecond", () =>
     withManager((manager) =>
       Effect.gen(function* () {

@@ -1,3 +1,5 @@
+import { useTrackFoxActivity } from "../components/proof/foxActivity";
+import { ProofCaptureHost } from "../components/proof/ProofCapture";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
 import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
@@ -248,7 +250,9 @@ function RootRouteBranch() {
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
       <ThreadPopoutHost />
       {isElectron ? <QuickTerminalHost /> : null}
+      <FoxActivityHost />
       <AttentionPanelHost />
+      {isElectron ? <ProofCaptureHost /> : null}
     </CommandPalette>
   );
 
@@ -460,5 +464,10 @@ function EventRouter({
     handleWelcome(serverWelcome);
   }, [serverWelcome]);
 
+  return null;
+}
+
+function FoxActivityHost() {
+  useTrackFoxActivity(window);
   return null;
 }
