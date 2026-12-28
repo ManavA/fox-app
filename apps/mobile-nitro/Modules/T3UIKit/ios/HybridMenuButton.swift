@@ -18,8 +18,26 @@ final class HybridMenuButton: HybridMenuButtonSpec {
     didSet { view.accessibilityLabel = accessibilityTitle }
   }
 
+  var accessibilityExpanded: Bool? {
+    didSet { updateDisclosure() }
+  }
+  var accessibilityStateValue: String = "" {
+    didSet { updateDisclosure() }
+  }
   var opensOnLongPress: Bool = false {
-    didSet { view.showsMenuAsPrimaryAction = !opensOnLongPress }
+    didSet { updateDisclosure() }
+  }
+  private func updateDisclosure() {
+    view.menu = accessibilityExpanded == nil ? view.deferredMenu : nil
+    view.showsMenuAsPrimaryAction = accessibilityExpanded == nil && !opensOnLongPress
+    if #available(iOS 18.0, *) {
+      switch accessibilityExpanded {
+      case .some(let expanded): view.accessibilityExpandedStatus = expanded ? .expanded : .collapsed
+      case nil: view.accessibilityExpandedStatus = .unsupported
+      }
+    } else {
+      view.accessibilityValue = accessibilityExpanded == nil ? nil : accessibilityStateValue
+    }
   }
 
   func setOnSelect(listener: (any Callback<(String), Void>)?) throws {
@@ -36,14 +54,16 @@ final class MenuButtonView: UIButton {
   var onSelect: (any Callback<(String), Void>)?
   var onPress: (any Callback<(), Void>)?
 
+  lazy var deferredMenu = UIMenu(children: [
+    UIDeferredMenuElement.uncached { [weak self] completion in
+      completion(self?.makeMenuSections() ?? [])
+    }
+  ])
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     showsMenuAsPrimaryAction = true
-    menu = UIMenu(children: [
-      UIDeferredMenuElement.uncached { [weak self] completion in
-        completion(self?.makeMenuSections() ?? [])
-      }
-    ])
+    menu = deferredMenu
     addAction(UIAction { [weak self] _ in self?.onPress?.callAndForget() }, for: .primaryActionTriggered)
   }
 

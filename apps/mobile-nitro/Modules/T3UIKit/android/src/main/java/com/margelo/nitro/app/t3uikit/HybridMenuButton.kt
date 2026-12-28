@@ -1,7 +1,12 @@
 package com.margelo.nitro.app.t3uikit
 
+import android.os.Bundle
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.callAndForget
 import com.margelo.nitro.renderer.AndroidHost
@@ -22,6 +27,16 @@ private constructor(
       nativeState.view.contentDescription = value.ifEmpty { null }
     }
 
+  override var accessibilityExpanded: Boolean? = null
+    set(value) {
+      field = value
+      nativeState.view.isLongClickable = value == null
+    }
+  override var accessibilityStateValue: String = ""
+    set(value) {
+      field = value
+      ViewCompat.setStateDescription(nativeState.view, value.ifEmpty { null })
+    }
   override var opensOnLongPress: Boolean = false
 
   private var onSelectListener: Callback<(id: String) -> Unit>? = null
@@ -52,9 +67,33 @@ private constructor(
     val view = nativeState.view
     view.isClickable = true
     view.isLongClickable = true
+    view.accessibilityDelegate = object : View.AccessibilityDelegate() {
+      override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        val expanded = accessibilityExpanded ?: return
+        info.className = "android.widget.Button"
+        val action = if (expanded) {
+          AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_COLLAPSE
+        } else {
+          AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_EXPAND
+        }
+        AccessibilityNodeInfoCompat.wrap(info).addAction(action)
+      }
+
+      override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+        val expanded = accessibilityExpanded
+        if (
+          (expanded == true && action == AccessibilityNodeInfo.ACTION_COLLAPSE) ||
+          (expanded == false && action == AccessibilityNodeInfo.ACTION_EXPAND)
+        ) {
+          return host.performClick()
+        }
+        return super.performAccessibilityAction(host, action, args)
+      }
+    }
     view.foreground = feedback.drawable
     view.setOnClickListener {
-      if (opensOnLongPress) {
+      if (accessibilityExpanded != null || opensOnLongPress) {
         onPressListener?.callAndForget()
       } else {
         showPopup()

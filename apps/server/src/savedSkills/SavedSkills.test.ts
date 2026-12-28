@@ -242,6 +242,20 @@ it.live("an improvement cannot bring back a skill removed during replay", () =>
   ),
 );
 
+it.live("cancels a replacement before committing the staged skill file", () =>
+  run(
+    Effect.gen(function* () {
+      const { skills } = yield* setup();
+      yield* skills.save({ projectId, skill, replaces: null });
+      const changed = { ...skill, instructions: "Use both checks." };
+      expect(yield* skills.replaceExisting(projectId, skill, changed, () => false)).toBe(
+        "canceled",
+      );
+      expect(yield* skills.list).toEqual([{ projectId, ...skill }]);
+    }),
+  ),
+);
+
 it.live(
   "replays a saved skill in fresh work directories and recovers its undo after a restart",
   () =>

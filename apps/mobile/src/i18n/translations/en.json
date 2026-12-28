@@ -7883,5 +7883,6 @@
   "1a62e60df39cb96a": ["The saved skill ", ["name"], " changed before Fox could update it."],
   "a4719df8ab6789f0": ["Fox restored the earlier version of ", ["name"], "."],
   "54ce85af7d615b45": [["baseline"], " of ", ["total"], " checks before, ", ["candidate"], " of ", ["total"], " after"],
+  "7b0aa21dde485b57": "Open",
   "6965a1b5a9db097d": "Did best on tests in this project"
 }

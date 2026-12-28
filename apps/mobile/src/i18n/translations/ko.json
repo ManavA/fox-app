@@ -3256,13 +3256,13 @@
   "f8752172d5aa01ce": ["백만 토큰당 입력 ", ["input"], ", 출력 ", ["output"]],
   "c0144782a5b164b4": "Go subscription",
   "79854b2dc7ad6f1a": "Pay as you go",
-  "bf7b564bf10a2f92": "For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.",
+  "bf7b564bf10a2f92": "Go에서 DeepSeek V4.1 Flash와 V4 Pro를 사용하려면 OpenCode 설정에서 개인정보 보호, 지역으로 이동해 글로벌을 선택하세요.",
   "591a282f64343d58": [["vendor"], "에서 이 키를 받아들이지 않았습니다. 다시 복사해 키 전체를 붙여넣으세요."],
   "4f22a4fc1702375d": [["vendor"], "에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요."],
   "bd0780c0705cb66f": [["vendor"], " 키를 입력하세요."],
   "dea2bdf828b6b388": ["이 ", ["vendor"], " 제공자는 삭제되었습니다. 다시 추가하세요."],
-  "3ea6f22171b7b394": "Your OpenCode account has no credit. Add credit in OpenCode Console and try again.",
-  "aecee5299c1a8a8e": "Your OpenCode Go limit was reached. Check your usage in OpenCode Console.",
+  "3ea6f22171b7b394": "OpenCode 계정에 크레딧이 없습니다. OpenCode Console에서 크레딧을 추가한 후 다시 시도하세요.",
+  "aecee5299c1a8a8e": "OpenCode Go 사용 한도에 도달했습니다. OpenCode Console에서 사용량을 확인하세요.",
   "8708d960c63142d5": [["vendor"], "을(를) 저장할 수 없습니다. 다시 시도하세요."],
   "b1b6544a2908aef6": "이슈",
   "883cb1fd1467ce6f": "사용량",
@@ -7655,5 +7655,6 @@
   "1a62e60df39cb96a": ["Fox가 업데이트하기 전에 저장된 스킬 ", ["name"], "이 변경되었습니다."],
   "a4719df8ab6789f0": ["Fox가 ", ["name"], "을 이전 버전으로 복원했습니다."],
   "54ce85af7d615b45": ["변경 전 ", ["total"], "개 중 ", ["baseline"], "개 통과, 변경 후 ", ["total"], "개 중 ", ["candidate"], "개 통과"],
+  "7b0aa21dde485b57": "열림",
   "6965a1b5a9db097d": "이 프로젝트의 테스트에서 가장 좋은 결과를 냈습니다"
 }

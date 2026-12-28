@@ -99,10 +99,17 @@ function OutputFold({
   lines: OutputLine[];
   renderMarkdown: Props["renderMarkdown"];
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <View>
-      <Button tone="text" label={label} onPress={() => setOpen(!open)} />
+      <Button
+        tone="text"
+        label={label}
+        accessibilityExpanded={open}
+        accessibilityCollapsedLabel={gt`Closed`}
+        onPress={() => setOpen(!open)}
+      />
       {open
         ? lines.map((line, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- command output lines can repeat

@@ -1,5 +1,6 @@
-import { Text } from "nitro-ui-renderer";
+import { Text, View, type ViewProps } from "nitro-ui-renderer";
 
+import { MenuOverlay } from "./MenuButton.tsx";
 import { Icon } from "./Icon.tsx";
 import { Pressable } from "./Pressable.tsx";
 import { type Theme, useTheme } from "./theme.ts";
@@ -28,6 +29,8 @@ export function Button(props: {
   readonly tone?: ButtonTone;
   readonly icon?: string;
   readonly disabled?: boolean;
+  readonly accessibilityExpanded?: boolean;
+  readonly accessibilityValue?: string | undefined;
   readonly fullWidth?: boolean;
   readonly compact?: boolean;
 }) {
@@ -36,25 +39,24 @@ export function Button(props: {
   const colors = toneColors(theme, props.tone ?? "secondary");
   const background = disabled ? theme.subtleStrong : colors.background;
   const foreground = disabled ? theme.muted : colors.foreground;
-  return (
-    <Pressable
-      onPress={props.onPress}
-      disabled={disabled}
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        minHeight: props.compact ? 40 : 44,
-        paddingLeft: props.compact ? 20 : 24,
-        paddingRight: props.compact ? 20 : 24,
-        alignSelf: props.fullWidth ? "stretch" : "flex-start",
-      }}
-      style={{
-        ...(background === undefined ? {} : { background, cornerRadius: 22 }),
-        ...(disabled ? { opacity: 0.5 } : {}),
-      }}
-    >
+  const presentation = {
+    layout: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      minHeight: props.compact ? 40 : 44,
+      paddingLeft: props.compact ? 20 : 24,
+      paddingRight: props.compact ? 20 : 24,
+      alignSelf: props.fullWidth ? "stretch" : "flex-start",
+    },
+    style: {
+      ...(background === undefined ? {} : { background, cornerRadius: 22 }),
+      ...(disabled ? { opacity: 0.5 } : {}),
+    },
+  } satisfies Pick<ViewProps, "layout" | "style">;
+  const content = (
+    <>
       {props.icon ? <Icon name={props.icon} size={18} color={foreground} /> : null}
       <Text
         fontSize={16}
@@ -65,6 +67,26 @@ export function Button(props: {
       >
         {props.label}
       </Text>
+    </>
+  );
+  if (props.accessibilityExpanded !== undefined && !disabled) {
+    return (
+      <View {...presentation}>
+        {content}
+        <MenuOverlay
+          items={[]}
+          onSelect={() => {}}
+          onPress={props.onPress}
+          accessibilityTitle={props.label}
+          accessibilityExpanded={props.accessibilityExpanded}
+          accessibilityValue={props.accessibilityValue}
+        />
+      </View>
+    );
+  }
+  return (
+    <Pressable onPress={props.onPress} disabled={disabled} {...presentation}>
+      {content}
     </Pressable>
   );
 }

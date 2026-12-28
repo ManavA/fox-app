@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { AppText } from "./AppText";
 import { cn } from "../../lib/cn";
@@ -8,6 +8,8 @@ import { cn } from "../../lib/cn";
 export interface ButtonProps {
   readonly label: string;
   readonly accessibilityLabel?: string;
+  readonly accessibilityExpanded?: boolean;
+  readonly accessibilityCollapsedLabel?: string | undefined;
   readonly icon?: AppSymbolName;
   /** A mark that is not a system symbol, such as a provider's logo; shown in place of `icon`. */
   readonly leading?: ReactNode;
@@ -36,7 +38,18 @@ export function Button(props: ButtonProps) {
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityHint={props.accessibilityHint}
-      accessibilityState={{ disabled, busy: Boolean(props.loading) }}
+      accessibilityState={{
+        disabled,
+        busy: Boolean(props.loading),
+        expanded: props.accessibilityExpanded,
+      }}
+      accessibilityValue={
+        props.accessibilityExpanded === false &&
+        props.accessibilityCollapsedLabel !== undefined &&
+        Platform.OS === "ios"
+          ? { text: props.accessibilityCollapsedLabel }
+          : undefined
+      }
       disabled={disabled}
       onPress={props.onPress}
       className={cn(

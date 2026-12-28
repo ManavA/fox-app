@@ -3295,13 +3295,13 @@
   "f8752172d5aa01ce": [["input"], " Eingabe, ", ["output"], " Ausgabe pro Million Token"],
   "c0144782a5b164b4": "Go subscription",
   "79854b2dc7ad6f1a": "Pay as you go",
-  "bf7b564bf10a2f92": "For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.",
+  "bf7b564bf10a2f92": "Für DeepSeek V4.1 Flash und V4 Pro in Go öffnen Sie in OpenCode Einstellungen, Datenschutz, Regionen und wählen Global.",
   "591a282f64343d58": [["vendor"], " hat diesen Schlüssel nicht akzeptiert. Kopiere ihn erneut und füge den ganzen Schlüssel ein."],
   "4f22a4fc1702375d": [["vendor"], " ist nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut."],
   "bd0780c0705cb66f": ["Gib deinen ", ["vendor"], "-Schlüssel ein."],
   "dea2bdf828b6b388": ["Dieser ", ["vendor"], "-Anbieter wurde entfernt. Füge ihn erneut hinzu."],
-  "3ea6f22171b7b394": "Your OpenCode account has no credit. Add credit in OpenCode Console and try again.",
-  "aecee5299c1a8a8e": "Your OpenCode Go limit was reached. Check your usage in OpenCode Console.",
+  "3ea6f22171b7b394": "Ihr OpenCode-Konto hat kein Guthaben. Laden Sie es in der OpenCode Console auf und versuchen Sie es erneut.",
+  "aecee5299c1a8a8e": "Sie haben Ihr OpenCode-Go-Limit erreicht. Prüfen Sie Ihre Nutzung in der OpenCode Console.",
   "8708d960c63142d5": [["vendor"], " konnte nicht gespeichert werden. Versuche es erneut."],
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
@@ -8529,5 +8529,6 @@
   "1a62e60df39cb96a": ["Der gespeicherte Skill ", ["name"], " wurde geändert, bevor Fox ihn aktualisieren konnte."],
   "a4719df8ab6789f0": ["Fox hat die frühere Version von ", ["name"], " wiederhergestellt."],
   "54ce85af7d615b45": [["baseline"], " von ", ["total"], " Prüfungen vorher, ", ["candidate"], " von ", ["total"], " nachher"],
+  "7b0aa21dde485b57": "Offen",
   "6965a1b5a9db097d": "Bei den Tests in diesem Projekt am besten abgeschnitten"
 }

@@ -54,7 +54,8 @@ export class SavedSkills extends Context.Service<
       projectId: ProjectId,
       before: SkillSnapshot,
       after: SkillSnapshot,
-    ) => Effect.Effect<boolean, SavedSkillError>;
+      canReplace?: () => boolean,
+    ) => Effect.Effect<boolean | "canceled", SavedSkillError>;
   }
 >()("t3/savedSkills/SavedSkills") {}
 
@@ -190,7 +191,12 @@ const make = Effect.gen(function* () {
   }, Effect.mapError(filesError));
 
   const replaceExisting = Effect.fn("SavedSkills.replaceExisting")(
-    function* (projectId: ProjectId, before: SkillSnapshot, after: SkillSnapshot) {
+    function* (
+      projectId: ProjectId,
+      before: SkillSnapshot,
+      after: SkillSnapshot,
+      canReplace?: () => boolean,
+    ) {
       if (before.name !== after.name) return false;
       const current = yield* readSnapshot(projectId, before.name);
       if (
@@ -202,6 +208,7 @@ const make = Effect.gen(function* () {
       const file = skillFile(projectId, before.name);
       const temp = yield* fs.makeTempFileScoped({ directory: path.dirname(file) });
       yield* fs.writeFileString(temp, after.fileContents ?? toSkillFile(after), { mode: 0o600 });
+      if (canReplace && !canReplace()) return "canceled" as const;
       yield* fs.rename(temp, file);
       return true;
     },

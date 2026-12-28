@@ -16,6 +16,8 @@ export declare class MenuButton extends View {
   public constructor();
   items: NavigationFilter[];
   accessibilityTitle: string;
+  accessibilityExpanded: boolean | undefined;
+  accessibilityStateValue: string;
   opensOnLongPress: boolean;
   setOnSelect(listener: ((id: string) => void) | undefined): void;
   setOnPress(listener: (() => void) | undefined): void;
