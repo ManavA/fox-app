@@ -1370,6 +1370,8 @@
   "15eb78d09462585e": "Un parcours du diff et des points à lire attentivement.",
   "15ee8bc75c1646fe": "Sélectionnez d’abord une pull request",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox conserve sa propre mémoire",
+  "c2e196aa49e56aba": "Partagée avec FoxDB sur cet ordinateur",
   "15ff0de995d2f414": "Aucun prix ni correspondance personnalisés. Ajoutez une ligne pour en définir un.",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "Ce qui s’est passé",

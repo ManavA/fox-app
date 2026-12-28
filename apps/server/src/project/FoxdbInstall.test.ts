@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -11,18 +12,23 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as TestClock from "effect/testing/TestClock";
 
+import { readFoxMemory } from "../fox/foxMemoryStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { refreshPathFromLoginShell } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeApplyDesktopShellEnvironmentSnapshot } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as Foxdb from "./Foxdb.ts";
 import * as FoxdbInstall from "./FoxdbInstall.ts";
+import * as FoxWorkspace from "./FoxWorkspace.ts";
+import { exited, layerFoxWorkspace, projectId, statusJson } from "./FoxWorkspace.testkit.ts";
 
 /** A stand-in for fox: prints its version, the store it was given and the store's state. */
 const fakeFox = (version: string, store: string, build = "") => `#!/bin/sh
 # ${build}
 case "$0 $1 $2" in
   *"/foxd  ") echo "$FOXDB_HOME ${build}" > "$FOXDB_HOME/foxd.sock"; exit ;;
-  *" daemon status") [ -e "$FOXDB_HOME/foxd.sock" ] && echo "foxd running at $FOXDB_HOME/foxd.sock"; exit ;;
+  *" daemon status") [ -e "$FOXDB_HOME/foxd.sock" ] && echo "foxd running at $FOXDB_HOME/foxd.sock" || echo "foxd not running"; exit ;;
   *" daemon stop") rm "$FOXDB_HOME/foxd.sock"; exit ;;
 esac
 case "$1" in
@@ -110,7 +116,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       const at = yield* setup({});
       const install = yield* at.prepare;
 
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "bundled",
         store: "separate",
         version: "0.4.0",
@@ -151,9 +157,9 @@ it.layer(services)("FoxdbInstall", (it) => {
       const install = yield* at.prepare;
       yield* at.run(install.update);
 
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "installed",
-        store: "shared",
+        store: "separate",
         version: "0.4.0",
         outdated: null,
       });
@@ -173,7 +179,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       yield* at.fs.symlink(target, at.home);
 
       const install = yield* at.prepare;
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "none",
         store: "shared",
         version: null,
@@ -221,7 +227,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       const before = yield* at.fs.readFileString(at.path.join(at.home, "bin/fox"));
       const install = yield* at.prepare;
 
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "bundled",
         store: "separate",
         version: "0.4.0",
@@ -235,6 +241,179 @@ it.layer(services)("FoxdbInstall", (it) => {
     }),
   );
 
+  it.effect("keeps private memory when a current shared store appears", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({});
+      const separate = at.path.join(at.stateDir, "foxdb/store");
+      const first = yield* at.prepare;
+      expect(yield* first.current).toMatchObject({ store: "separate" });
+      yield* at.fs.writeFileString(at.path.join(separate, "fox.db"), "unreadable store");
+      yield* at.place(at.path.join(at.home, "bin"), "0.4.0");
+      const restarted = yield* at.prepare;
+      expect(yield* restarted.current).toMatchObject({ store: "separate" });
+      expect(yield* at.active("home")).toBe(separate);
+      expect(at.env.FOXDB_HOME).toBe(separate);
+    }),
+  );
+
+  it.effect.each(["separate", "shared"] as const)(
+    "uses the %s home in server services and wrappers",
+    (mode) =>
+      Effect.gen(function* () {
+        const at = yield* setup(mode === "shared" ? { store: CURRENT_STORE } : {});
+        const store = mode === "shared" ? at.home : at.path.join(at.stateDir, "foxdb/store");
+        const homes: Array<string | undefined> = [];
+        const run: ProcessRunner.ProcessRunner["Service"]["run"] = (input) =>
+          Effect.sync(() => {
+            homes.push(input.env?.FOXDB_HOME);
+            expect(input.args[0]).toBe("status");
+            return exited(statusJson(at.root));
+          });
+        const installRunner = yield* ProcessRunner.ProcessRunner;
+        const installResolver = yield* SpawnExecutableResolution;
+        const foxdb = Foxdb.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ProjectStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+              Layer.succeed(ProcessRunner.ProcessRunner, { run }),
+              Layer.succeed(HostProcess.Environment, at.env),
+              Layer.succeed(HostProcess.HomeDirectory, at.path.join(at.root, "home")),
+            ),
+          ),
+        );
+        // These services can already exist when a disconnected store comes back.
+        yield* Effect.gen(function* () {
+          const workspace = yield* FoxWorkspace.FoxWorkspace;
+          const foxdb = yield* Foxdb.Foxdb;
+          const install = yield* at.prepare.pipe(
+            Effect.provideService(ProcessRunner.ProcessRunner, installRunner),
+            Effect.provideService(SpawnExecutableResolution, installResolver),
+          );
+          expect(yield* install.current).toMatchObject({ store: mode });
+          expect(workspace.memoryStorePath).toBe(at.path.join(store, "fox.db"));
+          expect(yield* workspace.inspect(at.root)).toMatchObject({ root: at.root });
+          expect(yield* foxdb.probe(at.root, null)).toMatchObject({ projectIndex: "indexed" });
+        }).pipe(
+          Effect.provide(Layer.merge(layerFoxWorkspace(at.root, run, undefined, at.env), foxdb)),
+        );
+        expect(homes).toEqual([store, store]);
+        const active = at.path.join(at.stateDir, "foxdb/bin");
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const result = yield* runner.run({
+          command: at.path.join(active, "fox"),
+          args: ["home"],
+          cwd: at.root,
+          env: { FOXDB_HOME: at.path.join(at.stateDir, "foxdb") },
+        });
+        expect(result.stdout.trim()).toBe(store);
+        yield* at.fs.makeDirectory(store, { recursive: true });
+        yield* runner.run({
+          command: at.path.join(active, "foxd"),
+          args: [],
+          cwd: at.root,
+          env: { FOXDB_HOME: at.path.join(at.stateDir, "foxdb") },
+        });
+        expect(yield* at.fs.readFileString(at.path.join(store, "foxd.sock"))).toContain(store);
+      }),
+  );
+
+  const realFox = process.env.FOXDB_TEST_BINARY;
+  for (const contents of ["populated", "empty"] as const) {
+    it.effect.skipIf(!realFox)(`restarts with a real ${contents} private store`, () =>
+      Effect.gen(function* () {
+        const at = yield* setup({});
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const separate = at.path.join(at.stateDir, "foxdb/store");
+        const workspace = at.path.join(at.root, "project");
+        const bundled = at.path.join(at.bundle, "fox");
+        yield* at.fs.remove(bundled);
+        yield* at.fs.symlink(realFox!, bundled);
+        yield* at.fs.makeDirectory(workspace);
+        yield* at.fs.writeFileString(at.path.join(workspace, "README.md"), "# Test project");
+        const runFox = Effect.fnUntraced(function* (
+          command: string,
+          store: string,
+          args: ReadonlyArray<string>,
+          stdin?: string,
+        ) {
+          const result = yield* runner.run({
+            command,
+            args,
+            cwd: workspace,
+            env: {
+              HOME: at.path.join(at.root, "home"),
+              PATH: at.env.PATH,
+              FOXDB_HOME: store,
+              FOXDB_NO_GLOBAL: "1",
+              FOXDB_NO_DAEMON: "1",
+            },
+            ...(stdin === undefined ? {} : { stdin }),
+            timeout: "10 seconds",
+          });
+          expect(result.code, result.stderr).toBe(0);
+          return result.stdout;
+        });
+        const first = yield* at.prepare;
+        expect(yield* first.current).toMatchObject({ store: "separate" });
+        const wrapper = at.path.join(at.stateDir, "foxdb/bin/fox");
+        const notesToSave = ["first", "second", "third", "fourth"];
+        if (contents === "populated") {
+          yield* runFox(wrapper, at.home, ["index", ".", "--no-global"]);
+          const requests = notesToSave.map((note, id) =>
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              method: "tools/call",
+              params: {
+                name: "fox_memory",
+                arguments: { op: "note", kind: "fact", text: `Keep the ${note} test note` },
+              },
+            }),
+          );
+          yield* runFox(
+            wrapper,
+            at.path.join(at.stateDir, "foxdb"),
+            ["mcp"],
+            requests.join("\n") + "\n",
+          );
+        } else {
+          yield* runFox(wrapper, at.home, ["index", "optimize"]);
+          yield* at.fs.makeDirectory(at.path.join(separate, "locks"), { recursive: true });
+          yield* at.fs.writeFileString(at.path.join(separate, "foxd.sock"), "stale socket");
+        }
+        expect(yield* at.fs.exists(at.path.join(at.home, "fox.db"))).toBe(false);
+        yield* runFox(bundled, at.home, ["index", "optimize"]);
+
+        const restarted = yield* at.prepare;
+        const populated = contents === "populated";
+        const store = populated ? separate : at.home;
+        expect(yield* restarted.current).toMatchObject({
+          store: populated ? "separate" : "shared",
+        });
+        expect(at.env.FOXDB_HOME).toBe(store);
+        const status = yield* runFox(wrapper, at.home, [
+          "status",
+          "--workspace",
+          workspace,
+          "--read-only",
+          "--json",
+        ]);
+        expect(JSON.parse(status)).toMatchObject({
+          indexed: populated,
+          store: { path: at.path.join(store, "fox.db") },
+        });
+        const notes = readFoxMemory(at.path.join(store, "fox.db"), workspace, {
+          projectId,
+          view: "memory",
+        });
+        expect(notes.entries.map(({ body }) => body).sort()).toEqual(
+          populated ? notesToSave.map((note) => `Keep the ${note} test note`).sort() : [],
+        );
+        expect(yield* at.fs.exists(at.path.join(at.stateDir, "foxdb/fox.db"))).toBe(false);
+      }),
+    );
+  }
+
   it.effect("shares the store when the older foxdb has already the same format", () =>
     Effect.gen(function* () {
       const at = yield* setup({ installed: "0.3.0", store: CURRENT_STORE });
@@ -246,27 +425,31 @@ it.layer(services)("FoxdbInstall", (it) => {
     }),
   );
 
-  it.effect("updates the older foxdb on request, keeps its files and joins its store", () =>
-    Effect.gen(function* () {
-      const at = yield* setup({ installed: "0.3.0" });
-      yield* at.fs.makeDirectory(at.path.join(at.home, "skill"));
-      yield* at.fs.writeFileString(at.path.join(at.home, "skill/SKILL.md"), "old skill");
-      const install = yield* at.prepare;
-      const { backup } = yield* at.run(install.update);
+  it.effect(
+    "updates the older foxdb on request, keeps its files and shares on restart when empty",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* setup({ installed: "0.3.0" });
+        yield* at.fs.makeDirectory(at.path.join(at.home, "skill"));
+        yield* at.fs.writeFileString(at.path.join(at.home, "skill/SKILL.md"), "old skill");
+        const install = yield* at.prepare;
+        const { backup } = yield* at.run(install.update);
 
-      expect(yield* at.fs.readFileString(at.path.join(backup, "fox"))).toContain("fox 0.3.0");
-      expect(yield* at.fs.readFileString(at.path.join(backup, "foxd"))).toContain("fox 0.3.0");
-      expect(yield* at.fs.readFileString(at.path.join(backup, "SKILL.md"))).toBe("old skill");
-      expect(yield* at.fs.readFileString(at.path.join(at.home, "bin/fox"))).toContain("fox 0.4.0");
-      expect(yield* install.current).toEqual({
-        source: "installed",
-        store: "shared",
-        version: "0.4.0",
-        outdated: null,
-      });
-      at.env.FOXDB_HOME = at.home;
-      expect(yield* at.active("home")).toBe(at.home);
-    }),
+        expect(yield* at.fs.readFileString(at.path.join(backup, "fox"))).toContain("fox 0.3.0");
+        expect(yield* at.fs.readFileString(at.path.join(backup, "foxd"))).toContain("fox 0.3.0");
+        expect(yield* at.fs.readFileString(at.path.join(backup, "SKILL.md"))).toBe("old skill");
+        expect(yield* at.fs.readFileString(at.path.join(at.home, "bin/fox"))).toContain(
+          "fox 0.4.0",
+        );
+        expect(yield* install.current).toMatchObject({
+          source: "installed",
+          store: "separate",
+          version: "0.4.0",
+          outdated: null,
+        });
+        expect(yield* (yield* at.prepare).current).toMatchObject({ store: "shared" });
+        expect(yield* at.active("home")).toBe(at.home);
+      }),
   );
 
   it.effect.each(["0.4.0", "0.10.0"])("keeps an installed foxdb %s", (version) =>
@@ -274,7 +457,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       const at = yield* setup({ installed: version });
       const install = yield* at.prepare;
 
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "installed",
         store: "shared",
         version,
@@ -334,7 +517,7 @@ it.layer(services)("FoxdbInstall", (it) => {
 
       yield* at.ship("second", 2100);
       const install = yield* at.prepare;
-      expect(yield* install.current).toEqual({
+      expect(yield* install.current).toMatchObject({
         source: "installed",
         store: "shared",
         version: "0.4.0",

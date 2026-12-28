@@ -1320,6 +1320,8 @@
   "15eb78d09462585e": "변경 사항을 살펴보고 자세히 읽어야 할 부분을 안내합니다.",
   "15ee8bc75c1646fe": "먼저 풀 리퀘스트를 선택하세요",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox는 자체 메모리를 사용합니다",
+  "c2e196aa49e56aba": "이 컴퓨터의 FoxDB와 공유",
   "15ff0de995d2f414": "사용자 지정 가격이나 매핑이 없습니다. 설정하려면 행을 추가하세요.",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "진행 내역",

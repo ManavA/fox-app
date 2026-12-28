@@ -177,7 +177,7 @@ const make = Effect.gen(function* () {
 
   const install = yield* FoxdbInstall.FoxdbInstall;
   // Without the notes that Claude keeps for itself: other agents, and their companies, could read them.
-  const foxEnv = { ...env, FOXDB_NO_GLOBAL: "1" };
+  const foxEnv = () => ({ ...env, FOXDB_NO_GLOBAL: "1" });
   const fox = findExecutable("fox");
   const answers = Effect.fn("FoxAgents.answers")(function* (command: string) {
     const result = yield* runner
@@ -185,7 +185,7 @@ const make = Effect.gen(function* () {
         command,
         args: ["mcp"],
         cwd: stateDir,
-        env: foxEnv,
+        env: foxEnv(),
         stdin: ASK_FOR_TOOLS,
         timeout: "5 seconds",
         maxOutputBytes: 262_144,
@@ -354,7 +354,7 @@ const make = Effect.gen(function* () {
           ? { command, args }
           : { command: "nice", args: ["-n", "10", command, ...args] }),
         cwd: root,
-        env: { ...foxEnv, RAYON_NUM_THREADS: "4" },
+        env: { ...foxEnv(), RAYON_NUM_THREADS: "4" },
         timeout: "10 minutes",
         timeoutBehavior: "timedOutResult",
         maxOutputBytes: 16_384,
@@ -441,7 +441,7 @@ const make = Effect.gen(function* () {
             command,
             args,
             cwd,
-            env: foxEnv,
+            env: foxEnv(),
             ...(stdin === undefined ? {} : { stdin }),
             timeout: "1500 millis",
             maxOutputBytes: 16_384,

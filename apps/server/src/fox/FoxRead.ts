@@ -25,7 +25,8 @@ const boardKinds = new Set([
 ]);
 
 const make = Effect.gen(function* () {
-  const { resolve, inspect, answer, run, memoryStorePath } = yield* FoxWorkspace.FoxWorkspace;
+  const workspace = yield* FoxWorkspace.FoxWorkspace;
+  const { resolve, inspect, answer, run } = workspace;
 
   const read = Effect.fn("FoxRead.read")(function* (input: FoxReadInput) {
     const cwd = yield* resolve({ projectId: input.projectId });
@@ -42,7 +43,14 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => []),
       );
       return yield* Effect.try({
-        try: () => readFoxMemory(memoryStorePath, gitRoot ?? root ?? cwd, input, gitDir, commonDir),
+        try: () =>
+          readFoxMemory(
+            workspace.memoryStorePath,
+            gitRoot ?? root ?? cwd,
+            input,
+            gitDir,
+            commonDir,
+          ),
         catch: () => new FoxError({ reason: "failed" }),
       });
     }

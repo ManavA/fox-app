@@ -1314,6 +1314,8 @@
   "15eb78d09462585e": "逐一讲解差异，并指出需要重点阅读的地方。",
   "15ee8bc75c1646fe": "请先选择一个 pull request",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox 使用自己的记忆库",
+  "c2e196aa49e56aba": "与此电脑上的 FoxDB 共享",
   "15ff0de995d2f414": "还没有自定义价格或映射。添加一行即可设置。",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "经过",

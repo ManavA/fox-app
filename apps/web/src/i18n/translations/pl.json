@@ -1437,6 +1437,8 @@
   "15eb78d09462585e": "Przewodnik po różnicach i wskazówki, co czytać uważnie.",
   "15ee8bc75c1646fe": "Najpierw wybierz pull request",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox używa własnej pamięci",
+  "c2e196aa49e56aba": "Współdzielona z FoxDB na tym komputerze",
   "15ff0de995d2f414": "Brak własnych cen lub mapowań. Dodaj wiersz, aby je ustawić.",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "Co się stało",

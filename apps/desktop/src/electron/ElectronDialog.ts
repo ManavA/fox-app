@@ -175,10 +175,12 @@ export const make = ElectronDialog.of({
   }),
   showMessageBox: Effect.fn("ElectronDialog.showMessageBox")(function (options, owner) {
     return Effect.tryPromise({
-      try: () =>
-        owner === undefined
-          ? Electron.dialog.showMessageBox(options)
-          : Electron.dialog.showMessageBox(owner, options),
+      try: (signal) => {
+        const abortable = { ...options, signal: options.signal ?? signal };
+        return owner === undefined
+          ? Electron.dialog.showMessageBox(abortable)
+          : Electron.dialog.showMessageBox(owner, abortable);
+      },
       catch: (cause) => showMessageBoxError(options, cause),
     });
   }),

@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Hashes large files as a stream.
 import * as NodeCrypto from "node:crypto";
+import * as NodeSqlite from "node:sqlite";
 
 import type { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import type { FoxdbSelection } from "@t3tools/contracts/rpc";
@@ -28,6 +29,27 @@ import * as Foxdb from "./Foxdb.ts";
 import { pinPath } from "../process/PinnedPath.ts";
 
 const EXECUTABLES = ["fox", "foxd"] as const;
+const storeFiles = new Set(["fox.db", "fox.db-wal", "fox.db-shm", "fox.db.migrate.lock"]);
+
+// The CLI has no store-wide emptiness check. Keep the store when its contents cannot be read.
+function hasStoreData(database: string): boolean {
+  using db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
+  db.exec("BEGIN");
+  const tables = db
+    .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
+    .all();
+  return tables.some(({ name }) => {
+    if (typeof name !== "string" || name.startsWith("sqlite_")) return false;
+    const table = '"' + name.replaceAll('"', '""') + '"';
+    const predicate =
+      name === "meta"
+        ? " WHERE k NOT IN ('generation', 'agent_seq', 'range_max')"
+        : name === "node"
+          ? " WHERE key <> '~range'"
+          : "";
+    return db.prepare(`SELECT 1 FROM ${table}${predicate} LIMIT 1`).get() !== undefined;
+  });
+}
 
 /**
  * Marks a backup of nothing but files that Fox itself had installed, which Fox may delete. Holds
@@ -108,17 +130,18 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
   const cwd = yield* HostProcess.WorkingDirectory;
-  const home = path.resolve(
-    cwd,
-    env.FOXDB_HOME ?? path.join(yield* HostProcess.HomeDirectory, ".foxdb"),
-  );
-  const homeBin = path.join(home, "bin");
-  const skillFile = path.join(home, "skill/SKILL.md");
-  const recordFile = path.join(home, "fox-app.json");
   const own = path.join(stateDir, "foxdb");
   const [active, copy, separateStore] = ["bin", "app", "store"].map((name) =>
     path.join(own, name),
   ) as [string, string, string];
+  const defaultHome = path.join(yield* HostProcess.HomeDirectory, ".foxdb");
+  const configuredHome = path.resolve(cwd, env.FOXDB_HOME ?? defaultHome);
+  const home = configuredHome === separateStore ? defaultHome : configuredHome;
+  const homeBin = path.join(home, "bin");
+  const skillFile = path.join(home, "skill/SKILL.md");
+  const recordFile = path.join(home, "fox-app.json");
+  const storeHome = (store: FoxdbSelection["store"]) =>
+    store === "separate" ? separateStore : home;
   const searchPath = (env.PATH ?? "")
     .split(":")
     .filter((directory) => directory !== active)
@@ -128,13 +151,13 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     Effect.promise(async () => resolve(name, platform, { ...env, PATH: searchPath })).pipe(
       Effect.catchCause(() => Effect.undefined),
     );
-  const run = (command: string, args: ReadonlyArray<string>) =>
+  const run = (command: string, args: ReadonlyArray<string>, directory = home) =>
     runner
       .run({
         command,
         args,
         cwd: stateDir,
-        env: { ...env, FOXDB_HOME: home },
+        env: { ...env, FOXDB_HOME: directory },
         timeout: "5 seconds",
         maxOutputBytes: 65_536,
         outputMode: "truncate",
@@ -143,6 +166,32 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
         Effect.map((result) => (result.code === 0 ? result.stdout : undefined)),
         Effect.orElseSucceed(() => undefined),
       );
+  const keepSeparateStore = Effect.gen(function* () {
+    const entries = yield* fs.readDirectory(separateStore).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed([] as ReadonlyArray<string>),
+      ),
+    );
+    for (const entry of entries) {
+      if (storeFiles.has(entry) || entry === "foxd.sock") continue;
+      if (
+        entry === "locks" &&
+        (yield* fs.readDirectory(path.join(separateStore, entry))).length === 0
+      ) {
+        continue;
+      }
+      return true;
+    }
+    if (entries.includes("fox.db") && hasStoreData(path.join(separateStore, "fox.db"))) {
+      return true;
+    }
+    if (entries.includes("fox.db-wal") && !entries.includes("fox.db")) return true;
+    if (entries.length === 0) return false;
+    const daemon = yield* run(path.join(bundle, "fox"), ["daemon", "status"], separateStore);
+    return daemon?.trim() !== "foxd not running";
+  }).pipe(Effect.catchCause(() => Effect.succeed(true)));
+
   const versionOf = (fox: string) =>
     run(fox, ["--version"]).pipe(Effect.map((output) => Foxdb.readVersion(fox, output).version));
 
@@ -360,50 +409,54 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
    * A running foxd answers with the old code until it ends, and foxdb never restarts it. Starts
    * the new one only where one ran.
    */
-  const restartDaemon = Effect.gen(function* () {
-    const fox = path.join(homeBin, "fox");
-    const socketOf = run(fox, ["daemon", "status"]).pipe(
-      Effect.map((output) => /^foxd running at (.+)$/m.exec(output ?? "")?.[1]),
-    );
-    const socket = yield* socketOf;
-    if (socket === undefined) return;
-    yield* run(fox, ["daemon", "stop"]);
-    // It removes its socket last. One started before that would lose its own socket.
-    const poll = Duration.millis(200);
-    for (let tries = 0; yield* fs.exists(socket); tries++) {
-      // Already the next one: a stopping daemon does not answer.
-      if ((yield* socketOf) !== undefined) return;
-      if (tries === 50) return yield* Effect.logWarning("The old foxd did not stop.", { home });
-      yield* Effect.sleep(poll);
-    }
-    const comesUp = Effect.gen(function* () {
-      for (let tries = 0; tries < 10; tries++) {
-        if ((yield* socketOf) !== undefined) return true;
+  const restartDaemon = Effect.fnUntraced(
+    function* (directory: string) {
+      const fox = path.join(active, "fox");
+      const socketOf = run(fox, ["daemon", "status"], directory).pipe(
+        Effect.map((output) => /^foxd running at (.+)$/m.exec(output ?? "")?.[1]),
+      );
+      const socket = yield* socketOf;
+      if (socket === undefined) return;
+      yield* run(fox, ["daemon", "stop"], directory);
+      // It removes its socket last. One started before that would lose its own socket.
+      const poll = Duration.millis(200);
+      for (let tries = 0; yield* fs.exists(socket); tries++) {
+        // Already the next one: a stopping daemon does not answer.
+        if ((yield* socketOf) !== undefined) return;
+        if (tries === 50)
+          return yield* Effect.logWarning("The old foxd did not stop.", { directory });
         yield* Effect.sleep(poll);
       }
-      return false;
-    });
-    // A service manager starts it again by itself.
-    if (yield* comesUp) return;
-    // Unreferenced, so it outlives Fox as the old one would have.
-    yield* spawner
-      .spawn(
-        ChildProcess.make(path.join(homeBin, "foxd"), [], {
-          cwd: home,
-          env: { ...stripAppImageRuntimeEnv(env), FOXDB_HOME: home },
-          detached: true,
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-        }),
-      )
-      .pipe(
-        Effect.flatMap((child) => child.unref),
-        Effect.asVoid,
-        Effect.scoped,
-      );
-    if (!(yield* comesUp)) yield* Effect.logWarning("The new foxd did not start.", { home });
-  }).pipe(Effect.catch((cause) => Effect.logWarning("Could not restart foxd.", cause)));
+      const comesUp = Effect.gen(function* () {
+        for (let tries = 0; tries < 10; tries++) {
+          if ((yield* socketOf) !== undefined) return true;
+          yield* Effect.sleep(poll);
+        }
+        return false;
+      });
+      // A service manager starts it again by itself.
+      if (yield* comesUp) return;
+      // Unreferenced, so it outlives Fox as the old one would have.
+      yield* spawner
+        .spawn(
+          ChildProcess.make(path.join(active, "foxd"), [], {
+            cwd: directory,
+            env: { ...stripAppImageRuntimeEnv(env), FOXDB_HOME: directory },
+            detached: true,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }),
+        )
+        .pipe(
+          Effect.flatMap((child) => child.unref),
+          Effect.asVoid,
+          Effect.scoped,
+        );
+      if (!(yield* comesUp)) yield* Effect.logWarning("The new foxd did not start.", { directory });
+    },
+    Effect.catch((cause) => Effect.logWarning("Could not restart foxd.", cause)),
+  );
 
   /** Refreshes the copy in the state directory when the app brought another build. */
   const copyBundle = Effect.gen(function* () {
@@ -422,6 +475,8 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     store: FoxdbSelection["store"],
   ) {
     yield* fs.makeDirectory(active, { recursive: true });
+    const directory = storeHome(store);
+    if (store === "separate") yield* fs.makeDirectory(directory, { recursive: true });
     for (const name of EXECUTABLES) {
       const file = files[name];
       const target = path.join(active, name);
@@ -429,25 +484,24 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
         yield* fs.remove(target, { force: true });
         continue;
       }
+      // Agents can start MCP servers with a reduced environment.
       yield* replaceFile(target, (temporary) =>
-        store === "shared"
-          ? fs.symlink(file, temporary)
-          : // Agents start MCP servers with a reduced environment, so the script names the store.
-            fs
-              .writeFileString(
-                temporary,
-                `#!/bin/sh\nexport FOXDB_HOME=${shellWord(separateStore)}\nexec ${shellWord(file)} "$@"\n`,
-              )
-              .pipe(Effect.andThen(fs.chmod(temporary, 0o755))),
+        fs
+          .writeFileString(
+            temporary,
+            `#!/bin/sh\nexport FOXDB_HOME=${shellWord(directory)}\nexec ${shellWord(file)} "$@"\n`,
+          )
+          .pipe(Effect.andThen(fs.chmod(temporary, 0o755))),
       );
     }
+    env.FOXDB_HOME = directory;
   });
 
   /** Whether the bundled foxdb would create or change the shared store. */
   const wouldMigrate = run(path.join(bundle, "fox"), [
     "status",
     "--workspace",
-    home,
+    stateDir,
     "--read-only",
     "--json",
   ]).pipe(
@@ -471,9 +525,9 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   ) {
     const record = yield* readRecord(recordFile);
     const built = yield* packaged;
-    if (record !== undefined && built <= record.packaged) return false;
+    if (record !== undefined && built <= record.packaged) return { otherBuild: false };
     const directory = path.dirname(newest.file);
-    if (yield* isBundled(directory)) return false;
+    if (yield* isBundled(directory)) return { otherBuild: false };
     const target = path.join(homeBin, "fox");
     const untouched =
       record !== undefined &&
@@ -482,53 +536,60 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
       (yield* hashOf(path.join(homeBin, "foxd")).pipe(Effect.orElseSucceed(() => ""))) ===
         record.foxd;
     // Files put there after this bundle was packaged may be the later build.
-    if (!untouched) return built > (yield* modified(newest.file));
+    if (!untouched) return { otherBuild: built > (yield* modified(newest.file)) };
     // The bundle would upgrade the store for good, under a copy that Fox does not replace here.
-    if (others && (yield* wouldMigrate)) return true;
+    if (others && (yield* wouldMigrate)) return { otherBuild: true };
     const skillUntouched =
       (yield* hashOf(skillFile).pipe(Effect.orElseSucceed(() => ""))) === record.skill;
     const backup = yield* putBundle([homeBin], { skill: skillUntouched });
     yield* Effect.logInfo("Replaced foxdb with the later build in this Fox.", { home, backup });
     yield* pruneBackups(backup);
-    // Not awaited: it may take seconds, and the app waits for this server.
-    yield* Effect.forkDetach(restartDaemon);
-    return false;
+    return { otherBuild: false, refreshed: true };
   });
 
-  const select = Effect.gen(function* () {
+  const select = Effect.fnUntraced(function* (
+    keepStore?: FoxdbSelection["store"],
+    sharedAvailable = true,
+  ) {
+    const reserveSeparate =
+      keepStore === "separate" || (keepStore === undefined && (yield* keepSeparateStore));
     const bundledVersion = yield* versionOf(path.join(bundle, "fox"));
-    const [newest, ...others] = yield* installed;
+    const [newest, ...others] = sharedAvailable ? yield* installed : [];
     if (
       newest?.version != null &&
       (bundledVersion === null || compareSemverVersions(newest.version, bundledVersion) >= 0)
     ) {
-      const otherBuild =
-        bundledVersion !== null &&
-        compareSemverVersions(newest.version, bundledVersion) === 0 &&
-        (yield* refresh(newest, others.length > 0).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not replace foxdb with the later build.", cause).pipe(
-              Effect.as(true),
-            ),
-          ),
-        ));
+      const { otherBuild, refreshed } =
+        bundledVersion !== null && compareSemverVersions(newest.version, bundledVersion) === 0
+          ? yield* refresh(newest, others.length > 0).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not replace foxdb with the later build.", cause).pipe(
+                  Effect.as({ otherBuild: true, refreshed: false }),
+                ),
+              ),
+            )
+          : { otherBuild: false, refreshed: false };
       const beside = yield* find(path.join(path.dirname(newest.file), "foxd"));
       const foxd = beside ?? (yield* find("foxd")) ?? (yield* find(path.join(homeBin, "foxd")));
-      yield* activate({ fox: newest.file, foxd }, "shared");
+      const store = reserveSeparate ? "separate" : "shared";
+      yield* activate({ fox: newest.file, foxd }, store);
+      if (refreshed && foxd !== undefined)
+        yield* Effect.forkDetach(restartDaemon(storeHome(store)));
       return {
         source: "installed",
-        store: "shared",
+        store,
         version: newest.version,
         outdated: null,
         ...(otherBuild ? { otherBuild } : {}),
       } satisfies FoxdbSelection;
     }
-    const store = (yield* wouldMigrate) ? "separate" : "shared";
+    const store =
+      keepStore ??
+      (reserveSeparate || !sharedAvailable || (yield* wouldMigrate) ? "separate" : "shared");
     // Only an AppImage's own process has this.
     const directory = env.APPIMAGE === undefined ? bundle : copy;
     if (directory === copy) yield* copyBundle;
     else yield* fs.remove(copy, { recursive: true, force: true });
-    if (store === "separate") yield* fs.makeDirectory(separateStore, { recursive: true });
     yield* activate(
       { fox: path.join(directory, "fox"), foxd: path.join(directory, "foxd") },
       store,
@@ -556,12 +617,16 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   yield* fs.makeDirectory(stateDir, { recursive: true });
   const missingAtStart = yield* missingFolder;
   const selection = yield* Ref.make<FoxdbSelection>(
-    missingAtStart === undefined ? yield* select : off(missingAtStart),
+    missingAtStart === undefined
+      ? yield* select()
+      : (yield* keepSeparateStore)
+        ? yield* select("separate", false)
+        : off(missingAtStart),
   );
   pinPath(env, active);
 
   const update = Effect.gen(function* () {
-    const { version } = yield* Ref.get(selection);
+    const { version, store, source } = yield* Ref.get(selection);
     const directories = new Set([homeBin]);
     for (const copy of yield* installed) {
       const order =
@@ -579,8 +644,10 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     }
     const backup = yield* putBundle(directories, { skill: true });
     yield* pruneBackups(backup);
-    yield* restartDaemon;
-    yield* Ref.set(selection, yield* select);
+    // Running agents and terminals already inherited the selected home.
+    const latest = yield* select(source === "none" ? undefined : store);
+    yield* Ref.set(selection, latest);
+    yield* restartDaemon(storeHome(latest.store));
     return { backup };
   }).pipe(
     Effect.catchTags({
@@ -592,7 +659,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   const selectAgain = permit.withPermits(1)(
     Effect.gen(function* () {
       if ((yield* Ref.get(selection)).missingFolder === undefined) return;
-      yield* Ref.set(selection, yield* select);
+      yield* Ref.set(selection, yield* select());
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not set up the bundled foxdb.", cause).pipe(
@@ -612,7 +679,7 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     else if (latest.missingFolder !== undefined) yield* selectAgain;
     return yield* Ref.get(selection);
   });
-  if (missingAtStart !== undefined) {
+  if ((yield* Ref.get(selection)).missingFolder !== undefined) {
     yield* Effect.logWarning("foxdb is off: its folder is not connected.", missingAtStart);
     // Agents use foxdb without anyone opening its settings page.
     yield* current.pipe(

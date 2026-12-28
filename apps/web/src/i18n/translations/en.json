@@ -1330,6 +1330,8 @@
   "15eb78d09462585e": "A walk through the diff and what to read closely.",
   "15ee8bc75c1646fe": "Select a pull request first",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox keeps its own memory",
+  "c2e196aa49e56aba": "Shared with the FoxDB on this computer",
   "15ff0de995d2f414": "No custom prices or mappings. Add a row to set one.",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "What happened",
