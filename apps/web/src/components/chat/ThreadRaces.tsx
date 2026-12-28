@@ -82,7 +82,7 @@ export function RaceResultCard({
   const onAction = async (action: RaceAction["action"]) => {
     setBusy(true);
     setError(undefined);
-    try {
+    const work = async () => {
       let result = await runAction(action);
       if (action.type === "keep" && "value" in result && typeof result.value === "object") {
         const { discardWorkerIds } = result.value;
@@ -102,9 +102,8 @@ export function RaceResultCard({
       }
       if ("error" in result) setError(result.error);
       else if (result.value !== "done") setError(gt`The race changed. Try again.`);
-    } finally {
-      setBusy(false);
-    }
+    };
+    await work().finally(() => setBusy(false));
   };
   return (
     <RaceCard

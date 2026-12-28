@@ -310,10 +310,12 @@ export function WorkspaceTabs({
     node.style.setProperty("--tab-fade-left", bounds.left < viewport.left - 1 ? "10px" : "0px");
     node.style.setProperty("--tab-fade-right", bounds.right > viewport.right + 1 ? "10px" : "0px");
   });
-  const reveal = useStableCallback((selectedId: string = tabIds(workspaceId, active).tab) => {
+  const reveal = useStableCallback((selectedId?: string) => {
     const node = strip.current;
     if (!node) return;
-    const selected = node.ownerDocument.getElementById(selectedId)?.parentElement;
+    const selected = node.ownerDocument.getElementById(
+      selectedId ?? tabIds(workspaceId, active).tab,
+    )?.parentElement;
     if (selected) {
       const viewport = node.getBoundingClientRect();
       const tab = selected.getBoundingClientRect();

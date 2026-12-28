@@ -183,9 +183,8 @@ export function FirstRunGate({
         }
       } catch {
         // A failed permission check cannot prevent the workspace from opening.
-      } finally {
-        if (active) setCheckedMacPermissions(true);
       }
+      if (active) setCheckedMacPermissions(true);
     })();
     return () => {
       active = false;

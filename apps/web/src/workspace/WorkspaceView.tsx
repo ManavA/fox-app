@@ -476,7 +476,8 @@ export function WorkspaceView({
     changeTab((value) => {
       const remaining = removePane(value.root, paneId);
       if (remaining === null) return value;
-      const { [paneId]: _closed, ...panes } = value.panes;
+      const panes = { ...value.panes };
+      delete panes[paneId];
       return {
         ...value,
         root: remaining,
@@ -510,7 +511,7 @@ export function WorkspaceView({
   const switchToFox = async () => {
     if (returningToFox) return;
     setReturningToFox(true);
-    try {
+    const work = async () => {
       if (tabPane?.terminalId === AGENT_TERMINAL_ID) {
         if (await returnToFox(thread)) closeSplit();
       } else if (draftId !== undefined && tabPane?.terminalId && canAdoptNative) {
@@ -525,9 +526,8 @@ export function WorkspaceView({
         drafts.markDraftThreadPromoting(draftId, next);
         drafts.finalizePromotedDraftThread(draftId);
       }
-    } finally {
-      setReturningToFox(false);
-    }
+    };
+    await work().finally(() => setReturningToFox(false));
   };
   const nativeControls = (
     <>
@@ -986,8 +986,11 @@ export function WorkspaceView({
         if (!storedKind) return value;
         const kind = storedKind === "panel" ? (panelKind ?? storedKind) : storedKind;
         if (ratio === "reset") {
-          const { [kind]: _width, ...paneWidths } = value.paneWidths ?? {};
-          const { [kind]: _ratio, [storedKind]: _oldRatio, ...paneRatios } = value.paneRatios ?? {};
+          const paneWidths = { ...value.paneWidths };
+          const paneRatios = { ...value.paneRatios };
+          delete paneWidths[kind];
+          delete paneRatios[kind];
+          delete paneRatios[storedKind];
           return {
             ...value,
             paneWidths,

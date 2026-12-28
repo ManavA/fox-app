@@ -42,82 +42,84 @@ interface PanelWindow {
   readonly since: number;
 }
 
+function registerPanelWindow(setPanel: (panel: PanelWindow | null) => void) {
+  let child: Window | null = null;
+  let opening = false;
+  let stopped = false;
+  let lastLook = Number.NEGATIVE_INFINITY;
+
+  const close = () => {
+    const current = child;
+    child = null;
+    current?.close();
+    setPanel(null);
+  };
+  const show = async (toggle: boolean) => {
+    if (child && !child.closed) {
+      if (toggle && child.document.hasFocus()) close();
+      else await window.desktopBridge?.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+      return;
+    }
+    const desktop = window.desktopBridge;
+    if (!desktop || opening) return;
+    opening = true;
+    try {
+      await desktop.allowThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+      if (stopped) return;
+      const next = window.open("about:blank", ATTENTION_PANEL_WINDOW_NAME, "popup");
+      if (next === null) return;
+      child = next;
+      const { stylesLoaded, stopMirroringStyles } = dressDrawnWindow(
+        next,
+        ATTENTION_PANEL_WINDOW_NAME,
+      );
+      next.addEventListener(
+        "pagehide",
+        () => {
+          stopMirroringStyles();
+          if (child === next) {
+            child = null;
+            setPanel(null);
+          }
+        },
+        { once: true },
+      );
+      await stylesLoaded;
+      if (next.closed || child !== next) return;
+      setPanel({
+        window: next,
+        root: createPopoutContainer(next.document),
+        popups: createPopoutContainer(next.document),
+        since: lastLook,
+      });
+      lastLook = Date.now();
+      await desktop.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
+    } finally {
+      opening = false;
+    }
+  };
+  const stopToggle = registerMenuAction(ATTENTION_PANEL_MENU_ACTION, () => {
+    void show(true).catch(close);
+  });
+  const openList = () => {
+    void show(false).catch(close);
+  };
+  window.addEventListener(SHOW_ATTENTION_LIST, openList);
+  const stopClose = registerMenuAction(ATTENTION_PANEL_CLOSE_ACTION, close);
+  return () => {
+    stopped = true;
+    window.removeEventListener(SHOW_ATTENTION_LIST, openList);
+    stopToggle();
+    stopClose();
+    child?.close();
+  };
+}
+
 export function AttentionPanelHost() {
   const [panel, setPanel] = useState<PanelWindow | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds native tray and shortcut events to their child window
-  useEffect(() => {
-    let child: Window | null = null;
-    let opening = false;
-    let stopped = false;
-    let lastLook = Number.NEGATIVE_INFINITY;
-
-    const close = () => {
-      const current = child;
-      child = null;
-      current?.close();
-      setPanel(null);
-    };
-    const show = async (toggle: boolean) => {
-      if (child && !child.closed) {
-        if (toggle && child.document.hasFocus()) close();
-        else await window.desktopBridge?.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-        return;
-      }
-      const desktop = window.desktopBridge;
-      if (!desktop || opening) return;
-      opening = true;
-      try {
-        await desktop.allowThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-        if (stopped) return;
-        const next = window.open("about:blank", ATTENTION_PANEL_WINDOW_NAME, "popup");
-        if (next === null) return;
-        child = next;
-        const { stylesLoaded, stopMirroringStyles } = dressDrawnWindow(
-          next,
-          ATTENTION_PANEL_WINDOW_NAME,
-        );
-        next.addEventListener(
-          "pagehide",
-          () => {
-            stopMirroringStyles();
-            if (child === next) {
-              child = null;
-              setPanel(null);
-            }
-          },
-          { once: true },
-        );
-        await stylesLoaded;
-        if (next.closed || child !== next) return;
-        setPanel({
-          window: next,
-          root: createPopoutContainer(next.document),
-          popups: createPopoutContainer(next.document),
-          since: lastLook,
-        });
-        lastLook = Date.now();
-        await desktop.revealThreadPopout(ATTENTION_PANEL_WINDOW_NAME);
-      } finally {
-        opening = false;
-      }
-    };
-    const stopToggle = registerMenuAction(ATTENTION_PANEL_MENU_ACTION, () => {
-      void show(true).catch(close);
-    });
-    const openList = () => {
-      void show(false).catch(close);
-    };
-    window.addEventListener(SHOW_ATTENTION_LIST, openList);
-    const stopClose = registerMenuAction(ATTENTION_PANEL_CLOSE_ACTION, close);
-    return () => {
-      stopped = true;
-      window.removeEventListener(SHOW_ATTENTION_LIST, openList);
-      stopToggle();
-      stopClose();
-      child?.close();
-    };
-  }, []);
+  useEffect(() => registerPanelWindow(setPanel), []);
 
   if (panel === null) return null;
   return createPortal(

@@ -119,12 +119,11 @@ export function CollisionRow({
           disabled={!canTell || telling || told}
           onClick={async () => {
             setTelling(true);
-            try {
+            const work = async () => {
               const result = await tell({ environmentId, input: { id: clash.id } });
               if (result._tag === "Success") setTold(true);
-            } finally {
-              setTelling(false);
-            }
+            };
+            await work().finally(() => setTelling(false));
           }}
         >
           {told ? gt`Told both` : gt`Tell both`}

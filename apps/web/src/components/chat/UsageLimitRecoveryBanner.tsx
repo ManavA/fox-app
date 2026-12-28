@@ -49,26 +49,32 @@ export function useUsageLimitRecoveryBannerItem(
   };
 }
 
+async function runRecoveryAction(
+  action: () => Promise<void>,
+  m: MessageResolver,
+  finish: () => void,
+) {
+  try {
+    await action();
+  } catch (cause) {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not continue the chat")),
+      description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+    });
+  } finally {
+    finish();
+  }
+}
+
 function RecoveryActions({ runId, waitAt, waiting, choices, onChange, onContinue }: RecoveryProps) {
   const m = useMessages();
   const gt = useGT();
   const [pending, setPending] = useState(false);
-
-  async function act(action: () => Promise<void>) {
+  function act(action: () => Promise<void>) {
     setPending(true);
-    try {
-      await action();
-    } catch (cause) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not continue the chat")),
-        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
-      });
-    } finally {
-      setPending(false);
-    }
+    return runRecoveryAction(action, m, () => setPending(false));
   }
-
   return (
     <span className="flex flex-wrap items-center gap-1">
       {choices.slice(0, 4).map(({ name, selection }, index) => (

@@ -568,6 +568,8 @@ export function TerminalViewport(props: TerminalViewportProps) {
   return <TerminalSessionViewport key={sessionKey} {...props} />;
 }
 
+const loadCommandSyntax = () => import("@t3tools/client-runtime/work-log/command-syntax");
+
 function TerminalSessionViewport({
   advancedTypography,
   threadRef,
@@ -749,38 +751,36 @@ function TerminalSessionViewport({
         terminal.setInputHighlighter(null);
         return;
       }
-      void import("@t3tools/client-runtime/work-log/command-syntax").then(
-        ({ commandSyntaxRanges, commandSyntaxChecks }) => {
-          if (request !== inputHighlightRequest.current) return;
-          terminal.setInputHighlighter((text, missingPrograms) => {
-            const checks = commandSyntaxChecks(
-              text,
-              missingPrograms === undefined ? {} : { missingPrograms },
-              "shellscript",
-            );
-            const quote = checks.find(({ kind }) => kind === "quote");
-            const ranges = commandSyntaxRanges(text, undefined, "shellscript");
-            return ranges.map(({ start, end, role }) => ({
-              start,
-              end,
-              color: parseTerminalColor(
-                checks.some(
-                  (check) =>
-                    check.kind === "missingProgram" && check.start < end && start < check.end,
-                )
-                  ? palette.removed
-                  : palette[role],
-                { r: 145, g: 145, b: 145 },
-              ),
-              ...(quote &&
-                start <= quote.start &&
-                quote.start < end && {
-                  underline: parseTerminalColor(palette.comment, { r: 145, g: 145, b: 145 }),
-                }),
-            }));
-          });
-        },
-      );
+      void loadCommandSyntax().then(({ commandSyntaxRanges, commandSyntaxChecks }) => {
+        if (request !== inputHighlightRequest.current) return;
+        terminal.setInputHighlighter((text, missingPrograms) => {
+          const checks = commandSyntaxChecks(
+            text,
+            missingPrograms === undefined ? {} : { missingPrograms },
+            "shellscript",
+          );
+          const quote = checks.find(({ kind }) => kind === "quote");
+          const ranges = commandSyntaxRanges(text, undefined, "shellscript");
+          return ranges.map(({ start, end, role }) => ({
+            start,
+            end,
+            color: parseTerminalColor(
+              checks.some(
+                (check) =>
+                  check.kind === "missingProgram" && check.start < end && start < check.end,
+              )
+                ? palette.removed
+                : palette[role],
+              { r: 145, g: 145, b: 145 },
+            ),
+            ...(quote &&
+              start <= quote.start &&
+              quote.start < end && {
+                underline: parseTerminalColor(palette.comment, { r: 145, g: 145, b: 145 }),
+              }),
+          }));
+        });
+      });
       return () => {
         if (request !== inputHighlightRequest.current) return;
         inputHighlightRequest.current++;

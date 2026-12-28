@@ -277,6 +277,15 @@ export function useAgentSections(input: {
   });
 }
 
+async function duringMenu<T>(show: () => Promise<T>, beginMenu: () => () => void): Promise<T> {
+  const endMenu = beginMenu();
+  try {
+    return await show();
+  } finally {
+    endMenu();
+  }
+}
+
 export function useListHold() {
   const [pointerInside, setPointerInside] = useState(false);
   const [recentPress, setRecentPress] = useState(false);
@@ -296,14 +305,7 @@ export function useListHold() {
   return {
     beginMenu,
     held: pointerInside || recentPress || menus > 0,
-    async duringMenu<T>(show: () => Promise<T>): Promise<T> {
-      const endMenu = beginMenu();
-      try {
-        return await show();
-      } finally {
-        endMenu();
-      }
-    },
+    duringMenu: <T>(show: () => Promise<T>) => duringMenu(show, beginMenu),
     handlers: {
       onPointerEnter: (event: ReactPointerEvent) => {
         if (event.pointerType === "mouse") setPointerInside(true);
