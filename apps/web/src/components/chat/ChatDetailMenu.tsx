@@ -70,12 +70,21 @@ export function ChatDetailMenu({
           />
         }
       >
-        <ListTreeIcon />
-        <span aria-hidden className="@max-lg/chat-header:hidden">
+        <ListTreeIcon className="app-terminal-look:hidden" />
+        <span
+          aria-hidden
+          className="@max-lg/chat-header:hidden app-terminal-look:inline max-sm:app-terminal-look:hidden"
+        >
           {m(CHAT_DETAIL_LABELS[detail])}
         </span>
+        <span aria-hidden className="hidden max-sm:app-terminal-look:inline">
+          ≣
+        </span>
+
         {shortcut ? (
-          <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden">{shortcut}</kbd>
+          <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden app-terminal-look:hidden">
+            {shortcut}
+          </kbd>
         ) : null}
       </MenuTrigger>
       <MenuPopup align="end" className="max-w-72">

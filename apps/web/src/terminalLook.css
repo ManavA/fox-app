@@ -119,19 +119,47 @@ html[data-app-look="terminal"] :focus-visible {
 }
 
 html[data-app-look="terminal"]
-  :where([data-slot="button"], [data-slot="inline-button"]):not(
-    :where([data-terminal-owner] *, [aria-label]:has(> svg):not(:has(> span)))
+  :is([data-look-button], [data-slot="inline-button"]):not([data-terminal-owner] *) {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--look-text);
+}
+html[data-app-look="terminal"] [data-look-button]:not([data-terminal-owner] *)::before {
+  box-shadow: none;
+}
+html[data-app-look="terminal"]
+  :is([data-look-button], [data-slot="inline-button"]):not([data-terminal-owner] *):hover {
+  background-color: var(--look-select);
+}
+html[data-app-look="terminal"]
+  :is([data-look-button="default"]:not([data-look-icon-button]), [data-look-primary]):not(
+    [data-terminal-owner] *
+  ) {
+  width: auto;
+  padding-inline: 1ch;
+  gap: 0;
+  background: var(--look-text);
+  color: var(--look-canvas);
+}
+html[data-app-look="terminal"]
+  :is([data-look-button="default"]:not([data-look-icon-button]), [data-look-primary]):not(
+    [data-terminal-owner] *
+  )
+  svg:not([data-slot="spinner"]) {
+  display: none;
+}
+html[data-app-look="terminal"]
+  :is([data-look-button="default"]:not([data-look-icon-button]), [data-look-primary]):not(
+    [data-terminal-owner] *
   )::before {
   content: "[" / "";
   position: static;
   inset: auto;
-  box-shadow: none;
   background: none;
 }
-
 html[data-app-look="terminal"]
-  :where([data-slot="button"], [data-slot="inline-button"]):not(
-    :where([data-terminal-owner] *, [aria-label]:has(> svg):not(:has(> span)))
+  :is([data-look-button="default"]:not([data-look-icon-button]), [data-look-primary]):not(
+    [data-terminal-owner] *
   )::after {
   content: "]" / "";
   position: static;
@@ -141,13 +169,20 @@ html[data-app-look="terminal"]
   min-block-size: 0;
   pointer-events: none;
 }
-
 html[data-app-look="terminal"]
-  :where([data-slot="dialog-popup"], [role="group"][data-v2-item-type="approval_request"]) {
+  :is(
+    [data-slot="dialog-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="media-dialog-popup"]
+  ) {
+  border: 3px double var(--look-text);
+  background-color: var(--look-canvas);
+  outline: none;
+}
+html[data-app-look="terminal"] [data-v2-item-type="approval_request"] {
   border: 1px solid var(--look-line);
   background-color: var(--look-canvas);
 }
-
 html[data-app-look="terminal"] [role="tablist"][aria-label] {
   border-block-end: 1px solid var(--look-line);
 }
@@ -159,7 +194,7 @@ html[data-app-look="terminal"] [role="tab"][aria-selected="true"] {
   text-underline-offset: 0.25em;
 }
 
-html[data-app-look="terminal"] [data-look-state] > span:last-child {
+html[data-app-look="terminal"] [data-look-state] {
   display: inline;
 }
 
@@ -215,96 +250,166 @@ html[data-app-look="terminal"] .chat-markdown :is(pre, .chat-markdown-table-cont
 
 html[data-app-look="terminal"] .chat-markdown table {
   inline-size: max-content;
-  min-inline-size: 100%;
-  border-collapse: separate;
+  min-inline-size: 0;
+  border-collapse: collapse;
   border-spacing: 0;
-  border-block-start: 1px solid var(--look-line);
-  border-inline-start: 1px solid var(--look-line);
 }
-
 html[data-app-look="terminal"] .chat-markdown :is(th, td) {
-  position: relative;
-  min-inline-size: 6ch;
-  max-inline-size: 48ch;
-  padding: 0 2ch;
-  border-inline-end: 1px solid var(--look-line);
-  border-block-end: 1px solid var(--look-line);
-  white-space: nowrap;
-  text-wrap: nowrap;
+  box-sizing: border-box;
+  min-inline-size: 22ch;
+  max-inline-size: 22ch;
+  padding: 0 1ch;
+  border: 1px solid var(--look-line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
 }
-
-html[data-app-look="terminal"] .chat-markdown :is(th, td)::before {
-  content: "│" / "";
-  position: absolute;
-  inset-inline-end: -0.5ch;
-  inset-block-start: 0;
-  background: var(--look-canvas);
-  color: var(--look-line);
-  user-select: none;
-  pointer-events: none;
-}
-
-html[data-app-look="terminal"] .chat-markdown :is(th, td)::after {
-  content: "┼" / "";
-  position: absolute;
-  inset-inline-end: -0.5ch;
-  inset-block-end: -0.5lh;
-  color: var(--look-line);
-  user-select: none;
-  pointer-events: none;
-}
-
-html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::before,
-html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::after {
-  inset-inline-end: 0;
-}
-
-html[data-app-look="terminal"] .chat-markdown :is(th, td):last-child::after {
-  content: "┤" / "";
-}
-
-html[data-app-look="terminal"] .chat-markdown tbody tr:last-child > td::after {
-  content: "┴" / "";
-}
-
 html[data-app-look="terminal"] [data-chat-composer-main-surface] {
+  border: 0;
   border-block-start: 1px solid var(--look-line);
   background-color: var(--look-canvas);
 }
-
-html[data-app-look="terminal"] [data-chat-composer-transition-prompt] {
-  position: relative;
-  padding-inline-start: 3ch;
-  text-align: start;
+html[data-app-look="terminal"]
+  :is([data-chat-composer-main-surface], [data-slot="composer-shell"])::after {
+  display: none;
 }
-
 html[data-app-look="terminal"] [data-look-prompt] {
   padding-inline-start: 3ch;
 }
-
+html[data-app-look="terminal"] [data-look-prompt]::before {
+  inset-inline-start: 1ch;
+}
 html[data-app-look="terminal"] .composer-tiptap {
   min-block-size: 1lh;
+  outline: none;
   caret-color: var(--app-theme-terminal-cursor, var(--look-text));
   caret-shape: block;
 }
-
 html[data-app-look="terminal"] [data-look-status] {
   display: flex;
-  align-items: baseline;
-  gap: 2ch;
+  align-items: center;
+  gap: 1ch;
+  min-inline-size: 0;
   overflow-x: auto;
   white-space: nowrap;
   scrollbar-width: thin;
   border-block-start: 1px solid var(--look-line);
-  padding: 0.25lh 1ch;
+  padding: 0 1ch;
   background: var(--look-canvas);
   color: var(--muted-foreground);
 }
-
 html[data-app-look="terminal"] [data-look-status] > * {
   flex: none;
 }
-
+html[data-app-look="terminal"] [data-look-status] button {
+  width: auto;
+  max-inline-size: 26ch;
+  height: auto;
+  min-block-size: 1.75lh;
+  padding-inline: 0.5ch;
+  border: 0;
+}
+@media (width < 40rem) {
+  html[data-app-look="terminal"] [data-look-status] button[data-look-folder] {
+    max-inline-size: 12ch;
+  }
+  html[data-app-look="terminal"] [data-look-status] {
+    gap: 0.5ch;
+  }
+}
+html[data-app-look="terminal"] [data-look-status] button:focus-visible {
+  outline-offset: -1px;
+}
+html[data-app-look="terminal"]
+  :is([data-chat-header], [data-look-status], [data-settings-section], [data-sidebar-thread-header])
+  :is(button, [data-slot="sidebar-menu-button"], [data-slot="workspace-breadcrumb-text"])
+  > svg,
+html[data-app-look="terminal"] [data-look-status] button svg,
+html[data-app-look="terminal"] [data-chat-provider-model-picker-icon],
+html[data-app-look="terminal"] [data-chat-header] [data-thread-title-chevron],
+html[data-app-look="terminal"] [data-settings-section] > svg {
+  display: none;
+}
+html[data-app-look="terminal"] [data-settings-section] > span {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip-path: none;
+}
+html[data-app-look="terminal"] [data-sidebar-thread-header] :is(button, [role="combobox"]) {
+  border: 0;
+}
+html[data-app-look="terminal"] [data-sidebar-thread-header] [data-look-list-action] {
+  padding-inline: 0.5ch;
+  gap: 0.5ch;
+}
+html[data-app-look="terminal"] [data-sidebar-thread-header] svg.lucide-search {
+  display: none;
+}
+html[data-app-look="terminal"] [data-sidebar-thread-header] button[aria-label]:has(> svg)::after {
+  content: "…" / "";
+}
+html[data-app-look="terminal"] [data-sidebar-thread-header] button:has(> svg.lucide-x)::after {
+  content: "×" / "";
+}
+html[data-app-look="terminal"] [data-look-text-control] {
+  width: auto;
+  padding-inline: 1ch;
+}
+html[data-app-look="terminal"] [data-chat-composer-footer] button[data-look-primary] {
+  min-width: min-content;
+}
+html[data-app-look="terminal"] [data-chat-header] button:has(> svg) {
+  border: 0;
+  background: transparent;
+}
+html[data-app-look="terminal"] [data-chat-title] {
+  gap: 1ch;
+  padding-right: 22ch;
+}
+@media (width < 40rem) {
+  html[data-app-look="terminal"] [data-chat-title] {
+    padding-right: 16ch;
+  }
+}
+html[data-app-look="terminal"] [data-chat-title-panel-open] {
+  padding-right: 8ch;
+}
+html[data-app-look="terminal"] [data-chat-header]:has(> [data-workspace-titlebar-controls]) {
+  > [data-workspace-titlebar-controls] {
+    position: static;
+    order: 2;
+  }
+  > [data-chat-title] {
+    padding-right: 0;
+  }
+}
+html[data-app-look="terminal"] [data-slot="sidebar-trigger"] {
+  color: var(--look-text);
+}
+html[data-app-look="terminal"] .chat-markdown .chat-markdown-codeblock {
+  border: 0;
+  border-inline-start: 1px solid var(--look-line);
+}
+html[data-app-look="terminal"] .chat-markdown .chat-markdown-codeblock pre {
+  padding-block: 0.5lh;
+}
+html[data-app-look="terminal"] [data-panel-layout-controls] button {
+  min-inline-size: 0;
+  width: auto;
+  padding-inline: 0.5ch;
+}
+html[data-app-look="terminal"] [data-race-recommendation] svg,
+html[data-app-look="terminal"] [data-v2-item-type="approval_request"] svg.lucide-shield {
+  display: none;
+}
+html[data-app-look="terminal"] :is([data-race-card], [data-v2-item-type="approval_request"]) {
+  padding-inline: 1ch;
+}
+html[data-app-look="terminal"] [data-race-card] :is(li, div, p) {
+  padding-inline: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   html[data-app-look="terminal"]
     :where(body, body *, body *::before, body *::after):not(

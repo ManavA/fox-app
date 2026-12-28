@@ -2460,11 +2460,25 @@ it("keeps the prompt draft and shows a scrollable transcript grid in Terminal lo
       const cell = grid?.querySelector("td:nth-child(2)");
       expect(cell?.textContent).toBe("العربية");
       expect(getComputedStyle(cell!).borderInlineEndStyle).toBe("solid");
-      expect(getComputedStyle(cell!, "::before").content).toContain("│");
+      expect(getComputedStyle(cell!, "::before").content).toBe("none");
       const scroller = cell!.closest("[data-slot=scroll-area-viewport]")!;
       expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
     });
-    expect(document.querySelector("[data-look-status]")?.textContent).toContain("Full access");
+    const status = page.getByTestId("terminal-status");
+    const model = status.getByRole("button", { name: "Model: GPT-5.4" });
+    await expect.element(model).toHaveTextContent("GPT-5.4");
+    (model.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("dialog", { name: "Choose model" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await status.getByRole("button", { name: /permissions: full access/i }).click();
+    await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await status.getByRole("button", { name: "Folder: /workspace/render" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Copy full path" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     expect(getComputedStyle(editor.element()).getPropertyValue("caret-shape")).toBe("block");
     await act(async () => updateClientSettings({ look: "monospace" }));
     await expect.element(editor).toHaveTextContent("Keep this draft");

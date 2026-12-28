@@ -84,6 +84,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
@@ -1039,6 +1040,7 @@ const NO_INTENT_PREFETCH = {
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
+  const terminalLook = useClientSettings((settings) => settings.look === "terminal");
   const messages = useMessages();
   const {
     isRenaming,
@@ -1394,9 +1396,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const terminalStatusMarks = {
+    working: "*",
+    waiting: "*",
+    approval: "!",
+    input: "!",
+    action: "!",
+    request: "!",
+    failed: "×",
+    done: "✓",
+    woke: "!",
+    connection: "·",
+  } as const;
+  const terminalStatusMark = terminalLook ? (
+    <span
+      aria-hidden
+      data-terminal-thread-state=""
+      className={cn("w-[1ch] shrink-0 text-center", topStatus?.className)}
+    >
+      {topStatus ? terminalStatusMarks[topStatus.icon] : "·"}
+    </span>
+  ) : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
+    statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? (terminalLook ? gt`Idle` : null)),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1594,18 +1617,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
-    <ProjectFavicon
-      project={props.project}
-      fallbackProjects={projectIconFallbacks}
-      className={cn(
-        "size-4 shrink-0",
-        variant === "outline" &&
-          variantAction === "unsettle" &&
-          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-      )}
-    />
-  ) : null;
+  const projectFavicon =
+    props.project && !terminalLook ? (
+      <ProjectFavicon
+        project={props.project}
+        fallbackProjects={projectIconFallbacks}
+        className={cn(
+          "size-4 shrink-0",
+          variant === "outline" &&
+            variantAction === "unsettle" &&
+            `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+        )}
+      />
+    ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1677,7 +1701,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </SharedTooltipTrigger>
     ) : null;
   // The status takes the time's place, wherever the layout puts the time.
-  const statusNode = pendingSync ? (
+  const statusNode = terminalLook ? null : pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
@@ -2025,7 +2049,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder || !shows("projectIcon") ? null : (
+            {terminalStatusMark}
+
+            {terminalLook || inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -2096,7 +2122,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : !terminalLook && (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
@@ -2108,7 +2134,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <TopStatusIcon icon={topStatus.icon} />
                       {outline ? null : topStatus.label}
                     </span>
-                  ) : outline ? null : (
+                  ) : outline || (terminalLook && topStatus) ? null : (
                     <span className="inline-flex items-center gap-1.5 text-xs">
                       <RelativeTimeLabel
                         timestamp={
@@ -2118,7 +2144,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                       />
                       {/* The section names the state, so an agent row shows its mark alone. */}
-                      {agent && topStatus ? (
+                      {!terminalLook && agent && topStatus ? (
                         <span className={cn("inline-flex", topStatus.className)}>
                           <TopStatusIcon icon={topStatus.icon} />
                         </span>
@@ -2328,6 +2354,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {draftIndicator}
+              {terminalStatusMark}
+
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}

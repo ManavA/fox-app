@@ -190,6 +190,7 @@ function StopGenerationButton({
           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
           disabled={!canOperateThread || isStopDisabled}
           onClick={onStop}
+          data-look-primary=""
           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
         />
       }
@@ -201,9 +202,19 @@ function StopGenerationButton({
             : gt({ context: "verb, stops the running agent" })`Interrupt`
       }
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 12 12"
+        fill="currentColor"
+        aria-hidden="true"
+        className="app-terminal-look:hidden"
+      >
         <rect x="2" y="2" width="8" height="8" rx="1.5" />
       </svg>
+      <span aria-hidden className="hidden app-terminal-look:inline">
+        {stopPhase === "pending" ? gt`Stopping` : gt`Stop`}
+      </span>
     </SharedTooltipTrigger>
   );
 }
@@ -534,6 +545,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         isEnvironmentUnavailable ||
         (!hasSendableContent && !showResume)
       }
+      data-look-primary=""
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
@@ -542,27 +554,32 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           <StageBackdropButtonArt variant={stageBackdropVariant} />
         </span>
       ) : null}
-      {isBusyOrHeld ? (
-        <Spinner size="sm" aria-hidden="true" />
-      ) : showResume ? (
-        <PlayIcon className="size-4 fill-current" aria-hidden="true" />
-      ) : isEditingQueuedMessage ? (
-        <CheckIcon className="size-4" aria-hidden="true" />
-      ) : isRunning && isQueuing ? (
-        <ListPlusIcon className="size-4" aria-hidden="true" />
-      ) : isRunning ? (
-        <CornerUpRightIcon className="size-4" aria-hidden="true" />
-      ) : (
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-          <path
-            d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
+      <span className="contents app-terminal-look:hidden">
+        {isBusyOrHeld ? (
+          <Spinner size="sm" aria-hidden="true" />
+        ) : showResume ? (
+          <PlayIcon className="size-4 fill-current" aria-hidden="true" />
+        ) : isEditingQueuedMessage ? (
+          <CheckIcon className="size-4" aria-hidden="true" />
+        ) : isRunning && isQueuing ? (
+          <ListPlusIcon className="size-4" aria-hidden="true" />
+        ) : isRunning ? (
+          <CornerUpRightIcon className="size-4" aria-hidden="true" />
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path
+              d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
+      </span>
+      <span aria-hidden className="hidden app-terminal-look:inline">
+        {showResume || isEditingQueuedMessage || isRunning ? submitLabel : gt`Send`}
+      </span>
     </button>
   );
 

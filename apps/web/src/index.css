@@ -38,6 +38,7 @@
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
+@custom-variant app-terminal-look (&:is(html[data-app-look="terminal"] *));
 @custom-variant terminal-look (&:is([data-terminal-look], [data-terminal-look] *));
 /* One thread drawn as a full terminal transcript. */
 @custom-variant terminal-view (&:is([data-terminal-view], [data-terminal-view] *));

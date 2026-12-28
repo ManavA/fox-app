@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -28,6 +29,7 @@ import {
   describeComposerEffort,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
+import { markOpenToEffort } from "./composerEventScope";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 /**
@@ -39,6 +41,7 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
 export function ComposerControlsBar(props: {
+  terminalLook?: boolean;
   environmentId: EnvironmentId;
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
@@ -90,6 +93,7 @@ export function ComposerControlsBar(props: {
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
 }) {
   const {
+    terminalLook,
     environmentId,
     routeKind,
     routeThreadRef,
@@ -169,6 +173,7 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const terminalModelControl = useRef<HTMLDivElement>(null);
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -223,10 +228,15 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      terminalLook={terminalLook === true}
+      triggerSuffix={terminalLook ? null : effort.suffix}
+      triggerDetail={terminalLook ? null : effort.detail}
       triggerShortcuts={
-        pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
+        terminalLook
+          ? ""
+          : pickerOwnsModeShortcut
+            ? "composer.effort composer.mode"
+            : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
@@ -270,6 +280,36 @@ export function ComposerControlsBar(props: {
         {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
       </span>
     </ComposerControl>
+  ) : terminalLook ? (
+    <>
+      <div ref={terminalModelControl}>{composerModelPicker}</div>
+      {effort.detail ? (
+        <ComposerControl
+          type="button"
+          size="xs"
+          aria-label={gt`Reasoning effort: ${{ effort: effort.detail }}`}
+          disabled={composerControlsHidden || providerCatalogPending || isSendBusy}
+          data-composer-shortcut="composer.effort"
+          onClick={() => {
+            const trigger = terminalModelControl.current?.querySelector<HTMLButtonElement>(
+              "[data-chat-provider-model-picker]",
+            );
+            if (!trigger) return;
+            markOpenToEffort(trigger);
+            trigger.click();
+          }}
+        >
+          {effort.detail}
+        </ComposerControl>
+      ) : null}
+      <ComposerFooterModeControls
+        runtimeMode={compatibleRuntimeMode}
+        runtimeModeOptions={compatibleRuntimeModeOptions}
+        size="xs"
+        hidden={composerControlsHidden}
+        onRuntimeModeChange={handleRuntimeModeChange}
+      />
+    </>
   ) : (
     <>
       {composerModelPicker}

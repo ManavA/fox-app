@@ -150,6 +150,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           onFocus={idle ? props.onPrewarm : undefined}
           onClick={onClick}
           className="shrink-0"
+          data-look-text-control=""
         />
       }
       label={
@@ -162,7 +163,12 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
         </>
       }
     >
-      {idle ? <MicIcon /> : recording ? <StopGlyph /> : <Spinner aria-hidden size="sm" />}
+      <span className="contents app-terminal-look:hidden">
+        {idle ? <MicIcon /> : recording ? <StopGlyph /> : <Spinner aria-hidden size="sm" />}
+      </span>
+      <span aria-hidden className="hidden app-terminal-look:inline">
+        {recording ? gt`Stop` : gt`Voice`}
+      </span>
     </SharedTooltipTrigger>
   );
 }
