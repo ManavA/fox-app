@@ -54,7 +54,6 @@ const clientSettings: ClientSettings = {
   panelAnimationDurationMs: 0,
   proactivePanelsEnabled: true,
   showSkillsInSlashMenu: false,
-  persistComposerContextStrip: true,
   providerModelPreferences: {},
   sidebarProjectGroupingMode: "repository_path",
   sidebarProjectGroupingOverrides: {
@@ -68,9 +67,6 @@ const clientSettings: ClientSettings = {
   look: "standard",
   monospaceChat: false,
   boringSidebarMultilineRows: false,
-  threadDetailsUsageEnabled: false,
-  threadDetailsItems: {},
-  threadDetailsOrder: [],
   sidebarRowLayout: {},
   sidebarWorkingShelfEnabled: false,
   loadBalancingEnabled: false,

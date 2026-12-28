@@ -55,7 +55,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-2 text-foreground app-terminal-look:py-0.5">
+      <div
+        data-timeline-answer
+        className="relative min-w-0 px-1 py-2 text-foreground app-terminal-look:py-0.5"
+      >
         <MessageAuthorHeading>Fox</MessageAuthorHeading>
         {finalAnswer ? (
           <div className="mb-2 flex items-center gap-2 border-t border-border pt-2 text-xs font-medium app-terminal-look:hidden">
@@ -66,6 +69,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           className="relative ps-5 app-terminal-look:ps-0"
           data-terminal-speech=""
           data-thread-find-text="true"
+          data-timeline-answer-text
           ref={readAloudHighlightRoot(readAloudId)}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
@@ -77,6 +81,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         >
           <BotIcon
             aria-hidden
+            data-timeline-answer-icon
             className="absolute start-0 top-1.5 size-3 app-terminal-look:hidden"
           />
           <AssistantCitationSource

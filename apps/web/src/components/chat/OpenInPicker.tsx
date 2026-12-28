@@ -21,7 +21,17 @@ import { environmentCatalog } from "../../connection/catalog";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
-import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuItemLabel,
+  MenuPopup,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type EditorIconOption, editorIconOptions } from "../editorIcons";
 import { announce } from "~/lib/announce";
@@ -76,7 +86,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwdIsFile?: boolean;
   compact?: boolean;
   enableShortcut?: boolean;
-  displayMode?: "toolbar" | "panel";
+  displayMode?: "toolbar" | "panel" | "submenu";
   fileManagerAction?: FileManagerAction;
 }) {
   const gt = useGT();
@@ -172,7 +182,10 @@ export const OpenInPicker = memo(function OpenInPicker({
             <MenuItem
               disabled={!openInCwd || !canOpenEditor}
               key={value}
-              onClick={() => setPreferredEditor(value)}
+              onClick={() => {
+                if (displayMode === "submenu") void openInEditor(value);
+                else setPreferredEditor(value);
+              }}
             >
               <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
               <MenuItemLabel>{label}</MenuItemLabel>
@@ -192,6 +205,18 @@ export const OpenInPicker = memo(function OpenInPicker({
       )}
     </>
   );
+
+  if (displayMode === "submenu") {
+    return (
+      <MenuSub>
+        <MenuSubTrigger>
+          <SquareArrowOutUpRightIcon />
+          <T>Open in editor</T>
+        </MenuSubTrigger>
+        <MenuSubPopup>{editorItems}</MenuSubPopup>
+      </MenuSub>
+    );
+  }
 
   const primaryControlLabel = compact ? gt`Open file in preferred editor` : primaryLabel;
   const primaryControl = (

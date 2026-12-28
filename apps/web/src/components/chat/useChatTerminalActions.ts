@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import type { CloseTerminal } from "../ThreadTerminalDrawer";
 import { canCloseStopProgram } from "../../state/terminalSessions";
@@ -221,6 +222,16 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusActiveDrawerTerminal(activeThreadRef);
   };
   /** Resolves to the terminal that took the command, or null when none did. */
+  const [scriptTerminals, setScriptTerminals] = useState<{
+    thread: ScopedThreadRef;
+    scripts: ReadonlyMap<string, string>;
+  } | null>(null);
+  const runningProjectScriptName =
+    scriptTerminals?.thread.environmentId === activeThreadRef?.environmentId &&
+    scriptTerminals?.thread.threadId === activeThreadRef?.threadId
+      ? runningTerminalIds.map((id) => scriptTerminals?.scripts.get(id)).find(Boolean)
+      : undefined;
+
   const runProjectScript = async (
     script: ProjectScript,
     options?: {
@@ -312,6 +323,19 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (!isAtomCommandInterrupted(writeResult))
         reportFailure(squashAtomCommandFailure(writeResult));
       return null;
+    }
+    if (options?.rememberAsLastInvoked !== false) {
+      setScriptTerminals((current) => {
+        const previous =
+          current?.thread.environmentId === activeThreadRef.environmentId &&
+          current.thread.threadId === activeThreadRef.threadId
+            ? [...current.scripts].filter(([id]) => runningTerminalIds.includes(id))
+            : [];
+        return {
+          thread: activeThreadRef,
+          scripts: new Map([...previous, [targetTerminalId, script.name]]),
+        };
+      });
     }
     if (
       script.autoOpenPreview &&
@@ -569,6 +593,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     requestClosePanelTerminalStable,
     requestCloseTerminalStable,
     runProjectScriptStable,
+    runningProjectScriptName,
     runShellCommandStable,
     runFoxCommandStable,
     setTerminalOpenStable,

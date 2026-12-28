@@ -1,3 +1,5 @@
+import { Dialog } from "../ui/dialog";
+import { WorkWindow } from "../ui/WorkWindow";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
@@ -9,7 +11,7 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   applyThemeColorPreview,
   THEME_COLOR_ROLES,
@@ -31,8 +33,6 @@ import {
   type ThemeColorRole,
   type ThemeDefinition,
 } from "../../themePalette";
-import { useViewportSize } from "../../hooks/useViewportSize";
-import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -298,28 +298,6 @@ function getManagedEditorColors(
   );
 }
 
-const PANEL_MARGIN = 8;
-const PANEL_MIN_WIDTH = 280;
-const PANEL_MIN_HEIGHT = 220;
-
-/** Keeps the panel horizontally inside the viewport. Vertically only its header must stay
- * visible, so users can park the panel low to see the app behind it. */
-function clampPanelPosition(
-  viewport: { readonly width: number; readonly height: number },
-  x: number,
-  y: number,
-  width: number,
-) {
-  const maxX = Math.max(PANEL_MARGIN, viewport.width - width - PANEL_MARGIN);
-  const maxY = Math.max(PANEL_MARGIN, viewport.height - 48);
-  return {
-    x: Math.min(Math.max(x, PANEL_MARGIN), maxX),
-    y: Math.min(Math.max(y, PANEL_MARGIN), maxY),
-  };
-}
-
-const readWindowViewport = () => ({ width: window.innerWidth, height: window.innerHeight });
-
 // Kept out of the component: the compiler cannot lower a throw inside try/catch.
 function retireMergedTheme(retired: ThemeDefinition, mergeTarget: ThemeDefinition) {
   try {
@@ -380,24 +358,11 @@ export function ThemeEditorPanel({
   const [isInspecting, setIsInspecting] = useState(false);
   const [selectedRole, setSelectedRole] = useState<ThemeColorRole | null>(null);
   const [usageCount, setUsageCount] = useState<number | null>(null);
-  // The rendered width is CSS-sized unless the user resized the panel, so the position
-  // remembers the width measured at the last drag or resize.
-  const [position, setPosition] = useState<{ x: number; y: number; width: number } | null>(null);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const colorEditSnapshotRef = useRef<{
     colorsByAppearance: ThemeEditorColorsByAppearance;
     simpleColorsDirtyByAppearance: Record<ThemeAppearance, boolean>;
     shouldRegenerateGuidedColors: boolean;
-  } | null>(null);
-  const dragOffsetRef = useRef<{ dx: number; dy: number; width: number } | null>(null);
-  const resizeStartRef = useRef<{
-    pointerX: number;
-    pointerY: number;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
   } | null>(null);
   // Seed during render so the first open frame cannot preview the previous session's colors.
   const [seededOpen, setSeededOpen] = useState(false);
@@ -1169,271 +1134,172 @@ export function ThemeEditorPanel({
     );
   };
 
-  // Geometry is stored as the user left it and fitted to the current viewport here, so a
-  // window that shrinks and grows back returns the panel to where it was.
-  const viewport = useViewportSize();
-  const shownSize = size && {
-    width: Math.max(PANEL_MIN_WIDTH, Math.min(size.width, viewport.width - PANEL_MARGIN * 2)),
-    height: Math.max(PANEL_MIN_HEIGHT, Math.min(size.height, viewport.height - PANEL_MARGIN * 2)),
-  };
-  const shownPosition =
-    position &&
-    clampPanelPosition(viewport, position.x, position.y, shownSize?.width ?? position.width);
-
-  const handleDragPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest("button, input, a")) return;
-    const rect = panelRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    dragOffsetRef.current = {
-      dx: event.clientX - rect.x,
-      dy: event.clientY - rect.y,
-      width: rect.width,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleDragPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const offset = dragOffsetRef.current;
-    if (!offset) return;
-    const next = clampPanelPosition(
-      readWindowViewport(),
-      event.clientX - offset.dx,
-      event.clientY - offset.dy,
-      offset.width,
-    );
-    setPosition({ ...next, width: offset.width });
-  };
-
-  const endDrag = () => {
-    dragOffsetRef.current = null;
-  };
-
-  const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = panelRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    event.preventDefault();
-    // Resize from where the panel is drawn, so a position clamped after the window shrank, or bottom-right
-    // parking, can't make the top-left corner slide.
-    const next = clampPanelPosition(readWindowViewport(), rect.x, rect.y, rect.width);
-    setPosition({ ...next, width: rect.width });
-    resizeStartRef.current = {
-      pointerX: event.clientX,
-      pointerY: event.clientY,
-      left: rect.x,
-      top: rect.y,
-      width: rect.width,
-      height: rect.height,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = resizeStartRef.current;
-    if (!start) return;
-    const maxWidth = Math.max(PANEL_MIN_WIDTH, window.innerWidth - PANEL_MARGIN - start.left);
-    const maxHeight = Math.max(PANEL_MIN_HEIGHT, window.innerHeight - PANEL_MARGIN - start.top);
-    setSize({
-      width: Math.min(
-        Math.max(start.width + event.clientX - start.pointerX, PANEL_MIN_WIDTH),
-        maxWidth,
-      ),
-      height: Math.min(
-        Math.max(start.height + event.clientY - start.pointerY, PANEL_MIN_HEIGHT),
-        maxHeight,
-      ),
-    });
-  };
-
-  const endResize = () => {
-    resizeStartRef.current = null;
-  };
-
   return (
-    <div
-      aria-label={isEditing ? gt`Edit theme` : gt`Create theme`}
-      className={cn(
-        "dialog-glass fixed z-[110] flex max-h-[min(42rem,calc(100dvh-6rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border text-popover-foreground",
-        position === null && "bottom-4 right-4",
-        isMinimized && "max-h-none",
-      )}
-      data-theme-editor-panel
-      onKeyDown={(event) => {
-        // Popups opened from the editor are portaled outside it and handle their own Esc.
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        if (!event.currentTarget.contains(event.target as Node)) return;
-        // Base UI's document listener can dismiss on a bare IME Escape (keyCode 229).
-        event.stopPropagation();
-        if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    <Dialog
+      open={open}
+      modal={false}
+      disablePointerDismissal
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (
+          details.reason === "escape-key" &&
+          (details.event.repeat ||
+            details.event.isComposing ||
+            details.event.keyCode === 229 ||
+            isInspecting)
+        ) {
+          details.cancel();
+          return;
+        }
         onOpenChange(false);
       }}
-      ref={panelRef}
-      role="dialog"
-      style={{
-        ...(shownPosition ? { left: shownPosition.x, top: shownPosition.y } : {}),
-        ...(shownSize ? { width: shownSize.width } : {}),
-        ...(shownSize && !isMinimized
-          ? { height: shownSize.height, maxHeight: "calc(100dvh - 1rem)" }
-          : {}),
-      }}
     >
-      <div
-        className="flex cursor-grab touch-none select-none items-center gap-1 border-b border-border/70 px-3 py-2 active:cursor-grabbing"
-        onPointerCancel={endDrag}
-        onPointerDown={handleDragPointerDown}
-        onPointerMove={handleDragPointerMove}
-        onPointerUp={endDrag}
+      <WorkWindow
+        windowId="theme-editor"
+        initialWidth={420}
+        initialHeight={630}
+        minimized={isMinimized}
+        windowRef={panelRef}
+        aria-label={isEditing ? gt`Edit theme` : gt`Create theme`}
+        data-theme-editor-panel=""
       >
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <h2 className="shrink-0 truncate text-sm font-medium">
-            {isEditing ? gt`Edit theme` : gt`Create theme`}
-          </h2>
-          {isMinimized ? null : (
-            <p className="truncate text-xs text-muted-foreground">
-              {isInspecting
-                ? gt`Select an element · Esc to cancel`
-                : selectedRole
-                  ? gt`${{
-                      label: isAdvanced
-                        ? themeEditorRoleLabel(selectedRole, messages)
-                        : getThemeRoleLabel(selectedRole, messages),
-                    }} · ${plural(
-                      { count: usageCount ?? 0 },
-                      {
-                        one: part`${{ count: usageCount ?? 0 }} use`,
-                        other: part`${{ count: usageCount ?? 0 }} uses`,
-                      },
-                    )}`
-                  : gt`Select a color below`}
-            </p>
-          )}
-        </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label={
-                  isInspecting ? gt`Cancel inspecting app colors` : gt`Inspect app colors`
-                }
-                aria-pressed={isInspecting}
-                size="xs"
-                variant={isInspecting ? "secondary" : "ghost"}
-                onClick={() => {
-                  if (isInspecting) {
-                    clearInspectorSelection();
-                    return;
-                  }
-                  setIsInspecting(true);
-                }}
-              >
-                <MousePointer2Icon />
-                {isInspecting ? gt`Cancel` : gt`Inspect`}
-              </Button>
-            }
-          />
-          <TooltipPopup data-theme-editor-panel="">
-            {isInspecting ? gt`Cancel and clear the selection` : gt`Pick a color from the app`}
-          </TooltipPopup>
-        </Tooltip>
-        <Button
-          aria-label={isMinimized ? gt`Expand the theme editor` : gt`Minimize the theme editor`}
-          size="icon-xs"
-          variant="ghost"
-          onClick={() => setIsMinimized(!isMinimized)}
+        <div
+          data-window-titlebar
+          className="flex shrink-0 cursor-grab touch-none select-none items-center gap-1 border-b border-border/70 px-3 py-2 active:cursor-grabbing"
         >
-          {isMinimized ? <ChevronUpIcon /> : <ChevronDownIcon />}
-        </Button>
-        <Button
-          aria-label={gt`Close the theme editor`}
-          size="icon-xs"
-          variant="ghost"
-          onClick={() => onOpenChange(false)}
-        >
-          <XIcon />
-        </Button>
-      </div>
-
-      {isMinimized ? null : (
-        <>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5">
-            {renderNameField()}
-            {error ? (
-              <p aria-live="polite" className="text-sm text-destructive">
-                {error}
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h2 className="shrink-0 truncate text-sm font-medium">
+              {isEditing ? gt`Edit theme` : gt`Create theme`}
+            </h2>
+            {isMinimized ? null : (
+              <p className="truncate text-xs text-muted-foreground">
+                {isInspecting
+                  ? gt`Select an element · Esc to cancel`
+                  : selectedRole
+                    ? gt`${{
+                        label: isAdvanced
+                          ? themeEditorRoleLabel(selectedRole, messages)
+                          : getThemeRoleLabel(selectedRole, messages),
+                      }} · ${plural(
+                        { count: usageCount ?? 0 },
+                        {
+                          one: part`${{ count: usageCount ?? 0 }} use`,
+                          other: part`${{ count: usageCount ?? 0 }} uses`,
+                        },
+                      )}`
+                    : gt`Select a color below`}
               </p>
-            ) : null}
-            {renderAppearanceButtons()}
-            <div className="space-y-3">
-              {renderColorsHeader()}
-              {renderColorFields()}
-            </div>
-            <div className="space-y-2">
-              <Button
-                aria-expanded={cssOpen}
-                size="xs"
-                variant="ghost"
-                onClick={() => setCssOpen(!cssOpen)}
-              >
-                {cssOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                <T>Custom CSS</T>
-              </Button>
-              {cssOpen ? (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      Saved with this theme and included when you export it. Web and desktop only.
-                      Rules that load remote files are ignored.
-                    </T>
-                  </p>
-                  <ThemeCssEditor value={css} onChange={setCss} />
-                </>
-              ) : null}
-            </div>
+            )}
           </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
-            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-              <T>Cancel</T>
-            </Button>
-            <Button disabled={!name.trim()} size="sm" onClick={handleSubmit}>
-              {isEditing ? (
-                mergeTarget ? (
-                  gt`Merge into “${{ label: mergeTarget.label }}”`
-                ) : (
-                  gt`Save changes`
-                )
-              ) : mergeTarget ? (
-                <>
-                  <PlusIcon />
-                  {activeAppearance === "light" ? gt`Add light palette` : gt`Add dark palette`}
-                </>
-              ) : (
-                <>
-                  <PaintbrushIcon />
-                  <T>Create theme</T>
-                </>
-              )}
-            </Button>
-          </div>
-          <div
-            aria-hidden
-            className="absolute bottom-0 right-0 z-10 flex size-5 cursor-se-resize touch-none select-none items-end justify-end p-1 text-muted-foreground/70"
-            onPointerCancel={endResize}
-            onPointerDown={handleResizePointerDown}
-            onPointerMove={handleResizePointerMove}
-            onPointerUp={endResize}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label={
+                    isInspecting ? gt`Cancel inspecting app colors` : gt`Inspect app colors`
+                  }
+                  aria-pressed={isInspecting}
+                  size="xs"
+                  variant={isInspecting ? "secondary" : "ghost"}
+                  onClick={() => {
+                    if (isInspecting) {
+                      clearInspectorSelection();
+                      return;
+                    }
+                    setIsInspecting(true);
+                  }}
+                >
+                  <MousePointer2Icon />
+                  {isInspecting ? gt`Cancel` : gt`Inspect`}
+                </Button>
+              }
+            />
+            <TooltipPopup data-theme-editor-panel="">
+              {isInspecting ? gt`Cancel and clear the selection` : gt`Pick a color from the app`}
+            </TooltipPopup>
+          </Tooltip>
+          <Button
+            aria-label={isMinimized ? gt`Expand the theme editor` : gt`Minimize the theme editor`}
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => setIsMinimized(!isMinimized)}
           >
-            <svg
-              className="size-2.5"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeWidth="1.2"
-              viewBox="0 0 8 8"
-            >
-              <path d="M7 1 1 7M7 4.5 4.5 7" />
-            </svg>
-          </div>
-        </>
-      )}
-    </div>
+            {isMinimized ? <ChevronUpIcon /> : <ChevronDownIcon />}
+          </Button>
+          <Button
+            aria-label={gt`Close the theme editor`}
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => onOpenChange(false)}
+          >
+            <XIcon />
+          </Button>
+        </div>
+
+        {isMinimized ? null : (
+          <>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5">
+              {renderNameField()}
+              {error ? (
+                <p aria-live="polite" className="text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              {renderAppearanceButtons()}
+              <div className="space-y-3">
+                {renderColorsHeader()}
+                {renderColorFields()}
+              </div>
+              <div className="space-y-2">
+                <Button
+                  aria-expanded={cssOpen}
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setCssOpen(!cssOpen)}
+                >
+                  {cssOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                  <T>Custom CSS</T>
+                </Button>
+                {cssOpen ? (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Saved with this theme and included when you export it. Web and desktop only.
+                        Rules that load remote files are ignored.
+                      </T>
+                    </p>
+                    <ThemeCssEditor value={css} onChange={setCss} />
+                  </>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
+              <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+                <T>Cancel</T>
+              </Button>
+              <Button disabled={!name.trim()} size="sm" onClick={handleSubmit}>
+                {isEditing ? (
+                  mergeTarget ? (
+                    gt`Merge into “${{ label: mergeTarget.label }}”`
+                  ) : (
+                    gt`Save changes`
+                  )
+                ) : mergeTarget ? (
+                  <>
+                    <PlusIcon />
+                    {activeAppearance === "light" ? gt`Add light palette` : gt`Add dark palette`}
+                  </>
+                ) : (
+                  <>
+                    <PaintbrushIcon />
+                    <T>Create theme</T>
+                  </>
+                )}
+              </Button>
+            </div>
+          </>
+        )}
+      </WorkWindow>
+    </Dialog>
   );
 }

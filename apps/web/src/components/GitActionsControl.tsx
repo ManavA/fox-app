@@ -159,6 +159,8 @@ export interface GitActionsBranchFollower {
 
 interface GitActionsViewProps {
   compact?: boolean;
+  composerStatus?: boolean;
+  initializeInMenu?: boolean;
   showActions?: boolean;
   showChanges?: boolean;
   onOpenChanges?: () => void;
@@ -1028,6 +1030,8 @@ function CheckoutGitActionsControl({
   quietUntilWork = false,
   changesBaseRef = null,
   compact = false,
+  composerStatus = false,
+  initializeInMenu = false,
   showActions = true,
   showChanges = true,
   onOpenChanges,
@@ -1682,6 +1686,59 @@ function CheckoutGitActionsControl({
   );
 
   if (!gitCwd) return null;
+
+  if (initializeInMenu) {
+    return gitStatus && !isRepo ? (
+      <MenuItem disabled={!canWriteSourceControl || initAction.isPending} onClick={initializeGit}>
+        <GitBranchPlusIcon />
+        <MenuItemLabel>
+          <T>Initialize Git</T>
+        </MenuItemLabel>
+      </MenuItem>
+    ) : null;
+  }
+
+  if (composerStatus) {
+    if (!resolvedChangesTotals || (!changesTotals.insertions && !changesTotals.deletions))
+      return null;
+    const label = gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`;
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={onOpenChanges}
+              aria-label={gt`Changes` + ": " + label}
+              className="flex h-6 shrink-0 items-center gap-1 rounded px-1.5 font-mono text-xs tabular-nums hover:bg-accent focus-visible:outline-ring"
+            />
+          }
+        >
+          <FileDiffIcon
+            className="checkout-status-small-icon size-3.5 text-muted-foreground"
+            aria-hidden
+          />
+          <span className="checkout-status-label text-diff-addition-foreground">
+            +{formatDiffTotal(changesTotals.insertions)}
+          </span>
+          <span className="checkout-status-label text-diff-deletion-foreground">
+            -{formatDiffTotal(changesTotals.deletions)}
+          </span>
+        </TooltipTrigger>
+        <TooltipPopup key={JSON.stringify(changesBreakdown)} side="top">
+          {changesBreakdown ? (
+            <ChangeBreakdownGrid
+              breakdown={changesBreakdown}
+              total={{ additions: changesTotals.insertions, deletions: changesTotals.deletions }}
+              formatCount={formatDiffCount}
+            />
+          ) : (
+            label
+          )}
+        </TooltipPopup>
+      </Tooltip>
+    );
+  }
 
   return (
     <>

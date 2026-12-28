@@ -28,11 +28,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { useAtomValue } from "@effect/atom-react";
-import {
-  useComposerDraftStore,
-  type ComposerThreadTarget,
-  type DraftId,
-} from "../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
@@ -135,12 +131,11 @@ export interface BranchToolbarHandle {
 }
 
 interface BranchToolbarProps {
-  layout?: "composer" | "panel" | "terminal";
-  panelSection?: "all" | "machine" | "workspace" | "branch";
-  /** Marks the machine row's icon with local checkout or worktree, for when no workspace row shows. */
-  badgeWorkspaceMode?: boolean;
-  /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
-  machineRowHidden?: boolean;
+  layout?: "composer" | "status" | "terminal";
+  checkoutMenu?: ReactNode;
+  onCheckoutMenuOpen?: () => void;
+  runningScriptName?: string;
+  remoteMachine?: boolean;
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
@@ -165,7 +160,6 @@ interface BranchToolbarProps {
   machineLocked?: boolean;
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest?: () => void;
-  composerTarget?: ComposerThreadTarget | undefined;
   /** Shown at the end of the composer strip, such as the new thread's permissions. */
   trailing?: ReactNode;
   availableEnvironments?: readonly EnvironmentOption[];
@@ -213,7 +207,11 @@ function copyWorkspacePath(workspacePath: string, m: M) {
 interface RunContextSelectorProps {
   mode?: "toolbar" | "machine" | "workspace";
   terminalLook?: boolean;
-  badgeWorkspaceMode?: boolean;
+  status?: boolean;
+  iconOnly?: boolean;
+  checkoutMenu?: ReactNode;
+  onCheckoutMenuOpen?: () => void;
+  runningScriptName?: string;
   workspaceRoot?: string;
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
@@ -240,7 +238,11 @@ interface RunContextSelectorProps {
 const RunContextSelector = memo(function RunContextSelector({
   mode = "toolbar",
   terminalLook = false,
-  badgeWorkspaceMode = false,
+  status = false,
+  iconOnly = false,
+  checkoutMenu,
+  onCheckoutMenuOpen,
+  runningScriptName,
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
   offersWorkspaceModes,
@@ -294,7 +296,7 @@ const RunContextSelector = memo(function RunContextSelector({
         : mode === "toolbar" && activeWorktreePath === null
           ? gt`Checkout`
           : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
-  const isPanel = mode !== "toolbar";
+  const isPanel = mode !== "toolbar" && !status;
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
     mode !== "machine" && offersWorkspaceModes && (mode === "toolbar" || !forceNewWorktree);
@@ -302,7 +304,8 @@ const RunContextSelector = memo(function RunContextSelector({
   const canShowWorkspaceMenu = showWorkspaceMenu && (!terminalLook || !envModeLocked);
   const isLocked = terminalLook
     ? !canShowMachineMenu && !canShowWorkspaceMenu
-    : envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
+    : !checkoutMenu &&
+      (envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu));
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
   const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
@@ -312,7 +315,7 @@ const RunContextSelector = memo(function RunContextSelector({
       ? null
       : (activeWorktreePath ?? workspaceRoot);
   const handleContextMenu = (event: ReactMouseEvent) => {
-    if (isPanel && workspacePath) {
+    if ((isPanel || status) && workspacePath) {
       showWorkspaceContextMenu(event, workspacePath, m);
     }
   };
@@ -339,7 +342,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const environmentIcon = (
     <SharedTooltipTrigger
       render={<span className="relative inline-flex shrink-0" />}
-      label={badgeWorkspaceMode ? `${machineLabel} · ${workspaceLabel}` : machineLabel}
+      label={machineLabel}
     >
       {autoEnvironmentLabel ? (
         <ScaleIcon
@@ -355,21 +358,31 @@ const RunContextSelector = memo(function RunContextSelector({
           }
         />
       )}
-      {badgeWorkspaceMode ? (
-        <WorkspaceIcon
-          className="absolute -end-1 -bottom-1 size-2.5 rounded-xs bg-popover text-muted-foreground"
-          strokeWidth={2.5}
-          aria-hidden="true"
-        />
-      ) : null}
     </SharedTooltipTrigger>
   );
   const icon = showEnvironmentIndicator ? environmentIcon : workspaceIcon;
+  const statusLabel =
+    mode === "machine"
+      ? machineLabel
+      : activeWorktreePath && !iconOnly
+        ? workspaceLabel
+        : runningScriptName;
   const terminalFolder = workspacePath ?? workspaceLabel;
   const triggerContent = terminalLook ? (
     <bdi dir="ltr" className="min-w-0 truncate">
       <MiddleTruncate value={terminalFolder} />
     </bdi>
+  ) : status ? (
+    <>
+      {mode === "workspace" && (iconOnly || !activeWorktreePath) ? (
+        <FolderIcon className="size-3.5" />
+      ) : (
+        icon
+      )}
+      {statusLabel ? (
+        <span className="checkout-status-label min-w-0 truncate">{statusLabel}</span>
+      ) : null}
+    </>
   ) : (
     <>
       {icon}
@@ -386,7 +399,7 @@ const RunContextSelector = memo(function RunContextSelector({
     </>
   );
 
-  if (isLocked && (!terminalLook || !workspacePath)) {
+  if (isLocked && !status && (!terminalLook || !workspacePath)) {
     return (
       <span
         className={cn(
@@ -404,10 +417,20 @@ const RunContextSelector = memo(function RunContextSelector({
   }
 
   return (
-    <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+    <Menu
+      open={menuOpen}
+      onOpenChange={(open) => {
+        if (open) onCheckoutMenuOpen?.();
+        setMenuOpen(open);
+      }}
+    >
       <MenuTrigger
         render={isPanel ? <ThreadDetailsControl part="select" /> : <ComposerControl size="xs" />}
-        className={isPanel ? undefined : "min-w-0 max-w-[48%] flex-initial justify-start"}
+        className={
+          isPanel
+            ? undefined
+            : cn("min-w-0 flex-initial justify-start", status ? "max-w-48" : "max-w-[48%]")
+        }
         onContextMenu={handleContextMenu}
         onMouseDownCapture={
           isPanel
@@ -416,9 +439,17 @@ const RunContextSelector = memo(function RunContextSelector({
               }
             : undefined
         }
-        aria-label={terminalLook ? gt`Folder: ${{ path: terminalFolder }}` : panelLabel}
+        aria-label={
+          terminalLook
+            ? gt`Folder: ${{ path: terminalFolder }}`
+            : status
+              ? (statusLabel ?? gt`Checkout`)
+              : panelLabel
+        }
         data-look-folder={terminalLook ? "" : undefined}
+        title={status ? (statusLabel ?? gt`Checkout`) : undefined}
         data-composer-context-control
+        data-checkout-menu-trigger={status && iconOnly ? "" : undefined}
         data-composer-shortcut={[
           canShowMachineMenu && showEnvironmentPicker ? "composer.host" : "",
           canShowWorkspaceMenu && !envModeLocked ? "composer.workspace" : "",
@@ -447,7 +478,7 @@ const RunContextSelector = memo(function RunContextSelector({
         }
         {...(!isPanel ? composerFloatingLayerProps : {})}
       >
-        {terminalLook && workspacePath ? (
+        {(terminalLook || (status && mode === "workspace")) && workspacePath ? (
           <MenuItem onClick={() => copyWorkspacePath(workspacePath, m)}>
             <T>Copy full path</T>
           </MenuItem>
@@ -591,6 +622,7 @@ const RunContextSelector = memo(function RunContextSelector({
             </MenuRadioGroup>
           </MenuGroup>
         ) : null}
+        {checkoutMenu}
       </MenuPopup>
     </Menu>
   );
@@ -759,9 +791,10 @@ function useLabelsOverflow(): readonly [
 
 export const BranchToolbar = memo(function BranchToolbar({
   layout = "composer",
-  panelSection = "all",
-  badgeWorkspaceMode = false,
-  machineRowHidden = false,
+  checkoutMenu,
+  onCheckoutMenuOpen,
+  runningScriptName,
+  remoteMachine = false,
   forceNewWorktree = false,
   ref,
   environmentId,
@@ -784,7 +817,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   machineLocked = envLocked,
   onCheckoutPullRequestRequest,
   onComposerFocusRequest,
-  composerTarget,
   availableEnvironments,
   onEnvironmentChange,
   trailing,
@@ -892,59 +924,13 @@ export const BranchToolbar = memo(function BranchToolbar({
     onAddToMachine,
   } satisfies RunContextSelectorProps;
 
-  if (layout === "panel") {
-    const showMachine =
-      activeEnvironmentOption !== null ||
-      !!autoEnvironmentLabel ||
-      showEnvironmentPicker ||
-      (!envLocked && addTargets.length > 0);
-    const showMachineRow = showMachine && (panelSection === "all" || panelSection === "machine");
-    const showWorkspaceRow =
-      (showGitControls || !showMachine || machineRowHidden) &&
-      (panelSection === "all" || panelSection === "workspace");
-    const showBranchRow = panelSection === "all" || panelSection === "branch";
-    // Thread details hides a block only when it is `:empty`, so skip the wrapper too.
-    if (!showMachineRow && !showWorkspaceRow && !showBranchRow) return null;
-    return (
-      <div className="flex w-full flex-col" data-thread-panel-run-context>
-        {showMachineRow ? (
-          <RunContextSelector
-            {...runContextProps}
-            mode="machine"
-            badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
-          />
-        ) : null}
-        {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
-        {showBranchRow ? (
-          <BranchToolbarBranchSelector
-            displayMode="panel"
-            forceNewWorktree={forceNewWorktree}
-            className="w-full"
-            environmentId={environmentId}
-            threadId={threadId}
-            {...(draftId ? { draftId } : {})}
-            envLocked={envLocked}
-            effectiveEnvModeOverride={effectiveEnvMode}
-            {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
-            {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
-            startFromOrigin={startFromOrigin}
-            onStartFromOriginChange={onStartFromOriginChange}
-            {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
-            {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
-            composerTarget={composerTarget}
-          />
-        ) : null}
-      </div>
-    );
-  }
-
   const branchSelector = (
     <BranchToolbarBranchSelector
       forceNewWorktree={forceNewWorktree}
       ref={branchSelectorRef}
       className={cn(
         "min-w-0 flex-initial justify-end",
-        layout !== "terminal" && "@xl/composer-surface:ml-auto",
+        layout === "composer" && "@xl/composer-surface:ml-auto",
       )}
       environmentId={environmentId}
       threadId={threadId}
@@ -972,6 +958,39 @@ export const BranchToolbar = memo(function BranchToolbar({
         ) : null}
         {showBranchControls ? branchSelector : null}
       </>
+    );
+  }
+  if (layout === "status") {
+    return (
+      <ComposerSurface.ContextStrip className="checkout-status @container/checkout-status gap-1 py-0.5 text-xs">
+        {showBranchControls ? branchSelector : null}
+        {trailing}
+        {activeWorktreePath && checkoutMenu ? (
+          <RunContextSelector
+            {...runContextProps}
+            mode="workspace"
+            status
+            checkoutMenu={checkoutMenu}
+            {...(onCheckoutMenuOpen ? { onCheckoutMenuOpen } : {})}
+          />
+        ) : null}
+        {activeEnvironmentOption && remoteMachine ? (
+          <RunContextSelector {...runContextProps} mode="machine" status />
+        ) : null}
+        {checkoutMenu ? (
+          <div className="ms-auto flex min-w-0">
+            <RunContextSelector
+              {...runContextProps}
+              mode="workspace"
+              status
+              iconOnly
+              checkoutMenu={checkoutMenu}
+              {...(onCheckoutMenuOpen ? { onCheckoutMenuOpen } : {})}
+              {...(runningScriptName ? { runningScriptName } : {})}
+            />
+          </div>
+        ) : null}
+      </ComposerSurface.ContextStrip>
     );
   }
 
@@ -1053,6 +1072,16 @@ export const BranchToolbar = memo(function BranchToolbar({
         branchSelector
       )}
       {trailing}
+      {checkoutMenu ? (
+        <RunContextSelector
+          {...runContextProps}
+          mode="workspace"
+          status
+          iconOnly
+          checkoutMenu={checkoutMenu}
+          {...(onCheckoutMenuOpen ? { onCheckoutMenuOpen } : {})}
+        />
+      ) : null}
     </ComposerSurface.ContextStrip>
   );
 });

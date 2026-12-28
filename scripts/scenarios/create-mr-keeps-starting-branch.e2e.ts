@@ -78,7 +78,9 @@ test(
       ),
     );
 
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    await t3.open(thread);
+    const details = screen.getByRole("button", "Thread details", { exact: true });
+    if ((await details.getAttribute("aria-expanded")) !== "true") await details.tap();
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Create MR", { exact: true }).tap();
     await screen.getByText(/^Opened MR #42$|^Created MR$|^Action failed$/).waitFor();

@@ -60,6 +60,7 @@ const NO_FILE_SCRIPTS: ReadonlyArray<T3ProjectFileScript> = [];
 
 interface ProjectScriptsControlProps {
   displayMode?: "toolbar" | "panel";
+  renderMenu?: (items: React.ReactNode) => React.ReactNode;
   environmentId: EnvironmentId;
   scripts: ReadonlyArray<ProjectScript>;
   fileScripts?: ReadonlyArray<T3ProjectFileScript>;
@@ -80,6 +81,7 @@ interface ProjectScriptsControlProps {
 
 export default function ProjectScriptsControl({
   displayMode = "toolbar",
+  renderMenu,
   environmentId,
   scripts,
   fileScripts = NO_FILE_SCRIPTS,
@@ -263,14 +265,18 @@ export default function ProjectScriptsControl({
       {importMenuItems}
       <MenuItem onClick={openAddDialog}>
         <PlusIcon className="size-4" />
-        <MenuItemLabel>{isPanel ? gt`Add project script` : gt`Add action`}</MenuItemLabel>
+        <MenuItemLabel>
+          {isPanel || renderMenu ? gt`Add project script` : gt`Add action`}
+        </MenuItemLabel>
       </MenuItem>
     </>
   );
 
   return (
     <>
-      {primaryScript ? (
+      {renderMenu ? (
+        renderMenu(scriptItems)
+      ) : primaryScript ? (
         <ActionGroup
           role="group"
           aria-label={gt`Project scripts`}

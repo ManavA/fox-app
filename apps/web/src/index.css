@@ -151,8 +151,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --floating-content-inset: 0.75rem;
   /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
      docked sheets, then the floating preview player (47–49, see
-     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
-     thread details card when it opens as a popover and the composer suggestion menu. */
+     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
   --glass-blur: 12px;
   --glass-opacity: 80%;
@@ -160,6 +159,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-tab-height: 2rem;
+
+  @media (max-height: 600px) and (pointer: fine) {
+    --workspace-topbar-height: 40px;
+    --workspace-tab-height: 1.75rem;
+  }
 
   @media (pointer: coarse) {
     --workspace-tab-height: 2.75rem;
@@ -175,9 +179,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
-  --chat-content-max-width: 46rem;
+  --chat-content-max-width: 1400px;
   --html-preview-max-width: var(--chat-content-max-width);
-  --thread-details-panel-width: 17.5rem;
+  --thread-popover-width: 17.5rem;
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
   /* Horizontal gutter shared by the page header and the chat column, clear of
@@ -2871,10 +2875,16 @@ code {
   background-image: linear-gradient(var(--sidebar-action-surface), var(--sidebar-action-surface));
 }
 
-/* Chat width setting. Comfortable keeps the default --chat-content-max-width,
-   which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
-:root[data-chat-width="wide"] {
-  --chat-content-max-width: 72rem;
+:root[data-chat-width="comfortable"] {
+  --chat-content-max-width: 46rem;
+}
+
+/* Prose shares the output lane's start and keeps its own measure. */
+:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+  [data-chat-canvas]
+  .chat-markdown
+  > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6):not(:has(img, video, pre, table)) {
+  max-inline-size: 85ch;
 }
 
 :root[data-chat-width="full"] {
@@ -3218,20 +3228,43 @@ code {
 }
 
 @layer components {
+  [data-chat-canvas] {
+    container: chat / inline-size;
+    --chat-pane-padding: 12px;
+  }
+
+  @container chat (min-width: 640px) {
+    :is(.chat-composer-lane, .messages-timeline-scroll, .chat-width-probe) {
+      --chat-pane-padding: 24px;
+    }
+  }
+
+  @container chat (min-width: 960px) {
+    :is(.chat-composer-lane, .messages-timeline-scroll, .chat-width-probe) {
+      --chat-pane-padding: 48px;
+    }
+  }
+
+  .chat-width-probe {
+    padding-inline-start: var(--chat-pane-padding);
+  }
+
   .chat-composer-lane {
     padding-inline-start: calc(
-      env(safe-area-inset-left) + 0.75rem + var(--chat-lane-inset-start, 0px)
+      env(safe-area-inset-left) + var(--chat-pane-padding, 12px) + var(--chat-lane-inset-start, 0px)
     );
     padding-inline-end: calc(
-      env(safe-area-inset-right) + 0.75rem + var(--chat-lane-inset-end, 0px)
+      env(safe-area-inset-right) + var(--chat-pane-padding, 12px) + var(--chat-lane-inset-end, 0px)
     );
   }
   [data-chat-canvas] .messages-timeline-scroll {
     padding-inline-start: calc(
-      0.75rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
+      var(--chat-pane-padding, 12px) + var(--chat-lane-inset-start, 0px) -
+        var(--chat-timeline-gutter, 0px)
     );
     padding-inline-end: calc(
-      0.75rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)
+      var(--chat-pane-padding, 12px) + var(--chat-lane-inset-end, 0px) -
+        var(--chat-timeline-gutter, 0px)
     );
   }
   /* Stop inheritance here, or every resize step restyles each message. A direct child that reads
@@ -3248,22 +3281,6 @@ code {
   .chat-banner-lane {
     padding-inline-start: var(--chat-lane-inset-start, 0px);
     padding-inline-end: var(--chat-lane-inset-end, 0px);
-  }
-  @media (min-width: 640px) {
-    .chat-composer-lane {
-      padding-inline-start: calc(
-        env(safe-area-inset-left) + 3rem + var(--chat-lane-inset-start, 0px)
-      );
-      padding-inline-end: calc(env(safe-area-inset-right) + 3rem + var(--chat-lane-inset-end, 0px));
-    }
-    [data-chat-canvas] .messages-timeline-scroll {
-      padding-inline-start: calc(
-        3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
-      );
-      padding-inline-end: calc(
-        3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)
-      );
-    }
   }
 }
 
@@ -3299,4 +3316,65 @@ code {
 [data-workspace-tab-strip] button,
 .drag-region:has([data-workspace-tab-strip]) button {
   -webkit-app-region: no-drag;
+}
+
+[data-chat-composer-stack] .composer-tiptap {
+  max-height: max(2lh, min(40dvh - 4rem, 100dvh - 20rem));
+}
+
+@media (max-height: 600px) {
+  [data-chat-composer-stack] [data-chat-composer-bottom-space] {
+    height: calc(env(safe-area-inset-bottom) + 0.375rem);
+  }
+}
+
+.checkout-status .checkout-status-small-icon {
+  display: none;
+}
+
+@container checkout-status (max-width: 560px) {
+  .checkout-status :is(.checkout-status-label, [data-composer-label]) {
+    display: none;
+  }
+
+  .checkout-status .checkout-status-small-icon {
+    display: block;
+  }
+}
+
+[data-work-window]:not([data-work-window-small])
+  :is([data-window-titlebar], [data-slot="dialog-header"]) {
+  touch-action: none;
+  cursor: grab;
+}
+
+[data-chat-header] [data-quiet-chat-header]:not(:hover, [data-pressed], [data-popup-open]) {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+  [data-chat-canvas]
+  [data-chat-user-row] {
+  align-items: flex-start;
+}
+
+:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+  [data-chat-canvas]
+  [data-user-message-bubble] {
+  max-inline-size: 100%;
+}
+
+@container chat (min-width: 640px) {
+  :root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+    [data-chat-canvas]
+    :is([data-timeline-answer], [data-timeline-answer-text]) {
+    padding-inline: 0;
+  }
+
+  :root:not([data-chat-width="comfortable"], [data-chat-width="full"])
+    [data-chat-canvas]
+    [data-timeline-answer-icon] {
+    display: none;
+  }
 }

@@ -1,3 +1,4 @@
+import { WorkWindow } from "../ui/WorkWindow";
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
@@ -56,7 +57,7 @@ import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
+import { WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/wizard";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { DshDialog } from "./DshDialog";
@@ -602,14 +603,17 @@ export function AddProviderInstanceDialog({
 
   return (
     <Dialog
+      modal={false}
+      disablePointerDismissal
       open={open}
       onOpenChange={(next) => {
         if (!next) close();
       }}
     >
-      <WizardPopup
-        ref={popupRef}
-        size="wide"
+      <WorkWindow
+        windowRef={popupRef}
+        windowId="add-provider"
+        showCloseButton
         initialFocus={(openType) =>
           openType === "touch"
             ? popupRef.current
@@ -945,7 +949,7 @@ export function AddProviderInstanceDialog({
             </WizardFooter>
           </>
         )}
-      </WizardPopup>
+      </WorkWindow>
     </Dialog>
   );
 }

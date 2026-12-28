@@ -92,18 +92,18 @@ test(
     await browser.setViewport({ width: 1440, height: 900 });
     await t3.open(stackedThread);
 
-    const detailsCard = browser.locator("[data-thread-details-card]");
-    const prList = browser.locator("[data-thread-details-card] [data-thread-details-pr-list]");
+    const linkedItems = browser.locator("[data-thread-linked-items]");
+    const prList = browser.locator("[data-thread-linked-items] [data-thread-details-pr-list]");
     const issueList = browser.locator(
-      "[data-thread-details-card] [data-thread-details-issue-list]",
+      "[data-thread-linked-items] [data-thread-details-issue-list]",
     );
-    const showMoreButtons = detailsCard.getByRole("button", "Show 1 more", { exact: true });
+    const showMoreButtons = linkedItems.getByRole("button", "Show 1 more", { exact: true });
 
-    await detailsCard.getByText("#102: Second pull request", { exact: true }).waitFor();
-    await detailsCard.getByText("First linked issue", { exact: true }).waitFor();
+    await linkedItems.getByText("#102: Second pull request", { exact: true }).waitFor();
+    await linkedItems.getByText("First linked issue", { exact: true }).waitFor();
     await showMoreButtons.nth(1).waitFor();
 
-    // Expand both collapsed lists in Thread Details.
+    // Expand both collapsed lists in the conversation.
     await showMoreButtons.nth(0).tap();
     await prList.waitFor();
     await showMoreButtons.nth(0).tap();
@@ -114,8 +114,8 @@ test(
     await sidebar.getByRole("button", /^Other thread/).tap();
     await screen.getByText("Other thread prompt", { exact: true }).waitFor();
     await sidebar.getByRole("button", /^Stacked pull requests/).tap();
-    await detailsCard.getByText("#102: Second pull request", { exact: true }).waitFor();
-    await detailsCard.getByText("First linked issue", { exact: true }).waitFor();
+    await linkedItems.getByText("#102: Second pull request", { exact: true }).waitFor();
+    await linkedItems.getByText("First linked issue", { exact: true }).waitFor();
 
     await app.screenshot("returned-to-thread");
     const prExpandedAfterReturn = await prList.isVisible();
@@ -123,8 +123,8 @@ test(
 
     // Reload the app and check that persistence survives a full page reload.
     await t3.open(stackedThread);
-    await detailsCard.getByText("#102: Second pull request", { exact: true }).waitFor();
-    await detailsCard.getByText("First linked issue", { exact: true }).waitFor();
+    await linkedItems.getByText("#102: Second pull request", { exact: true }).waitFor();
+    await linkedItems.getByText("First linked issue", { exact: true }).waitFor();
 
     await app.screenshot("after-reload");
     const prExpandedAfterReload = await prList.isVisible();
@@ -148,12 +148,12 @@ test(
     ).toBe(true);
 
     // Collapsing again persists too.
-    await detailsCard.getByRole("button", "Show less", { exact: true }).nth(0).tap();
+    await linkedItems.getByRole("button", "Show less", { exact: true }).nth(0).tap();
     await prList.waitFor({ state: "detached" });
     await sidebar.getByRole("button", /^Other thread/).tap();
     await screen.getByText("Other thread prompt", { exact: true }).waitFor();
     await sidebar.getByRole("button", /^Stacked pull requests/).tap();
-    await detailsCard.getByText("#102: Second pull request", { exact: true }).waitFor();
+    await linkedItems.getByText("#102: Second pull request", { exact: true }).waitFor();
     expect(
       await prList.isVisible(),
       "Collapsed pull request list stays collapsed after switching threads and returning",

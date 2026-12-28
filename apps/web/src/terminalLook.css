@@ -310,9 +310,6 @@ html[data-app-look="terminal"] [data-look-status] button {
   border: 0;
 }
 @media (width < 40rem) {
-  html[data-app-look="terminal"] [data-look-status] button[data-look-folder] {
-    max-inline-size: 12ch;
-  }
   html[data-app-look="terminal"] [data-look-status] {
     gap: 0.5ch;
   }

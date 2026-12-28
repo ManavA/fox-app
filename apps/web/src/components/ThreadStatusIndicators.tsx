@@ -1057,7 +1057,7 @@ function PrStatusTooltipContent({ status }: { status: PrStatusIndicator }) {
 
 export function resolveDisplayedThreadPr(input: {
   threadBranch: string | null;
-  gitStatus: VcsStatusResult | null;
+  gitStatus: Pick<VcsStatusResult, "refName" | "pr"> | null;
   linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
   linkedPullRequestStatus?: LinkedThreadPullRequestStatus | null | undefined;
   pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;

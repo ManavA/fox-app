@@ -1,17 +1,12 @@
 import { useClientSettings } from "../../hooks/useSettings";
 import { terminalChoiceIndex } from "./terminalSession.logic";
+
+import { WorkWindow } from "../ui/WorkWindow";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
+import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../ui/dialog";
 
 type RaceAgent = RaceStart["agents"][number];
 export interface RaceAgentOption extends Omit<RaceAgent, "effort"> {
@@ -62,12 +57,14 @@ export function RacePicker({
   );
   return (
     <Dialog
+      modal={false}
+      disablePointerDismissal
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
-      <DialogPopup className="max-w-sm">
+      <WorkWindow windowId="race" initialWidth={460} initialHeight={670} showCloseButton>
         <DialogHeader>
           <DialogTitle>
             <T>Race this task</T>
@@ -181,7 +178,7 @@ export function RacePicker({
             <T>Done</T>
           </Button>
         </DialogFooter>
-      </DialogPopup>
+      </WorkWindow>
     </Dialog>
   );
 }
