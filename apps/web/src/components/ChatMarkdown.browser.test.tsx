@@ -2155,3 +2155,23 @@ it("keeps literal HTML and classifies inline code without changing its text", as
     ),
   ).toEqual(["tag", "flag", "command"]);
 });
+
+it("renders repaired agent Markdown with semantic definitions and keeps streamed markers hidden", async () => {
+  setup();
+  const message = (tail: string, streaming: boolean) => (
+    <ChatMarkdown
+      agent
+      cwd={undefined}
+      isStreaming={streaming}
+      text={`##Result\n\nCache key\n: A **stable** ID.\n\nPress <kbd>Enter</kbd> :rocket:\n\n${tail}`}
+    />
+  );
+  await using screen = await render(message("Found **the entry", true));
+  await expect.element(screen.getByRole("heading", { name: "Result", level: 2 })).toBeVisible();
+  expect(screen.container.querySelector("dt")?.textContent).toBe("Cache key");
+  expect(screen.container.querySelector("dd strong")?.textContent).toBe("stable");
+  expect(screen.container.querySelector("kbd")?.textContent).toBe("Enter");
+  expect(screen.container.textContent).toContain("🚀");
+  expect(screen.container.textContent).not.toContain("**");
+  expect(screen.container.querySelector("p strong")?.textContent).toBe("the entry");
+});

@@ -1,3 +1,4 @@
+import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import { commandApprovalLabel } from "@t3tools/client-runtime/work-log/command-approvals";
 import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
@@ -310,6 +311,7 @@ function ReasoningTraceEntry({
   const error = fetches && fetchedReasoning === null && !unavailable ? detail.error : null;
   const thought = text ? (
     <ChatMarkdown
+      agent
       className={chatDetail ? "chat-markdown-quiet" : "text-foreground"}
       text={text}
       cwd={ctx.markdownCwd}
@@ -541,7 +543,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     measure();
     return observeResize(label, measure);
   }, [labelOnly, expanded, opensFileName, labelCutOff, previewText]);
-  const labelUncut = expanded && (labelOnly || (opensFileName && labelCutOff));
+  const labelUncut =
+    expanded && (item?.type === "command_execution" || labelOnly || (opensFileName && labelCutOff));
   // Only a notice's summary names its threads; a question can repeat a thread's title by chance.
   const threadNames =
     item?.type === "notification"
@@ -899,6 +902,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             >
               {thoughtPreview !== null ? (
                 <ChatMarkdown
+                  agent
                   inline
                   text={thoughtPreview}
                   cwd={ctx.markdownCwd}
@@ -929,7 +933,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 />
               ) : (
                 threadNames.parts.map((part) =>
-                  typeof part === "string" ? part : threadLink(part),
+                  typeof part === "string" ? (
+                    item?.type === "notification" ||
+                    item?.type === "system_notice" ||
+                    item?.type === "error" ? (
+                      <AgentInlineMarkdown key={part} text={part} />
+                    ) : (
+                      part
+                    )
+                  ) : (
+                    threadLink(part)
+                  ),
                 )
               )}
             </span>

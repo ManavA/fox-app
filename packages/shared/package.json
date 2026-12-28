@@ -190,6 +190,7 @@
     "./markdownWindowsPaths": "./src/markdownWindowsPaths.ts",
     "./generatedImageMarkdown": "./src/generatedImageMarkdown.ts",
     "./markdownPipeline": "./src/markdownPipeline.ts",
+    "./markdownRepair": "./src/markdownRepair.ts",
     "./markdownRanges": "./src/markdownRanges.ts",
     "./threadFindText": "./src/threadFindText.ts",
     "./threadSearch": "./src/threadSearch.ts",

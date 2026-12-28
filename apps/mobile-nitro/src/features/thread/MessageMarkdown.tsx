@@ -1,3 +1,4 @@
+import { repairAgentMarkdown } from "@t3tools/shared/markdownRepair";
 import { useAtomValue } from "@effect/atom-react";
 import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import type { AssetResource } from "@t3tools/contracts/assets";
@@ -997,7 +998,15 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     },
     [mentionTarget, openLink, navigation, threadRef],
   );
-  const text = useMemo(() => renderCodexInlineDirectivesAsMarkdown(props.text), [props.text]);
+  const text = useMemo(
+    () =>
+      renderCodexInlineDirectivesAsMarkdown(
+        props.variant === "userBubble"
+          ? props.text
+          : repairAgentMarkdown(props.text, props.streaming),
+      ),
+    [props.text, props.streaming, props.variant],
+  );
 
   const mediaContext = useMemo<MessageImageContext>(
     () => ({

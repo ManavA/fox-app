@@ -1,3 +1,4 @@
+import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
@@ -274,7 +275,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header}
+            <AgentInlineMarkdown text={activeQuestion.header} />
           </span>
           {isCollapsed ? (
             <>
@@ -323,6 +324,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
             <div id={questionTextId}>
               <ChatMarkdown
+                agent
                 text={activeQuestion.question}
                 cwd={cwd}
                 threadRef={threadRef}
@@ -363,14 +365,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
-                        {option.label}
+                        <AgentInlineMarkdown text={option.label} />
                       </span>
                       {option.description && option.description !== option.label ? (
                         <span
                           className="text-secondary-label text-2xs"
                           dir={textDirection(option.description)}
                         >
-                          {option.description}
+                          <AgentInlineMarkdown text={option.description} />
                         </span>
                       ) : null}
                     </div>
@@ -397,6 +399,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     </button>
                     {option.preview ? (
                       <ChatMarkdown
+                        agent
                         text={option.preview}
                         cwd={cwd}
                         threadRef={threadRef}

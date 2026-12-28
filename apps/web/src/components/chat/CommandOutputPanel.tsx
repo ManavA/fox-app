@@ -18,7 +18,7 @@ import { observeResize } from "../../lib/observeResize";
 import { serverEnvironment } from "../../state/server";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { CommandOutputText } from "./CommandOutputText";
+import { ExpandedOutput } from "./ExpandedOutput";
 import type { TurnItemSource } from "./timelineRowContext";
 import { isPressMove } from "~/lib/pressPointer";
 
@@ -47,6 +47,7 @@ export function CommandOutputPanel(props: {
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
   readonly command?: string | undefined;
+  readonly cwd?: string | undefined;
   readonly resizable?: "compact" | "full";
   readonly source?: TurnItemSource["commandOutput"] | undefined;
 }) {
@@ -111,7 +112,13 @@ export function CommandOutputPanel(props: {
             <T>Earlier output not shown</T>
           </div>
         ) : null}
-        <CommandOutputText text={text} command={props.command} inference={!data?.running} />
+        <ExpandedOutput
+          text={text}
+          command={props.command}
+          running={data?.running ?? false}
+          cwd={props.cwd}
+          threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+        />
       </div>
       {data?.savedOutputPath !== undefined ? (
         <CommandOutputNotice path={data.savedOutputPath} />

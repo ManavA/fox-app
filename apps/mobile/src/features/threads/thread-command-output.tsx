@@ -1,8 +1,8 @@
+import { ExpandedOutput } from "./ExpandedOutput";
 import { T, useGT } from "gt-react-native";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { TERMINAL_PALETTES, terminalOutputSpans } from "@t3tools/shared/terminalOutput";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { clamp, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
@@ -12,7 +12,6 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useDeadlinePassed } from "../../lib/clock";
-import { cn } from "../../lib/cn";
 import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -31,6 +30,8 @@ export function ThreadCommandOutput(props: {
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
   readonly resizeLabel?: string;
+  readonly command?: string | undefined;
+  readonly renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   readonly themeAppearance: "light" | "dark";
 }) {
   const gt = useGT();
@@ -43,11 +44,6 @@ export function ThreadCommandOutput(props: {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const followRef = useRef(true);
   const text = data?.output.text ?? "";
-  const spans = useMemo(
-    () =>
-      terminalOutputSpans(text.replaceAll("\t", "    "), TERMINAL_PALETTES[props.themeAppearance]),
-    [text, props.themeAppearance],
-  );
   if (text.length === 0 && data?.savedOutputPath === undefined) {
     const message = error
       ? gt`Couldn't load output: ${{ error }}`
@@ -88,25 +84,15 @@ export function ThreadCommandOutput(props: {
           <T>Earlier output not shown</T>
         </Text>
       ) : null}
-      <Text
-        selectable
-        className={cn(
-          "font-mono text-2xs text-foreground-muted",
-          !props.resizeLabel && "leading-normal",
-        )}
-      >
-        {spans.map((span, index) =>
-          span.style === null ? (
-            span.text
-          ) : (
-            // Spans are rebuilt from scratch on every update and never reorder.
-            // oxlint-disable-next-line react/no-array-index-key
-            <Text key={index} style={span.style}>
-              {span.text}
-            </Text>
-          ),
-        )}
-      </Text>
+      {text ? (
+        <ExpandedOutput
+          text={text}
+          command={props.command}
+          running={data?.running}
+          appearance={props.themeAppearance}
+          renderMarkdown={props.renderMarkdown}
+        />
+      ) : null}
     </ScrollView>
   );
   return (

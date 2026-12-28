@@ -794,3 +794,9 @@ describe("wordsHast", () => {
     expect(wordsHtml("<div>\n[x](/tmp/a b.png)\n</div>")).not.toContain("&#x3C;/tmp/");
   });
 });
+
+it("renders agent definitions with formatted descriptions", () => {
+  expect(
+    wordsHtml("Cache key\n: A **stable** ID.", { extensions: { definitionLists: true } }),
+  ).toContain("<dl");
+});

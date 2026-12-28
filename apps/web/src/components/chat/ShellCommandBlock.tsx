@@ -145,13 +145,7 @@ export function ShellCommandBlock({
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text terminal-look:rounded-none terminal-look:border-0 terminal-look:border-s terminal-look:bg-transparent">
       {hasCommand || status ? (
-        <div
-          className={cn(
-            "flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5",
-            // In a terminal transcript the row above already shows a short command whole.
-            code.length < 60 && !code.includes("\n") && "terminal-view:hidden",
-          )}
-        >
+        <div className="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5">
           {hasCommand ? (
             <>
               <span aria-hidden className="font-mono text-muted-foreground select-none">

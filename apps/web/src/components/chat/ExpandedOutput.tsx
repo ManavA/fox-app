@@ -1,0 +1,478 @@
+import {
+  jsonRecordPreview,
+  orderedJsonEntries,
+  outputLineLink,
+  outputTextMarks,
+  outputView,
+  type JsonValue,
+  type OutputLine,
+  type OutputView,
+} from "@t3tools/client-runtime/work-log/output-view";
+import { useGT, useMessages } from "gt-react";
+import { Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useRenderedAppearance } from "../../hooks/useTheme";
+import { useCodePalette } from "../../lib/codeThemes";
+import ChatMarkdown from "../ChatMarkdown";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import {
+  ANCHORED_COPY_TOAST_TIMEOUT_MS,
+  showAnchoredCopyErrorToast,
+} from "../ui/anchoredCopyToast";
+import { InlineButton } from "../ui/button";
+import { CommandOutputText } from "./CommandOutputText";
+import { HighlightedTokens } from "./HighlightedTokens";
+import { useSyntaxVisibility } from "./useSyntaxVisibility";
+import { markdownUrlTransform } from "./markdownUrlTransform";
+
+type LinkContext = Pick<ComponentProps<typeof ChatMarkdown>, "cwd" | "threadRef">;
+type Palette = ReturnType<typeof useCodePalette>;
+type Block = Exclude<OutputView, { kind: "sections" }>;
+
+export function ExpandedOutput({
+  text,
+  command,
+  running = false,
+  cwd,
+  threadRef,
+}: {
+  text: string;
+  command?: string | undefined;
+  running?: boolean;
+  cwd?: string | undefined;
+  threadRef?: LinkContext["threadRef"];
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const appearance = useRenderedAppearance();
+  const palette = useCodePalette(appearance);
+  const { visible, observe } = useSyntaxVisibility();
+  const [raw, setRaw] = useState(false);
+  const [result, setResult] = useState<{
+    text: string;
+    command: string | undefined;
+    view: OutputView;
+  }>();
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: (error) => showAnchoredCopyErrorToast(copyButton, error, messages),
+    timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read only settled, visible output during browser idle time.
+  useEffect(() => {
+    if (
+      !visible ||
+      raw ||
+      running ||
+      !text ||
+      (result?.text === text && result.command === command)
+    )
+      return;
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(
+        () => setResult({ text, command, view: outputView(text, command) }),
+        { timeout: 250 },
+      );
+      return () => cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(
+      () => setResult({ text, command, view: outputView(text, command) }),
+      0,
+    );
+    return () => window.clearTimeout(id);
+  }, [command, raw, result, running, text, visible]);
+  const view =
+    !raw && !running && result?.text === text && result.command === command ? result.view : null;
+  const context = { cwd, threadRef };
+  return (
+    <div ref={observe} data-output-view={view?.kind}>
+      {text ? (
+        <div className="sticky top-0 z-1 flex items-center justify-end gap-2 bg-code font-sans select-none">
+          {!running ? (
+            <InlineButton
+              aria-pressed={raw}
+              tone="muted"
+              onClick={() => setRaw(!raw)}
+            >{gt`Raw`}</InlineButton>
+          ) : null}
+          <InlineButton ref={copyButton} tone="muted" onClick={() => copyToClipboard(text)}>
+            {isCopied ? gt`Copied` : gt`Copy`}
+          </InlineButton>
+        </div>
+      ) : null}
+      {raw ? (
+        <div className="whitespace-pre-wrap wrap-anywhere">{text}</div>
+      ) : !view ? (
+        <CommandOutputText text={text} inference={false} />
+      ) : view.kind === "sections" ? (
+        view.sections.map((section, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- sections are ordered source slices
+          <section key={index} className="my-2 min-w-0">
+            <div className="mb-0.5 font-sans font-medium" style={{ color: palette.heading }}>
+              {section.title}
+            </div>
+            <OutputBlock
+              view={section.view}
+              context={context}
+              palette={palette}
+              appearance={appearance}
+            />
+          </section>
+        ))
+      ) : (
+        <OutputBlock view={view} context={context} palette={palette} appearance={appearance} />
+      )}
+    </div>
+  );
+}
+
+function OutputBlock({
+  view,
+  context,
+  palette,
+  appearance,
+}: {
+  view: Block;
+  context: LinkContext;
+  palette: Palette;
+  appearance: "light" | "dark";
+}) {
+  switch (view.kind) {
+    case "ansi":
+      return <CommandOutputText text={view.text} inference={false} />;
+    case "markdown":
+      return (
+        <ChatMarkdown
+          {...context}
+          agent
+          text={view.text}
+          parseRawHtml={false}
+          className="chat-markdown-quiet whitespace-normal font-sans text-xs text-muted-foreground"
+        />
+      );
+    case "json":
+    case "jsonl":
+      return (
+        <div className="whitespace-pre-wrap">
+          {view.records.map((record, index) => (
+            <JsonNode
+              // oxlint-disable-next-line react/no-array-index-key -- records stay in source order
+              key={index}
+              value={record}
+              depth={0}
+              foldRoot={view.kind === "jsonl"}
+              palette={palette}
+            />
+          ))}
+        </div>
+      );
+    case "table":
+      return (
+        <div className="overflow-x-auto">
+          <table className="w-max max-w-full border-collapse text-start whitespace-normal">
+            <thead>
+              <tr>
+                {view.rows[0]?.map((cell, index) => (
+                  <th
+                    // oxlint-disable-next-line react/no-array-index-key -- table columns can have duplicate labels
+                    key={index}
+                    scope="col"
+                    className="border-b border-border px-2 py-0.5 text-start font-medium"
+                    style={{ color: palette.heading }}
+                  >
+                    {cell}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {view.rows.slice(1).map((row, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- source rows can repeat
+                <tr key={index}>
+                  {row.map((cell, column) => (
+                    <td
+                      // oxlint-disable-next-line react/no-array-index-key -- source cells can repeat
+                      key={column}
+                      className="max-w-96 border-b border-border/60 px-2 py-0.5 align-top wrap-anywhere"
+                    >
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "source":
+    case "yaml":
+    case "toml":
+    case "html":
+    case "xml":
+      return (
+        <RenderErrorBoundary fallback={view.text} resetKeys={[view.text, view.language]}>
+          <Suspense fallback={view.text}>
+            <HighlightedTokens code={view.text} language={view.language} theme={appearance} />
+          </Suspense>
+        </RenderErrorBoundary>
+      );
+    case "plain":
+      return view.text.length > 12_000 ? (
+        view.text
+      ) : (
+        <MarkedText text={view.text} context={context} palette={palette} />
+      );
+    default:
+      if (!("lines" in view)) return null;
+      return (
+        <OutputLines kind={view.kind} lines={view.lines} context={context} palette={palette} />
+      );
+  }
+}
+
+function OutputLink({
+  label,
+  href,
+  context,
+}: {
+  label: string;
+  href: string;
+  context: LinkContext;
+}) {
+  const safeHref = markdownUrlTransform(href);
+  if (!safeHref) return label;
+  return (
+    <ChatMarkdown
+      {...context}
+      inline
+      text={label}
+      tree={{
+        type: "root",
+        children: [
+          {
+            type: "element",
+            tagName: "a",
+            properties: { href: safeHref, dataOutputLink: "" },
+            children: [{ type: "text", value: label }],
+          },
+        ],
+      }}
+    />
+  );
+}
+
+function MarkedText({
+  text,
+  palette,
+  context,
+}: {
+  text: string;
+  palette: Palette;
+  context: LinkContext;
+}) {
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (const mark of outputTextMarks(text)) {
+    parts.push(text.slice(offset, mark.start));
+    const label = text.slice(mark.start, mark.end);
+    if (mark.role === "url" || mark.role === "path") {
+      const href =
+        mark.role === "path" && !/^(?:[./~]|[A-Za-z]:)/u.test(label) ? `./${label}` : label;
+      parts.push(<OutputLink key={mark.start} context={context} label={label} href={href} />);
+    } else {
+      const color = {
+        error: palette.removed,
+        warning: palette.flag,
+        success: palette.added,
+        info: palette.number,
+      }[mark.role];
+      parts.push(
+        <span key={mark.start} style={{ color }}>
+          {label}
+        </span>,
+      );
+    }
+    offset = mark.end;
+  }
+  parts.push(text.slice(offset));
+  return parts;
+}
+
+function OutputLines({
+  kind,
+  lines,
+  context,
+  palette,
+}: {
+  kind: string;
+  lines: OutputLine[];
+  context: LinkContext;
+  palette: Palette;
+}) {
+  const gt = useGT();
+  const colors = {
+    heading: palette.heading,
+    info: palette.type,
+    success: palette.added,
+    warning: palette.flag,
+    error: palette.removed,
+  };
+  const renderLine = (line: OutputLine, index: number) => {
+    const link = outputLineLink(line);
+    const from = link?.start ?? 0;
+    const to = link?.end ?? line.text.length;
+    const tail = line.text.slice(to);
+    const matchParts = line.match ? tail.split(line.match) : null;
+    const shownMatches =
+      matchParts && matchParts.length > 81
+        ? [...matchParts.slice(0, 80), matchParts.slice(80).join(line.match)]
+        : matchParts;
+    const equals = kind === "env" ? line.text.indexOf("=") : -1;
+    return (
+      <div
+        key={index}
+        className="min-h-lh"
+        style={line.role ? { color: colors[line.role] } : undefined}
+      >
+        {link ? (
+          <>
+            {kind === "listing" ? (
+              <span style={{ color: palette.comment }}>{line.text.slice(0, from)}</span>
+            ) : (
+              line.text.slice(0, from)
+            )}
+            <OutputLink context={context} label={line.text.slice(from, to)} href={link.href} />
+            {shownMatches && shownMatches.length > 1 && line.match
+              ? shownMatches.map((part, index) =>
+                  index === 0 ? (
+                    part
+                  ) : (
+                    // oxlint-disable-next-line react/no-array-index-key -- literal matches can repeat
+                    <span key={index}>
+                      <mark className="rounded-xs bg-foreground/15 text-inherit">{line.match}</mark>
+                      {part}
+                    </span>
+                  ),
+                )
+              : tail}
+          </>
+        ) : equals > 0 ? (
+          <>
+            <span style={{ color: palette.variable }}>{line.text.slice(0, equals)}</span>
+            <span style={{ color: palette.operator }}>=</span>
+            <span style={{ color: palette.string }}>{line.text.slice(equals + 1)}</span>
+          </>
+        ) : (
+          <MarkedText text={line.text} context={context} palette={palette} />
+        )}
+      </div>
+    );
+  };
+  const passed = lines.filter((line) => line.fold === "passed");
+  const library = lines.filter((line) => line.fold === "library");
+  return (
+    <>
+      {lines.filter((line) => !line.fold).map(renderLine)}
+      {passed.length ? (
+        <details>
+          <summary className="cursor-pointer">{gt`Passed`}</summary>
+          {passed.map(renderLine)}
+        </details>
+      ) : null}
+      {library.length ? (
+        <details>
+          <summary className="cursor-pointer">{gt`Library frames`}</summary>
+          {library.map(renderLine)}
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+function JsonNode({
+  value,
+  palette,
+  depth,
+  foldRoot,
+}: {
+  value: JsonValue;
+  palette: Palette;
+  depth: number;
+  foldRoot?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (value === null || typeof value !== "object") {
+    return (
+      <span
+        style={{
+          color:
+            typeof value === "string"
+              ? palette.string
+              : typeof value === "number"
+                ? palette.number
+                : palette.keyword,
+        }}
+      >
+        {typeof value === "string" ? (
+          <>
+            {'"'}
+            {value}
+            {'"'}
+          </>
+        ) : (
+          String(value)
+        )}
+      </span>
+    );
+  }
+  const array = Array.isArray(value);
+  const start = array ? "[" : "{";
+  const end = array ? "]" : "}";
+  const entries = array
+    ? value.slice(0, 100).map((field, index) => [String(index), field] as const)
+    : orderedJsonEntries(value);
+  if (depth >= 16 || entries.length === 0)
+    return (
+      <span>
+        {start}
+        {entries.length ? "…" : ""}
+        {end}
+      </span>
+    );
+  const fields = (
+    <div className="border-s border-border/60 ps-2">
+      {entries.slice(0, 100).map(([key, field]) => (
+        <div key={key} className="wrap-anywhere">
+          {!array ? (
+            <>
+              <span style={{ color: palette.property }}>{JSON.stringify(key)}</span>
+              {": "}
+            </>
+          ) : null}
+          <JsonNode value={field} palette={palette} depth={depth + 1} />
+        </div>
+      ))}
+      {(array ? value.length : entries.length) > 100 ? "…" : null}
+    </div>
+  );
+  if (depth === 0 && !foldRoot)
+    return (
+      <>
+        {start}
+        {fields}
+        {end}
+      </>
+    );
+  const preview = foldRoot
+    ? jsonRecordPreview(value)
+    : `${start} ${array ? value.length : entries.length} ${end}`;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer truncate" style={{ color: palette.property }}>
+        {preview}
+      </summary>
+      {open ? fields : null}
+    </details>
+  );
+}

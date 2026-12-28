@@ -1,3 +1,5 @@
+import ChatMarkdown from "../ChatMarkdown";
+import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts/orchestrationV2";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
@@ -121,7 +123,17 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               ) : null}
             </div>
           ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            <ExpandableText
+              text={error}
+              collapsedText={getThreadErrorBannerMessage(error)}
+              renderText={(text, expanded) =>
+                expanded ? (
+                  <ChatMarkdown agent cwd={undefined} text={text} parseRawHtml={false} lineBreaks />
+                ) : (
+                  <AgentInlineMarkdown text={text} />
+                )
+              }
+            />
           )}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (

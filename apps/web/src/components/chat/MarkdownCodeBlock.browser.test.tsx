@@ -49,3 +49,25 @@ it("keeps line breaks and completed lines' DOM while streaming", async () => {
   expect(code()?.textContent).toBe("const a = 1;\nconst b = 2;\nconst c = 3;");
   expect(code()?.querySelector(".line")).toBe(firstLine);
 });
+
+it("numbers long fenced blocks and marks explicitly selected lines", async () => {
+  const code = Array.from({ length: 10 }, (_, index) => `value${index + 1}`).join("\n");
+  await using screen = await render(
+    <Suspense>
+      <SuspenseShikiCodeBlock
+        className={undefined}
+        code={code}
+        themeName="pierre-light"
+        isStreaming={false}
+        markedLines={[2, 4, 5]}
+      />
+    </Suspense>,
+    { router: false },
+  );
+  await vi.waitFor(() =>
+    expect(screen.container.querySelectorAll("[data-line-numbers] .line")).toHaveLength(10),
+  );
+  expect(
+    Array.from(screen.container.querySelectorAll("[data-marked-line]"), (line) => line.textContent),
+  ).toEqual(["value2", "value4", "value5"]);
+});

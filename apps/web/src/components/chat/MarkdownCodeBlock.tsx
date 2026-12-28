@@ -282,6 +282,7 @@ interface SuspenseShikiCodeBlockProps {
   code: string;
   themeName: DiffThemeName;
   isStreaming: boolean;
+  markedLines?: readonly number[] | undefined;
 }
 
 export function SuspenseShikiCodeBlock({
@@ -289,20 +290,25 @@ export function SuspenseShikiCodeBlock({
   code,
   themeName,
   isStreaming,
+  markedLines,
 }: SuspenseShikiCodeBlockProps) {
   const [hasStreamed, setHasStreamed] = useState(isStreaming);
   if (isStreaming && !hasStreamed) setHasStreamed(true);
+  const numbered = code.split("\n", 11).length >= (code.endsWith("\n") ? 11 : 10);
   const language = highlighterLanguageOf(extractFenceLanguage(className));
   const cacheKey = createHighlightCacheKey(code, language, themeName);
   // Once lines are mounted individually, keep that renderer when streaming
   // finishes so switching to cached HTML cannot clear an existing selection.
   const cachedHighlightedHtml =
-    !isStreaming && !hasStreamed ? highlightedCodeCache.get(cacheKey) : null;
+    !isStreaming && !hasStreamed && !markedLines?.length
+      ? highlightedCodeCache.get(cacheKey)
+      : null;
 
   if (cachedHighlightedHtml != null) {
     return (
       <div
         className="chat-markdown-shiki"
+        data-line-numbers={numbered ? "" : undefined}
         dangerouslySetInnerHTML={{ __html: cachedHighlightedHtml }}
       />
     );
@@ -315,7 +321,9 @@ export function SuspenseShikiCodeBlock({
       themeName={themeName}
       cacheKey={cacheKey}
       isStreaming={isStreaming}
-      preserveLines={isStreaming || hasStreamed}
+      preserveLines={isStreaming || hasStreamed || Boolean(markedLines?.length)}
+      numbered={numbered}
+      markedLines={markedLines}
     />
   );
 }
@@ -327,6 +335,8 @@ interface UncachedShikiCodeBlockProps {
   cacheKey: string;
   isStreaming: boolean;
   preserveLines: boolean;
+  numbered: boolean;
+  markedLines?: readonly number[] | undefined;
 }
 
 function UncachedShikiCodeBlock({
@@ -336,6 +346,8 @@ function UncachedShikiCodeBlock({
   cacheKey,
   isStreaming,
   preserveLines,
+  numbered,
+  markedLines,
 }: UncachedShikiCodeBlockProps) {
   const highlighter = use(getSyntaxHighlighterPromise(language));
   const incrementalHighlight = preserveLines
@@ -373,10 +385,14 @@ function UncachedShikiCodeBlock({
   })();
 
   return typeof highlighted === "string" ? (
-    <div className="chat-markdown-shiki" dangerouslySetInnerHTML={{ __html: highlighted }} />
+    <div
+      className="chat-markdown-shiki"
+      data-line-numbers={numbered ? "" : undefined}
+      dangerouslySetInnerHTML={{ __html: highlighted }}
+    />
   ) : (
-    <div className="chat-markdown-shiki">
-      <HighlightedCodeLines root={highlighted} />
+    <div className="chat-markdown-shiki" data-line-numbers={numbered ? "" : undefined}>
+      <HighlightedCodeLines root={highlighted} markedLines={markedLines} />
     </div>
   );
 }

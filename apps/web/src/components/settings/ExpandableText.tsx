@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useGT } from "gt-react";
 
 import { InlineButton } from "../ui/button";
@@ -11,17 +12,21 @@ export function ExpandableText({
   className,
   collapsedClassName = "line-clamp-3",
   expandLabel,
+  renderText,
 }: {
   text: string;
   collapsedText?: string;
   className?: string;
   collapsedClassName?: string;
   expandLabel?: string;
+  renderText?: (text: string, expanded: boolean) => ReactNode;
 }) {
   const gt = useGT();
   const textId = useId();
   const [expanded, setExpanded] = useState(false);
   const canExpand = collapsedText !== text || text.length > 180 || text.includes("\n");
+
+  const visibleText = expanded ? text : collapsedText;
 
   return (
     <div className={cn("min-w-0", className)}>
@@ -32,7 +37,7 @@ export function ExpandableText({
           !expanded && canExpand ? collapsedClassName : null,
         )}
       >
-        {expanded ? text : collapsedText}
+        {renderText ? renderText(visibleText, expanded) : visibleText}
       </div>
       {canExpand ? (
         <InlineButton

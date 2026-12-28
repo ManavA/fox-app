@@ -1,3 +1,4 @@
+import { ExpandedOutput } from "./ExpandedOutput.tsx";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -1482,6 +1483,7 @@ function WorkRowDetail(props: {
               ? m(msg("Output is no longer available."))
               : m(msg("Loading output…"))
             : null;
+  const actualOutput = fetchedItem ? turnItemOutputText(fetchedItem) : null;
   const exitCode =
     call && shown.type === "command_execution" && shown.exitCode ? shown.exitCode : null;
   const lines = call
@@ -1499,7 +1501,24 @@ function WorkRowDetail(props: {
         <DetailText key={line} text={line} tone="foreground" />
       ))}
       {fullDetail ? <DetailText text={fullDetail} /> : null}
-      {output ? <DetailText text={output} /> : null}
+      {actualOutput && (shown.type === "command_execution" || shown.type === "dynamic_tool") ? (
+        <ExpandedOutput
+          text={actualOutput}
+          threadRef={threadRef}
+          command={shown.type === "command_execution" ? shown.input : undefined}
+          directory={shown.type === "command_execution" ? (shown.cwd ?? null) : null}
+          renderMarkdown={(text) => (
+            <MessageMarkdown
+              threadRef={threadRef}
+              workspaceRoot={workspaceRoot}
+              directory={shown.type === "command_execution" ? (shown.cwd ?? null) : null}
+              text={text}
+            />
+          )}
+        />
+      ) : output ? (
+        <DetailText text={output} />
+      ) : null}
       {shown.type === "command_execution" && shown.savedOutputPath !== undefined ? (
         <CommandOutputNotice path={shown.savedOutputPath} />
       ) : null}

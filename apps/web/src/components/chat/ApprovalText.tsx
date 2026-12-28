@@ -1,3 +1,4 @@
+import ChatMarkdown from "../ChatMarkdown";
 import {
   type ApprovalTextPart,
   approvalTextParts,
@@ -158,8 +159,10 @@ function ApprovalTextBox({
     measure();
     return observeResize(box, measure);
   };
+  const renderMarkdown = !command && parts.length === 1 && !parts[0]?.named;
+  const Container = renderMarkdown ? "div" : "code";
   return (
-    <code
+    <Container
       ref={watch}
       aria-label={label}
       className={cn(
@@ -169,18 +172,29 @@ function ApprovalTextBox({
       data-approval-detail={detail}
       tabIndex={0}
     >
-      {parts.map((part, index) =>
-        part.named ? (
-          // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
-          <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
-            {part.text}
-          </span>
-        ) : command && parts.length === 1 ? (
-          <InlineShellCommand key="command" code={part.text} />
-        ) : (
-          part.text
-        ),
+      {renderMarkdown ? (
+        <ChatMarkdown
+          agent
+          cwd={undefined}
+          text={parts[0]!.text}
+          parseRawHtml={false}
+          lineBreaks
+          className="chat-markdown-quiet whitespace-normal font-sans"
+        />
+      ) : (
+        parts.map((part, index) =>
+          part.named ? (
+            // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+            <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
+              {part.text}
+            </span>
+          ) : command && parts.length === 1 ? (
+            <InlineShellCommand key="command" code={part.text} />
+          ) : (
+            part.text
+          ),
+        )
       )}
-    </code>
+    </Container>
   );
 }
