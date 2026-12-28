@@ -79,7 +79,7 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
       Effect.gen(function* () {
         if ((yield* fs.stat(file)).type !== "File") return undefined;
         const handle = yield* fs.open(file, { flag: "r" });
-        return Option.getOrUndefined(yield* handle.readAlloc(16 * 1024));
+        return Option.getOrUndefined(yield* handle.readAlloc(1024 * 1024));
       }),
     ).pipe(Effect.orElseSucceed(() => undefined));
     if (!record) continue;
