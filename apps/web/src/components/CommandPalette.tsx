@@ -285,7 +285,7 @@ import {
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
-import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
+import { previewHighlightedTheme, useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
   PORT_FORWARD_GROUP_PREFIX,
   useCommandPalettePortForwardItem,
@@ -542,7 +542,12 @@ function OpenCommandPaletteDialog(props: {
   const deferredQuery = useDeferredValue(query);
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlight] = useState(createPaletteHighlight);
-  const setHighlightedItemValue = (value: string | null) => highlight.setState({ value });
+  const setHighlightedItemValue = (value: string | null) => {
+    highlight.setState({ value });
+    previewHighlightedTheme(value);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a theme preview must not outlive the palette
+  useEffect(() => () => previewHighlightedTheme(null), []);
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
   // A pushed view drops the typed highlight until the user moves it again.

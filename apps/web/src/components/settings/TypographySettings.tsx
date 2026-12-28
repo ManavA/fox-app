@@ -30,6 +30,8 @@ import {
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "../../appearanceFonts";
 import { CODE_THEME_NAMES } from "../../lib/codeThemes";
+import { useGhosttyLook } from "../onboarding/steps/useGhosttyLook";
+import { TerminalColorsSelect } from "./TerminalColorsSelect";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { CodeFontPreview, PromptFontPreview, TerminalFontPreview } from "./SettingsFontPreviews";
 import { discoverInstalledFonts, FontFamilyPicker, useFontEnumeration } from "./FontFamilyPicker";
@@ -267,6 +269,31 @@ const CURSOR_STYLE_NAMES: Record<TerminalCursorStyle, string | Msg> = {
 };
 const isCursorStyle = Schema.is(TerminalCursorStyle);
 
+function TerminalColorsRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { look } = useGhosttyLook(true);
+  return (
+    <SettingsRow
+      {...searchableSetting("terminal-colors")}
+      description={gt`The terminal can keep the colors of one theme while the app has another.`}
+      resetAction={
+        settings.terminalColors !== DEFAULT_UNIFIED_SETTINGS.terminalColors ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset terminal colors to default`}
+            onClick={() =>
+              updateSettings({ terminalColors: DEFAULT_UNIFIED_SETTINGS.terminalColors })
+            }
+          />
+        ) : null
+      }
+      control={<TerminalColorsSelect look={look} className="w-full sm:w-48" />}
+    />
+  );
+}
+
 function TerminalCursorRow() {
   const gt = useGT();
   const m = useMessages();
@@ -484,6 +511,7 @@ export function TypographySection() {
   return (
     <SettingsSection id="typography" title={gt`Typography`}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+      <TerminalColorsRow />
       <TerminalCursorRow />
       <CodeThemeRow />
       <WordWrapRow />

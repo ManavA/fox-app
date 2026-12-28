@@ -501,6 +501,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography family size monospace output")],
   },
   {
+    id: "terminal-colors",
+    title: msg("Terminal colors"),
+    to: "/settings/appearance",
+    searchTerms: [msg("ansi palette theme ghostty iterm")],
+  },
+  {
     id: "terminal-cursor",
     title: msg("Terminal cursor"),
     to: "/settings/appearance",

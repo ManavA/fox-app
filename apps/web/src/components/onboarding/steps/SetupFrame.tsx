@@ -16,7 +16,12 @@ const STEP_FADE =
   "*:transition-opacity *:duration-300 *:starting:opacity-0 motion-reduce:*:transition-none";
 
 /** One narrow column, wider where a step has tiles or a list. */
-const COLUMN = { narrow: "max-w-md", tiles: "max-w-xl", list: "max-w-3xl" } as const;
+const COLUMN = {
+  narrow: "max-w-md",
+  tiles: "max-w-xl",
+  list: "max-w-3xl",
+  grid: "max-w-4xl",
+} as const;
 
 export interface SetupAction {
   readonly label: ReactNode;
@@ -29,6 +34,7 @@ function useSetupStepNames(): Record<SetupStep, string> {
   return {
     welcome: gt`Welcome`,
     look: gt({ context: "setup step, how the app looks" })`Look`,
+    colors: gt({ context: "setup step, the colours of the app" })`Colors`,
     agents: gt`Agents and permissions`,
     work: gt`Your work`,
     phone: gt`Phone and tablet`,

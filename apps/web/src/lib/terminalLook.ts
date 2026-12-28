@@ -92,14 +92,19 @@ function terminalSettingsPatch(look: TerminalLook): ClientSettingsPatch {
   };
 }
 
+/** Adds the look to the saved themes, or updates it there, and changes nothing else. */
+export function saveTerminalLook(look: TerminalLook, resolve: M) {
+  const parsed = terminalLookTheme(look, resolve);
+  const installed = getCustomThemes().some((theme) => theme.id === parsed.id);
+  return { theme: installed ? updateCustomTheme(parsed) : installCustomTheme(parsed), installed };
+}
+
 /**
  * Adds the look as a theme, switches to it, and sets the terminal font and cursor it names.
  * Applying the same look again updates its theme.
  */
 export async function applyTerminalLook(look: TerminalLook, resolve: M): Promise<ThemeDefinition> {
-  const parsed = terminalLookTheme(look, resolve);
-  const installed = getCustomThemes().some((theme) => theme.id === parsed.id);
-  const theme = installed ? updateCustomTheme(parsed) : installCustomTheme(parsed);
+  const { theme, installed } = saveTerminalLook(look, resolve);
   const [mode, otherMode] = getThemeModes(theme);
   if (otherMode) {
     setTheme(theme.id);
