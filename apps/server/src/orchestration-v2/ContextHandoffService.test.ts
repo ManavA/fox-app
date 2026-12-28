@@ -1,3 +1,4 @@
+import { makeTurnItem } from "../../testkit/PersistenceFixtures.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -138,6 +139,53 @@ it.layer(layerTest)("ContextHandoffService legacy import", (it) => {
 });
 
 it.layer(layerTest)("ContextHandoffService token cap", (it) => {
+  it.effect("hands off a limited turn without replaying command output", () =>
+    Effect.gen(function* () {
+      const service = yield* ContextHandoffService.ContextHandoffServiceV2;
+      const task = importedItem({
+        role: "user",
+        id: "task",
+        text: "Fix the failing build.",
+        ordinal: 1,
+      });
+      const progress = importedItem({
+        role: "assistant",
+        id: "progress",
+        text: "Updated build.ts. The build still needs a check.",
+        ordinal: 2,
+      });
+      const handoff = yield* service.prepareProviderHandoff({
+        threadId: task.threadId,
+        targetRunId: RunId.make("run:limit-handoff"),
+        transferId: null,
+        fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],
+        toProviderThreadId: ProviderThreadId.make("provider-thread:target"),
+        fromProviderInstanceId: ProviderInstanceId.make("codex"),
+        toProviderInstanceId: ProviderInstanceId.make("claude"),
+        coveredRunOrdinals: { from: 1, to: 1 },
+        createdAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
+        strategy: "full_thread_summary",
+        afterUsageLimit: true,
+        items: [
+          task,
+          progress,
+          makeTurnItem(task.threadId, TurnItemId.make("command"), progress.updatedAt, {
+            ordinal: 3,
+            type: "command_execution",
+            input: "npm run build",
+            output: "SECRET_FROM_PROCESS",
+            status: "running",
+            completedAt: null,
+          }),
+        ],
+      });
+      assert.include(handoff.summaryText, "Fix the failing build.");
+      assert.include(handoff.summaryText, "Updated build.ts.");
+      assert.include(handoff.summaryText, "Command cut off: npm run build");
+      assert.notInclude(handoff.summaryText, "SECRET_FROM_PROCESS");
+    }),
+  );
+
   it.effect("keeps a long answer and its Reply link within the token cap", () =>
     Effect.gen(function* () {
       const service = yield* ContextHandoffService.ContextHandoffServiceV2;

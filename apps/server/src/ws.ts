@@ -3499,12 +3499,17 @@ export const layerSwarmWsRpc = (
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly, racesOnly }) =>
+        [WS_METHODS.swarmSubscribe]: ({
+          threadId,
+          clashesOnly,
+          racesOnly,
+          includeActivity = true,
+        }) =>
           Stream.unwrap(
             Effect.gen(function* () {
               if (racesOnly === true) {
-                const changes = yield* swarms.subscribeChanges;
-                const list = swarms.list(scope, threadId, true);
+                const changes = yield* swarms.subscribeChanges(includeActivity);
+                const list = swarms.list(scope, threadId, { racesOnly: true, includeActivity });
                 return Stream.fromEffect(list).pipe(
                   Stream.concat(changes.pipe(Stream.mapEffect(() => list))),
                 );
@@ -3512,8 +3517,8 @@ export const layerSwarmWsRpc = (
               if (!canReadClashes) {
                 if (clashesOnly === true)
                   return Stream.succeed({ swarms: [], running: 0, limit: 0 });
-                const groupChanges = yield* swarms.subscribeChanges;
-                const list = swarms.list(scope, threadId).pipe(
+                const groupChanges = yield* swarms.subscribeChanges(includeActivity);
+                const list = swarms.list(scope, threadId, { includeActivity }).pipe(
                   Effect.map((groups): typeof SwarmListResult.Type => ({
                     ...groups,
                     swarms: groups.swarms.map(({ clashes: _clashes, ...group }) => group),
@@ -3542,9 +3547,9 @@ export const layerSwarmWsRpc = (
                   Stream.concat(clashChanges.pipe(Stream.mapEffect(() => list))),
                 );
               }
-              const groupChanges = yield* swarms.subscribeChanges;
+              const groupChanges = yield* swarms.subscribeChanges(includeActivity);
               const list = Effect.all({
-                groups: swarms.list(scope, threadId),
+                groups: swarms.list(scope, threadId, { includeActivity }),
                 clashes: current,
               }).pipe(
                 Effect.map(({ groups, clashes }) => ({

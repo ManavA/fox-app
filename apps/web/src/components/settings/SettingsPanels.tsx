@@ -1,6 +1,7 @@
 import { changedAlertModeLabels } from "../../alertSettings";
 import { PinnedWorkspacePane } from "@t3tools/contracts/settings";
 import { WORKSPACE_SPLIT_PANES } from "../../workspace/SplitMenu";
+import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -566,12 +567,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
-    ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
-      ? [gt`Resume after usage limits`]
-      : []),
-    ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
-      ? [gt`Snooze until limits reset`]
-      : []),
+    ...(resolveAtUsageLimit(settings) !== "ask" ? [gt`At a limit`] : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
       : []),
@@ -782,6 +778,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      atUsageLimit: "ask",
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2404,34 +2401,34 @@ export function ThreadsSettingsPanel() {
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
         <SettingsRow
           serverScoped
-          {...setting("auto-resume-limited-threads")}
-          description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
-          settingKeys={["autoResumeLimitedThreads"]}
+          {...setting("at-a-limit")}
+          settingKeys={["atUsageLimit"]}
           control={
-            <ScopedSwitch
-              settingKeys={["autoResumeLimitedThreads"]}
-              checked={settings.autoResumeLimitedThreads}
-              onCheckedChange={(checked) =>
-                updateSettings({ autoResumeLimitedThreads: Boolean(checked) })
-              }
-              aria-label={gt`Resume after usage limits`}
-            />
-          }
-        />
-        <SettingsRow
-          serverScoped
-          {...setting("snooze-limited-threads")}
-          description={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
-          settingKeys={["snoozeLimitedThreads"]}
-          control={
-            <ScopedSwitch
-              settingKeys={["snoozeLimitedThreads"]}
-              checked={settings.snoozeLimitedThreads}
-              onCheckedChange={(checked) =>
-                updateSettings({ snoozeLimitedThreads: Boolean(checked) })
-              }
-              aria-label={gt`Snooze until limits reset`}
-            />
+            <Select
+              value={resolveAtUsageLimit(settings)}
+              onValueChange={(value) => {
+                if (value === "ask" || value === "continue" || value === "wait") {
+                  updateSettings({ atUsageLimit: value });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`At a limit`}>
+                <SelectValue>
+                  {(value) =>
+                    value === "continue"
+                      ? gt`Continue with another agent`
+                      : value === "wait"
+                        ? gt`Wait`
+                        : gt`Ask`
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="ask">{gt`Ask`}</SelectItem>
+                <SelectItem value="continue">{gt`Continue with another agent`}</SelectItem>
+                <SelectItem value="wait">{gt`Wait`}</SelectItem>
+              </SelectPopup>
+            </Select>
           }
         />
       </SettingsSection>

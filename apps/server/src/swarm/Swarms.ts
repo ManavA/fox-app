@@ -1,4 +1,10 @@
-import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Subagent,
@@ -6,28 +12,34 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpFailure,
+  OrchestratorMcpTarget,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegatedTaskStatus,
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type {
-  RaceAction,
-  RaceStart,
-  RaceView,
-  Swarm,
-  SwarmCounts,
-  SwarmSendFailure,
-  SwarmTask,
-  SwarmWaitReason,
-  SwarmWorker,
+import {
+  type RaceAction,
+  type RaceStart,
+  type RaceView,
+  SwarmCapacity,
+  SwarmCommitBundle,
+  SwarmGitCommit,
+  type SwarmTask,
+  type Swarm,
+  type SwarmCounts,
+  type SwarmSendFailure,
+  type SwarmWaitReason,
+  type SwarmWorker,
 } from "@t3tools/contracts/swarm";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -36,11 +48,25 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Tool from "effect/ai/Tool";
 
 import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import { clientModeCeiling, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import { assertTargetWithinLimits } from "../mcp/threadAccess.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as PeerBranchTransfer from "../peer/handoff/PeerBranchTransfer.ts";
+import * as HandoffGit from "../peer/handoff/HandoffGit.ts";
+import * as HttpClient from "effect/http/HttpClient";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
+import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
+import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import * as Project from "../project/ProjectService.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
@@ -52,6 +78,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SwarmStore from "./SwarmStore.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 
 const WAIT_MAX = "45 seconds";
 const MEMORY_RETRY = "15 seconds";
@@ -62,6 +89,27 @@ const TASK_KEPT = 120_000;
 
 const STOPPED = "Stopped with its group.";
 const LEAD_STOPPED = "The chat that asked for it was stopped or closed.";
+const anyMachine = EnvironmentId.make("any");
+const PeerCapacityTool = Tool.make("t3_swarm", {
+  parameters: Schema.Struct({
+    action: Schema.Literal("capacity"),
+    projectId: ProjectId,
+    target: Schema.optional(OrchestratorMcpTarget),
+  }),
+  success: Schema.Struct({ capacity: SwarmCapacity }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+});
+const PeerExportBranch = Tool.make("t3_swarm", {
+  parameters: Schema.Struct({
+    action: Schema.Literal("export-branch"),
+    threadId: ThreadId,
+    base: SwarmGitCommit,
+  }),
+  success: Schema.Struct({ bundle: SwarmCommitBundle }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+});
 
 export interface WorkerResult {
   readonly workerId: string;
@@ -77,7 +125,11 @@ export interface SwarmsShape {
       readonly leadThreadId: ThreadId;
       readonly tasks: ReadonlyArray<SwarmTask>;
       readonly title?: string | undefined;
-      readonly race?: { readonly base: string; readonly agents: RaceStart["agents"] };
+      readonly race?: {
+        readonly base: string;
+        readonly agents: RaceStart["agents"];
+        readonly swarmId?: string | undefined;
+      };
     },
   ) => Effect.Effect<Swarm, OrchestratorMcpFailure>;
   readonly raceStart: (
@@ -88,6 +140,31 @@ export interface SwarmsShape {
     scope: McpInvocationScope,
     input: RaceAction,
   ) => Effect.Effect<"done" | "confirm-discard", OrchestratorMcpFailure>;
+  readonly acceptPeer: <A, E, R>(
+    launch: Effect.Effect<A, E, R>,
+    threadId?: ThreadId,
+  ) => Effect.Effect<A, E | OrchestratorMcpFailure, R>;
+  readonly cancelPeer: <A, E, R>(
+    threadId: ThreadId,
+    stop: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | OrchestratorMcpFailure, R>;
+  readonly selectPeerWorker: (
+    projectId: ProjectId,
+    target?: OrchestratorMcpTarget,
+  ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
+  readonly peerCapacity: (
+    projectId: ProjectId,
+    target?: OrchestratorMcpTarget,
+  ) => Effect.Effect<SwarmCapacity, OrchestratorMcpFailure>;
+  readonly exportBranch: (
+    scope: McpInvocationScope,
+    threadId: ThreadId,
+    base: string,
+  ) => Effect.Effect<
+    SwarmCommitBundle,
+    OrchestratorMcpFailure,
+    Effect.Services<ReturnType<typeof PeerBranchTransfer.stage>>
+  >;
   readonly send: (
     scope: McpInvocationScope,
     input: { readonly workerId: string; readonly message: string },
@@ -128,7 +205,7 @@ export interface SwarmsShape {
   readonly list: (
     scope: McpInvocationScope,
     threadId?: ThreadId,
-    racesOnly?: boolean,
+    options?: { readonly includeActivity?: boolean; readonly racesOnly?: boolean },
   ) => Effect.Effect<
     { readonly swarms: ReadonlyArray<Swarm>; readonly running: number; readonly limit: number },
     OrchestratorMcpFailure
@@ -139,10 +216,29 @@ export interface SwarmsShape {
     input: { readonly workerId?: string | undefined; readonly swarmId?: string | undefined },
   ) => Effect.Effect<Swarm, OrchestratorMcpFailure>;
   /** Emits when a group may look different. Subscribed once this returns, so look after it. */
-  readonly subscribeChanges: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly subscribeChanges: (
+    includeActivity?: boolean,
+  ) => Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
 }
 
 export class Swarms extends Context.Service<Swarms, SwarmsShape>()("t3/swarm/Swarms") {}
+export const PeerSwarmAdmission = Context.Reference<
+  Pick<SwarmsShape, "acceptPeer" | "cancelPeer" | "selectPeerWorker">
+>("t3/swarm/PeerSwarmAdmission", {
+  defaultValue: () => {
+    const unsupported = Effect.fail(
+      new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "This machine does not support incoming swarm workers.",
+      }),
+    );
+    return {
+      acceptPeer: () => unsupported,
+      cancelPeer: () => unsupported,
+      selectPeerWorker: () => unsupported,
+    };
+  },
+});
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -200,8 +296,21 @@ const make = Effect.gen(function* () {
   );
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const launch = yield* ThreadLaunchService;
+  const setup = yield* WorktreeSetupTracker;
   const settings = yield* ServerSettings.ServerSettingsService;
   const host = yield* HostResources.HostResources;
+  const links = yield* PeerLinks.PeerLinks;
+  const forwarding = yield* PeerForwarding.PeerForwarding;
+  const remote = yield* RemoteDelegation.RemoteDelegation;
+  const projects = yield* Project.ProjectService;
+  const branchTransfer = yield* Effect.context<
+    | FileSystem.FileSystem
+    | Path.Path
+    | PeerLinks.PeerLinks
+    | HttpClient.HttpClient
+    | HandoffGit.HandoffGit
+  >();
   const random = yield* SecureRandom.SecureRandom;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const hereId = yield* environment.getEnvironmentId;
@@ -211,39 +320,65 @@ const make = Effect.gen(function* () {
   const raceLock = yield* Semaphore.make(1);
   const checkQueue = yield* Queue.sliding<void>(1);
   const wakeChecks = Queue.offer(checkQueue, undefined).pipe(Effect.asVoid);
+  const taskFolders = yield* TaskFolders.TaskFolders;
+  const path = yield* Path.Path;
+  const changedIn = Effect.fn("Swarms.changedIn")(function* (cwd: string, baseCommit: string) {
+    const [tracked, untracked] = yield* Effect.all(
+      [
+        git.execute({
+          operation: "swarm.changedFiles.tracked",
+          cwd,
+          args: ["diff", "--name-only", "--no-ext-diff", "--no-renames", "-z", baseCommit, "--"],
+        }),
+        git.execute({
+          operation: "swarm.changedFiles.untracked",
+          cwd,
+          args: ["ls-files", "--others", "--exclude-standard", "-z"],
+        }),
+      ],
+      { concurrency: 2 },
+    );
+    if (tracked.stdoutTruncated || untracked.stdoutTruncated) return null;
+    return [...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")].filter(
+      (file) => file !== "" && !file.endsWith("/"),
+    );
+  });
   const changedFiles = yield* Cache.make({
     capacity: 512,
     timeToLive: "2 seconds",
     lookup: Effect.fn("Swarms.changedFiles")(
       function* (key: string) {
-        const [baseCommit, cwd = ""] = key.split("\0", 2);
-        const [tracked, untracked] = yield* Effect.all(
-          [
-            git.execute({
-              operation: "swarm.changedFiles.tracked",
-              cwd,
-              args: [
-                "diff",
-                "--name-only",
-                "--no-ext-diff",
-                "--no-renames",
-                "-z",
-                baseCommit!,
-                "--",
-              ],
-            }),
-            git.execute({
-              operation: "swarm.changedFiles.untracked",
-              cwd,
-              args: ["ls-files", "--others", "--exclude-standard", "-z"],
-            }),
-          ],
-          { concurrency: 2 },
+        const [rootCommit = "", cwd = ""] = key.split("\0", 2);
+        const folder = yield* taskFolders.find(cwd);
+        const nested = folder?.projectPath === cwd ? folder.repositories : [];
+        const repositories = [
+          ...(rootCommit === "" ? [] : [{ worktreePath: cwd, baseCommit: rootCommit }]),
+          ...nested,
+        ];
+        if (
+          repositories.length === 0 ||
+          repositories.some(({ baseCommit }) => baseCommit === undefined)
+        ) {
+          return null;
+        }
+        const results = yield* Effect.forEach(
+          repositories,
+          Effect.fnUntraced(function* (repository) {
+            const relative = path.relative(cwd, repository.worktreePath);
+            if (
+              path.isAbsolute(relative) ||
+              relative.startsWith(".." + path.sep) ||
+              relative === ".."
+            )
+              return null;
+            const files = yield* changedIn(repository.worktreePath, repository.baseCommit!);
+            const prefix = relative === "" ? "" : relative.split(path.sep).join("/") + "/";
+            return files?.map((file) => prefix + file) ?? null;
+          }),
+          { concurrency: 4 },
         );
-        if (tracked.stdoutTruncated || untracked.stdoutTruncated) return null;
-        const paths = [...new Set([...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")])]
-          .filter((path) => path !== "")
-          .sort();
+        if (results.some((files) => files === null)) return null;
+        const paths = [...new Set(results.flatMap((files) => files ?? []))].sort();
         return { count: paths.length, paths };
       },
       Effect.orElseSucceed(() => null),
@@ -255,8 +390,10 @@ const make = Effect.gen(function* () {
     ),
     "2 seconds",
   );
+  const peerMachines = new Map<EnvironmentId, SwarmCapacity["machine"]>();
   const layerScope = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
+  const admission = yield* Semaphore.make(1);
   const wakes = yield* Queue.sliding<void>(1);
   const changed = yield* PubSub.sliding<void>(1);
   const outputChanged = yield* PubSub.sliding<void>(1);
@@ -317,6 +454,22 @@ const make = Effect.gen(function* () {
       },
       client: undefined,
     }) satisfies McpInvocationScope;
+  const peerThread = yield* Cache.make({
+    capacity: 512,
+    timeToLive: "2 seconds",
+    lookup: Effect.fn("Swarms.peerThread")(function* (key: string) {
+      const [environmentId, threadId, parentId, workerId] = key.split("\0");
+      const parent = yield* shellOf(ThreadId.make(parentId!));
+      if (parent === null) return null;
+      return yield* forwarding
+        .readThread(scopeOf(parent, workerId!), EnvironmentId.make(environmentId!), {
+          threadId: ThreadId.make(threadId!),
+          limit: 1,
+          runLimit: 1,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+    }),
+  });
 
   const depthOf = Effect.fnUntraced(function* (threadId: ThreadId) {
     let depth = 0;
@@ -329,37 +482,73 @@ const make = Effect.gen(function* () {
   });
 
   const view = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow, includeFiles = false) {
-    const shell = row.threadId === null ? null : yield* shellOf(row.threadId);
+    const local = row.environmentId === hereId;
+    const shell = row.threadId === null || !local ? null : yield* shellOf(row.threadId);
+    const link = local
+      ? undefined
+      : yield* links.get(row.environmentId).pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => undefined),
+        );
+    const disconnected =
+      !local &&
+      row.environmentId !== anyMachine &&
+      (link === undefined ||
+        link.lastError !== null ||
+        (yield* links.lastReachable(row.environmentId)) === false);
+    const peer =
+      !local && !disconnected && row.threadId !== null
+        ? yield* Cache.get(
+            peerThread,
+            [row.environmentId, row.threadId, row.parentThreadId, row.workerId].join("\0"),
+          )
+        : null;
+    const pendingRequest =
+      shell?.pendingRuntimeRequest ?? peer?.thread.pendingRuntimeRequest ?? null;
+    const blocked =
+      pendingRequest !== null
+        ? pendingRequest.blocking !== false
+        : peer?.thread.status === "waiting" && peer.thread.pendingRequestCount > 0;
     return {
       workerId: row.workerId,
       title: titleOf(row.task),
       state:
         row.state === "running"
-          ? shell?.pendingRuntimeRequest == null || shell.pendingRuntimeRequest.blocking === false
-            ? "working"
-            : "blocked"
+          ? blocked
+            ? "blocked"
+            : "working"
           : row.state === "starting"
             ? "working"
             : row.state,
-      reason: row.reason,
+      reason: row.pendingStop
+        ? "Fox will confirm the stop when the machine is reachable."
+        : row.raceTarget !== null && shell?.lastErrorClass === "usage_limit"
+          ? (shell.lastError ?? row.reason)
+          : row.reason,
       depth: row.depth,
       parentThreadId: row.parentThreadId,
       environmentId: row.environmentId,
-      machine: row.environmentId === hereId ? yield* localMachine : null,
-      pendingRequest: shell?.pendingRuntimeRequest ?? null,
+      machine: local
+        ? yield* localMachine
+        : (peerMachines.get(row.environmentId) ??
+          (link === undefined ? null : { label: link.label, os: "unknown" })),
+      ...(disconnected ? { disconnected: true as const } : {}),
+      pendingRequest,
       threadId: row.threadId,
       taskId: row.taskId,
-      provider: shell?.providerInstanceId ?? row.task.provider ?? null,
-      model: shell?.modelSelection.model ?? row.task.model ?? null,
-      branch: shell?.branch ?? null,
+      provider:
+        shell?.providerInstanceId ?? peer?.thread.providerInstanceId ?? row.task.provider ?? null,
+      model: shell?.modelSelection.model ?? peer?.thread.model ?? row.task.model ?? null,
+      branch: row.returnedBranch ?? shell?.branch ?? peer?.thread.branch ?? null,
       changedFiles:
-        includeFiles && row.baseCommit !== null && shell?.worktreePath != null
-          ? yield* Cache.get(changedFiles, `${row.baseCommit}\0${shell.worktreePath}`)
+        includeFiles && row.task.shared !== true && shell?.worktreePath != null
+          ? yield* Cache.get(changedFiles, `${row.baseCommit ?? ""}\0${shell.worktreePath}`)
           : null,
       lastLine:
-        (row.state === "running" && row.threadId !== null
+        (local && row.state === "running" && row.threadId !== null
           ? activityLines.get(row.threadId)
-          : undefined) ?? lastLineOf(shell?.latestVisibleMessage?.text),
+          : undefined) ??
+        lastLineOf(shell?.latestVisibleMessage?.text ?? peer?.items.at(-1)?.text ?? undefined),
       createdAt: row.createdAt,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
@@ -453,9 +642,34 @@ const make = Effect.gen(function* () {
     parent: OrchestrationV2ThreadShell,
   ) {
     if (!(yield* store.claim(row.workerId))) return;
+    if (row.task.machine === "any") yield* store.place(row.workerId, row.environmentId);
     const task = yield* Effect.result(
       Effect.gen(function* () {
         const input = taskInput(row);
+        if (row.environmentId !== hereId) {
+          const checkout =
+            parent.worktreePath ??
+            (yield* projects.getById(parent.projectId).pipe(
+              Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+              Effect.mapError(() => invalid("The lead project could not be read.")),
+            ));
+          if (checkout === undefined) return yield* invalid("The lead project was not found.");
+          const base =
+            row.baseCommit ??
+            (yield* git.resolveCommit({ cwd: checkout, revision: "HEAD" }).pipe(
+              Effect.map(({ commitSha }) => commitSha),
+              Effect.mapError(() => invalid("The lead checkout has no commit to send.")),
+            ));
+          yield* stored(store.setBaseCommit(row.workerId, base));
+          return yield* orchestrator.delegateTask(scopeOf(parent, row.workerId), {
+            ...input,
+            target: { ...input.target, environmentId: row.environmentId },
+            afterParentRun: true,
+            swarmWorker: true,
+            swarmBase: { cwd: checkout, commit: base },
+            ...(row.task.system === undefined ? {} : { swarmSystem: row.task.system }),
+          });
+        }
         let target = row.raceTarget ?? input.target ?? row.automaticTarget;
         if (target == null) {
           target = yield* orchestrator.selectSwarmWorker(parent.projectId);
@@ -473,16 +687,31 @@ const make = Effect.gen(function* () {
       }),
     );
     if (task._tag === "Failure") {
+      if (row.environmentId !== hereId) {
+        const reason =
+          task.failure.code === "swarm_at_capacity"
+            ? "limit"
+            : task.failure.code === "orchestration_error"
+              ? "machine"
+              : null;
+        if (reason !== null) {
+          if (reason === "limit" && row.task.machine === "any") {
+            yield* store.place(row.workerId, anyMachine);
+          }
+          yield* store.requeue(row.workerId, task.failure.message);
+          return reason;
+        }
+      }
       yield* store.ended(row.workerId, "failed", task.failure.message);
       return;
     }
     yield* store.started(row.workerId, {
       taskId: task.success.taskId,
-      threadId: task.success.childThreadId,
+      threadId: task.success.remoteChild?.threadId ?? task.success.childThreadId,
     });
     const ended = endedStateOf(task.success.status);
     if (ended !== undefined) {
-      yield* store.ended(row.workerId, ended, null);
+      yield* store.ended(row.workerId, ended, ended === "failed" ? task.success.summary : null);
       if (row.raceTarget !== null && ended === "done") yield* wakeChecks;
     }
   });
@@ -501,10 +730,234 @@ const make = Effect.gen(function* () {
       }
       count += 1;
     }
-    return count;
+    return count + (yield* store.incoming);
+  });
+
+  const acceptPeer: SwarmsShape["acceptPeer"] = Effect.fn("Swarms.acceptPeer")(function* <A, E, R>(
+    launch: Effect.Effect<A, E, R>,
+    threadId?: ThreadId,
+  ) {
+    const full = new OrchestratorMcpFailure({
+      code: "swarm_at_capacity",
+      message: "This machine has no free place for a swarm worker.",
+    });
+    const result = yield* admission.withPermitsIfAvailable(1)(
+      Effect.gen(function* () {
+        if (threadId !== undefined && (yield* stored(store.incomingStopped(threadId)))) {
+          return yield* invalid("This swarm worker was stopped before it started.");
+        }
+        const { workers } = yield* limits;
+        if ((yield* stored(Effect.flatMap(store.open, occupied))) >= workers) return yield* full;
+        if ((yield* host.readPressure).memory === "severe") {
+          return yield* new OrchestratorMcpFailure({
+            code: "swarm_at_capacity",
+            message: "This machine is short of memory.",
+          });
+        }
+        return yield* launch;
+      }),
+    );
+    return Option.isSome(result) ? result.value : yield* full;
+  });
+  const cancelPeer: SwarmsShape["cancelPeer"] = Effect.fn("Swarms.cancelPeer")(function* <A, E, R>(
+    threadId: ThreadId,
+    stop: Effect.Effect<A, E, R>,
+  ) {
+    const result = yield* admission.withPermitsIfAvailable(1)(
+      stored(store.stopIncoming(threadId)).pipe(Effect.andThen(stop), Effect.uninterruptible),
+    );
+    if (Option.isSome(result)) return result.value;
+    return yield* new OrchestratorMcpFailure({
+      code: "swarm_at_capacity",
+      message: "The receiving machine is starting a worker. Fox will retry the stop.",
+    });
+  });
+
+  const freePlaces = Effect.fn("Swarms.freePlaces")(function* () {
+    const { workers } = yield* limits;
+    const used = yield* stored(Effect.flatMap(store.open, occupied));
+    const { memory } = yield* host.readPressure;
+    return memory === "severe" ? 0 : Math.max(0, workers - used);
+  });
+
+  const peerCapacity: SwarmsShape["peerCapacity"] = Effect.fn("Swarms.peerCapacity")(
+    function* (projectId, target) {
+      const current = yield* settings.getSettings.pipe(
+        Effect.mapError(() => invalid("Could not read this machine's settings.")),
+      );
+      const free = current.acceptRemoteSwarmWorkers ? yield* freePlaces() : 0;
+      if (free > 0) {
+        const wanted =
+          target ??
+          (current.swarmWorkerModelSelection === null
+            ? undefined
+            : {
+                providerInstanceId: current.swarmWorkerModelSelection.instanceId,
+                model: current.swarmWorkerModelSelection.model,
+              });
+        yield* orchestrator.selectSwarmWorker(projectId, wanted);
+      }
+      return { free, machine: yield* localMachine };
+    },
+  );
+
+  const placement = Effect.fn("Swarms.placement")(function* (
+    row: SwarmStore.WorkerRow,
+    parent: OrchestrationV2ThreadShell,
+  ) {
+    const own = yield* localMachine;
+    const askedSystem = row.task.system;
+    const fits = (machine: SwarmCapacity["machine"]) =>
+      askedSystem === undefined || machine.os === askedSystem;
+    const target = taskInput(row).target;
+    const local = fits(own)
+      ? yield* freePlaces().pipe(
+          Effect.flatMap((free) =>
+            free === 0
+              ? Effect.succeed(0)
+              : orchestrator.selectSwarmWorker(parent.projectId, target).pipe(Effect.as(free)),
+          ),
+          Effect.orElseSucceed(() => 0),
+        )
+      : 0;
+    if (row.task.shared === true) return local > 0 ? hereId : undefined;
+    const pairs = yield* links.names.pipe(Effect.orElseSucceed(() => []));
+    const scope = scopeOf(parent, row.workerId);
+    const options = yield* Effect.forEach(
+      pairs,
+      ({ environmentId }) =>
+        Effect.gen(function* () {
+          const projectId = yield* remote.swarmProject(scope, environmentId, parent.projectId);
+          const { capacity } = yield* forwarding.call(scope, PeerCapacityTool, environmentId, {
+            action: "capacity",
+            projectId,
+            ...(target === undefined ? {} : { target }),
+          });
+          peerMachines.set(environmentId, capacity.machine);
+          return { environmentId, free: fits(capacity.machine) ? capacity.free : 0 };
+        }).pipe(Effect.orElseSucceed(() => ({ environmentId, free: 0 }))),
+      { concurrency: 4 },
+    );
+    const best = options.reduce(
+      (current, candidate) => (candidate.free > current.free ? candidate : current),
+      { environmentId: hereId, free: local },
+    );
+    return best.free > 0 ? best.environmentId : undefined;
+  });
+
+  let retryScheduled = false;
+  const retry = Effect.fnUntraced(function* () {
+    if (retryScheduled) return;
+    retryScheduled = true;
+    yield* Effect.sleep(MEMORY_RETRY).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          retryScheduled = false;
+        }),
+      ),
+      Effect.andThen(wake),
+      Effect.forkIn(layerScope),
+    );
+  });
+
+  const reconcileStops = Effect.fn("Swarms.reconcileStops")(function* () {
+    const pending = yield* store.pendingStops;
+    yield* Effect.forEach(
+      pending,
+      Effect.fnUntraced(function* (row) {
+        const parent = yield* shellOf(row.parentThreadId);
+        if (parent === null || parent.deletedAt !== null) {
+          return yield* store.recordStop(
+            row.workerId,
+            "The lead chat was deleted before Fox could confirm the stop.",
+          );
+        }
+        const outcome = yield* Effect.result(
+          remote.cancelSwarmLaunch(scopeOf(parent, row.workerId), row.environmentId, row.workerId),
+        );
+        if (outcome._tag === "Success") return yield* store.recordStop(row.workerId, null);
+        if (
+          outcome.failure.code !== "orchestration_error" &&
+          outcome.failure.code !== "swarm_at_capacity"
+        ) {
+          return yield* store.recordStop(row.workerId, outcome.failure.message);
+        }
+        yield* retry();
+      }),
+      { concurrency: 4, discard: true },
+    );
+  });
+
+  const exportBranch: SwarmsShape["exportBranch"] = Effect.fn("Swarms.exportBranch")(
+    function* (scope, threadId, base) {
+      const owner = scope.client;
+      const sender = owner?.senderThread;
+      const shell = yield* shellOf(threadId);
+      if (
+        owner?.linked !== true ||
+        sender === undefined ||
+        shell?.linkOrigin?.sessionId !== owner.sessionId ||
+        shell.delegatedFrom?.swarmWorker !== true ||
+        shell.delegatedFrom.environmentId !== sender.environmentId ||
+        shell.delegatedFrom.threadId !== sender.threadId ||
+        shell.deletedAt !== null ||
+        shell.worktreePath === null
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "thread_not_found",
+          message: "The worker's checkout could not be found.",
+        });
+      }
+      yield* assertTargetWithinLimits(clientModeCeiling(owner), shell, owner);
+      return yield* PeerBranchTransfer.stage(shell.worktreePath, base);
+    },
+  );
+
+  const reconcileResults = Effect.fn("Swarms.reconcileResults")(function* () {
+    const pending = yield* store.pendingResults(hereId);
+    for (const row of pending) {
+      const saved = yield* Effect.result(
+        Effect.gen(function* () {
+          const parent = yield* shellOf(row.parentThreadId);
+          if (
+            parent === null ||
+            parent.deletedAt !== null ||
+            row.threadId === null ||
+            row.baseCommit === null
+          ) {
+            return yield* invalid("The lead chat or worker is gone.");
+          }
+          const project = yield* projects
+            .getById(parent.projectId)
+            .pipe(Effect.mapError(() => invalid("The lead project could not be read.")));
+          const cwd = Option.getOrUndefined(project)?.workspaceRoot;
+          if (cwd === undefined) return yield* invalid("The lead project was not found.");
+          const { bundle } = yield* forwarding.call(
+            scopeOf(parent, row.workerId),
+            PeerExportBranch,
+            row.environmentId,
+            { action: "export-branch", threadId: row.threadId, base: row.baseCommit },
+          );
+          const branch = `swarm/${row.workerId}`;
+          yield* PeerBranchTransfer.receive({
+            environmentId: row.environmentId,
+            cwd,
+            branch,
+            bundle,
+          }).pipe(Effect.provide(branchTransfer));
+          return branch;
+        }),
+      );
+      if (saved._tag === "Success") yield* store.recordResult(row.workerId, saved.success, null);
+      else if (saved.failure.code === "orchestration_error") yield* retry();
+      else yield* store.recordResult(row.workerId, null, saved.failure.message);
+    }
   });
 
   const fillPlaces = Effect.fn("Swarms.fillPlaces")(function* () {
+    yield* reconcileStops();
+    yield* reconcileResults();
+    const waiting = new Map<string, SwarmWaitReason>();
     while (true) {
       const open = yield* store.open;
       activeWorkers = new Set(
@@ -520,9 +973,17 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.set(watchOutput, activeWorkers.size > 0);
       const queued = open.filter((row) => row.state === "queued");
       queuedParents = new Set(queued.map((row) => row.parentThreadId));
-      const next = queued[0];
-      waitingFor = null;
-      if (next === undefined) return;
+      const next = queued.find((row) => !waiting.has(row.workerId));
+      waitingFor = queued.length === 0 ? null : (waiting.get(queued[0]!.workerId) ?? null);
+      if (next === undefined) {
+        if (
+          (waiting.size > 0 && [...waiting.values()].some((reason) => reason !== "limit")) ||
+          queued.some((row) => row.environmentId !== hereId)
+        ) {
+          yield* retry();
+        }
+        return;
+      }
       const parent = yield* shellOf(next.parentThreadId);
       if (
         parent === null ||
@@ -530,20 +991,28 @@ const make = Effect.gen(function* () {
         parent.archivedAt !== null ||
         parent.latestRunStopRequested === true
       ) {
-        yield* store.dropQueuedBelow(next.parentThreadId, LEAD_STOPPED);
+        yield* store.dropQueuedBelow(hereId, next.parentThreadId, LEAD_STOPPED);
+        yield* reconcileStops();
         continue;
       }
-      const { workers } = yield* limits;
-      if ((yield* occupied(open)) >= workers) {
-        waitingFor = "limit";
-        return;
+      const environmentId =
+        next.environmentId === anyMachine ? yield* placement(next, parent) : next.environmentId;
+      if (environmentId === undefined) {
+        waiting.set(next.workerId, "machine");
+        continue;
       }
-      if ((yield* host.readPressure).memory === "severe") {
-        waitingFor = "memory";
-        yield* wake.pipe(Effect.delay(MEMORY_RETRY), Effect.forkIn(layerScope));
-        return;
-      }
-      yield* startWorker(next, parent);
+      const row = { ...next, environmentId };
+      const reason = yield* environmentId === hereId
+        ? admission.withPermits(1)(
+            Effect.gen(function* () {
+              const { workers } = yield* limits;
+              if ((yield* occupied(open)) >= workers) return "limit" as const;
+              if ((yield* host.readPressure).memory === "severe") return "memory" as const;
+              return yield* startWorker(row, parent);
+            }),
+          )
+        : startWorker(row, parent);
+      if (reason !== undefined) waiting.set(next.workerId, reason);
     }
   });
   // A start that has begun must be recorded, so a caller that goes away does not cut it.
@@ -592,7 +1061,7 @@ const make = Effect.gen(function* () {
       return;
     }
     if (row.taskId === null || row.taskId === task.id) {
-      yield* store.ended(row.workerId, ended, null);
+      yield* store.ended(row.workerId, ended, ended === "failed" ? task.result : null);
       if (row.raceTarget !== null && ended === "done") yield* wakeChecks;
     }
   });
@@ -601,8 +1070,13 @@ const make = Effect.gen(function* () {
     function* (event: OrchestrationV2DomainEvent) {
       if (event.type === "subagent.updated") {
         const task = event.payload;
-        if (task.origin !== "app_owned" || task.childThreadId === null) return;
-        const row = yield* store.workerOnThread(task.childThreadId);
+        if (task.origin !== "app_owned") return;
+        const childThreadId = task.remoteChild?.threadId ?? task.childThreadId;
+        if (childThreadId === null) return;
+        const row = yield* store.workerOnThread(
+          task.remoteChild?.environmentId ?? hereId,
+          childThreadId,
+        );
         if (row === undefined) return;
         yield* recordTask(row, task);
         yield* wake;
@@ -613,13 +1087,30 @@ const make = Effect.gen(function* () {
           event.payload.type === "approval_request" ||
           event.payload.type === "user_input_request"
         ) {
-          if ((yield* store.workerOnThread(event.threadId)) !== undefined) yield* announce;
+          if ((yield* store.workerOnThread(hereId, event.threadId)) !== undefined) yield* announce;
           return;
         }
         if (event.payload.type !== "run_interrupt_request") return;
-        const dropped = yield* store.dropQueuedBelow(event.threadId, LEAD_STOPPED);
-        if (dropped.length > 0) yield* announce;
+        const dropped = yield* store.dropQueuedBelow(hereId, event.threadId, LEAD_STOPPED);
+        if (dropped.length > 0) {
+          yield* announce;
+          yield* wake;
+        }
         return;
+      }
+      if (
+        event.type === "run.updated" &&
+        (event.payload.manualContinuationOfRunId !== undefined ||
+          event.payload.status === "failed" ||
+          event.payload.status === "interrupted")
+      ) {
+        const worker = yield* store.workerOnThread(hereId, event.threadId);
+        if (
+          worker !== undefined &&
+          (worker.raceTarget !== null || event.payload.manualContinuationOfRunId !== undefined)
+        ) {
+          yield* announce;
+        }
       }
       if (event.type === "runtime-request.updated") return yield* announce;
       if (
@@ -627,9 +1118,19 @@ const make = Effect.gen(function* () {
         event.payload.role === "user" &&
         event.payload.createdBy === "user"
       ) {
-        if ((yield* store.swarmsOf(event.threadId)).some((group) => group.race?.kept != null)) {
+        if (
+          (yield* store.swarmsOf(hereId, event.threadId)).some((group) => group.race?.kept != null)
+        ) {
           yield* announce;
         }
+      }
+      if (
+        event.type === "message.updated" &&
+        event.payload.notification?.source.kind === "delegated_task" &&
+        event.payload.notification.outcome === "updated"
+      ) {
+        yield* Cache.invalidateAll(peerThread);
+        return yield* announce;
       }
       // A worker that ended its turn to wait for its own workers has given its place up.
       if (event.type === "run.updated" || queuedParents.has(event.threadId)) {
@@ -688,6 +1189,11 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     Stream.runForEach(settings.streamChanges, () => (queuedParents.size > 0 ? wake : Effect.void)),
   );
+  yield* forkParked(
+    Stream.fromPubSub(yield* links.reachabilityChanges).pipe(
+      Stream.runForEach(() => PubSub.publish(outputChanged, undefined)),
+    ),
+  );
 
   const requireSwarm = Effect.fnUntraced(function* (scope: McpInvocationScope, swarmId?: string) {
     const caller = scope.thread?.threadId;
@@ -696,7 +1202,7 @@ const make = Effect.gen(function* () {
         ? yield* stored(store.swarm(swarmId))
         : caller === undefined
           ? undefined
-          : (yield* stored(store.swarmsOf(caller)))[0];
+          : (yield* stored(store.swarmsOf(hereId, caller)))[0];
     if (swarm === undefined) {
       return yield* invalid(
         swarmId === undefined ? "This chat has no agent group yet." : `No agent group ${swarmId}.`,
@@ -706,7 +1212,7 @@ const make = Effect.gen(function* () {
     const role =
       caller === undefined || caller === swarm.leadThreadId
         ? ("lead" as const)
-        : rows.some((row) => row.threadId === caller)
+        : rows.some((row) => row.environmentId === hereId && row.threadId === caller)
           ? ("worker" as const)
           : undefined;
     if (role === undefined) return yield* invalid(`No agent group ${swarm.swarmId} in this chat.`);
@@ -753,10 +1259,12 @@ const make = Effect.gen(function* () {
         `Workers here may go ${deepest} deep, and this agent is a worker at depth ${depth - 1}. Do the task yourself.`,
       );
     }
-    const asWorker = yield* stored(store.workerOnThread(lead.id));
+    const asWorker = yield* stored(store.workerOnThread(hereId, lead.id));
     const workerGroup =
       asWorker === undefined ? undefined : yield* stored(store.swarm(asWorker.swarmId));
-    const latest = (yield* stored(store.swarmsOf(lead.id)))[0];
+    const latest = (yield* stored(store.swarmsOf(hereId, lead.id))).find(
+      (group) => group.race === null,
+    );
     const joins =
       input.race !== undefined
         ? undefined
@@ -768,8 +1276,52 @@ const make = Effect.gen(function* () {
               (yield* stored(store.workersOf(latest.swarmId))).some((row) => row.endedAt === null)
             ? latest.swarmId
             : undefined;
-    const swarmId = joins ?? `swarm-${yield* random.uuidV4()}`;
-    if (joins === undefined) {
+    const named = input.tasks.some(
+      ({ machine }) =>
+        machine !== undefined && machine !== "any" && machine !== "local" && machine !== hereId,
+    );
+    const paired = named
+      ? yield* links.names.pipe(Effect.mapError((error) => invalid(error.message)))
+      : [];
+    const machine = yield* localMachine;
+    const added = yield* Effect.forEach(
+      input.tasks,
+      Effect.fnUntraced(function* (task, index) {
+        const agent = input.race?.agents[index];
+        const name = input.race === undefined ? task.machine : "local";
+        let environmentId = name === "any" ? anyMachine : hereId;
+        if (name !== undefined && name !== "any" && name !== "local" && name !== hereId) {
+          const matches = paired.filter(
+            ({ label, environmentId }) => label === name || environmentId === name,
+          );
+          if (matches.length === 0) return yield* invalid(`No paired machine named "${name}".`);
+          if (matches.length > 1)
+            return yield* invalid(`Several machines are named "${name}". Use the machine id.`);
+          if (task.shared === true)
+            return yield* invalid("Workers on paired machines need their own worktree.");
+          environmentId = matches[0]!.environmentId;
+        }
+        if (environmentId === hereId && task.system !== undefined && task.system !== machine.os) {
+          return yield* invalid(
+            `This machine runs ${machine.os}, but the worker needs ${task.system}.`,
+          );
+        }
+        return {
+          workerId: `worker-${yield* random.uuidV4()}`,
+          parentThreadId: lead.id,
+          depth,
+          environmentId,
+          task,
+          ...(agent === undefined
+            ? {}
+            : { raceTarget: { providerInstanceId: agent.instanceId, model: agent.model } }),
+        };
+      }),
+    );
+    const swarmId = joins ?? input.race?.swarmId ?? `swarm-${yield* random.uuidV4()}`;
+    const existing =
+      input.race?.swarmId === undefined ? undefined : yield* stored(store.swarm(swarmId));
+    if (joins === undefined && existing === undefined) {
       yield* stored(
         store.addSwarm({
           swarmId,
@@ -781,21 +1333,7 @@ const make = Effect.gen(function* () {
         }),
       );
     }
-    const added = yield* Effect.forEach(input.tasks, (task, index) => {
-      const agent = input.race?.agents[index];
-      return Effect.map(random.uuidV4(), (id) => ({
-        workerId: `worker-${id}`,
-        swarmId,
-        parentThreadId: lead.id,
-        depth,
-        environmentId: hereId,
-        task,
-        ...(agent === undefined
-          ? {}
-          : { raceTarget: { providerInstanceId: agent.instanceId, model: agent.model } }),
-      }));
-    });
-    yield* stored(store.addWorkers(added));
+    yield* stored(store.addWorkers(added.map((worker) => ({ ...worker, swarmId }))));
     yield* stored(fill);
     const ids = new Set(added.map((worker) => worker.workerId));
     const { swarm, rows } = yield* requireSwarm({ ...scope, thread: undefined }, swarmId);
@@ -826,11 +1364,21 @@ const make = Effect.gen(function* () {
           : "This worker never started. Start a new one.",
       );
     }
-    yield* orchestrator.sendToThread(scope, {
-      threadId: row.threadId,
-      message,
-      mode,
-    });
+    const input = { threadId: row.threadId, message, mode };
+    if (row.environmentId === hereId) {
+      yield* orchestrator.sendToThread(scope, input);
+    } else {
+      const parent = yield* shellOf(row.parentThreadId);
+      if (parent === null) return yield* invalid("The worker's lead chat was not found.");
+      const there = scopeOf(parent, row.workerId);
+      const sent = yield* forwarding.call(
+        there,
+        OrchestratorToolkit.tools.t3_thread_send,
+        row.environmentId,
+        input,
+      );
+      yield* remote.followUp(there, row.environmentId, input, sent);
+    }
     return yield* view((yield* stored(store.worker(row.workerId))) ?? row);
   });
 
@@ -955,11 +1503,11 @@ const make = Effect.gen(function* () {
   const list: SwarmsShape["list"] = Effect.fn("Swarms.list")(function* (
     scope,
     threadId,
-    racesOnly = false,
+    { racesOnly = false, includeActivity = true } = {},
   ) {
     const of = scope.thread?.threadId ?? threadId;
-    const swarms = yield* stored(of === undefined ? store.recent : store.swarmsOf(of));
-    const running = racesOnly ? 0 : yield* occupied(yield* stored(store.open));
+    const swarms = yield* stored(of === undefined ? store.recent : store.swarmsOf(hereId, of));
+    const running = racesOnly ? 0 : yield* stored(Effect.flatMap(store.open, occupied));
     return {
       swarms: yield* Effect.forEach(
         racesOnly
@@ -967,7 +1515,12 @@ const make = Effect.gen(function* () {
           : swarms,
         (swarm) =>
           Effect.flatMap(stored(store.workersOf(swarm.swarmId)), (rows) =>
-            swarmView(swarm, rows, !racesOnly && scope.thread === undefined, !racesOnly),
+            swarmView(
+              swarm,
+              rows,
+              !racesOnly && includeActivity && scope.thread === undefined,
+              !racesOnly,
+            ),
           ),
       ),
       running,
@@ -993,12 +1546,11 @@ const make = Effect.gen(function* () {
       yield* starting.withPermits(1)(
         Effect.gen(function* () {
           const current = (yield* stored(store.worker(row.workerId))) ?? row;
-          if (current.threadId !== null) {
-            yield* stored(store.dropQueuedBelow(current.threadId, STOPPED));
+          if (current.environmentId === hereId && current.threadId !== null) {
+            yield* stored(store.dropQueuedBelow(hereId, current.threadId, STOPPED));
           }
           if (current.state === "queued") {
-            yield* stored(store.ended(current.workerId, "stopped", STOPPED));
-            yield* stored(store.told([current.workerId]));
+            yield* stored(store.stopQueued(hereId, current.workerId, STOPPED));
           } else if (current.state === "running") yield* stopRunning(current);
         }),
       );
@@ -1016,7 +1568,7 @@ const make = Effect.gen(function* () {
     }
     const failures = yield* starting.withPermits(1)(
       Effect.gen(function* () {
-        yield* stored(store.stopSwarm(swarm.swarmId, STOPPED));
+        yield* stored(store.stopSwarm(hereId, swarm.swarmId, STOPPED));
         const running = (yield* stored(store.workersOf(swarm.swarmId)))
           .filter((row) => row.state === "running")
           .toSorted((a, b) => a.depth - b.depth);
@@ -1043,21 +1595,79 @@ const make = Effect.gen(function* () {
   const raceStart: SwarmsShape["raceStart"] = Effect.fn("Swarms.raceStart")(
     function* (scope, input) {
       if (fox === undefined) return yield* invalid("Racing is unavailable on this server.");
+      if (input.createThread !== undefined) {
+        if (scope.thread !== undefined)
+          return yield* invalid("Only a client can start a new race chat.");
+        const commandId = CommandId.make(`race:chat:${input.leadThreadId}`);
+        const { group, ...createThread } = input.createThread;
+        const workspaceStrategy = yield* launch
+          .resolveClientWorkspaceStrategy({
+            ...createThread,
+            commandId,
+            threadId: input.leadThreadId,
+          })
+          .pipe(Effect.mapError((error) => invalid(error.message)));
+        yield* launch
+          .launch({
+            ...createThread,
+            ...(group === undefined ? {} : { group }),
+            commandId,
+            threadId: input.leadThreadId,
+            workspaceStrategy,
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.mapError((error) => invalid(error.message)));
+      }
+      yield* setup.awaitWorkspaceRelease(input.leadThreadId);
+      const workspaceFailure = yield* setup.workspaceFailure(input.leadThreadId);
+      if (workspaceFailure !== null) return yield* invalid(workspaceFailure);
       const lead = yield* shellOf(input.leadThreadId);
-      if (lead === null) return yield* invalid("Open a project chat to start a race.");
+      if (lead === null || lead.deletedAt !== null || lead.archivedAt !== null)
+        return yield* invalid("Open a project chat to start a race.");
+      const swarmId =
+        input.createThread !== undefined || lead.latestRunId === null
+          ? `race:first:${lead.id}`
+          : input.messageId === undefined
+            ? undefined
+            : `race:${lead.id}:${input.messageId}`;
+      const existing = swarmId === undefined ? undefined : yield* stored(store.swarm(swarmId));
+      if (existing !== undefined) {
+        const rows = yield* stored(store.workersOf(existing.swarmId));
+        if (rows.length > 0) return yield* swarmView(existing, rows);
+      }
       if (lead.activeRunId !== null)
         return yield* invalid("Wait for this chat to finish before starting a race.");
       const cwd = yield* fox
         .resolve({ projectId: lead.projectId, threadId: lead.id })
         .pipe(Effect.mapError(() => invalid("Open a Git project to start a race.")));
       const base = yield* raceGit.cleanBase(cwd);
+      if (existing?.race != null && existing.race.base !== base)
+        return yield* invalid("This branch moved after the race started.");
+      if (lead.latestRunId === null) {
+        yield* threads
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`race:first:${lead.id}`),
+            threadId: lead.id,
+            messageId: input.messageId ?? MessageId.make(`message:race:first:${lead.id}`),
+            text: input.task,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            racePrompt: true,
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.mapError((error) => invalid(error.message)));
+      }
       return yield* start(scope, {
         leadThreadId: lead.id,
         title: titleOf({ task: input.task }),
         tasks: input.agents.map(({ model }) => ({ task: input.task, model })),
-        race: { base, agents: input.agents },
+        race: { base, agents: input.agents, swarmId },
       });
     },
+    (effect) => raceLock.withPermits(1)(effect),
   );
 
   const measureRace = Effect.fn("Swarms.measureRace")(function* (row: SwarmStore.WorkerRow) {
@@ -1125,15 +1735,22 @@ const make = Effect.gen(function* () {
           return yield* invalid("Undo is available until the next message.");
         }
         yield* raceGit.undo(cwd, race.base, race.kept.tree);
-        yield* stored(store.updateRace(swarm.swarmId, { ...race, undone: true }));
+        yield* stored(
+          store.updateRace(swarm.swarmId, {
+            ...race,
+            undone: true,
+            kept: { ...race.kept, cleanup: [] },
+          }),
+        );
         yield* announce;
         return "done" as const;
       }
       const { workerId, discard } = input.action;
       let kept = race.kept;
-      if (kept !== null && (kept.workerId !== workerId || kept.cleanup.length === 0)) {
+      if (race.undone || (kept !== null && kept.workerId !== workerId)) {
         return yield* invalid("This race already has a result.");
       }
+      if (kept !== null && kept.cleanup.length === 0) return "done" as const;
       if (kept === null) {
         const winner = rows.find((row) => row.workerId === workerId);
         const result = winner?.raceResult;
@@ -1192,14 +1809,25 @@ const make = Effect.gen(function* () {
         const row = yield* stored(store.worker(workerId));
         const child = row?.threadId == null ? null : yield* shellOf(row.threadId);
         if (child?.worktreePath == null) continue;
-        const path = child.worktreePath;
-        if (path === cwd || child.activeRunId !== null) {
-          failed.push(workerId);
-          continue;
-        }
-        const removal = yield* git
-          .removeWorktree({ cwd, path, force: kept.discard })
-          .pipe(Effect.result);
+        const checkout = child.worktreePath;
+        const discard = kept.discard;
+        const removal = yield* withWorkspaceLease(
+          checkout,
+          Effect.gen(function* () {
+            const current = yield* shellOf(child.id);
+            if (
+              checkout === cwd ||
+              current?.worktreePath !== checkout ||
+              current.activeRunId !== null
+            ) {
+              return yield* invalid("The losing checkout is still in use.");
+            }
+            if (!discard && (yield* raceGit.hasDiscardableWork(checkout, race.base))) {
+              return yield* invalid("The losing checkout has changes.");
+            }
+            yield* git.removeWorktree({ cwd, path: checkout, force: discard });
+          }),
+        ).pipe(Effect.result);
         if (removal._tag === "Failure") {
           failed.push(workerId);
           yield* Effect.logWarning("Could not remove race checkout", {
@@ -1226,14 +1854,20 @@ const make = Effect.gen(function* () {
     start,
     raceStart,
     raceAction,
+    acceptPeer,
+    cancelPeer,
+    selectPeerWorker: orchestrator.selectSwarmWorker,
+    peerCapacity,
+    exportBranch,
     send,
     sendAll,
     wait,
     read,
     list,
     stop,
-    subscribeChanges: Effect.gen(function* () {
+    subscribeChanges: Effect.fn("Swarms.subscribeChanges")(function* (includeActivity = true) {
       const state = yield* PubSub.subscribe(changed);
+      if (!includeActivity) return Stream.fromSubscription(state);
       const activity = yield* PubSub.subscribe(outputChanged);
       return Stream.merge(Stream.fromSubscription(state), Stream.fromSubscription(activity));
     }),
@@ -1243,4 +1877,6 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(Swarms, make).pipe(
   Layer.provide(SwarmStore.layer),
   Layer.provide(OrchestratorMcpService.layer),
+  Layer.provide(HandoffGit.layer),
+  Layer.provide(FetchHttpClient.layer),
 );

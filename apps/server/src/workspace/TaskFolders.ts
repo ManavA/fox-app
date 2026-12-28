@@ -1335,6 +1335,23 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const saveWithBaseCommits = Effect.fn("TaskFolders.saveWithBaseCommits")(function* (
+    folder: TaskFolder,
+  ) {
+    const repositories = yield* Effect.forEach(
+      folder.repositories,
+      (repository) =>
+        gitDriver.resolveCommit({ cwd: repository.worktreePath, revision: "HEAD" }).pipe(
+          Effect.map(({ commitSha }) => ({ ...repository, baseCommit: commitSha })),
+          Effect.orElseSucceed(() => repository),
+        ),
+      { concurrency: 4 },
+    );
+    const saved = { ...folder, repositories };
+    yield* store.put(saved);
+    return saved;
+  });
+
   const create: TaskFolders["Service"]["create"] = Effect.fn("TaskFolders.create")(
     function* (input) {
       const taskPlan = input.plan;
@@ -1513,9 +1530,8 @@ const make = Effect.gen(function* () {
             projectIsWorktree:
               taskPlan.projectIsRepository && (yield* isRepository(empty.projectPath)),
           };
-          yield* store.put(taskFolder);
           return {
-            taskFolder,
+            taskFolder: yield* saveWithBaseCommits(taskFolder),
             branch,
             laidOutByProject: true,
             existingBranchIn: hadBranch,
@@ -1646,9 +1662,8 @@ const make = Effect.gen(function* () {
           return yield* Effect.failCause(firstLeftOutCause);
         }
         const taskFolder = current();
-        yield* store.put(taskFolder);
         return {
-          taskFolder,
+          taskFolder: yield* saveWithBaseCommits(taskFolder),
           branch,
           laidOutByProject: false,
           repositoriesStartedFromOrigin,

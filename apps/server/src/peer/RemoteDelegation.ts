@@ -1,5 +1,6 @@
 import {
   CommandId,
+  GitRefName,
   MessageId,
   NodeId,
   RuntimeRequestId,
@@ -8,6 +9,8 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { SwarmTask } from "@t3tools/contracts/swarm";
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import type {
   OrchestrationV2RemoteTaskChild,
@@ -31,6 +34,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HandoffGit from "./handoff/HandoffGit.ts";
+import * as PeerBundleUpload from "./handoff/PeerBundleUpload.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -112,8 +118,22 @@ export class RemoteDelegation extends Context.Service<
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
+        readonly afterParentRun?: true;
+        readonly swarmWorker?: true;
+        readonly swarmBase?: { readonly cwd: string; readonly commit: string };
+        readonly swarmSystem?: SwarmTask["system"];
       },
     ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
+    readonly swarmProject: (
+      scope: ThreadScope,
+      environmentId: EnvironmentId,
+      parentProjectId: ProjectId,
+    ) => Effect.Effect<ProjectId, OrchestratorMcpFailure>;
+    readonly cancelSwarmLaunch: (
+      scope: ThreadScope,
+      environmentId: EnvironmentId,
+      workerId: string,
+    ) => Effect.Effect<void, OrchestratorMcpFailure>;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
      * one of this thread's tasks that has its result: like a follow-up to a
@@ -173,6 +193,9 @@ const isFinal = (error: OrchestratorMcpFailure) =>
 const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
+  const gitBundle = yield* HandoffGit.HandoffGit;
+  const uploadBundle = yield* PeerBundleUpload.make;
+  const fs = yield* FileSystem.FileSystem;
   const links = yield* PeerLinks.PeerLinks;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -290,6 +313,7 @@ const make = Effect.gen(function* () {
       const parent = yield* threads
         .getThreadRecords(scope.thread.threadId, ["runs"], {
           runStatuses: ThreadManagement.ACTIVE_RUN_STATUSES,
+          ...(input.afterParentRun === true ? { includeLatestExecutedRun: true } : {}),
         })
         .pipe(
           Effect.mapError(
@@ -301,11 +325,13 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-      const parentRun = parent.runs
-        .filter(ThreadManagement.isActiveRun)
-        .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+      const parentRun =
+        parent.runs
+          .filter(ThreadManagement.isActiveRun)
+          .toSorted((left, right) => right.ordinal - left.ordinal)[0] ??
+        (input.afterParentRun === true ? followUpOwnerRun(parent.runs) : undefined);
       if (
-        parentRun === undefined ||
+        parentRun == null ||
         parentRun.rootNodeId === null ||
         parentRun.providerInstanceId !== scope.thread.providerInstanceId
       ) {
@@ -316,49 +342,53 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
-      // The provider and model inherit as they do for a task here. Another
-      // provider there has no model to inherit, so the caller names one.
-      const inherited = parent.thread.modelSelection;
-      const instanceId =
-        target.driverKind === undefined
-          ? (target.providerInstanceId ?? inherited.instanceId)
-          : yield* resolveRemoteInstance(scope, target.environmentId, {
-              driverKind: target.driverKind,
-              providerInstanceId: target.providerInstanceId,
-              inheritedInstanceId: inherited.instanceId,
-            });
-      const model =
-        target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
-      if (model === undefined) {
-        return yield* new OrchestratorMcpFailure({
-          code: "target_required",
-          message: "Pass target.model from orchestrator_capabilities with this environmentId.",
-        });
-      }
-      const inheritedOptions =
-        instanceId === inherited.instanceId && model === inherited.model
-          ? // Unset here stays unset there, where omitted options mean the ones saved there.
-            (inherited.options ?? [])
-          : undefined;
-      // Only full access may pick an agent's own mode there, and the other side cannot see
-      // that this thread already runs in one. Below that the task starts in the agent's default.
-      const options =
-        target.options ??
-        (inheritedOptions === undefined ||
-        (parent.thread.runtimeMode === "full-access" &&
-          (yield* links.get(target.environmentId).pipe(
-            Effect.map((link) => Option.getOrUndefined(link)?.access === "full-access"),
-            Effect.orElseSucceed(() => false),
-          )))
-          ? inheritedOptions
-          : withoutAgentModePicks(
-              inheritedOptions,
-              providerOptionDescriptors(
-                (yield* providerRegistry.getProviders).find(
-                  (provider) => provider.instanceId === instanceId,
+      let modelSelection: ModelSelection | undefined;
+      if (input.swarmWorker !== true) {
+        // The provider and model inherit as they do for a task here. Another
+        // provider there has no model to inherit, so the caller names one.
+        const inherited = parent.thread.modelSelection;
+        const instanceId =
+          target.driverKind === undefined
+            ? (target.providerInstanceId ?? inherited.instanceId)
+            : yield* resolveRemoteInstance(scope, target.environmentId, {
+                driverKind: target.driverKind,
+                providerInstanceId: target.providerInstanceId,
+                inheritedInstanceId: inherited.instanceId,
+              });
+        const model =
+          target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
+        if (model === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "target_required",
+            message: "Pass target.model from orchestrator_capabilities with this environmentId.",
+          });
+        }
+        const inheritedOptions =
+          instanceId === inherited.instanceId && model === inherited.model
+            ? // Unset here stays unset there, where omitted options mean the ones saved there.
+              (inherited.options ?? [])
+            : undefined;
+        // Only full access may pick an agent's own mode there, and the other side cannot see
+        // that this thread already runs in one. Below that the task starts in the agent's default.
+        const options =
+          target.options ??
+          (inheritedOptions === undefined ||
+          (parent.thread.runtimeMode === "full-access" &&
+            (yield* links.get(target.environmentId).pipe(
+              Effect.map((link) => Option.getOrUndefined(link)?.access === "full-access"),
+              Effect.orElseSucceed(() => false),
+            )))
+            ? inheritedOptions
+            : withoutAgentModePicks(
+                inheritedOptions,
+                providerOptionDescriptors(
+                  (yield* providerRegistry.getProviders).find(
+                    (provider) => provider.instanceId === instanceId,
+                  ),
                 ),
-              ),
-            ));
+              ));
+        modelSelection = { instanceId, model, ...(options === undefined ? {} : { options }) };
+      }
       // Modes asked for are checked against this thread. Omitted ones are left
       // to the other side, which inherits this thread's modes capped by the
       // link's access, so a narrower link still takes the task.
@@ -382,18 +412,35 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
-      const launched = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
+      const launch = Effect.fn("RemoteDelegation.launch")((swarmBundle?: string) =>
+        forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
+          ...(swarmBundle === undefined ? {} : { swarmBundle }),
+          ...(input.swarmSystem === undefined ? {} : { swarmSystem: input.swarmSystem }),
           projectId,
           title,
-          modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+          ...(modelSelection === undefined ? {} : { modelSelection }),
+          ...(input.swarmWorker !== true ||
+          (target.driverKind === undefined && target.model === undefined)
+            ? {}
+            : {
+                swarmTarget: {
+                  ...(target.driverKind === undefined ? {} : { driverKind: target.driverKind }),
+                  ...(target.model === undefined ? {} : { model: target.model }),
+                },
+              }),
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.
           // Shared is explicit so the peer's own new-thread default (possibly worktree) does not apply.
           workspaceStrategy:
             input.isolation === "worktree"
-              ? { type: "worktree" as const, startFromOrigin: true }
+              ? input.swarmBase === undefined
+                ? { type: "worktree" as const, startFromOrigin: true }
+                : {
+                    type: "worktree" as const,
+                    baseRef: GitRefName.make(input.swarmBase.commit),
+                    startFromOrigin: false,
+                  }
               : { type: "root" as const },
           message: task,
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
@@ -402,22 +449,73 @@ const make = Effect.gen(function* () {
             environmentId: hereId,
             threadId: parent.thread.id,
             title: parent.thread.title,
+            ...(input.swarmWorker === true ? { swarmWorker: true as const } : {}),
           },
-        })
-        .pipe(
-          Effect.catchIf(
-            (error) =>
-              input.isolation === "worktree" &&
-              error.code === "invalid_request" &&
-              error.message.includes("baseRef"),
-            () =>
-              new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message:
-                  'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
+        }),
+      );
+      const launched = yield* launch().pipe(
+        Effect.catchIf(
+          (error) => error.code === "swarm_base_missing",
+          (error) => {
+            const base = input.swarmBase;
+            if (base === undefined) return Effect.fail(error);
+            return Effect.scoped(
+              Effect.gen(function* () {
+                const outDir = yield* fs
+                  .makeTempDirectoryScoped({ prefix: "t3-swarm-commit-" })
+                  .pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning("Could not create a temporary Git bundle directory", {
+                        cause,
+                      }),
+                    ),
+                    Effect.mapError(
+                      () =>
+                        new OrchestratorMcpFailure({
+                          code: "orchestration_error",
+                          message: "Could not make a temporary folder for the Git bundle.",
+                        }),
+                    ),
+                  );
+                const packed = yield* gitBundle.packCommit({ ...base, outDir }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message: cause.message,
+                      }),
+                  ),
+                );
+                const id = yield* uploadBundle(scope, target.environmentId, {
+                  ...packed,
+                  snapshot: base.commit,
+                }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestratorMcpFailure({
+                        code: "orchestration_error",
+                        message: cause.message,
+                      }),
+                  ),
+                );
+                return yield* launch(id);
               }),
-          ),
-        );
+            );
+          },
+        ),
+        Effect.catchIf(
+          (error) =>
+            input.isolation === "worktree" &&
+            error.code === "invalid_request" &&
+            error.message.includes("baseRef"),
+          () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
+            }),
+        ),
+      );
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
@@ -439,6 +537,7 @@ const make = Effect.gen(function* () {
           parentThreadId: scope.thread.threadId,
           parentRunId: parentRun.id,
           parentNodeId,
+          ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
           task,
           ...(input.title === undefined ? {} : { title: input.title }),
           // The driver runs there; this side only labels the task with it.
@@ -1343,7 +1442,39 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
+  return RemoteDelegation.of({
+    delegate,
+    cancelSwarmLaunch: Effect.fn("RemoteDelegation.cancelSwarmLaunch")(
+      (scope, environmentId, workerId) =>
+        forwarding
+          .call(scope, ProjectToolkit.tools.t3_thread_launch, environmentId, {
+            title: "Swarm worker",
+            clientRequestId: `delegate:${scope.thread.threadId}:${workerId}`,
+            delegatedFrom: {
+              environmentId: hereId,
+              threadId: scope.thread.threadId,
+              title: "",
+              swarmWorker: true,
+            },
+            swarmCancel: true,
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.catchIf(
+              (error) => error.code === "thread_not_found",
+              () => Effect.void,
+            ),
+          ),
+    ),
+    swarmProject: Effect.fn("RemoteDelegation.swarmProject")(
+      (scope, environmentId, parentProjectId) =>
+        resolveRemoteProject(scope, environmentId, parentProjectId, undefined),
+    ),
+    followUp,
+    cancel,
+    runStatus,
+    start,
+  });
 });
 
 /** A defect, logged, as a failure, so a retry covers it. */
@@ -1364,4 +1495,4 @@ const isTerminal = (status: string) =>
 const terminalStatus = (status: string): "completed" | "failed" | "cancelled" | "interrupted" =>
   status === "completed" || status === "failed" || status === "interrupted" ? status : "cancelled";
 
-export const layer = Layer.effect(RemoteDelegation, make);
+export const layer = Layer.effect(RemoteDelegation, make).pipe(Layer.provide(HandoffGit.layer));

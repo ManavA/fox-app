@@ -37,9 +37,13 @@ it("compares the finished agents and offers both reviewing and keeping a result"
     environmentId,
     createdAt,
     stoppedAt: null,
-    counts: { queued: 0, working: 0, blocked: 0, done: 2, failed: 0, stopped: 0 },
+    counts: { queued: 0, working: 0, blocked: 0, done: 2, failed: 1, stopped: 0 },
     waitingFor: null,
-    workers: [worker("a", "Sol"), worker("b", "Luna")],
+    workers: [
+      worker("a", "Sol"),
+      worker("b", "Luna"),
+      { ...worker("c", "Third"), state: "failed", reason: "Usage limit reached." },
+    ],
     race: {
       results: {
         a: { checks: "passed", failedChecks: [], callers: 0, files: 1, lines: 2 },
@@ -60,6 +64,7 @@ it("compares the finished agents and offers both reviewing and keeping a result"
   await expect.element(screen.getByText("Checks passed", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Checks failed: unit")).toBeVisible();
   await expect.element(screen.getByText("Finished checking the fix.").first()).toBeVisible();
+  await expect.element(screen.getByText("Usage limit reached.")).toBeVisible();
   await screen.getByRole("button", { name: "See changes" }).first().click();
   await screen.getByRole("button", { name: "Keep this one" }).first().click();
   expect(onSeeChanges).toHaveBeenCalledWith(group.workers[0]);

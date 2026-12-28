@@ -248,7 +248,12 @@ it.live("keeps a Git project and its sibling repository side by side", () =>
       assert.equal(taskFolder.projectPath, path.join(taskFolder.root, "ctx"));
       assert.isTrue(taskFolder.projectIsWorktree);
       assert.deepEqual(taskFolder.repositories, [
-        { repositoryPath: app, worktreePath: path.join(taskFolder.root, "app"), name: "app" },
+        {
+          repositoryPath: app,
+          worktreePath: path.join(taskFolder.root, "app"),
+          name: "app",
+          baseCommit: yield* run(app, "rev-parse", "HEAD"),
+        },
       ]);
       // `../app` from the thread's folder is the thread's own checkout of it.
       assert.equal(
@@ -426,7 +431,12 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
 
       assert.isFalse(taskFolder.projectIsWorktree);
       assert.deepEqual(taskFolder.repositories, [
-        { repositoryPath: api, worktreePath: path.join(taskFolder.root, apiName), name: apiName },
+        {
+          repositoryPath: api,
+          worktreePath: path.join(taskFolder.root, apiName),
+          name: apiName,
+          baseCommit: yield* run(api, "rev-parse", "HEAD"),
+        },
       ]);
       assert.isTrue(yield* fileSystem.exists(path.join(taskFolder.root, "cache")));
       assert.equal(

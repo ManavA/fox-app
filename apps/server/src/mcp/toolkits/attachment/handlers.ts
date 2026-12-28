@@ -75,7 +75,6 @@ export const layer = McpToolAccess.toLayer(
   Effect.gen(function* () {
     const sendToThread = yield* ThreadMessageIntake.makeAttachmentSender;
     const assetSigner = yield* AssetSigner.AssetSigner;
-    const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
     return {
       // A pending upload belongs to its caller until a send claims it, so
       // linked callers may stage the uploads their own sends need.
@@ -87,7 +86,7 @@ export const layer = McpToolAccess.toLayer(
               Effect.mapError(unavailable),
             );
             const scope = yield* McpInvocationContext.McpInvocationContext;
-            yield* uploadOwners.record(
+            yield* (yield* PendingUploadOwners.PendingUploadOwners).record(
               result.attachmentId,
               McpInvocationContext.pendingUploadOwner(scope),
             );
@@ -102,6 +101,7 @@ export const layer = McpToolAccess.toLayer(
         (input) =>
           Effect.gen(function* () {
             const scope = yield* McpInvocationContext.McpInvocationContext;
+            const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
             if (
               !uploadOwners.owns(input.attachmentId, McpInvocationContext.pendingUploadOwner(scope))
             ) {

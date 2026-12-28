@@ -2988,6 +2988,7 @@ const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
     threadId: Schema.optionalKey(ThreadId),
     racesOnly: Schema.optionalKey(Schema.Boolean),
     clashesOnly: Schema.optionalKey(Schema.Boolean),
+    includeActivity: Schema.optionalKey(Schema.Boolean),
   }),
   success: SwarmListResult,
   error: SwarmRpcError,

@@ -1,3 +1,5 @@
+import { createSwarmLimitGroupsAtom } from "@t3tools/client-runtime/state/thread-execution";
+import { orchestrationEnvironment } from "./orchestration.ts";
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
@@ -249,6 +251,10 @@ export const environmentProjects = createEnvironmentProjectAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
 });
 
+export const swarmLimitGroupsAtom = createSwarmLimitGroupsAtom({
+  groups: orchestrationEnvironment.swarmGroups,
+  shell: environmentThreadShells.threadShellAtom,
+});
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

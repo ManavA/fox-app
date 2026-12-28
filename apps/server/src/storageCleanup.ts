@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import {
   StorageCleanupReportEntry,
+  resolveAtUsageLimit,
   type ServerSettings,
   type ServerSettingsError,
   type WorktreeCleanupRules,
@@ -194,7 +195,7 @@ function sameProjectWorktreePolicies(left: ServerSettings, right: ServerSettings
 
 type LimitRecoverySettings = Pick<
   ServerSettings,
-  "autoResumeLimitedThreads" | "snoozeLimitedThreads"
+  "atUsageLimit" | "autoResumeLimitedThreads" | "snoozeLimitedThreads"
 >;
 
 export function storageCleanupThreadIdle(
@@ -252,7 +253,8 @@ function heldForLimitRecovery(
     snoozedUntilMs: thread.snoozedUntil ? DateTime.toEpochMillis(thread.snoozedUntil) : null,
     nowMs: now,
   });
-  if (!resetAt) return false;
+  const preference = resolveAtUsageLimit(settings);
+  if (!resetAt) return preference !== "ask" && now - stoppedAtMs <= MAX_OVERDUE_ARM_MS;
   const resetMs = Date.parse(resetAt);
   if (recovery?.runId === thread.latestRunId && recovery.resetAt === resetAt)
     // An auto-resume holds until its continuation replaces the failed run.
@@ -262,7 +264,10 @@ function heldForLimitRecovery(
   // or that is too overdue to arm.
   if (!Number.isFinite(resetMs) || resetMs <= stoppedAtMs || now - resetMs > MAX_OVERDUE_ARM_MS)
     return false;
-  return settings.autoResumeLimitedThreads || (settings.snoozeLimitedThreads && resetMs > now);
+  return (
+    preference !== "ask" ||
+    (settings.atUsageLimit === undefined && settings.snoozeLimitedThreads && resetMs > now)
+  );
 }
 
 /** PR metadata refreshes must not reset the inactivity clock. */
@@ -2266,6 +2271,7 @@ const make = Effect.gen(function* () {
           return (
             currentSettings.autoResumeLimitedThreads !== serverSettings.autoResumeLimitedThreads ||
             currentSettings.snoozeLimitedThreads !== serverSettings.snoozeLimitedThreads ||
+            currentSettings.atUsageLimit !== serverSettings.atUsageLimit ||
             Object.keys(settings).some(
               (key) =>
                 current[key as keyof typeof settings] !== settings[key as keyof typeof settings],

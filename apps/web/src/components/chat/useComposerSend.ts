@@ -1,3 +1,6 @@
+import type { RaceStart } from "@t3tools/contracts/swarm";
+import { bootstrapWorkspaceStrategy } from "@t3tools/client-runtime/operations";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -426,6 +429,9 @@ export function useComposerSend(input: ComposerSendInput) {
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
+  const startRace = useAtomCommand(orchestrationEnvironment.swarm.raceStart, {
+    reportFailure: false,
+  });
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
@@ -487,6 +493,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    race?: { agents: RaceStart["agents"]; onStarted: () => void },
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -499,6 +506,7 @@ export function useComposerSend(input: ComposerSendInput) {
       pendingApprovals.length === 0 &&
       isForkComposerCommand(promptAtSend);
     if (
+      race === undefined &&
       (fork ||
         (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
@@ -846,7 +854,7 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    const multipleModelSelections = sendCtx.multipleModelSelections;
+    const multipleModelSelections = race === undefined ? sendCtx.multipleModelSelections : null;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -1649,7 +1657,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
           handleNewThreadInActiveProject)
         : null;
-    if (failure === null && compactBeforeSend) {
+    if (failure === null && compactBeforeSend && race === undefined) {
       const compactResult = await startThreadTurn({
         environmentId,
         input: {
@@ -1730,33 +1738,63 @@ export function useComposerSend(input: ComposerSendInput) {
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
-      const launch = startThreadTurn({
-        environmentId,
-        input: {
-          threadId: threadIdForSend,
-          message: {
-            messageId: messageIdForSend,
-            role: "user",
-            attachments: turnAttachmentsResult.value,
-            ...withMessageContext({
-              text: outgoingMessageText,
-              context: buildOutgoingMessageContext(
-                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-              ),
-            }),
-          },
-          modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
-          runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
-          dispatchMode: turnDispatchMode,
-          ...(freshArm === undefined ? {} : { freshContext: true }),
-          ...(bootstrap ? { bootstrap } : {}),
-          createdAt: messageCreatedAt,
-          waitForSession: true,
-          onSent: messageSent.resolve,
-        },
-      });
+      const launch =
+        race !== undefined
+          ? startRace({
+              environmentId,
+              input: {
+                leadThreadId: threadIdForSend,
+                messageId: messageIdForSend,
+                task: messageTextForSend,
+                agents: race.agents,
+                ...(bootstrap === undefined || !("createThread" in bootstrap)
+                  ? {}
+                  : {
+                      createThread: {
+                        projectId: activeProject.id,
+                        title,
+                        modelSelection: threadCreateModelSelection,
+                        runtimeMode,
+                        interactionMode: DEFAULT_INTERACTION_MODE,
+                        workspaceStrategy: bootstrapWorkspaceStrategy(bootstrap),
+                        ...(sendGroup ? { group: sendGroup } : {}),
+                      },
+                    }),
+              },
+            }).then((result) => {
+              if (result._tag === "Success") {
+                messageSent.resolve();
+                race.onStarted();
+              }
+              return result;
+            })
+          : startThreadTurn({
+              environmentId,
+              input: {
+                threadId: threadIdForSend,
+                message: {
+                  messageId: messageIdForSend,
+                  role: "user",
+                  attachments: turnAttachmentsResult.value,
+                  ...withMessageContext({
+                    text: outgoingMessageText,
+                    context: buildOutgoingMessageContext(
+                      boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+                    ),
+                  }),
+                },
+                modelSelection: ctxSelectedModelSelection,
+                titleSeed: title,
+                runtimeMode,
+                interactionMode: DEFAULT_INTERACTION_MODE,
+                dispatchMode: turnDispatchMode,
+                ...(freshArm === undefined ? {} : { freshContext: true }),
+                ...(bootstrap ? { bootstrap } : {}),
+                createdAt: messageCreatedAt,
+                waitForSession: true,
+                onSent: messageSent.resolve,
+              },
+            });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
       if (backgroundThreadRef) {
         try {
@@ -2106,5 +2144,7 @@ export function useComposerSend(input: ComposerSendInput) {
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
   const captureDetachedSend = useStableCallback(() => onSend);
-  return { onSend: onSendWithRouting, captureDetachedSend };
+  const onRaceSend = (agents: RaceStart["agents"], onStarted: () => void) =>
+    onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, { agents, onStarted });
+  return { onSend: onSendWithRouting, onRaceSend, captureDetachedSend };
 }

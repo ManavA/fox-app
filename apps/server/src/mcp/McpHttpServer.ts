@@ -131,6 +131,7 @@ import { ComputerToolkit } from "./toolkits/computer/tools.ts";
 import * as TerminalHandlers from "./toolkits/terminal/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
 import { SwarmToolkit } from "./toolkits/swarm/tools.ts";
+import * as Swarms from "../swarm/Swarms.ts";
 import { TerminalToolkit } from "./toolkits/terminal/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
@@ -1849,6 +1850,9 @@ const layerHomeWidgetToolkit = Layer.unwrap(
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
+).pipe(Layer.provide(PendingUploadOwners.layer));
+export const layerProjectWithSwarmAdmission = layerProjectRegistration.pipe(
+  Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms)),
 );
 
 // Reports may name any tool this server advertises, read when a report arrives.
@@ -1940,7 +1944,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
-  layerProjectRegistration,
+  layerProjectWithSwarmAdmission,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,

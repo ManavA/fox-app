@@ -109,6 +109,39 @@ const workOnLaptop = (laptop: string) =>
     yield* sh(laptop, ["add", "new.ts"]);
   });
 
+it.live("carries the chosen commit without working tree or index changes", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const git = yield* HandoffGit.HandoffGit;
+      const { laptop, box, outDir } = yield* repos;
+      yield* fs.writeFileString(path.join(laptop, "app.ts"), "pushed after the box cloned\n");
+      yield* sh(laptop, ["commit", "-am", "Push worker base"]);
+      yield* sh(laptop, ["push", "origin", "main"]);
+      yield* fs.writeFileString(path.join(laptop, "app.ts"), "committed\n");
+      yield* sh(laptop, ["commit", "-am", "Private branch commit"]);
+      const commit = yield* sh(laptop, ["rev-parse", "HEAD"]);
+      const boxBefore = yield* sh(box, ["rev-parse", "HEAD"]);
+      yield* fs.writeFileString(path.join(laptop, "app.ts"), "modified\n");
+      yield* fs.writeFileString(path.join(laptop, "staged.txt"), "staged only\n");
+      yield* sh(laptop, ["add", "staged.txt"]);
+      yield* fs.writeFileString(path.join(laptop, "draft.txt"), "untracked\n");
+
+      const bundle = yield* git.packCommit({ cwd: laptop, commit, outDir });
+      yield* git.importCommit({ cwd: box, commit, bundlePath: bundle.bundlePath });
+
+      assert.equal(yield* sh(box, ["show", `${commit}:app.ts`]), "committed");
+      assert.deepEqual((yield* sh(box, ["ls-tree", "--name-only", commit])).split("\n"), [
+        "app.ts",
+        "old.ts",
+      ]);
+      assert.equal(yield* sh(box, ["rev-parse", "HEAD"]), boxBefore);
+      assert.deepEqual(yield* status(box), []);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 /** Serves bare git repos under `root` over dumb HTTP for submodule clone tests. */
 const serveGitRoot = (root: string) =>
   Effect.gen(function* () {

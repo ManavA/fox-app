@@ -196,6 +196,7 @@ import {
 import {
   environmentThreadDetails,
   environmentThreadShells,
+  swarmLimitGroupsAtom,
   threadEnvironment,
 } from "../../state/threads";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -678,6 +679,9 @@ function ThreadDetailBody(
     : false;
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
+  const limitGroups = useAtomValue(
+    swarmLimitGroupsAtom(hasSubagents ? props.selectedThreadDetailRef : null),
+  );
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
@@ -2109,7 +2113,19 @@ function ThreadDetailBody(
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      providers={props.serverConfig?.providers ?? []}
+                      canOperate={props.canOperateThread}
                     />
+                    {limitGroups.map(({ id, workers }) => (
+                      <UsageLimitRecoveryCard
+                        key={id}
+                        thread={workers[0]!}
+                        workers={workers}
+                        environmentId={props.environmentId}
+                        providers={props.serverConfig?.providers ?? []}
+                        canOperate={props.canOperateThread}
+                      />
+                    ))}
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}

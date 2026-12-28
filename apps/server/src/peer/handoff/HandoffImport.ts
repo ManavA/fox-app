@@ -54,6 +54,16 @@ export class HandoffImport extends Context.Service<
       readonly bundle: NonNullable<OrchestratorMcpThreadImportInput["bundle"]>;
       readonly subagentBranches?: OrchestratorMcpThreadImportInput["subagentBranches"];
     }) => Effect.Effect<ThreadImportService.ImportedWorkspace, OrchestratorMcpFailure>;
+    readonly importCommit: (input: {
+      readonly repoRoot: string;
+      readonly uploadOwner: string;
+      readonly attachmentId: string;
+      readonly commit: string;
+    }) => Effect.Effect<
+      void,
+      OrchestratorMcpFailure,
+      PendingUploadOwners.PendingUploadOwners | ServerConfig.ServerConfig
+    >;
   }
 >()("t3/peer/handoff/HandoffImport") {}
 
@@ -68,6 +78,8 @@ const make = Effect.gen(function* () {
   const pendingUpload = Effect.fn("HandoffImport.pendingUpload")(function* (
     attachmentId: string,
     uploadOwner: string,
+    owners: PendingUploadOwners.PendingUploadOwners["Service"] = uploadOwners,
+    uploadConfig: ServerConfig.ServerConfig["Service"] = config,
   ) {
     if (parseThreadSegmentFromAttachmentId(attachmentId) !== "pending") {
       return yield* new OrchestratorMcpFailure({
@@ -75,14 +87,14 @@ const make = Effect.gen(function* () {
         message: "The file must be a pending upload from t3_attachment_prepare_upload.",
       });
     }
-    if (!uploadOwners.owns(attachmentId, uploadOwner)) {
+    if (!owners.owns(attachmentId, uploadOwner)) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message: UPLOAD_OWNER_REFUSAL,
       });
     }
     const bundlePath = resolveAttachmentPathById({
-      attachmentsDir: config.attachmentsDir,
+      attachmentsDir: uploadConfig.attachmentsDir,
       attachmentId,
     });
     if (bundlePath === null) {
@@ -92,10 +104,10 @@ const make = Effect.gen(function* () {
       });
     }
     const cleanupPendingUpload = deletePendingAttachment(attachmentId).pipe(
-      Effect.provideService(ServerConfig.ServerConfig, config),
+      Effect.provideService(ServerConfig.ServerConfig, uploadConfig),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.ignore,
-      Effect.andThen(uploadOwners.forget(attachmentId)),
+      Effect.andThen(owners.forget(attachmentId)),
     );
     return { bundlePath, cleanupPendingUpload };
   });
@@ -233,7 +245,29 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.tapError(() => cleanupPendingUpload));
   });
 
-  return HandoffImport.of({ applyBundle, destination });
+  const importCommit: HandoffImport["Service"]["importCommit"] = Effect.fn(
+    "HandoffImport.importCommit",
+  )(function* ({ repoRoot, uploadOwner, attachmentId, commit }) {
+    const owners = yield* PendingUploadOwners.PendingUploadOwners;
+    const uploadConfig = yield* ServerConfig.ServerConfig;
+    const { bundlePath, cleanupPendingUpload } = yield* pendingUpload(
+      attachmentId,
+      uploadOwner,
+      owners,
+      uploadConfig,
+    );
+    yield* git.importCommit({ cwd: repoRoot, commit, bundlePath }).pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: error.message,
+          }),
+      ),
+      Effect.ensuring(cleanupPendingUpload),
+    );
+  });
+  return HandoffImport.of({ applyBundle, destination, importCommit });
 });
 
 export const layer = Layer.effect(HandoffImport, make).pipe(

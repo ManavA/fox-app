@@ -1,10 +1,15 @@
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, useMessages } from "gt-react-native";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
-import { type ServerSettingsPatch, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  type ServerSettingsPatch,
+  DEFAULT_SERVER_SETTINGS,
+  resolveAtUsageLimit,
+} from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -25,11 +30,7 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import {
-  managedSettingReason,
-  resolveMobileSettingsTargets,
-  uniformMobileSetting,
-} from "./settings-scoped-server";
+import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -158,10 +159,7 @@ export function AutoSettleSettingsRows(props: {
   }
 
   const writeToAll = (
-    patch: Partial<AutoSettleSettings> & {
-      autoResumeLimitedThreads?: boolean;
-      snoozeLimitedThreads?: boolean;
-    },
+    patch: Partial<AutoSettleSettings> & Pick<ServerSettingsPatch, "atUsageLimit">,
   ) => props.write(patch);
 
   const { patch: autoSettlePatch, mismatches } = planAutoSettleSettingsSync(
@@ -186,23 +184,25 @@ export function AutoSettleSettingsRows(props: {
   return (
     <View className="gap-6">
       {!projectSelected ? (
-        <SettingsSection title={gt`Usage limits`}>
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Resume after usage limits`}
-            subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
-            value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
-            disabled={disabledFor("autoResumeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
-          />
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Snooze until limits reset`}
-            subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
-            value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
-            disabled={disabledFor("snoozeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
-          />
+        <SettingsSection title={gt`At a limit`}>
+          {(
+            [
+              { value: "ask", label: gt`Ask` },
+              { value: "continue", label: gt`Continue with another agent` },
+              { value: "wait", label: gt`Wait` },
+            ] as const
+          ).map(({ value, label }, index) => (
+            <ListChoiceRow
+              key={value}
+              label={label}
+              selected={displayTargets.every(
+                ({ settings }) => settings && resolveAtUsageLimit(settings) === value,
+              )}
+              separated={index > 0}
+              disabled={disabledFor("atUsageLimit")}
+              onPress={() => writeToAll({ atUsageLimit: value })}
+            />
+          ))}
         </SettingsSection>
       ) : null}
       <SettingsSection title={gt`Auto-settle`}>

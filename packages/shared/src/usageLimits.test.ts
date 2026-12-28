@@ -17,6 +17,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  limitContinuationChoices,
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
@@ -51,6 +52,53 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+it("ranks ready continuation agents and skips exhausted, unsigned and unavailable options", () => {
+  const model = (slug: string, extra: Partial<ServerProvider["models"][number]> = {}) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: null,
+    ...extra,
+  });
+  const source = provider({
+    instanceId: ProviderInstanceId.make("source"),
+    driver: ProviderDriverKind.make("cursor"),
+  });
+  const claude = provider({
+    instanceId: ProviderInstanceId.make("claude"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    models: [model("haiku", { isDefault: true }), model("fable", { badge: "new" })],
+  });
+  const codex = provider({
+    models: [model("gpt-6.1-luna"), model("gpt-6.1-sol"), model("gpt-6.2-sol")],
+  });
+  const blocked = provider({
+    instanceId: ProviderInstanceId.make("used-up"),
+    usageLimits: { checkedAt: window.resetsAt, windows: [{ ...window, usedPercent: 100 }] },
+    models: codex.models,
+  });
+  const signedOut = {
+    ...codex,
+    instanceId: ProviderInstanceId.make("signed-out"),
+    auth: { status: "unknown" as const },
+  };
+  const unavailable = {
+    ...claude,
+    instanceId: ProviderInstanceId.make("unavailable"),
+    installed: false,
+  };
+  expect(
+    limitContinuationChoices(
+      [claude, source, blocked, signedOut, unavailable, codex],
+      source.instanceId,
+      now,
+    ),
+  ).toEqual([
+    { instanceId: codex.instanceId, model: "gpt-6.2-sol" },
+    { instanceId: claude.instanceId, model: "fable" },
+  ]);
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };

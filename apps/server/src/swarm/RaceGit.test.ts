@@ -75,6 +75,23 @@ describe("keeping a race result", () => {
         yield* race.undo(lead, base, result.tree);
         expect(yield* race.cleanBase(lead)).toBe(base);
         expect(yield* fs.exists(path.join(lead, "new.bin"))).toBe(false);
+
+        yield* race.keep(lead, base, result.tree);
+        yield* run(lead, "add", ".");
+        yield* run(
+          lead,
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-m",
+          "Accept the result",
+        );
+        const committed = yield* race.cleanBase(lead);
+        expect((yield* Effect.result(race.undo(lead, base, result.tree)))._tag).toBe("Failure");
+        expect(yield* race.cleanBase(lead)).toBe(committed);
+        expect(yield* fs.readFileString(path.join(lead, "task.txt"))).toBe("fixed\nextra\n");
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });

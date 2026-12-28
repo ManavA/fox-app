@@ -1,8 +1,16 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SwarmListResult } from "@t3tools/contracts/swarm";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { parseThreadKey, threadKey } from "./entities.ts";
+import { limitContinuationChoices } from "@t3tools/shared/usageLimits";
+import { resolveProviderInstanceDisplayName } from "./providerInstanceDisplay.ts";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
   latestRootProviderFailureItem,
   latestUnheldRun,
+  refusedContinuationRetryAt,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
   usageLimitNoticeResetAt,
@@ -712,6 +720,118 @@ export function threadLimitNoticeResetAt(thread: EnvironmentThreadShell, nowMs: 
     snoozedUntilMs: thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null,
     nowMs,
   });
+}
+
+export function threadLimitWaitAt(thread: EnvironmentThreadShell, nowMs: number): string | null {
+  const stopped = DateTime.make(
+    thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
+  );
+  if (stopped._tag === "None") return null;
+  const resetAt = threadLimitNoticeResetAt(thread, nowMs);
+  const stoppedAt = DateTime.toEpochMillis(stopped.value);
+  if (resetAt && Date.parse(resetAt) > stoppedAt) return resetAt;
+  const recovery = thread.limitRecovery;
+  if (
+    recovery &&
+    recovery.runId === thread.latestRun?.runId &&
+    Date.parse(recovery.resetAt) > stoppedAt
+  ) {
+    return recovery.resetAt;
+  }
+  return refusedContinuationRetryAt(stopped.value, 0);
+}
+
+export function threadLimitContinuationState(
+  thread: EnvironmentThreadShell,
+  providers: ReadonlyArray<ServerProvider>,
+  nowMs: number,
+) {
+  const providerName = (instanceId: ProviderInstanceId) => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    return provider ? resolveProviderInstanceDisplayName(provider) : instanceId;
+  };
+  const noticeAt = threadLimitNoticeResetAt(thread, nowMs);
+  return {
+    agent: providerName(thread.providerInstanceId),
+    resetAt: noticeAt === thread.runtime?.usageLimitResetAt ? noticeAt : null,
+    waitAt: threadLimitWaitAt(thread, nowMs),
+    waiting:
+      thread.limitRecovery !== null &&
+      thread.limitRecovery !== undefined &&
+      thread.limitRecovery.runId === thread.latestRun?.runId &&
+      thread.limitRecovery.autoResume,
+    choices: limitContinuationChoices(providers, thread.providerInstanceId, nowMs, thread).map(
+      (selection) => ({ selection, name: providerName(selection.instanceId) }),
+    ),
+  };
+}
+
+export function createSwarmLimitGroupsAtom<E>(input: {
+  groups: (target: {
+    environmentId: ScopedThreadRef["environmentId"];
+    input: { threadId: ThreadId; includeActivity: boolean };
+  }) => Atom.Atom<AsyncResult.AsyncResult<typeof SwarmListResult.Type, E>>;
+  shell: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+}) {
+  const empty = Atom.make<
+    ReadonlyArray<{ id: string; workers: ReadonlyArray<EnvironmentThreadShell> }>
+  >([]);
+  const groups = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const { environmentId, threadId } = parseThreadKey(key);
+      const result = get(
+        input.groups({ environmentId, input: { threadId, includeActivity: false } }),
+      );
+      if (!AsyncResult.isSuccess(result)) return [];
+      return result.value.swarms.flatMap((group) => {
+        if (group.stoppedAt !== null) return [];
+        const workers = group.workers.flatMap((worker) => {
+          if (worker.threadId === null || worker.state === "stopped" || worker.state === "done")
+            return [];
+          const shell = get(
+            input.shell({ environmentId: worker.environmentId, threadId: worker.threadId }),
+          );
+          return shell?.runtime?.lastErrorClass === "usage_limit" &&
+            shell.runtime.status === "failed" &&
+            shell.latestRun !== null &&
+            shell.settledOverride !== "settled" &&
+            shell.archivedAt === null &&
+            !shell.hasPendingApprovals &&
+            !shell.hasPendingUserInput
+            ? [shell]
+            : [];
+        });
+        return workers.length === 0 ? [] : [{ id: group.swarmId, workers }];
+      });
+    }),
+  );
+  return (ref: ScopedThreadRef | null) => (ref === null ? empty : groups(threadKey(ref)));
+}
+
+export function swarmLimitContinuationState(
+  workers: ReadonlyArray<EnvironmentThreadShell>,
+  providers: ReadonlyArray<ServerProvider>,
+  nowMs: number,
+  groupName: string,
+) {
+  const states = workers.map((worker) => threadLimitContinuationState(worker, providers, nowMs));
+  const first = states[0];
+  if (first === undefined) return null;
+  return {
+    agent: states.length === 1 ? first.agent : groupName,
+    resetAt: states.every((state) => state.resetAt === first.resetAt) ? first.resetAt : null,
+    waitAt: states.every((state) => state.waitAt !== null) ? first.waitAt : null,
+    waiting: states.every((state) => state.waiting),
+    choices: first.choices.filter(({ selection }) =>
+      states.every((state) =>
+        state.choices.some(
+          (choice) =>
+            choice.selection.instanceId === selection.instanceId &&
+            choice.selection.model === selection.model,
+        ),
+      ),
+    ),
+  };
 }
 
 export function threadLimitRecoveryOwnsSnooze(

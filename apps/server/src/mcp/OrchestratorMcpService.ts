@@ -245,6 +245,7 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
   readonly selectSwarmWorker: (
     projectId: ProjectId,
+    target?: OrchestratorMcpTarget,
   ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
@@ -253,6 +254,9 @@ export interface OrchestratorMcpServiceShape {
       readonly afterParentRun?: true;
       readonly quiet?: true;
       readonly worktreeBase?: string;
+      readonly swarmWorker?: true;
+      readonly swarmBase?: { readonly cwd: string; readonly commit: string };
+      readonly swarmSystem?: import("@t3tools/contracts/swarm").SwarmTask["system"];
       readonly saveWorktreeBase?: (commit: string) => Effect.Effect<void, OrchestratorMcpFailure>;
     },
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
@@ -1427,6 +1431,9 @@ function threadDetail(
     pendingRequestCount: projection.runtimeRequests.filter(
       (request) => request.status === "pending",
     ).length,
+    ...(scope.client?.linked === true && shell.pendingRuntimeRequest != null
+      ? { pendingRuntimeRequest: shell.pendingRuntimeRequest }
+      : {}),
     ...(pendingQuestionRequestIds.length === 0 ? {} : { pendingQuestionRequestIds }),
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
@@ -3559,60 +3566,79 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    selectSwarmWorker: Effect.fn("OrchestratorMcpService.selectSwarmWorker")(function* (projectId) {
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-      );
-      if (settings.swarmWorkerModelSelection !== null) {
-        const { instanceId, model, options } = settings.swarmWorkerModelSelection;
-        return { providerInstanceId: instanceId, model, options };
-      }
-      const enabled = yield* loadOrchestrationCapableInstanceIds();
-      const ready = yield* Effect.filter(yield* loadProviders, (provider) =>
-        providerConstraints(provider, enabled.has(provider.instanceId)).length > 0
-          ? Effect.succeed(false)
-          : threadManagement.isProviderInstanceEnabledForProject({
-              projectId,
-              instanceId: provider.instanceId,
-            }),
-      );
-      const now = yield* Clock.currentTimeMillis;
-      const sol = ready
-        .flatMap((provider) =>
-          provider.driver === "codex"
-            ? provider.models.flatMap(({ slug }) => {
-                const version = /^gpt-(\d+)(?:\.(\d+))?-sol$/u.exec(slug);
-                return version === null || exhaustedUsageWindow(provider, now, slug) !== undefined
-                  ? []
-                  : [
-                      {
-                        major: Number(version[1]),
-                        minor: Number(version[2] ?? 0),
-                        providerInstanceId: provider.instanceId,
-                        model: slug,
-                      },
-                    ];
-              })
-            : [],
-        )
-        .toSorted((a, b) => b.major - a.major || b.minor - a.minor)[0];
-      if (sol !== undefined)
-        return { providerInstanceId: sol.providerInstanceId, model: sol.model };
-      for (const provider of ready) {
-        const preferred = yield* instanceDefaultModel(provider);
-        const model =
-          preferred !== undefined && exhaustedUsageWindow(provider, now, preferred) === undefined
-            ? preferred
-            : provider.models.find(
-                ({ slug }) => exhaustedUsageWindow(provider, now, slug) === undefined,
-              )?.slug;
-        if (model !== undefined) return { providerInstanceId: provider.instanceId, model };
-      }
-      return yield* failure(
-        "provider_unavailable",
-        "No ready agent has a model with usage available.",
-      );
-    }),
+    selectSwarmWorker: Effect.fn("OrchestratorMcpService.selectSwarmWorker")(
+      function* (projectId, target) {
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        );
+        if (target === undefined && settings.swarmWorkerModelSelection !== null) {
+          const { instanceId, model, options } = settings.swarmWorkerModelSelection;
+          return { providerInstanceId: instanceId, model, options };
+        }
+        const enabled = yield* loadOrchestrationCapableInstanceIds();
+        const ready = yield* Effect.filter(yield* loadProviders, (provider) =>
+          (target?.driverKind !== undefined && target.driverKind !== provider.driver) ||
+          (target?.providerInstanceId !== undefined &&
+            target.providerInstanceId !== provider.instanceId) ||
+          providerConstraints(provider, enabled.has(provider.instanceId)).length > 0
+            ? Effect.succeed(false)
+            : threadManagement.isProviderInstanceEnabledForProject({
+                projectId,
+                instanceId: provider.instanceId,
+              }),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        if (target?.model !== undefined) {
+          const model = target.model;
+          const provider = ready.find(
+            (candidate) =>
+              candidate.models.some(({ slug }) => slug === model) &&
+              exhaustedUsageWindow(candidate, now, model) === undefined,
+          );
+          return provider === undefined
+            ? yield* failure(
+                "provider_unavailable",
+                `No ready agent with usage available for ${model}.`,
+              )
+            : { providerInstanceId: provider.instanceId, model };
+        }
+        const sol = ready
+          .flatMap((provider) =>
+            provider.driver === "codex"
+              ? provider.models.flatMap(({ slug }) => {
+                  const version = /^gpt-(\d+)(?:\.(\d+))?-sol$/u.exec(slug);
+                  return version === null || exhaustedUsageWindow(provider, now, slug) !== undefined
+                    ? []
+                    : [
+                        {
+                          major: Number(version[1]),
+                          minor: Number(version[2] ?? 0),
+                          providerInstanceId: provider.instanceId,
+                          model: slug,
+                        },
+                      ];
+                })
+              : [],
+          )
+          .toSorted((a, b) => b.major - a.major || b.minor - a.minor)[0];
+        if (sol !== undefined)
+          return { providerInstanceId: sol.providerInstanceId, model: sol.model };
+        for (const provider of ready) {
+          const preferred = yield* instanceDefaultModel(provider);
+          const model =
+            preferred !== undefined && exhaustedUsageWindow(provider, now, preferred) === undefined
+              ? preferred
+              : provider.models.find(
+                  ({ slug }) => exhaustedUsageWindow(provider, now, slug) === undefined,
+                )?.slug;
+          if (model !== undefined) return { providerInstanceId: provider.instanceId, model };
+        }
+        return yield* failure(
+          "provider_unavailable",
+          "No ready agent has a model with usage available.",
+        );
+      },
+    ),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
       const environmentId =
@@ -3630,7 +3656,7 @@ const make = Effect.gen(function* () {
         });
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
-          : readTask(scope, taskId, false, true);
+          : readTask(scope, taskId, false, input.afterParentRun !== true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (

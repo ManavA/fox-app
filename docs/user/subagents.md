@@ -49,4 +49,8 @@ fox-app swarm read <worker id>
 fox-app swarm stop <group or worker id>
 ```
 
+Use `--machine Box` to start workers on a paired machine, or `--machine any` to choose a machine with a free place and the project repository. A comma-separated list assigns the machines in turn. Each receiving machine applies its own worker limit and can turn off **Accept workers from paired machines** under **Settings → Threads → Agent groups**.
+
+The paired machine needs a project with the same Git repository. Workers start at the lead checkout's commit. Fox sends a Git bundle when that commit is missing there. Staged edits and untracked files stay on the lead machine. A disconnected worker continues on its machine, and the lead catches up when the link returns. Commit the worker's changes to bring them back on a branch in the lead's repository.
+
 Workers use your subscriptions like any other chat, so a large group uses your limits faster.

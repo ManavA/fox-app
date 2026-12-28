@@ -1682,6 +1682,8 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+export const AtUsageLimit = Schema.Literals(["ask", "continue", "wait"]);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1811,6 +1813,7 @@ export const ServerSettings = Schema.Struct({
   ),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  atUsageLimit: Schema.optionalKey(AtUsageLimit),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -1843,6 +1846,7 @@ export const ServerSettings = Schema.Struct({
   swarmWorkerModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  acceptRemoteSwarmWorkers: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Swarm workers that may run at one time on this machine. More tasks wait. */
   swarmWorkerLimit: SwarmWorkerLimit.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_WORKERS)),
@@ -2010,6 +2014,12 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
+
+export function resolveAtUsageLimit(
+  settings: Pick<ServerSettings, "atUsageLimit" | "autoResumeLimitedThreads">,
+) {
+  return settings.atUsageLimit ?? (settings.autoResumeLimitedThreads ? "wait" : "ask");
+}
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
@@ -2631,6 +2641,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  atUsageLimit: Schema.optionalKey(AtUsageLimit),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -2641,6 +2652,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   swarmTellClashes: Schema.optionalKey(Schema.Boolean),
   swarmWorkerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  acceptRemoteSwarmWorkers: Schema.optionalKey(Schema.Boolean),
   swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),

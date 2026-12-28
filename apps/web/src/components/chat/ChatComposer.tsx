@@ -636,6 +636,7 @@ export interface ChatComposerProps {
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
+  onRaceSend: (agents: RaceStart["agents"], onStarted: () => void) => Promise<void>;
   onSteerNextQueuedMessage: () => boolean;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
@@ -825,6 +826,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPageScrollRelease,
     onCompactContext,
     onSend,
+    onRaceSend,
     onSteerNextQueuedMessage,
     threadOwesWork,
     captureDetachedSend,
@@ -3221,6 +3223,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       raceStarting.current = true;
+      if (routeKind === "draft") {
+        void onRaceSend(raceAgents, () => {
+          setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
+        }).finally(() => {
+          raceStarting.current = false;
+        });
+        return true;
+      }
       void startRace({
         environmentId,
         input: { leadThreadId: activeThreadId, task, agents: raceAgents },
@@ -3588,7 +3598,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar
           onRace={
-            canRace && canWriteRace && routeKind === "server" && activeThreadId !== null
+            canRace && canWriteRace && activeThreadId !== null
               ? () => setRacePickerOpen(true)
               : undefined
           }

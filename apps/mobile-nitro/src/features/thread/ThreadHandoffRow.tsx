@@ -212,12 +212,20 @@ export function ThreadHandoffRow(props: {
     [props.environmentId, props.projectedItem],
   );
   const endpoints = useAtomValue(endpointsAtom);
+  const provider = useAtomValue(serverEnvironment.providersValueAtom(props.environmentId))?.find(
+    (entry) => endpoints?.to.instanceId === entry.instanceId,
+  );
   if (item.type !== "handoff" || endpoints === null) return null;
+  const agent = provider ? resolveProviderInstanceDisplayName(provider) : endpoints.to.instanceId;
   return (
     <ThreadHandoffDivider
       environmentId={props.environmentId}
       endpoints={endpoints}
-      label={m(msg("Context handoff"))}
+      label={
+        item.continuedAfterLimit && item.status !== "failed"
+          ? m(msg`Continued with ${{ agent }}`)
+          : m(msg("Context handoff"))
+      }
       failed={item.status === "failed"}
     />
   );

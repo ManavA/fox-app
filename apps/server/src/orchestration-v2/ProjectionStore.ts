@@ -7664,8 +7664,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           )
           ${refusedSourceOf("c1", "r")}
           ${refusedSourceOf("c2", "c1")}
-          ${refusedSourceOf("c3", "c2")}
-          WHERE t.deleted_at IS NULL
+            WHERE t.deleted_at IS NULL
             AND ${options.threadId === undefined ? sql`1` : sql`t.thread_id = ${options.threadId}`}
             AND t.provider_instance_id = r.provider_instance_id
             -- The sweep runs every scheduler tick. Without this list the latest-run
@@ -7682,12 +7681,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             )
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
-            AND ${
+            ${
               options.activeLimitsOnly
-                ? sql`(julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
+                ? sql`AND (julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
-                : sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))
+                : sql`
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
@@ -7759,17 +7758,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (summary.lastErrorClass !== "usage_limit") continue;
           const refusedSource =
             !options.activeLimitsOnly && row.refusals > 0 ? row.continuation_of_run_id : null;
+          const stoppedAt = row.completed_at ?? row.requested_at;
+          const savedRetry =
+            thread.limitRecovery?.runId === row.run_id &&
+            Date.parse(thread.limitRecovery.resetAt) > Date.parse(stoppedAt)
+              ? thread.limitRecovery.resetAt
+              : null;
           candidates.push({
             id: thread.id,
             providerInstanceId: thread.providerInstanceId,
             status: "failed",
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt:
-              refusedSource !== null
-                ? refusedContinuationRetryAt(
-                    DateTime.makeUnsafe(row.completed_at ?? row.requested_at),
-                    row.refusals,
-                  )
+              !options.activeLimitsOnly &&
+              !(
+                summary.usageLimitResetAt !== null &&
+                Date.parse(summary.usageLimitResetAt) >
+                  Date.parse(row.completed_at ?? row.requested_at)
+              )
+                ? (savedRetry ??
+                  refusedContinuationRetryAt(DateTime.makeUnsafe(stoppedAt), row.refusals))
                 : summary.usageLimitResetAt,
             ...(refusedSource === null
               ? {}

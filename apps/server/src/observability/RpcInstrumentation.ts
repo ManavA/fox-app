@@ -45,6 +45,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.foxWhy]: "fox",
   [WS_METHODS.foxAgents]: "fox",
   [WS_METHODS.swarmSubscribe]: "orchestration",
+  [WS_METHODS.raceStart]: "orchestration",
+  [WS_METHODS.raceAction]: "orchestration",
   [WS_METHODS.swarmStart]: "orchestration",
   [WS_METHODS.swarmSend]: "orchestration",
   [WS_METHODS.swarmTellClash]: "orchestration",
