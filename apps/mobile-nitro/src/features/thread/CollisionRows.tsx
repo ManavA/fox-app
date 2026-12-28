@@ -37,27 +37,50 @@ export function CollisionRows({
   environmentId,
   threadId,
   group = false,
-  workerThreadIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly group?: boolean;
-  readonly workerThreadIds?: ReadonlyArray<ThreadId>;
+}) {
+  const data = useClashSnapshot(environmentId, threadId, group);
+  const clashes = clashesForThread(data, threadId, group);
+  return (
+    <ClashButtons
+      environmentId={environmentId}
+      threadId={threadId}
+      group={group}
+      clashes={clashes}
+      pending={data?.clashScanPendingThreadIds?.includes(threadId) ?? false}
+    />
+  );
+}
+
+export function ClashButtons({
+  environmentId,
+  threadId,
+  group,
+  clashes,
+  pending = false,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly group: boolean;
+  readonly clashes: ReadonlyArray<CollisionClash>;
+  readonly pending?: boolean;
 }) {
   const m = useMessages();
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const data = useClashSnapshot(environmentId, threadId, group);
   return (
     <>
-      {data?.clashScanPendingThreadIds?.includes(threadId) ? (
+      {pending ? (
         <View layout={{ paddingLeft: 20, paddingRight: 12, paddingVertical: 4 }}>
           <Text fontSize={12} color={theme.muted}>
             {m(msg("Clash scan incomplete"))}
           </Text>
         </View>
       ) : null}
-      {clashesForThread(data, threadId, group, workerThreadIds).map((clash) => (
+      {clashes.map((clash) => (
         <Pressable
           key={clash.id}
           layout={{

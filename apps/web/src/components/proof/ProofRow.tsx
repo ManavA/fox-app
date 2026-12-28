@@ -1,9 +1,5 @@
 import type { FoxReadyResult } from "@t3tools/contracts/fox";
-import type {
-  ProofResult,
-  RecordedCheck,
-  TurnProof,
-} from "@t3tools/client-runtime/state/turn-proof";
+import type { ProofResult, TurnProof } from "@t3tools/client-runtime/state/turn-proof";
 import { part, plural, T, useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -13,7 +9,8 @@ export function useProofLabels() {
   const gt = useGT();
   const results = {
     none: gt`No checks ran`,
-    incomplete: gt`Not proven`,
+    incomplete: gt`Result not known`,
+    beforeChange: gt`Tests ran before last change`,
     passed: gt`Checks passed`,
     failed: gt`Checks failed`,
   } satisfies Record<ProofResult, string>;
@@ -26,13 +23,15 @@ export function useProofLabels() {
   };
   return {
     result: (proof: TurnProof) => {
-      const first = proof.checks[0];
-      return first !== undefined && proof.checks.length === 1 && proof.result !== "incomplete"
-        ? checks[first.kind][proof.result === "failed" ? "failed" : "passed"]
+      if (proof.result !== "passed" && proof.result !== "failed") return results[proof.result];
+      const verified = proof.checks.filter(
+        ({ result }) => result === "passed" || result === "failed",
+      );
+      const first = verified[0];
+      return verified.length === 1 && first?.kind != null
+        ? checks[first.kind][proof.result]
         : results[proof.result];
     },
-    check: ({ kind, exitCode }: RecordedCheck) =>
-      checks[kind][exitCode === 0 ? "passed" : "failed"],
   };
 }
 
@@ -69,62 +68,68 @@ export function ProofRow({
           {gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })} · +${{ additions }} −${{ deletions }}`}
         </span>
       </summary>
-      <div className="space-y-2 border-t py-2">
-        {proof.checks.length > 0 ? (
-          <ul className="space-y-1">
-            {proof.checks.map((check) => (
-              <li key={check.id} className="wrap-anywhere">
-                <span>
-                  {labels.check(check)} · {gt`Exit code ${{ code: check.exitCode }}`}
-                </span>{" "}
-                <code dir="auto">{check.command}</code>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <ul className="space-y-1">
-          {proof.files.map((file) => (
-            <li key={file.path} className="flex gap-2">
-              <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
-                {file.path}
-              </span>
-              <span className="shrink-0 font-mono" dir="ltr">
-                +{file.additions} −{file.deletions}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {proof.files.length < files ? (
-          <p>
-            <T>Some changed files are omitted.</T>
-          </p>
-        ) : null}
-        {(callers?.untouched ?? 0) > 0 ? (
-          <div>
-            <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this checkout.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this checkout.` })}`}</p>
-            <ul>
-              {callers?.rows.map((row) => (
-                <li key={`${row.path}:${row.line}`} dir="auto" className="wrap-anywhere">
-                  {row.path}:{row.line}
+      {open ? (
+        <div className="space-y-2 border-t py-2">
+          {proof.checks.length > 0 ? (
+            <ul className="space-y-1">
+              {proof.checks.map((check) => (
+                <li key={check.id} className="wrap-anywhere">
+                  {check.result === "passed" || check.result === "failed" ? (
+                    <>
+                      <span>{gt`Exit code ${{ code: check.exitCode }}`}</span>{" "}
+                      <code dir="auto">{check.command}</code>
+                    </>
+                  ) : (
+                    <code dir="auto">{gt`${{ command: check.command }}: exit ${{ code: check.exitCode }}`}</code>
+                  )}
                 </li>
               ))}
             </ul>
-          </div>
-        ) : null}
-        {open ? preview : null}
+          ) : null}
+          <ul className="space-y-1">
+            {proof.files.map((file) => (
+              <li key={file.path} className="flex gap-2">
+                <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
+                  {file.path}
+                </span>
+                <span className="shrink-0 font-mono" dir="ltr">
+                  +{file.additions} −{file.deletions}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {proof.files.length < files ? (
+            <p>
+              <T>Some changed files are omitted.</T>
+            </p>
+          ) : null}
+          {(callers?.untouched ?? 0) > 0 ? (
+            <div>
+              <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this checkout.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this checkout.` })}`}</p>
+              <ul>
+                {callers?.rows.map((row) => (
+                  <li key={`${row.path}:${row.line}`} dir="auto" className="wrap-anywhere">
+                    {row.path}:{row.line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {preview}
 
-        {onRunChecks === undefined ? null : (
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={running}
-            onClick={onRunChecks}
-          >
-            {running ? <T>Running checks</T> : <T>Run checks</T>}
-          </Button>
-        )}
-      </div>
+          {onRunChecks === undefined ? null : (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={running}
+              onClick={onRunChecks}
+            >
+              {running ? <T>Running checks</T> : <T>Run checks</T>}
+            </Button>
+          )}
+        </div>
+      ) : null}
     </details>
   );
 }

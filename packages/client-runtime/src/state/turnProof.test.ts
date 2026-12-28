@@ -1,6 +1,8 @@
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { RunId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import { deriveTurnProofs, recordedCheckKind } from "./turnProof.ts";
+import { deriveRecordedTurnProofs, deriveTurnProofs, recordedCheckKind } from "./turnProof.ts";
 
 const runId = RunId.make("one");
 const diff = {
@@ -12,6 +14,93 @@ const diff = {
 };
 
 describe("turn proof", () => {
+  const at = (minute: string) => DateTime.makeUnsafe(`2026-12-27T12:${minute}:00Z`);
+  const checkout = "/project";
+  const summary = { ...diff, checkout };
+  const recorded = (
+    patch: Partial<
+      Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "command_execution" }>
+    > = {},
+  ): OrchestrationV2ProjectedTurnItem =>
+    ({
+      visibility: "local",
+      item: {
+        type: "command_execution",
+        id: "command",
+        runId,
+        input: "vp test",
+        cwd: checkout,
+        exitCode: 0,
+        startedAt: at("01"),
+        completedAt: at("02"),
+        ...patch,
+      },
+    }) as OrchestrationV2ProjectedTurnItem;
+  const change = (minute: string) =>
+    ({
+      visibility: "local",
+      item: { type: "file_change", runId, status: "completed", completedAt: at(minute) },
+    }) as OrchestrationV2ProjectedTurnItem;
+
+  it.each([
+    "vp test",
+    "npm test",
+    "bun test",
+    "pytest",
+    "cargo test",
+    "swift test",
+    "tsc --noEmit",
+  ])("verifies %s from the checkout after the last edit", (input) => {
+    expect(
+      deriveRecordedTurnProofs([summary], [change("00"), recorded({ input })]).get(runId)?.result,
+    ).toBe("passed");
+  });
+
+  it("uses the exit code and does not certify a command that started before the last edit", () => {
+    const command = recorded({ exitCode: 2 });
+    expect(deriveRecordedTurnProofs([summary], [change("00"), command]).get(runId)?.result).toBe(
+      "failed",
+    );
+    expect(deriveRecordedTurnProofs([summary], [command, change("02")]).get(runId)?.result).toBe(
+      "beforeChange",
+    );
+  });
+
+  it.each([
+    { cwd: "/project-other" },
+    { cwd: "/project/../other" },
+    { cwd: undefined },
+    { input: "/bin/bash -lc 'cd ../other && npm test'" },
+    { input: "npm --prefix ../other test" },
+    { input: "make test -C.." },
+    { input: "cargo test --manifest-path ../other/Cargo.toml" },
+    { input: "swift test --package-path=../other" },
+    { input: "pytest ../other" },
+    { input: "tsc --noEmit -p ../other" },
+    { input: "npm test | cat" },
+    { input: "npm test || true" },
+    { input: "npm test --if-present" },
+  ])("does not verify an ambiguous command %j", (patch) => {
+    expect(deriveRecordedTurnProofs([summary], [recorded(patch)]).get(runId)?.result).toBe(
+      "incomplete",
+    );
+  });
+
+  it("shows a script exit code without calling it a check", () => {
+    const proof = deriveRecordedTurnProofs([summary], [recorded({ input: "node test.ts" })]).get(
+      runId,
+    );
+    expect(proof).toMatchObject({
+      result: "incomplete",
+      checks: [{ kind: null, command: "node test.ts", exitCode: 0, result: "incomplete" }],
+    });
+  });
+
+  it("does not verify changes another agent made in the same checkout after the check began", () => {
+    const shared = { ...summary, sharedCheckoutChangedAt: "2026-12-27T12:02:00Z" };
+    expect(deriveRecordedTurnProofs([shared], [recorded()]).get(runId)?.result).toBe("incomplete");
+  });
+
   it("uses checkpoint edits and recorded exit codes for the same turn", () => {
     const proofs = deriveTurnProofs(
       [diff],
@@ -30,7 +119,7 @@ describe("turn proof", () => {
       ],
     );
     expect(proofs.get(runId)).toMatchObject({
-      result: "failed",
+      result: "incomplete",
       totals: { files: 1, additions: 4, deletions: 2 },
       visual: true,
       checks: [
@@ -40,13 +129,72 @@ describe("turn proof", () => {
     });
   });
 
-  it("reports no checks without a recorded exit and omits unchanged turns", () => {
+  it.each(["/bin/bash -lc 'cd ../sibling && npm test'", "npm test"])(
+    "does not verify the edited checkout from a command alone: %s",
+    (command) => {
+      const proof = deriveTurnProofs(
+        [diff],
+        [
+          {
+            id: "tests",
+            runId,
+            command,
+            exitCode: 0,
+            completedAt: "2026-12-27T12:01:00Z",
+          },
+        ],
+      ).get(runId);
+      expect(proof?.result).toBe("incomplete");
+      expect(proof?.checks).toMatchObject([{ command, exitCode: 0 }]);
+    },
+  );
+
+  it("distinguishes an unknown exit from no command and omits unchanged turns", () => {
+    expect(
+      deriveRecordedTurnProofs([summary], [recorded({ exitCode: undefined })]).get(runId)?.result,
+    ).toBe("incomplete");
     expect(deriveTurnProofs([diff], []).get(runId)?.result).toBe("none");
     expect(deriveTurnProofs([{ ...diff, files: [] }], []).size).toBe(0);
   });
 
+  it("does not count a successful optional npm invocation as a test run", () => {
+    expect(
+      deriveTurnProofs(
+        [diff],
+        [
+          {
+            id: "optional",
+            runId,
+            command: "npm run test --if-present",
+            exitCode: 0,
+          },
+        ],
+      ).get(runId),
+    ).toMatchObject({ result: "incomplete", checks: [{ kind: null, exitCode: 0 }] });
+  });
+
   it("does not claim no checks ran when a turn's recorded work was omitted", () => {
     expect(deriveTurnProofs([diff], [], { partialRuns: new Set([runId]) }).get(runId)?.result).toBe(
+      "incomplete",
+    );
+  });
+
+  it("reuses a settled proof through unrelated streaming activity and updates it for new evidence", () => {
+    const settled = deriveRecordedTurnProofs([diff], []).get(runId);
+    const streaming = {
+      visibility: "local",
+      item: { type: "assistant_message", runId: RunId.make("active"), streaming: true },
+    } as OrchestrationV2ProjectedTurnItem;
+    expect(deriveRecordedTurnProofs([diff], [streaming]).get(runId)).toBe(settled);
+    const folded = {
+      visibility: "local",
+      item: {
+        type: "assistant_message",
+        runId,
+        deferredWork: { cursor: "fold", itemCount: 1, lastOrdinal: 1 },
+      },
+    } as OrchestrationV2ProjectedTurnItem;
+    expect(deriveRecordedTurnProofs([diff], [streaming, folded]).get(runId)?.result).toBe(
       "incomplete",
     );
   });
@@ -59,6 +207,10 @@ describe("turn proof", () => {
     expect(recordedCheckKind("cat test && npm test")).toBeNull();
     expect(recordedCheckKind("vitest list")).toBeNull();
     expect(recordedCheckKind("jest --listTests")).toBeNull();
+    expect(recordedCheckKind("pytest --collectonly")).toBeNull();
+    expect(recordedCheckKind("make test -n")).toBeNull();
+    expect(recordedCheckKind("make test --just-print")).toBeNull();
+    expect(recordedCheckKind("swift check")).toBeNull();
     expect(recordedCheckKind("pytest --collect-only")).toBeNull();
     expect(recordedCheckKind("playwright install")).toBeNull();
     expect(recordedCheckKind("tsc --showConfig")).toBeNull();

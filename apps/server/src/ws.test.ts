@@ -456,6 +456,7 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
       }),
       Layer.succeed(CollisionGuard.CollisionGuardService, {
         snapshot: Effect.succeed({ clashes: [clash], pendingThreadIds: [leadThreadId] }),
+        refresh: Effect.succeed(false),
         changes: Effect.succeed(Stream.empty),
         tell: () => Effect.void,
       }),

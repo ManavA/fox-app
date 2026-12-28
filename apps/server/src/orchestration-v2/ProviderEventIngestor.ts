@@ -850,13 +850,28 @@ export const layer: Layer.Layer<
                 toolItems.set(outputKey, items);
                 if (toolItems.size > 4096) toolItems.delete(toolItems.keys().next().value!);
               }
+              const { turnItem } = input.event;
+              const runId = turnItem.runId ?? input.runId;
+              const cwd =
+                turnItem.type === "command_execution" &&
+                turnItem.cwd === undefined &&
+                input.event.driver !== "codex" &&
+                runId !== undefined
+                  ? yield* projections
+                      .getRunCheckout(turnItem.threadId, runId)
+                      .pipe(Effect.orElseSucceed(() => undefined))
+                  : undefined;
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: input.event.turnItem.threadId,
                   payload: capToolItemForStorage(
                     boundFileChangeForStorage(
-                      stripUnservedToolOutputImageBytes(input.event.turnItem),
+                      stripUnservedToolOutputImageBytes(
+                        turnItem.type === "command_execution" && cwd !== undefined
+                          ? { ...turnItem, cwd }
+                          : turnItem,
+                      ),
                     ),
                   ),
                   runId: input.event.turnItem.runId,

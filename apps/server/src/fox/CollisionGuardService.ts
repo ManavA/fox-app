@@ -55,6 +55,7 @@ export class CollisionGuardService extends Context.Service<
       readonly clashes: ReadonlyArray<CollisionClash>;
       readonly pendingThreadIds: ReadonlyArray<ThreadId>;
     }>;
+    readonly refresh: Effect.Effect<boolean>;
     readonly changes: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
     readonly tell: (id: string) => Effect.Effect<void, OrchestratorMcpFailure>;
   }
@@ -70,6 +71,7 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.sliding<void>(1);
   const wakes = yield* Queue.sliding<void>(1);
   const sending = yield* Semaphore.make(1);
+  const scanning = yield* Semaphore.make(1);
   let clashes: ReadonlyArray<CollisionClash> = [];
   let pendingThreadIds: ReadonlyArray<ThreadId> = [];
   let recipients = new Map<ThreadId, Recipient>();
@@ -266,7 +268,7 @@ const make = Effect.gen(function* () {
         pendingThreadIds = [];
         yield* PubSub.publish(changes, undefined);
       }
-      return;
+      return true;
     }
     const found = yield* Effect.forEach(
       new Set(bindings.map(({ worktreePath }) => worktreePath)),
@@ -354,10 +356,22 @@ const make = Effect.gen(function* () {
       pendingThreadIds = pending;
       yield* PubSub.publish(changes, undefined);
     }
+    return pending.length === 0;
   });
 
   const wake = Queue.offer(wakes, undefined);
-  const guardScan = scan().pipe(Effect.timeout("20 seconds"), Effect.ignore);
+  let retryNoticeRefresh = false;
+  const refresh = scanning
+    .withPermits(1)(scan())
+    .pipe(
+      Effect.timeout("20 seconds"),
+      Effect.orElseSucceed(() => false),
+      Effect.tap((fresh) =>
+        Effect.sync(() => {
+          if (!fresh) retryNoticeRefresh = true;
+        }),
+      ),
+    );
   yield* forkParked(Effect.forever(wake.pipe(Effect.andThen(Effect.sleep("12 seconds")))));
   yield* forkParked(
     Stream.runForEach(
@@ -376,7 +390,12 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     Effect.forever(
       Queue.take(wakes).pipe(
-        Effect.andThen(guardScan),
+        Effect.andThen(refresh),
+        Effect.tap((fresh) => {
+          if (!fresh || !retryNoticeRefresh) return Effect.void;
+          retryNoticeRefresh = false;
+          return PubSub.publish(changes, undefined);
+        }),
         Effect.andThen(
           Effect.gen(function* () {
             const current = yield* settings.getSettings.pipe(Effect.option);
@@ -393,6 +412,7 @@ const make = Effect.gen(function* () {
 
   return CollisionGuardService.of({
     snapshot: Effect.sync(() => ({ clashes, pendingThreadIds })),
+    refresh,
     changes: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
     tell,
   });

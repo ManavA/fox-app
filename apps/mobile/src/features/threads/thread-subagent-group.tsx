@@ -24,7 +24,8 @@ import { useLinkedThreadReach } from "../../state/linkedThread";
 import { WorkLogBlock, WorkLogIconSlot, WorkLogPressable } from "./work-log-layout";
 
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { CollisionRows } from "./CollisionRows";
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
+import { CollisionRow } from "./CollisionRows";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
@@ -47,6 +48,7 @@ function AgentElapsed({ agent }: { agent: SubagentItem }) {
 
 export function ThreadSubagentGroup(props: {
   readonly entry: Extract<ThreadFeedEntry, { type: "activity-group" }>;
+  readonly clashes: ReadonlyArray<CollisionClash> | undefined;
   readonly onToggle: (groupId: string, anchorKey: string) => void;
   readonly environmentId: EnvironmentId;
 }) {
@@ -161,14 +163,14 @@ export function ThreadSubagentGroup(props: {
           </WorkLogPressable>
         );
       })}
-      <CollisionRows
-        environmentId={props.environmentId}
-        threadId={threadId}
-        group
-        workerThreadIds={agents.flatMap((agent) =>
-          agent.childThreadId === null ? [] : [agent.childThreadId],
-        )}
-      />
+      {props.clashes?.map((clash) => (
+        <CollisionRow
+          key={clash.id}
+          clash={clash}
+          environmentId={props.environmentId}
+          threadId={threadId}
+        />
+      ))}
       {toggle ? (
         <Pressable
           accessibilityRole="button"
