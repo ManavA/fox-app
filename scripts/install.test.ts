@@ -136,6 +136,7 @@ async function installOver(input: {
   readonly binDir: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly cwd?: string;
+  readonly unsetShell?: boolean;
 }) {
   const target = NodePath.join(input.home, "runtime", "versions", "1.2.3");
   await NodeFSP.mkdir(target, { recursive: true });
@@ -145,7 +146,7 @@ async function installOver(input: {
   const installer = await writePublishedInstaller(input.script, input.home);
   const [command, args] =
     input.script === "install.sh"
-      ? ["sh", [installer]]
+      ? ["sh", input.unsetShell ? ["-c", 'unset SHELL; . "$0"', installer] : [installer]]
       : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", installer]];
   const result = NodeChildProcess.spawnSync(command, args, {
     encoding: "utf8",
@@ -225,12 +226,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           `printf '\\n%s\\n' 'export PATH="$PATH:$HOME/bin"' >> ~/.zshrc`,
         );
 
-        // Containers and CI often have no SHELL; `set -u` must not stop the installer there.
+        // Bash can set SHELL at startup, so unset it after starting the shell.
         const noShell = await installOver({
           script: "install.sh",
           home,
           binDir,
-          env: { HOME: root, SHELL: undefined, PATH: "/usr/bin:/bin" },
+          env: { HOME: root, PATH: "/usr/bin:/bin" },
+          unsetShell: true,
         });
         expect(noShell.code, noShell.output).toBe(0);
         expect(noShell.output).toContain(`Add ${binDir} to your PATH`);
