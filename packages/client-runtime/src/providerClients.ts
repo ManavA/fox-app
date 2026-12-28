@@ -135,6 +135,7 @@ export function resolveModelShortName(
   model: { readonly name: string; readonly shortName?: string | undefined },
   driverKind: ProviderDriverKind | null | undefined,
 ): string | undefined {
+  if (driverKind === "antigravity" && model.name === "Gemini Neon") return model.name;
   if (model.shortName) return model.shortName;
   const families = driverKind ? providerClients.get(driverKind)?.modelFamilies : undefined;
   return modelShortName(model.name, families ?? []);

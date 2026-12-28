@@ -6031,6 +6031,7 @@
   "dc0e44a1bcde38ca": ["Przeszukano pliki ", ["glob"]],
   "2decd7b55c7e3ff2": ["Przeszukano ", ["query"]],
   "e5019e8ccbb2fe6d": ["Przeszukano w ", ["target"]],
+  "8063ff9d606513ed": ["Umiejętność Fox: ", ["name"]],
   "68a6002c522ab033": ["Przeczytano plik +", ["count"], " więcej"],
   "27b24e3e8eaada60": ["Przeczytano ", ["path"], " +", ["count"], " więcej"],
   "1eda8f0046341481": ["Przeczytano ", ["path"]],

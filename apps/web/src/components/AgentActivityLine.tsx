@@ -7,6 +7,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
 import { dynamicToolTitle } from "@t3tools/shared/toolActivityCopy";
 
@@ -38,15 +39,26 @@ export function AgentActivityLine(props: {
   /** When the present turn began. Earlier lines are out of date. */
   readonly since: number;
   readonly className?: string;
+  readonly condensed?: boolean;
 }) {
-  const { environmentId, threadId } = props.threadRef;
+  const line = useAgentActivity(props.threadRef, props.since);
+  return <AgentActivityText line={line} className={props.className} condensed={props.condensed} />;
+}
+
+export function useAgentActivity(threadRef: ScopedThreadRef | null, since: number) {
   const line = useEnvironmentQuerySelector(
-    orchestrationEnvironment.v2.activityLines({ environmentId, input: NO_INPUT }),
+    threadRef === null
+      ? null
+      : orchestrationEnvironment.v2.activityLines({
+          environmentId: threadRef.environmentId,
+          input: NO_INPUT,
+        }),
     (result): OrchestrationV2ActivityLine | null =>
-      AsyncResult.getOrElse(result, () => null)?.get(threadId) ?? null,
+      threadRef === null
+        ? null
+        : (AsyncResult.getOrElse(result, () => null)?.get(threadRef.threadId) ?? null),
   );
-  const current = line !== null && Date.parse(line.at) >= props.since ? line : null;
-  return <AgentActivityText line={current} className={props.className} />;
+  return line !== null && Date.parse(line.at) >= since ? line : null;
 }
 
 type Activity = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
@@ -72,15 +84,30 @@ export function agentActivityText(line: Activity, m: ReturnType<typeof useMessag
   return line.text;
 }
 
+export function shortAgentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
+  if (line.kind === "thinking") return m(msg("Thinking"));
+  if (line.kind === "output") return m(msg("Running command"));
+  const text = line.kind === "command" ? commandDisplayText(line.text) : agentActivityText(line, m);
+  return text.trim().split(/\s+/u, 3).join(" ");
+}
+
 export function AgentActivityText({
   line,
   className,
+  condensed,
 }: {
   readonly line: Activity | null;
   readonly className?: string | undefined;
+  readonly condensed?: boolean | undefined;
 }) {
   const m = useMessages();
-  const text = line === null ? undefined : agentActivityText(line, m);
+  if (condensed && line === null) return null;
+  const text =
+    line === null
+      ? undefined
+      : condensed
+        ? shortAgentActivityText(line, m)
+        : agentActivityText(line, m);
   return (
     <span
       data-testid="agent-activity-line"
@@ -91,7 +118,7 @@ export function AgentActivityText({
         <T>No output yet</T>
       ) : (
         <>
-          {line.kind === "output" ? (
+          {line.kind === "output" && !condensed ? (
             <>
               <T>Running command</T> ·{" "}
             </>

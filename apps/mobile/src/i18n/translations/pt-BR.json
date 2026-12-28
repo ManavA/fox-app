@@ -5610,6 +5610,7 @@
   "dc0e44a1bcde38ca": ["Pesquisou arquivos ", ["glob"]],
   "2decd7b55c7e3ff2": ["Pesquisou ", ["query"]],
   "e5019e8ccbb2fe6d": ["Pesquisou em ", ["target"]],
+  "8063ff9d606513ed": ["Habilidade do Fox: ", ["name"]],
   "68a6002c522ab033": ["Leu um arquivo e mais ", ["count"]],
   "27b24e3e8eaada60": ["Leu ", ["path"], " e mais ", ["count"]],
   "1eda8f0046341481": ["Leu ", ["path"]],

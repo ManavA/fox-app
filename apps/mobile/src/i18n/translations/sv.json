@@ -5416,6 +5416,7 @@
   "dc0e44a1bcde38ca": ["Sökte efter filer ", ["glob"]],
   "2decd7b55c7e3ff2": ["Sökte efter ", ["query"]],
   "e5019e8ccbb2fe6d": ["Sökte i ", ["target"]],
+  "8063ff9d606513ed": ["Fox-färdighet: ", ["name"]],
   "68a6002c522ab033": ["Läste fil +", ["count"], " till"],
   "27b24e3e8eaada60": ["Läste ", ["path"], " +", ["count"], " till"],
   "1eda8f0046341481": ["Läste ", ["path"]],

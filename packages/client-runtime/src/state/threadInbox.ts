@@ -6,6 +6,7 @@ import {
   type ActiveOrder,
   toSortableTimestamp,
 } from "./threadSort.ts";
+import { hasUnseenCompletion } from "./threadStatus.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
@@ -184,6 +185,8 @@ type TrackedInboxThread = WorkingThreadInput &
   Partial<
     Pick<
       EnvironmentThreadShell,
+      | "lastVisitedAt"
+      | "source"
       | "archivedAt"
       | "deletedAt"
       | "pinnedAt"
@@ -382,7 +385,7 @@ export function createInboxReturnTracker() {
           // A run end already seen while the thread kept working (background subagents) is not stale.
           const endedLongAgo =
             endedAt !== null && endedAt <= at - STALE_EXIT_MS && previous.endedAt !== endedAt;
-          if (!actionable && !moved && !excluded && !endedLongAgo) {
+          if (!actionable && !moved && !excluded && !endedLongAgo && !hasUnseenCompletion(thread)) {
             pending = {
               deadline: previous.pending?.deadline ?? at + WORKING_EXIT_GRACE_MS,
               completedAt,

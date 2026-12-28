@@ -43,6 +43,12 @@ export function formatSearchToolLabel(
 /** @public */
 export function formatReadToolLabel(path: string, extraCount = 0, resolve: M = mSource): string {
   const trimmed = path.trim();
+  const [, pluginSkill, plainSkill] =
+    /(?:^|\/)fox-skills\/(?:fox-dev\/skills\/([\w-]+)|plain\/fox-dev-([\w-]+))\/SKILL\.md(?::\d+(?::\d+)?)?$/u.exec(
+      trimmed.replaceAll("\\", "/"),
+    ) ?? [];
+  const skill = pluginSkill ?? plainSkill;
+  if (skill && extraCount === 0) return resolve(msg`Fox skill: ${{ name: skill }}`);
   if (!trimmed) {
     return extraCount > 0
       ? resolve(msg`Read file +${{ count: extraCount }} more`)

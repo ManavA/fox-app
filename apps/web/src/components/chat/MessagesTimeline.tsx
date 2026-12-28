@@ -378,6 +378,7 @@ interface MessagesTimelineProps {
   runs: ReadonlyArray<HandoffTimelineRun>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
+  onAnchorOverflow?: (followToEnd: boolean) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
   contentInsetEndAdjustment: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
@@ -502,6 +503,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   runs: runsProp,
   anchorMessageId,
   onAnchorReady,
+  onAnchorOverflow,
   onAnchorSizeChanged,
   contentInsetEndAdjustment: composerInsetEnd,
   onIsAtEndChange,
@@ -1100,6 +1102,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onSizeChanged: handleAnchorSizeChanged,
       }
     : undefined;
+  const [lastLiveRun, setLastLiveRun] = useState<{
+    readonly threadKey: string;
+    readonly runId: RunId | null;
+  }>({ threadKey: listIdentityKey, runId: runningRunId });
+  if (
+    lastLiveRun.threadKey !== listIdentityKey ||
+    (runningRunId !== null && runningRunId !== lastLiveRun.runId)
+  ) {
+    setLastLiveRun({ threadKey: listIdentityKey, runId: runningRunId });
+  }
+  const answerRunId =
+    runningRunId ?? (lastLiveRun.threadKey === listIdentityKey ? lastLiveRun.runId : null);
+  const [limitedAnswer, setLimitedAnswer] = useState<string | null>(null);
+  const tailRow = rows.at(-1);
+  const followAnswerStart =
+    onViewportAttach !== undefined &&
+    awaitingUser === null &&
+    tailRow?.kind === "message" &&
+    tailRow.message.role === "assistant" &&
+    ((isWorking && tailRow.message.streaming) ||
+      (answerRunId !== null && tailRow.message.runId === answerRunId)) &&
+    tailRow.id !== limitedAnswer
+      ? tailRow.id
+      : null;
   const maintainVisibleContentPosition = {
     data: true,
     size: true,
@@ -1192,7 +1218,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const rememberPosition = (followingEnd: boolean) => {
     const state = listRef.current?.getState?.();
     if (restoringThreadPosition || state?.data !== rows) return;
-    const isAtEnd = resolveTimelineIsAtEnd(state);
+    const isAtEnd = followingEnd
+      ? resolveTimelineIsAtEnd(state)
+      : state.contentLength - state.scroll - state.scrollLength <= 1;
     const position = state.data.length ? resolveWorkGroupScrollAnchor(state) : undefined;
     if (position && isAtEnd !== undefined) {
       const index = state.indexByKey(position.rowId);
@@ -1420,6 +1448,49 @@ const ConversationTimeline = memo(function ConversationTimeline({
         : nextHitStrip,
     );
   };
+  const updateLiveScroll = useStableCallback(() => {
+    if (
+      !liveFollowEnabled ||
+      restoringThreadPosition ||
+      citationPositioning ||
+      findActive ||
+      fullscreenAppRowId !== null
+    )
+      return;
+    const list = listRef.current;
+    const state = list?.getState();
+    if (!list || !state || state.data !== rows || state.scrollLength <= 0) return;
+
+    if (anchoredEndSpace !== undefined) {
+      const lastIndex = rows.length - 1;
+      const lastTop = state.positionAtIndex(lastIndex);
+      const lastSize = state.sizeAtIndex(lastIndex);
+      const anchorTop = state.positionAtIndex(anchoredEndSpace.anchorIndex);
+      if (lastTop === undefined || lastSize === undefined || anchorTop === undefined) return;
+      const turnHeight = lastTop + lastSize - anchorTop + CHAT_TIMELINE_ANCHOR_OFFSET;
+      if (turnHeight + contentInsetEndAdjustment < state.scrollLength) return;
+      onAnchorOverflow?.(followAnswerStart === null);
+      if (followAnswerStart === null) return;
+    }
+    if (followAnswerStart === null) return;
+
+    const answerIndex = state.indexByKey(followAnswerStart);
+    const answerTop = state.positionByKey(followAnswerStart);
+    if (
+      answerIndex === undefined ||
+      answerTop === undefined ||
+      state.sizeAtIndex(answerIndex) === undefined
+    )
+      return;
+    const end = state.contentLength - state.scrollLength;
+    const start = Math.max(0, headerSizeRef.current + answerTop - CHAT_TIMELINE_ANCHOR_OFFSET);
+    if (end > start + 1) {
+      setLimitedAnswer(followAnswerStart);
+      viewportRef.current?.navigate({ releasesFollow: true });
+    }
+    const target = Math.min(end, start);
+    if (target > state.scroll + 1) void list.scrollToOffset({ offset: target, animated: false });
+  });
   // Rows added, removed or rewrapped (chat width) change the content size,
   // which moves the scroll position, the overflow, and the content lane width.
   const handleContentSizeChanged = useStableCallback((laidOutData: unknown) => {
@@ -1432,12 +1503,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
         dispatchHistoryAutoLoad("layout-settled");
       }
     }
+    updateLiveScroll();
     handleScroll();
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measurements can stay unchanged when the live answer first replaces a row
+  useLayoutEffect(() => {
+    const owner = timelineViewportElement?.ownerDocument.defaultView;
+    if (!owner || followAnswerStart === null) return;
+    const frame = owner.requestAnimationFrame(updateLiveScroll);
+    return () => owner.cancelAnimationFrame(frame);
+  }, [followAnswerStart, timelineViewportElement, updateLiveScroll]);
   const maintainScrollAtEnd =
     citationPositioning ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
+    followAnswerStart !== null ||
     !liveFollowEnabled ||
     fullscreenAppRowId !== null
       ? false
@@ -1893,7 +1973,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
-      onGrow={onFooterGrow}
+      onGrow={followAnswerStart !== null || anchoredEndSpace ? updateLiveScroll : onFooterGrow}
       status={footerStatus}
     >
       {gapControls(null)}

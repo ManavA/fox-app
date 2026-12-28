@@ -93,6 +93,7 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   pushThreadEvent,
+  pushActivityLines,
   publishLaunchedThread,
   rejectPendingCommand,
   threadWithHistory,
@@ -215,6 +216,107 @@ it("a new draft does not load its reserved thread before the server lists it", a
   // A 404 here marks the thread deleted, and the view never loads it once the send creates it.
   expect(threadRequests).toEqual([]);
 });
+
+it.each([false, true])(
+  "keeps the first send working while the detail snapshot is delayed (early Stop: %s)",
+  async (earlyStop) => {
+    await page.viewport(earlyStop ? 390 : 1200, 900);
+    using _environment = installFakeEnvironment([], {
+      acceptCommands: true,
+      settings: { defaultThreadEnvMode: "local" },
+    });
+    const draftId = DraftId.make(`draft-delayed-detail-${earlyStop}`);
+    const thread = threadWithHistory(`thread-delayed-detail-${earlyStop}`, 0);
+    const runId = RunId.make("run-delayed-detail");
+    const requestedAt = DateTime.makeUnsafe("2026-12-28T08:00:00.000Z");
+    vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2026-12-28T08:00:12.000Z")));
+    using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
+    const launch = Promise.withResolvers<void>();
+    using _detail = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeThread, () => Stream.never);
+    const respondToLaunch = vi.fn(() =>
+      Effect.promise(() => launch.promise).pipe(
+        Effect.map(() =>
+          publishLaunchedThread({
+            ...thread,
+            shell: {
+              status: "running",
+              latestRunId: runId,
+              activeRunId: runId,
+              latestRunStartedAt: requestedAt,
+            },
+          }),
+        ),
+      ),
+    );
+    using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, respondToLaunch);
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+        threadId: thread.id,
+        envMode: "local",
+        workspaceExplicit: true,
+      });
+
+    using _promotion = {
+      [Symbol.dispose]: subscribeDraftThreadPromotion({
+        registry: appAtomRegistry,
+        threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+        threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      }),
+    };
+    await using app = await openApp(`/draft/${draftId}`);
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    await editor.click();
+    await insertText("Work while detail loads");
+    await userEvent.keyboard("{Enter}");
+    const working = page.getByTestId("chat-live-activity");
+    const stop = page.getByRole("button", { name: "Stop generation" });
+    try {
+      await expect.element(working).toBeVisible();
+      await expect.element(stop).toBeEnabled();
+      await vi.waitFor(() => expect(respondToLaunch).toHaveBeenCalledOnce());
+      if (earlyStop) {
+        await stop.click();
+        expect(dispatchedCommands().some((command) => command.type === "thread.stop")).toBe(false);
+      }
+    } finally {
+      launch.resolve();
+    }
+    await vi.waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+    );
+    await expect.element(working).toBeVisible();
+    if (earlyStop) {
+      await expect
+        .poll(() => dispatchedCommands().filter((command) => command.type === "thread.stop"))
+        .toEqual([expect.objectContaining({ threadId: thread.id })]);
+      return;
+    }
+    await expect.element(stop).toBeEnabled();
+    await expect
+      .poll(() =>
+        pushActivityLines([
+          {
+            threadId: thread.id,
+            kind: "command",
+            text: "npm test",
+            at: DateTime.formatIso(requestedAt),
+          },
+        ]),
+      )
+      .toBe(true);
+    await expect.poll(() => working.element().textContent).toContain("Running npm test");
+    for (const look of ["monospace", "terminal"] as const) {
+      await act(async () => updateClientSettings({ look }));
+      await expect.element(working).toBeVisible();
+      await expect.element(stop).toBeEnabled();
+    }
+    const text = working.element().textContent;
+    expect(text).toContain("12s");
+    expect(text).toContain("Esc to stop");
+  },
+);
 
 it("a first New worktree send reaches launch while Git status is pending", async () => {
   using _environment = installFakeEnvironment([]);
@@ -2100,6 +2202,7 @@ it("keeps the main composer usable while two workspace chats receive large updat
   await expect.element(side.getByRole("button", { name: "Close " + second.title })).toBeVisible();
   const sideComposer = side.getByTestId("composer-editor");
   await expect.element(sideComposer).toBeVisible();
+  await expect.element(side.getByTestId("chat-live-activity")).toBeVisible();
   await sideComposer.click();
   await vi.waitFor(() =>
     expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),

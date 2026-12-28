@@ -80,6 +80,26 @@ describe("createInboxReturnTracker", () => {
     unsubscribe();
   });
 
+  it("moves an unread completion out of Working when the check appears", () => {
+    const tracker = createInboxReturnTracker();
+    tracker.observe([thread("a", true)]);
+    const completed = {
+      ...thread("a", false),
+      lastVisitedAt: "1970-01-01T00:00:09.000Z",
+      latestRun: {
+        runId: RunId.make("finished"),
+        status: "completed" as const,
+        assistantMessageId: null,
+        requestedAt: "1970-01-01T00:00:09.000Z",
+        startedAt: "1970-01-01T00:00:09.000Z",
+        completedAt: "1970-01-01T00:00:10.000Z",
+      },
+    };
+    const result = tracker.observe([completed]);
+    expect(result.isWorking(completed)).toBe(false);
+    expect(result.returnedAt(completed)).toBe(10_000);
+  });
+
   it("cancels a transient return on resume and grants a fresh grace after the next finish", () => {
     const tracker = createInboxReturnTracker();
     tracker.observe([thread("a", false)]);

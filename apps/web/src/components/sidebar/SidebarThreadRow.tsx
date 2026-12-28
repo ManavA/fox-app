@@ -1958,10 +1958,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const agentDetail = agent ? (props.agentDetail ?? null) : null;
     const workingSince =
       agent && agentDetail === null && activityLinesSupported ? agentWorkingSince(thread) : null;
-    const multiline =
-      variant === "folder-multiline" || outline || agentDetail !== null || workingSince !== null;
+    const multiline = variant === "folder-multiline" || outline;
     const inFolder = !agent && (variant === "folder" || multiline);
-    const hasSecondLine = agent ? multiline : metaLine !== null;
+    const hasSecondLine = !agent && metaLine !== null;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -2087,7 +2086,28 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {agent && !terminalLook && topStatus ? (
+              <span className={cn("inline-flex shrink-0", topStatus.className)}>
+                <TopStatusIcon icon={topStatus.icon} />
+              </span>
+            ) : null}
             {title}
+            {agentDetail !== null ? (
+              <span
+                dir={textDirection(agentDetail)}
+                data-testid="sidebar-agent-detail"
+                className="min-w-0 max-w-[35%] truncate text-xs text-secondary-label"
+              >
+                {agentDetail.trim().split(/\s+/u, 3).join(" ")}
+              </span>
+            ) : workingSince !== null ? (
+              <AgentActivityLine
+                threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+                since={workingSince}
+                condensed
+                className="min-w-0 max-w-[35%]"
+              />
+            ) : null}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2140,9 +2160,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
                   ) : !terminalLook &&
-                    (inFolder ||
-                      isWokeStatus ||
-                      (props.raceStatus !== undefined && (agent || outline))) &&
+                    (inFolder || isWokeStatus || (props.raceStatus !== undefined && outline)) &&
                     topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
@@ -2155,7 +2173,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <TopStatusIcon icon={topStatus.icon} />
                       {outline && props.raceStatus === undefined ? null : topStatus.label}
                     </span>
-                  ) : outline || (terminalLook && topStatus) ? null : (
+                  ) : outline || (agent && topStatus) || (terminalLook && topStatus) ? null : (
                     <span className="inline-flex items-center gap-1.5 text-xs">
                       <RelativeTimeLabel
                         timestamp={
@@ -2164,12 +2182,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             : resolveThreadActivityTimestamp(thread)
                         }
                       />
-                      {/* The section names the state, so an agent row shows its mark alone. */}
-                      {!terminalLook && agent && topStatus ? (
-                        <span className={cn("inline-flex", topStatus.className)}>
-                          <TopStatusIcon icon={topStatus.icon} />
-                        </span>
-                      ) : null}
                     </span>
                   )}
                 </span>
@@ -2276,33 +2288,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {agentDetail !== null ? (
-            <>
-              <span
-                dir={textDirection(agentDetail)}
-                data-testid="sidebar-agent-detail"
-                className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
-              >
-                {agentDetail}
-              </span>
-              {thread.source?.pendingRuntimeRequest?.commandDirectory ? (
-                <small
-                  className="truncate ps-6.5 pb-0.5 text-start font-mono text-xs text-secondary-label"
-                  dir="auto"
-                >
-                  {thread.source.pendingRuntimeRequest.commandDirectory}
-                </small>
-              ) : null}
-            </>
-          ) : workingSince !== null ? (
-            <AgentActivityLine
-              threadRef={scopeThreadRef(thread.environmentId, thread.id)}
-              since={workingSince}
-              className="ps-6.5 pb-0.5 text-start"
-            />
-          ) : multiline && !agent ? (
-            metaLine
-          ) : null}
+          {multiline && !agent ? metaLine : null}
         </ThreadHoverCardTrigger>
         {props.preview || thread.worktreePath === null ? null : (
           <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />

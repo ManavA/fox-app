@@ -16,6 +16,7 @@ import {
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { stopRequestedRunIds } from "@t3tools/client-runtime/state/thread-workflows";
 import { isCompleteTurnItemRow } from "@t3tools/client-runtime/state/threads";
+import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { hasThreadStartCheckpoint } from "../ChatView.logic";
 
@@ -53,6 +54,48 @@ export function runStateSelector(providers: ProviderDrivers | undefined): RunSta
     runStateSelectors.set(providers, select);
   }
   return select;
+}
+
+export function selectLiveActivityFallback(
+  rows: Rows,
+  runId: ThreadStructure["runs"][number]["id"] | null,
+) {
+  if (runId === null) return null;
+  const latest = rows.findLast(
+    ({ item }) =>
+      item.runId === runId &&
+      (item.type === "assistant_message" ||
+        item.type === "reasoning" ||
+        item.type === "command_execution" ||
+        item.type === "file_change" ||
+        item.type === "file_search" ||
+        (item.type === "subagent" && item.status === "waiting") ||
+        item.type === "dynamic_tool"),
+  )?.item;
+  switch (latest?.type) {
+    case "assistant_message":
+      return { kind: "answer", text: "" } as const;
+    case "reasoning":
+      return { kind: "thinking", text: "" } as const;
+    case "command_execution":
+      return { kind: "command", text: latest.input.split("\n", 1)[0] ?? latest.input } as const;
+    case "file_change":
+      return { kind: "edit", text: latest.changes?.[0]?.path ?? latest.fileName ?? "" } as const;
+    case "subagent":
+      return { kind: "helper", text: "" } as const;
+    case "file_search":
+      return { kind: "tool", text: latest.title ?? "" } as const;
+    case "dynamic_tool": {
+      const data = { toolName: latest.toolName ?? undefined, input: latest.input };
+      if (classifyToolActivity({ itemType: "dynamic_tool_call", data }) === "read") {
+        const [file] = collectToolFilePaths(data);
+        if (file) return { kind: "read", text: file } as const;
+      }
+      return { kind: "tool", text: latest.toolName ?? latest.title ?? "" } as const;
+    }
+    default:
+      return null;
+  }
 }
 
 export const selectRowCounts = (structure: ThreadStructure | null) =>

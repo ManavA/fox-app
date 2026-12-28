@@ -1,11 +1,17 @@
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
+import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { formatReadToolLabel } from "@t3tools/shared/toolActivityCopy";
+import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
+import { selectLiveActivityFallback } from "./threadSelections";
+import { agentActivityText, shortAgentActivityText, useAgentActivity } from "../AgentActivityLine";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
@@ -97,69 +103,107 @@ export function SettledThreadStatusLine(props: {
   );
 }
 
-export function RunningThreadStatusLine({
-  startedAt,
-  environmentId,
-  model,
-  usedTokens,
-  stopShortcut,
-  inline = false,
-}: {
-  readonly startedAt: string | null;
+type LiveChatActivityProps = {
+  readonly threadRef: ScopedThreadRef | null;
   readonly environmentId: EnvironmentId;
-  readonly model: string;
-  readonly usedTokens: number | undefined;
+  readonly startedAt: string | null;
   readonly stopShortcut: string | null;
-  readonly inline?: boolean;
-}) {
+  readonly status: string | null;
+  readonly detailThreadRef: ScopedThreadRef | null;
+  readonly runId: RunId | null;
+};
+
+function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
   const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
-  const tokens = usedTokens === undefined ? null : formatContextWindowTokens(usedTokens, locale);
-  if (inline) {
-    return (
-      <>
-        {startedAt ? (
-          <Popover>
-            <PopoverTrigger render={<ComposerControl size="xs" aria-label={gt`Elapsed time`} />}>
-              <span
-                ref={tickTextContent(
-                  () => formatWorkingTimerNow(startedAt, environmentId, m),
-                  true,
-                )}
-              />
-            </PopoverTrigger>
-            <PopoverPopup side="top" {...composerFloatingLayerProps}>
-              <PopoverTitle>{gt`Elapsed time`}</PopoverTitle>
-              {gt`Started at ${{ time: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }).format(new Date(startedAt)) }}`}
-            </PopoverPopup>
-          </Popover>
-        ) : null}
-        {usedTokens === undefined || tokens === null ? null : (
-          <Popover>
-            <PopoverTrigger render={<ComposerControl size="xs" />}>
-              {gt`${{ tokens }} tokens`}
-            </PopoverTrigger>
-            <PopoverPopup side="top" {...composerFloatingLayerProps}>
-              <PopoverTitle>{gt`Context usage`}</PopoverTitle>
-              {gt`${{ tokens: new Intl.NumberFormat(locale).format(usedTokens) }} tokens`}
-            </PopoverPopup>
-          </Popover>
-        )}
-      </>
-    );
+  const messages = useMessages();
+  const streamed = useAgentActivity(
+    props.status === null ? props.threadRef : null,
+    props.startedAt === null ? 0 : Date.parse(props.startedAt),
+  );
+  const selectActivity = (rows: Parameters<typeof selectLiveActivityFallback>[0]) =>
+    selectLiveActivityFallback(rows, props.runId);
+  const fallback = useQuietThreadVisibleTurnItemsValue(
+    props.status === null && props.runId !== null ? props.detailThreadRef : null,
+    selectActivity,
+  );
+  if (props.status !== null) return props.status;
+  if (fallback?.kind === "answer") return gt`Writing the answer`;
+  if (fallback?.kind === "helper") return gt`Waiting for an agent`;
+  if (fallback?.kind === "read") return formatReadToolLabel(fallback.text, 0, messages);
+  const line =
+    fallback?.kind === "thinking" && streamed?.kind !== "thinking"
+      ? fallback
+      : (streamed ?? fallback);
+  if (line === null) return gt`Working`;
+  const text = line.text.trim();
+  const command = commandDisplayText(text);
+  if (short)
+    return line.kind === "command" ? `$ ${command}` : shortAgentActivityText(line, messages);
+  switch (line.kind) {
+    case "command":
+      return gt`Running ${{ command }}`;
+    case "thinking":
+      return text ? gt`Thinking · ${{ text }}` : gt`Thinking`;
+    case "edit":
+      return text ? gt`Editing ${{ file: text }}` : gt`Editing`;
+    case "output":
+      return gt`Running command`;
+    case "tool":
+      return agentActivityText(line, messages);
   }
-  if (!startedAt && !model && tokens === null && !stopShortcut) return null;
+}
+
+export function LiveChatActivitySummary(props: LiveChatActivityProps) {
+  return useLiveChatActivity(props, true);
+}
+
+export function LiveChatActivity(props: LiveChatActivityProps) {
+  const gt = useGT();
+  const messages = useMessages();
+  const label = useLiveChatActivity(props, false);
+  const { startedAt } = props;
   return (
-    <div className="flex min-w-0 flex-wrap gap-x-2 px-1 pb-2 font-mono text-xs text-muted-foreground tabular-nums">
-      {startedAt ? (
-        <span
-          ref={tickTextContent(() => formatWorkingTimerNow(startedAt, environmentId, m), true)}
-        />
+    <div
+      data-testid="chat-live-activity"
+      className="flex min-w-0 items-center gap-1.5 px-1 pb-1.5 text-xs text-muted-foreground tabular-nums"
+    >
+      <span aria-hidden="true">*</span>
+      <span dir="auto" className="min-w-0 truncate">
+        {label}
+      </span>
+      {startedAt === null ? null : (
+        <>
+          <span aria-hidden="true">·</span>
+          <span
+            className="shrink-0"
+            ref={tickTextContent(
+              () => formatWorkingTimerNow(startedAt, props.environmentId, messages),
+              true,
+            )}
+          />
+        </>
+      )}
+      {props.stopShortcut ? (
+        <span className="shrink-0">· {gt`${{ shortcut: props.stopShortcut }} to stop`}</span>
       ) : null}
-      {model ? <span>{model}</span> : null}
-      {tokens === null ? null : <span>{gt`${{ tokens }} tokens`}</span>}
-      {stopShortcut ? <span>{gt`${{ shortcut: stopShortcut }} to stop`}</span> : null}
     </div>
+  );
+}
+
+export function ComposerTokenCount({ usedTokens }: { readonly usedTokens: number | undefined }) {
+  const gt = useGT();
+  const locale = useLocale();
+  if (usedTokens === undefined) return null;
+  const tokens = formatContextWindowTokens(usedTokens, locale);
+  return (
+    <Popover>
+      <PopoverTrigger render={<ComposerControl size="xs" />}>
+        {gt`${{ tokens }} tokens`}
+      </PopoverTrigger>
+      <PopoverPopup side="top" {...composerFloatingLayerProps}>
+        <PopoverTitle>{gt`Context usage`}</PopoverTitle>
+        {gt`${{ tokens: new Intl.NumberFormat(locale).format(usedTokens) }} tokens`}
+      </PopoverPopup>
+    </Popover>
   );
 }

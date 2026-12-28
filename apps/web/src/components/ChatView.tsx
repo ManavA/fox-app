@@ -62,7 +62,7 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
-import { RunningThreadStatusLine } from "./chat/ThreadStatusLine";
+import { LiveChatActivity, LiveChatActivitySummary } from "./chat/ThreadStatusLine";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -1161,14 +1161,26 @@ export default function ChatView(props: ChatViewProps) {
       : localDraftThread;
   const serverLatestRun = serverRunState?.latestRun ?? null;
   const serverActivityRun = serverRunState?.activityRun ?? null;
-  const serverRuntime = serverRunState?.runtime ?? null;
+  const detailBehindShell = isDetailBehindShell(
+    serverLatestRun,
+    serverThreadShell?.latestRun ?? null,
+  );
+  const useShellRunState =
+    serverRunState === null || (threadStatus !== "live" && detailBehindShell);
+  const serverRuntime = useShellRunState
+    ? (serverThreadShell?.runtime ?? null)
+    : serverRunState.runtime;
   const runlessWorkStartedAt = serverRunState?.runlessWorkStartedAt ?? null;
   const providerSubagentStatus = serverRunState?.providerSubagentStatus ?? null;
   const sideThreadKind = serverThread === null ? null : sideThreadKindOf(serverThread.source);
   const isProviderSubagent =
     sideThreadKind !== null && sideThreadComposer(sideThreadKind) === "read-only";
   const supportsProviderSwitchingViaHandoff = threadSupportsProviderHandoff(serverProjection);
-  const activeLatestRun = isServerThread ? serverLatestRun : (activeThread?.latestRun ?? null);
+  const activeLatestRun = isServerThread
+    ? useShellRunState
+      ? (serverThreadShell?.latestRun ?? null)
+      : serverLatestRun
+    : (activeThread?.latestRun ?? null);
   const activeActivityRun = isServerThread ? serverActivityRun : (activeThread?.latestRun ?? null);
   const activeRuntime = isServerThread ? serverRuntime : (activeThread?.runtime ?? null);
   const hasHeldQueuedRuns =
@@ -1895,8 +1907,11 @@ export default function ChatView(props: ChatViewProps) {
     useQuietThreadProjection(pendingBackgroundTasks.length > 0 ? routeThreadDetailRef : null)
       ?.projection.turnItems ?? EMPTY_TURN_ITEMS;
   const activeWorkStartedAt =
-    deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
-    runlessWorkStartedAt;
+    deriveActiveWorkStartedAt(
+      activeActivityRun ?? activeThreadShell?.latestRun ?? null,
+      activeRuntime,
+      localDispatchStartedAt,
+    ) ?? runlessWorkStartedAt;
   // Until the server has the run, a send shows the provider it is starting, not the thinking brain.
   const dispatchedProviderEntry =
     providerInstanceEntries.find((entry) => entry.instanceId === localDispatchProviderInstanceId) ??
@@ -1974,11 +1989,8 @@ export default function ChatView(props: ChatViewProps) {
           { ...codexFeedbackMessage(submission, "assistant", messages), runId: null },
         ],
   );
-  const needsChatViewWorkEntries =
-    timelineAnchorMessageId !== null || anchoredTimelineMessages.length > 0;
-  // ThreadTimeline derives the full work log. ChatView reads work rows, which every tool call
-  // replaces, only for scroll anchoring and feedback placement; otherwise it keeps user messages
-  // and question cards (for answer folding).
+  const needsChatViewWorkEntries = anchoredTimelineMessages.length > 0;
+  // ThreadTimeline reads the work log. ChatView needs work rows only for feedback placement.
   const workRowsRef = needsChatViewWorkEntries ? routeThreadDetailRef : null;
   const serverWorkRows = useQuietThreadVisibleTurnItems(workRowsRef);
   const serverWorkNodes = useThreadNodes(workRowsRef);
@@ -2281,26 +2293,41 @@ export default function ChatView(props: ChatViewProps) {
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
+  const canInterruptServerRun = deriveCanInterruptRunningThread(isServerThread, activeRuntime);
   const canInterruptRunningThread =
-    canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
-  const onInterrupt = async () => {
-    if (
-      !activeThread ||
-      !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
-    )
-      return;
+    canOperateThread && (canInterruptServerRun || (isSendBusy && !backgroundSubmissionPending));
+  const pendingInterrupt = useRef<string | null>(null);
+  const interruptSentTurn = async (id: ThreadId) => {
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     const result = await interruptThreadTurn({
       environmentId,
-      input: { threadId: activeThread.id },
+      input: { threadId: id },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(
-        activeThread.id,
+        id,
         thrownErrorMessage(error, messages) ?? gt`Failed to interrupt the current turn.`,
       );
     }
   };
+  const flushPendingInterrupt = (id: ThreadId) => {
+    if (pendingInterrupt.current !== scopedThreadKey(scopeThreadRef(environmentId, id))) return;
+    pendingInterrupt.current = null;
+    void interruptSentTurn(id);
+  };
+  const flushPendingInterruptStable = useStableCallback(flushPendingInterrupt);
+  const onInterrupt = () => {
+    if (!canInterruptRunningThread) return;
+    if (canInterruptServerRun) void interruptSentTurn(threadId);
+    else pendingInterrupt.current = routeThreadKey;
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends an early Stop once the server exposes the run
+  useLayoutEffect(() => {
+    if (canInterruptServerRun) flushPendingInterruptStable(threadId);
+    else if (!isSendBusy && pendingInterrupt.current === routeThreadKey)
+      pendingInterrupt.current = null;
+  }, [canInterruptServerRun, flushPendingInterruptStable, isSendBusy, routeThreadKey, threadId]);
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
@@ -2653,6 +2680,7 @@ export default function ChatView(props: ChatViewProps) {
     onComposerPageScrollKeyUpStable,
     onComposerPageScrollReleaseStable,
     scrollToEnd,
+    releaseTurnAnchor,
     onTimelineAnchorReadyStable,
     onTimelineAnchorSizeChangedStable,
     onTimelineFooterGrowStable,
@@ -2669,11 +2697,8 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread,
     detailLoaded: serverProjection !== null,
     conversationRows: serverConversationRows,
-    workRows: serverWorkRows,
     threadStatus,
     activeActivityRun,
-    activeRunningTurnId,
-    timelineEntries,
     timelineAnchorMessageId,
     setTimelineAnchor,
   });
@@ -3789,6 +3814,7 @@ export default function ChatView(props: ChatViewProps) {
     onRespondToApproval: onRespondToApprovalStable,
     beginLocalDispatch,
     resetLocalDispatch,
+    flushPendingInterrupt,
     beginWorktreeSetup,
     captureDraftHeroComposerRect,
     setDockedDraftHeroThreadKey,
@@ -4042,26 +4068,33 @@ export default function ChatView(props: ChatViewProps) {
     ]
       .filter((part) => part !== null)
       .join(" · ") || null;
-  // The end of the timeline holds the thread's present and next turns: what it is doing now,
-  // its lifecycle status, guest messages awaiting you, then your queued messages.
-  const runningStatusLine =
-    settings.look !== "terminal" && isWorking && activeThread ? (
-      <div className="chat-content-lane">
-        <RunningThreadStatusLine
-          startedAt={activeWorkStartedAt}
-          environmentId={activeThread.environmentId}
-          model={providerSubagentModelLabel}
-          usedTokens={activeThreadLiveTokenUsage?.usedTokens}
-          stopShortcut={
+  const liveActivity =
+    isWorking && activeThread
+      ? {
+          threadRef:
+            serverConfig?.environment.capabilities.activityLines === true &&
+            activeWorkStartedAt !== null
+              ? activeThreadRef
+              : null,
+          detailThreadRef: routeThreadDetailRef,
+          runId: activeRunningTurnId,
+          environmentId: activeThread.environmentId,
+          startedAt: activeWorkStartedAt,
+          status:
+            activePendingUserInput !== null || serverThread?.hasPendingUserInput
+              ? gt`Waiting for your answer`
+              : activePendingApproval !== null || serverThread?.hasPendingApprovals
+                ? gt`Waiting for approval`
+                : (childInputNow?.waitingLabel ??
+                  (serverThread?.blockedOnThreadWait ? gt`Waiting for an agent` : null)),
+          stopShortcut:
             canInterruptRunningThread && !backgroundThread
               ? shortcutLabelForCommand(keybindings, "thread.stop", {
                   context: { composerEmpty: true, turnRunning: true },
                 })
-              : null
-          }
-        />
-      </div>
-    ) : null;
+              : null,
+        }
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes panel content with the workspace pane the user selected
   useLayoutEffect(() => {
     if (!activeThreadRef || workspacePanelKind === null) return;
@@ -4110,7 +4143,6 @@ export default function ChatView(props: ChatViewProps) {
     !mergeBackPending &&
     !hasThreadNow &&
     threadStatusLine === null &&
-    runningStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? (
@@ -4125,7 +4157,6 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
         <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
-        {runningStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
             threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
@@ -4631,10 +4662,7 @@ export default function ChatView(props: ChatViewProps) {
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
-                  detailBehindShell={isDetailBehindShell(
-                    activeLatestRun,
-                    activeThreadShell?.latestRun ?? null,
-                  )}
+                  detailBehindShell={detailBehindShell}
                   runningRunId={activeRunningTurnId}
                   turnDiffSummaries={turnDiffSummaries}
                   activeThreadEnvironmentId={
@@ -4667,6 +4695,7 @@ export default function ChatView(props: ChatViewProps) {
                   skills={timelineSkills}
                   anchorMessageId={timelineAnchorMessageId}
                   onAnchorReady={onTimelineAnchorReadyStable}
+                  onAnchorOverflow={releaseTurnAnchor}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
                   contentInsetEndAdjustment={composerTimelineInset}
                   liveFollowEnabled={timelineLiveFollowEnabled}
@@ -4685,7 +4714,13 @@ export default function ChatView(props: ChatViewProps) {
               {showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
+                  summary={
+                    liveActivity === null ? (
+                      scrollToEndSummary
+                    ) : (
+                      <LiveChatActivitySummary {...liveActivity} />
+                    )
+                  }
                   onScrollToEnd={() => scrollToEnd(true)}
                 />
               )}
@@ -4754,6 +4789,7 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
+                    {liveActivity === null ? null : <LiveChatActivity {...liveActivity} />}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip && !terminalLook}>
                         <ComposerSurface.Host
@@ -4904,7 +4940,6 @@ export default function ChatView(props: ChatViewProps) {
                                 gitCwd={gitCwd}
                                 terminalContext={terminalLook ? composerContextToolbar : null}
                                 terminalStatus={{
-                                  startedAt: isWorking ? activeWorkStartedAt : null,
                                   usedTokens: isWorking
                                     ? activeThreadLiveTokenUsage?.usedTokens
                                     : undefined,

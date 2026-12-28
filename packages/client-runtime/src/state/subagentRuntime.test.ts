@@ -150,7 +150,7 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
       modelSelection,
       provider,
     });
-    expect([modelLabel, modelSlug]).toEqual(["Neon", "gemini-4-neon"]);
+    expect([modelLabel, modelSlug]).toEqual(["Gemini Neon", "gemini-4-neon"]);
     expect(formatSubagentEffort({ modelSlug, modelSelection, provider })).toBe("High");
     expect(resolveSubagentMetadata({ model: "gemini-4-neon-high", provider }).modelSlug).toBe(
       "gemini-4-neon-high",

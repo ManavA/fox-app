@@ -5672,6 +5672,7 @@
   "dc0e44a1bcde38ca": ["Recherche des fichiers ", ["glob"]],
   "2decd7b55c7e3ff2": ["Recherche de ", ["query"]],
   "e5019e8ccbb2fe6d": ["Recherche dans ", ["target"]],
+  "8063ff9d606513ed": ["Compétence Fox : ", ["name"]],
   "68a6002c522ab033": ["Lecture d’un fichier +", ["count"], " autres"],
   "27b24e3e8eaada60": ["Lecture de ", ["path"], " +", ["count"], " autres"],
   "1eda8f0046341481": ["Lecture de ", ["path"]],

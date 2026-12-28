@@ -11,6 +11,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import * as DateTime from "effect/DateTime";
 
 import {
+  commandTestCounts,
   fileReadExcerpt,
   isJsonToolText,
   toolArgumentLanguage,
@@ -20,6 +21,33 @@ import {
   turnItemOutputImages,
   turnItemOutputText,
 } from "./itemDetail.ts";
+
+it.each([
+  [
+    "npm test",
+    "TAP version 13\n# tests 7\n# suites 0\n# pass 5\n# fail 2\n# skipped 0\n# todo 0\n# duration_ms 42",
+    { passed: 5, failed: 2 },
+  ],
+  [
+    "node --test",
+    "ℹ tests 5\nℹ suites 0\nℹ pass 5\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 42",
+    { passed: 5, failed: 0 },
+  ],
+  [
+    "npx vp test run",
+    " Test Files  1 passed (1)\n \u001b[32mTests  4 passed (4)\u001b[0m\n Duration  25ms",
+    { passed: 4, failed: 0 },
+  ],
+  [
+    "npx jest",
+    "Test Suites: 1 failed, 1 passed, 2 total\nTests: 1 failed, 2 skipped, 5 passed, 8 total",
+    { passed: 5, failed: 1 },
+  ],
+  ["cat test.log", "# tests 7\n# pass 5\n# fail 2", null],
+  ["npm test", "command not found\n# pass 5", null],
+])("summarizes test counts for %s from %j", (command, output, expected) => {
+  expect(commandTestCounts(command, output)).toEqual(expected);
+});
 
 describe("isJsonToolText", () => {
   it.each([

@@ -1,4 +1,5 @@
 import { T } from "gt-react";
+import type { ReactNode } from "react";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -26,7 +27,7 @@ export function WorkspaceFileDropOverlay() {
  */
 export function ScrollToEndButton(props: {
   readonly bottom: number;
-  readonly summary: string | null;
+  readonly summary: ReactNode;
   readonly onScrollToEnd: () => void;
 }) {
   return (
@@ -38,14 +39,16 @@ export function ScrollToEndButton(props: {
         data-scroll-to-end="true"
         onPointerDown={(event) => event.preventDefault()}
         onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
+        className="pointer-events-auto max-w-[calc(100%-1rem)]"
         size="xs"
         variant="glass"
       >
         <ChevronDownIcon className="size-3.5" />
-        <T>Scroll to end</T>
+        <span className="shrink-0">
+          <T>Scroll to end</T>
+        </span>
         {props.summary === null ? null : (
-          <span className="text-muted-foreground">
+          <span className="min-w-0 truncate text-muted-foreground">
             <span aria-hidden>· </span>
             {props.summary}
           </span>

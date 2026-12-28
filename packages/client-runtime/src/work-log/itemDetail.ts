@@ -8,6 +8,8 @@ import type {
 import { commandItemOutput } from "@t3tools/shared/commandOutput";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { recordedCheckKind } from "@t3tools/shared/recorded-checks";
+import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 import {
   collectToolFilePaths,
   isJavaScriptReplTool,
@@ -647,6 +649,24 @@ export function fileSearchFailureText(
     error.message.trim()
     ? error.message.trim()
     : preview;
+}
+
+export function commandTestCounts(command: string, output: string) {
+  if (recordedCheckKind(command) !== "tests") return null;
+  const text = terminalOutputPlainText(output);
+  const nodeSummary =
+    /^(?:([#ℹ])[ \t]+)?tests[ \t]+\d+[ \t]*\n(?:(?:\1[ \t]+)?suites[ \t]+\d+[ \t]*\n)?(?:\1[ \t]+)?pass[ \t]+(\d+)[ \t]*\n(?:\1[ \t]+)?fail[ \t]+(\d+)\b/gmu;
+  const nodeCounts = [...text.matchAll(nodeSummary)].at(-1);
+  if (nodeCounts) return { passed: Number(nodeCounts[2]), failed: Number(nodeCounts[3]) };
+
+  // Jest and Vitest both report individual test counts on their Tests line.
+  const summary = [...text.matchAll(/^[ \t]*Tests(?::\s*|[ \t]+)([^\r\n]+)$/gmu)].at(-1)?.[1];
+  if (!summary) return null;
+  const passed = /\b(\d+) passed\b/u.exec(summary)?.[1];
+  const failed = /\b(\d+) failed\b/u.exec(summary)?.[1];
+  return passed === undefined && failed === undefined
+    ? null
+    : { passed: Number(passed ?? 0), failed: Number(failed ?? 0) };
 }
 
 export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {

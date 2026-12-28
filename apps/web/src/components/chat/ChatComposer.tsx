@@ -425,7 +425,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
-import { RunningThreadStatusLine } from "./ThreadStatusLine";
+import { ComposerTokenCount } from "./ThreadStatusLine";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -610,7 +610,6 @@ export interface ChatComposerProps {
   gitCwd: string | null;
   terminalContext?: ReactNode;
   terminalStatus?: {
-    readonly startedAt: string | null;
     readonly usedTokens: number | undefined;
   };
   pullRequestProjectId: ProjectId | null;
@@ -5794,14 +5793,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <div data-look-status="" data-testid="terminal-status">
           {composerControls}
           {props.terminalContext}
-          <RunningThreadStatusLine
-            startedAt={props.terminalStatus?.startedAt ?? null}
-            environmentId={environmentId}
-            model=""
-            usedTokens={props.terminalStatus?.usedTokens}
-            stopShortcut={null}
-            inline
-          />
+          <ComposerTokenCount usedTokens={props.terminalStatus?.usedTokens} />
         </div>
       ) : null}
     </form>

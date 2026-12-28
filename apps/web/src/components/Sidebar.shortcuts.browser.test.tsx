@@ -295,7 +295,7 @@ it.each(["peek", "alert panel"] as const)(
   },
 );
 
-it("shows a working agent's newest line in the list and the peek", async () => {
+it("keeps working activity condensed in the list and full in the peek", async () => {
   const running = agent("Run the auth tests", {
     ...working,
     latestRunStartedAt: at("20:10"),
@@ -304,7 +304,7 @@ it("shows a working agent's newest line in the list and the peek", async () => {
   await page.viewport(1400, 900);
   await using _app = await openAgents("Old question");
   const row = page.getByTestId("sidebar-row-agent").filter({ hasText: "Run the auth tests" });
-  await expect.element(row.getByText("No output yet")).toBeVisible();
+  await expect.element(row.getByTestId("agent-activity-line")).not.toBeInTheDocument();
 
   const line = (text: string, time: string) => ({
     threadId: running.id,
@@ -314,16 +314,16 @@ it("shows a working agent's newest line in the list and the peek", async () => {
   });
   await expect.poll(() => pushActivityLines([line("from the turn before", "20:09")])).toBe(true);
   pushActivityLines([line("session.test.ts 41 passed", "20:11")]);
-  await expect.element(row.getByText("session.test.ts 41 passed")).toBeVisible();
+  await expect.element(row.getByText("Running command")).toBeVisible();
+  await expect.element(row.getByText("session.test.ts 41 passed")).not.toBeInTheDocument();
   pushActivityLines([line("still the turn before", "20:09")]);
-  await expect.element(row.getByText("No output yet")).toBeVisible();
-  pushActivityLines([line("session.test.ts 42 passed", "20:12")]);
-
+  await expect.element(row.getByTestId("agent-activity-line")).not.toBeInTheDocument();
   await row.hover();
   await row.getByRole("button", { name: /^Peek/ }).click();
-  await expect
-    .element(page.getByTestId("agent-peek").getByText("session.test.ts 42 passed"))
-    .toBeVisible();
+  const peek = page.getByTestId("agent-peek");
+  await expect.element(peek).toBeVisible();
+  expect(pushActivityLines([line("session.test.ts 42 passed", "20:12")])).toBe(true);
+  await expect.poll(() => peek.element().textContent).toContain("session.test.ts 42 passed");
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByTestId("agent-peek")).not.toBeInTheDocument();
 });

@@ -5646,6 +5646,7 @@
   "dc0e44a1bcde38ca": ["Buscó archivos ", ["glob"]],
   "2decd7b55c7e3ff2": ["Buscó ", ["query"]],
   "e5019e8ccbb2fe6d": ["Buscó en ", ["target"]],
+  "8063ff9d606513ed": ["Habilidad de Fox: ", ["name"]],
   "68a6002c522ab033": ["Leyó un archivo y ", ["count"], " más"],
   "27b24e3e8eaada60": ["Leyó ", ["path"], " y ", ["count"], " más"],
   "1eda8f0046341481": ["Leyó ", ["path"]],

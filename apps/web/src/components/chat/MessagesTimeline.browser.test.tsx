@@ -708,6 +708,39 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("previews the test counts instead of the end of the test log", async () => {
+    const runId = RunId.make("run-1");
+    const item = v2Item("command_execution", {
+      id: "tests",
+      input: "npm test",
+      output: "# tests 7\n# suites 0\n# pass 5\n# fail 2\n# skipped 0\n# todo 0\n# duration_ms 42",
+      status: "completed",
+      exitCode: 1,
+    }) as { item: unknown };
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        isWorking
+        runningRunId={runId}
+        latestRun={{ runId, status: "running", startedAt: CREATED_AT, completedAt: null }}
+        timelineEntries={[
+          message("Run the tests", { runId }, "prompt"),
+          work("tests", {
+            runId,
+            tone: "tool",
+            itemType: "command_execution",
+            toolLifecycleStatus: "completed",
+            command: "npm test",
+            projectedItem: item,
+            structuredPayload: item.item,
+          }),
+        ]}
+      />,
+    );
+    await expect.element(screen.getByText("5 passed · 2 failed")).toBeVisible();
+    expect(screen.text()).not.toContain("duration_ms");
+  });
+
   it("draws one thread as a terminal transcript and leaves the others", async () => {
     const threadRef = scopeThreadRef(EnvironmentId.make("environment-local"), ThreadId.make("raw"));
     await using screen = await renderTimeline([message("Check the services", {}, "prompt")], {
@@ -2035,11 +2068,8 @@ describe("MessagesTimeline citations", () => {
       isServerThread: false,
       detailLoaded: false,
       conversationRows: [],
-      workRows: [],
       threadStatus: "live",
       activeActivityRun: null,
-      activeRunningTurnId: null,
-      timelineEntries: entries,
       timelineAnchorMessageId: null,
       setTimelineAnchor,
     });
@@ -2067,6 +2097,146 @@ describe("MessagesTimeline citations", () => {
       </div>
     );
   }
+
+  it.each([
+    { width: 390, existing: false },
+    { width: 560, existing: true },
+  ])(
+    "follows 40 live steps and keeps the answer start reachable at $width px",
+    async ({ width, existing }) => {
+      setup();
+      const props = baseProps();
+      const runId = RunId.make("live-steps");
+      const promptId = MessageId.make("live-prompt");
+      const steps = Array.from({ length: 40 }, (_, index) =>
+        work(`live-step-${index}`, {
+          runId,
+          tone: "tool",
+          label: `Check file ${index + 1}`,
+          command: `npm test -- file-${index + 1}`,
+          itemType: "command_execution",
+          toolLifecycleStatus: "completed",
+        }),
+      );
+      const prompt = message("Check the files.", { runId }, promptId);
+      const history = existing
+        ? [
+            message("Earlier request.", {}, "old-prompt"),
+            message("Earlier result.\n\n".repeat(36), { role: "assistant" }, "old-answer"),
+          ]
+        : [];
+      function LiveTimeline({
+        count,
+        answer,
+        done,
+      }: {
+        count: number;
+        answer: string;
+        done: boolean;
+      }) {
+        const [anchor, setAnchor] = useState<{ threadKey: string; messageId: MessageId | null }>({
+          threadKey: props.routeThreadKey,
+          messageId: promptId,
+        });
+        const entries = [...history, prompt, ...steps.slice(0, count)];
+        if (answer) {
+          entries.push(
+            message(answer, { role: "assistant", runId, streaming: !done }, "live-answer"),
+          );
+        }
+        const follow = useTimelineFollow({
+          legendListRef: props.listRef,
+          composerTimelineInset: 80,
+          routeThreadKey: props.routeThreadKey,
+          activeThreadKey: props.routeThreadKey,
+          isServerThread: false,
+          detailLoaded: true,
+          conversationRows: [],
+          threadStatus: "live",
+          activeActivityRun: null,
+          timelineAnchorMessageId: anchor.messageId,
+          setTimelineAnchor: (update) =>
+            setAnchor((current) => {
+              const next = typeof update === "function" ? update(current) : update;
+              return {
+                threadKey: next.threadKey ?? props.routeThreadKey,
+                messageId: next.messageId,
+              };
+            }),
+        });
+        return (
+          <div className="flex min-w-0">
+            <div className="relative flex h-[400px] max-w-full flex-col" style={{ width }}>
+              <MessagesTimeline
+                {...props}
+                runningRunId={done ? null : runId}
+                timelineEntries={entries}
+                isWorking={!done}
+                anchorMessageId={anchor.messageId}
+                onAnchorReady={follow.onTimelineAnchorReadyStable}
+                onAnchorOverflow={follow.releaseTurnAnchor}
+                onAnchorSizeChanged={follow.onTimelineAnchorSizeChangedStable}
+                onViewportAttach={follow.attachTimelineViewport}
+                liveFollowEnabled={follow.timelineLiveFollowEnabled}
+                onIsAtEndChange={follow.onIsAtEndChangeStable}
+                contentInsetEndAdjustment={80}
+              />
+              {follow.showScrollToBottom ? (
+                <ScrollToEndButton
+                  bottom={80}
+                  summary="$ npm test"
+                  onScrollToEnd={() => follow.scrollToEnd(true)}
+                />
+              ) : null}
+            </div>
+            {existing ? <aside aria-label="Files" className="w-56 shrink-0" /> : null}
+          </div>
+        );
+      }
+      const ui = (count: number, answer = "", done = false) => (
+        <LiveTimeline count={count} answer={answer} done={done} />
+      );
+      await using screen = await renderElement(ui(1));
+      const viewport = () =>
+        screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+      const checkEnd = () => {
+        expect(
+          viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop,
+        ).toBeLessThanOrEqual(2);
+      };
+      await screen.rerender(ui(28));
+      await vi.waitFor(() => {
+        expect(viewport().scrollTop).toBeGreaterThan(100);
+        checkEnd();
+      });
+
+      await userEvent.wheel(viewport(), { delta: { x: 0, y: -600 } });
+      const end = screen.getByRole("button", { name: /Scroll to end.*npm test/ });
+      await expect.element(end).toBeVisible();
+      const position = viewport().scrollTop;
+      await screen.rerender(ui(35));
+      await expect.element(end).toBeVisible();
+      expect(Math.abs(viewport().scrollTop - position)).toBeLessThan(5);
+      viewport().scrollTop = viewport().scrollHeight;
+      await expect.element(end).not.toBeInTheDocument();
+      await screen.rerender(ui(40));
+      await vi.waitFor(checkEnd);
+
+      const answer = "Start of the final answer.\n\n" + "Details about the change.\n\n".repeat(100);
+      const firstLine = screen.getByText("Start of the final answer.", { exact: true });
+      const checkFirstLine = () => {
+        const visible = viewport().getBoundingClientRect();
+        const line = firstLine.element().getBoundingClientRect();
+        expect(line.top).toBeGreaterThanOrEqual(visible.top - 2);
+        expect(line.bottom).toBeLessThan(visible.bottom - 80);
+      };
+      await screen.rerender(ui(40, answer, existing));
+      await expect.element(end).toBeVisible();
+      await vi.waitFor(checkFirstLine);
+      if (!existing) await screen.rerender(ui(40, answer, true));
+      await vi.waitFor(checkFirstLine);
+    },
+  );
 
   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
     setup();

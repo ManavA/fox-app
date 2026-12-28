@@ -94,11 +94,8 @@ export function ReadOnlyThreadTimeline(props: {
     isServerThread: false,
     detailLoaded: false,
     conversationRows: [],
-    workRows: [],
     threadStatus: "live",
     activeActivityRun: activityRun,
-    activeRunningTurnId: runningRunId,
-    timelineEntries: entries,
     timelineAnchorMessageId: null,
     setTimelineAnchor: ignore,
   });

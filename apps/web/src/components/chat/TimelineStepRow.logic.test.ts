@@ -21,6 +21,19 @@ const command = (fields: Partial<TimelineWorkEntry>) =>
     ...fields,
   }) as TimelineWorkEntry;
 
+it("labels an app-managed Fox skill read with the skill name", () => {
+  const path = "/data/fox-skills/plain/fox-dev-build/SKILL.md";
+  const entry = command({
+    itemType: "dynamic_tool",
+    structuredPayload: {
+      type: "dynamic_tool",
+      toolName: "Read",
+      input: { path },
+    },
+  } as Partial<TimelineWorkEntry>);
+  expect(stepLabel(entry, "/work/project")).toBe("Fox skill: build");
+});
+
 describe("outputTail", () => {
   it("follows the newest lines and counts the ones above them", () => {
     const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");

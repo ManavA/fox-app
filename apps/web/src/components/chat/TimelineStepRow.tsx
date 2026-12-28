@@ -1,4 +1,5 @@
 import {
+  commandTestCounts,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
   turnItemOutputText,
@@ -97,6 +98,7 @@ export function CommandStepOutput({
   onExpand: () => void;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const terminalLook = use(TerminalLookContext);
   const projected = entry.projectedItem;
   const running = entry.toolLifecycleStatus === "inProgress";
@@ -123,6 +125,19 @@ export function CommandStepOutput({
     (running ? live.data?.output.text : undefined) ||
     (settled ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text : "");
   if (!text.trim()) return null;
+  const testCounts =
+    (entry.toolLifecycleStatus === "completed" || entry.toolLifecycleStatus === "failed") &&
+    (detail === "brief" || detail === "normal") &&
+    item?.type === "command_execution"
+      ? commandTestCounts(item.input, text)
+      : null;
+  if (testCounts) {
+    return (
+      <div className={cn(stepBodyClassName, outputClassName)}>
+        {gt`${{ passed: testCounts.passed }} passed · ${{ failed: testCounts.failed }} failed`}
+      </div>
+    );
+  }
   if (detail === "brief") {
     return (
       <div className={cn(stepBodyClassName, outputClassName, "truncate")} data-live-output="">

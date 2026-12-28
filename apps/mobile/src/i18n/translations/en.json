@@ -5164,6 +5164,7 @@
   "dc0e44a1bcde38ca": ["Searched files ", ["glob"]],
   "2decd7b55c7e3ff2": ["Searched ", ["query"]],
   "e5019e8ccbb2fe6d": ["Searched in ", ["target"]],
+  "8063ff9d606513ed": ["Fox skill: ", ["name"]],
   "68a6002c522ab033": ["Read file +", ["count"], " more"],
   "27b24e3e8eaada60": ["Read ", ["path"], " +", ["count"], " more"],
   "1eda8f0046341481": ["Read ", ["path"]],
