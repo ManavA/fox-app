@@ -21,6 +21,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { clashThreadIds } from "../swarm/raceClashes.ts";
 import * as SwarmStore from "../swarm/SwarmStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -197,6 +198,7 @@ const make = Effect.gen(function* () {
   const scanRepository = Effect.fn("CollisionGuard.scanRepository")(function* (
     trees: ReadonlyArray<Tree>,
     titles: Record<ThreadId, string>,
+    races: ReadonlyMap<ThreadId, string>,
   ) {
     const first = trees[0];
     if (first === undefined || trees.length < 2) return { clashes: [], partial: false };
@@ -230,9 +232,11 @@ const make = Effect.gen(function* () {
     const results: RepositoryClash[] = [];
     for (const [index, left] of comparable.entries()) {
       for (const right of comparable.slice(index + 1)) {
-        const side = (tree: Tree, edit: ChangedCode) => ({
-          threadIds: tree.threadIds,
-          title: titles[tree.threadIds[0]!] ?? "Agent",
+        const ids = clashThreadIds(races, left.threadIds, right.threadIds);
+        if (ids.left.length === 0 || ids.right.length === 0) continue;
+        const side = (threadIds: ReadonlyArray<ThreadId>, edit: ChangedCode) => ({
+          threadIds,
+          title: titles[threadIds[0]!] ?? "Agent",
           path: edit.path,
           before: clip(edit.preview?.before ?? edit.before, 2_000),
           after: clip(edit.preview?.after ?? edit.after, 2_000),
@@ -249,8 +253,8 @@ const make = Effect.gen(function* () {
               kind: clash.kind,
               symbol: clash.target.symbol ?? `line ${Math.max(1, clash.target.range?.start ?? 1)}`,
               path: clash.target.path,
-              left: side(left, clash.left),
-              right: side(right, clash.right),
+              left: side(ids.left, clash.left),
+              right: side(ids.right, clash.right),
             },
           });
         }
@@ -263,10 +267,8 @@ const make = Effect.gen(function* () {
   });
 
   const scan = Effect.fn("CollisionGuard.scan")(function* () {
-    const racers = new Set(yield* store.racerThreadIds(hereId));
-    const bindings = (yield* projections.getThreadWorktreePaths({ includeArchived: true })).filter(
-      ({ threadId }) => !racers.has(threadId),
-    );
+    const races = yield* store.raceMemberships(hereId);
+    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
     if (bindings.length < 2) {
       byRepository.clear();
       git.retain(new Set());
@@ -304,6 +306,7 @@ const make = Effect.gen(function* () {
             .toSorted(([a], [b]) => a.localeCompare(b))
             .map(([root, ids]) => ({ root, threadIds: ids.toSorted() })),
           titles,
+          races,
         ).pipe(
           Effect.timeoutOrElse({
             duration: "8 seconds",
@@ -314,8 +317,11 @@ const make = Effect.gen(function* () {
                   const leftIds = trees.get(entry.leftRoot);
                   const rightIds = trees.get(entry.rightRoot);
                   if (!leftIds || !rightIds) return [];
-                  const left = entry.clash.left.threadIds.filter((id) => leftIds.includes(id));
-                  const right = entry.clash.right.threadIds.filter((id) => rightIds.includes(id));
+                  const { left, right } = clashThreadIds(
+                    races,
+                    entry.clash.left.threadIds.filter((id) => leftIds.includes(id)),
+                    entry.clash.right.threadIds.filter((id) => rightIds.includes(id)),
+                  );
                   if (left.length === 0 || right.length === 0) return [];
                   return [
                     {

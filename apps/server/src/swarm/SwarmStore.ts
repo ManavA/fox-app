@@ -274,11 +274,17 @@ const make = Effect.gen(function* () {
       sql<WorkerRecord>`
         SELECT * FROM swarm_workers WHERE environment_id = ${environmentId} AND thread_id = ${threadId}
       `.pipe(Effect.map((rows) => workers(rows)[0])),
-    racerThreadIds: (environmentId: EnvironmentId) =>
-      sql<{ readonly thread_id: string }>`
-        SELECT thread_id FROM swarm_workers
+    raceMemberships: (environmentId: EnvironmentId) =>
+      sql<{ readonly thread_id: string; readonly swarm_id: string }>`
+        SELECT thread_id, swarm_id FROM swarm_workers
         WHERE environment_id = ${environmentId} AND thread_id IS NOT NULL AND race_target_json IS NOT NULL
-      `.pipe(Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id)))),
+      `.pipe(
+        Effect.map(
+          (rows) =>
+            new Map(rows.map(({ thread_id, swarm_id }) => [ThreadId.make(thread_id), swarm_id])),
+        ),
+      ),
+
     /** Queued, starting and running workers, in the order they were asked for. */
     open: sql<WorkerRecord>`
       SELECT * FROM swarm_workers WHERE state IN ('queued', 'starting', 'running') ORDER BY position

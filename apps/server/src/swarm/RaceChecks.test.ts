@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ProcessRunner, layer as ProcessRunnerLayer } from "../processRunner.ts";
+import type { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { checkRaceResult, recordedRaceChecks } from "./RaceChecks.ts";
 
 const checkout = "/project/racer";
@@ -42,26 +43,29 @@ it("counts a Codex shell command that changes into the racer checkout", () => {
   ).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
 });
 
-it("preserves Codex evidence after a read-only Git status command", () => {
-  const at = DateTime.add(time, { seconds: 1 });
-  expect(
-    recordedRaceChecks(
-      [
-        command({ cwd: checkout, exitCode: 0 }),
-        command({
-          id: TurnItemId.make("status"),
-          input: "git status --short",
-          cwd: checkout,
-          exitCode: 0,
-          startedAt: at,
-          completedAt: at,
-        }),
-      ],
-      checkout,
-      at,
-    ),
-  ).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
-});
+it.each(["git status --short", `cd ${checkout} && git status && pwd`])(
+  "preserves Codex evidence after %s",
+  (input) => {
+    const at = DateTime.add(time, { seconds: 1 });
+    expect(
+      recordedRaceChecks(
+        [
+          command({ cwd: checkout, exitCode: 0 }),
+          command({
+            id: TurnItemId.make("status"),
+            input,
+            cwd: checkout,
+            exitCode: 0,
+            startedAt: at,
+            completedAt: at,
+          }),
+        ],
+        checkout,
+        at,
+      ),
+    ).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
+  },
+);
 
 it.each([
   ["Claude Bash", command({})],
@@ -70,46 +74,70 @@ it.each([
   expect(recordedRaceChecks([item], checkout, time)).toBeUndefined();
 });
 
-it.live(
-  "runs the declared test once when the index cannot select tests and retains its output",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = yield* fs.makeTempDirectoryScoped();
-      yield* fs.writeFileString(
-        path.join(cwd, "package.json"),
-        '{"scripts":{"test":"node --test"}}',
-      );
-      yield* fs.writeFileString(
-        path.join(cwd, "sample.test.cjs"),
-        'require("node:test")("sample check", () => {});',
-      );
-      const run = yield* ProcessRunner;
-      const calls: string[] = [];
-      const result = yield* checkRaceResult(undefined, cwd, "base", undefined, 1, true).pipe(
-        Effect.provideService(ProcessRunner, {
-          run: (input) => {
-            calls.push(input.cwd ?? "");
-            return run.run(input);
-          },
+it.live("does not run indexed tests for a restricted race", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const fox = {
+      share: () =>
+        Effect.succeed({
+          callers: { status: "not_run" },
+          tests: { status: "not_run", selected: 1 },
         }),
-      );
-      expect(calls).toEqual([cwd]);
-      expect(result.evidence).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
-      expect(result.checkOutput).toContain("sample check");
+      inspect: () => Effect.die("Restricted races must not start the indexed test runner"),
+    } as unknown as FoxWorkspace["Service"];
 
-      yield* fs.writeFileString(
-        path.join(cwd, "package.json"),
-        JSON.stringify({
-          scripts: { test: 'echo "Error: no test specified" && exit 1' },
-        }),
-      );
-      expect(
-        (yield* checkRaceResult(undefined, cwd, "base", undefined, 1, true)).evidence,
-      ).toMatchObject({ checks: "none", checkReason: "no-test-command" });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(ProcessRunnerLayer.pipe(Layer.provideMerge(NodeServices.layer))),
-    ),
+    const result = yield* checkRaceResult(fox, cwd, "base", undefined, 1, false);
+    expect(result.evidence).toMatchObject({
+      checks: "unavailable",
+      checkReason: "needs-permission",
+    });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ProcessRunnerLayer.pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
+);
+
+it.live("runs the declared test when the only recorded check is lint", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    yield* fs.writeFileString(path.join(cwd, "package.json"), '{"scripts":{"test":"node --test"}}');
+    yield* fs.writeFileString(
+      path.join(cwd, "sample.test.cjs"),
+      'require("node:test")("sample check", () => {});',
+    );
+    const run = yield* ProcessRunner;
+    const calls: string[] = [];
+    const recorded = recordedRaceChecks(
+      [command({ input: "npm run lint", cwd, exitCode: 0 })],
+      cwd,
+      time,
+    );
+    const result = yield* checkRaceResult(undefined, cwd, "base", recorded, 1, true).pipe(
+      Effect.provideService(ProcessRunner, {
+        run: (input) => {
+          calls.push(input.cwd ?? "");
+          return run.run(input);
+        },
+      }),
+    );
+    expect(calls).toEqual([cwd]);
+    expect(result.evidence).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
+    expect(result.checkOutput).toContain("sample check");
+
+    yield* fs.writeFileString(
+      path.join(cwd, "package.json"),
+      JSON.stringify({
+        scripts: { test: 'echo "Error: no test specified" && exit 1' },
+      }),
+    );
+    expect(
+      (yield* checkRaceResult(undefined, cwd, "base", undefined, 1, true)).evidence,
+    ).toMatchObject({ checks: "none", checkReason: "no-test-command" });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ProcessRunnerLayer.pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
 );

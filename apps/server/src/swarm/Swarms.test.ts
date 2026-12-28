@@ -175,6 +175,7 @@ const makeMachine = Effect.fnUntraced(function* (
   descriptor = descriptorOf(environmentId, "Swarm"),
   checkout?: string,
   beforeRaceResolve: Effect.Effect<void> = Effect.void,
+  checkoutStarting: (path: string) => boolean = () => false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -330,6 +331,16 @@ const makeMachine = Effect.fnUntraced(function* (
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          FileSystem.FileSystem,
+          Effect.map(FileSystem.FileSystem, (fs) => ({
+            ...fs,
+            exists: (path: string) =>
+              checkoutStarting(path) ? Effect.succeed(false) : fs.exists(path),
+          })),
+        ),
+      ),
       Layer.provide(noChecks),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
@@ -480,6 +491,7 @@ const onMachine = <E, R>(
   providerSnapshots?: ReadonlyArray<ServerProvider>,
   guard?: CollisionGuard.CollisionGuardService["Service"],
   beforeRaceResolve?: Effect.Effect<void>,
+  checkoutStarting?: (path: string) => boolean,
 ) =>
   Effect.gen(function* () {
     const machine = yield* makeMachine(
@@ -488,6 +500,7 @@ const onMachine = <E, R>(
       undefined,
       undefined,
       beforeRaceResolve,
+      checkoutStarting,
     );
     const server = machine.serverLayer();
     yield* test(machine).pipe(
@@ -1818,7 +1831,18 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
   ),
 );
 
-it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)(
+const raceAlternativesForKeepAndUndo = [
+  "working",
+  "locked",
+  "shared",
+  "nested",
+  "lead-changed",
+  "winner-changed",
+  "late-checkout",
+  "undo-new-run",
+] as const;
+
+it.live.each(raceAlternativesForKeepAndUndo)(
   "keeps a race result with a %s alternative",
   (alternative) =>
     Effect.gen(function* () {
@@ -1826,6 +1850,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
       const aboutToResolve = yield* Deferred.make<void>();
       const keepMayResume = yield* Deferred.make<void>();
       let pauseResolve = false;
+      let startingPath: string | undefined;
       yield* onMachine(
         (machine) =>
           Effect.gen(function* () {
@@ -1950,7 +1975,6 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
               right: { ...side, threadIds: [lead] },
             };
             yield* SubscriptionRef.set(detected, [crossRace]);
-            expect((yield* groupOf(lead)).clashes).toBeUndefined();
             const fs = yield* FileSystem.FileSystem;
             const path = yield* Path.Path;
             const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
@@ -2014,6 +2038,33 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
             );
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
 
+            if (alternative === "winner-changed") {
+              yield* fs.writeFileString(path.join(selected!, "fix.txt"), "edited after comparison");
+              expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("selected checkout changed") },
+              });
+              expect(
+                (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,
+              ).not.toBeNull();
+              expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+              return;
+            }
+            if (alternative === "late-checkout") {
+              startingPath = other!;
+              expect(yield* service.raceAction(scope, { ...input, action: keep })).toEqual({
+                discardWorkerIds: [loser!.workerId],
+              });
+              expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+              expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+              expect(yield* service.raceAction(scope, confirmed)).toBe("done");
+              expect(yield* fs.exists(other!)).toBe(false);
+              return;
+            }
             const git = yield* GitVcsDriver.GitVcsDriver;
             if (alternative === "lead-changed") {
               pauseResolve = true;
@@ -2078,6 +2129,66 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
             expect(yield* service.raceStatuses()).toEqual([]);
+            if (alternative === "working") {
+              const outside = ThreadId.make("thread:other-checkout");
+              const folder = yield* fs.makeTempDirectoryScoped();
+              const checkout = path.join(folder, "work");
+              yield* git.execute({
+                operation: "test.race.otherWorktree",
+                cwd: machine.cwd,
+                args: ["worktree", "add", "--detach", checkout],
+              });
+              yield* createLead(machine, "full-access", undefined, outside, checkout);
+              const edited = path.join(selected!, "overlap.ts");
+              yield* fs.writeFileString(edited, "export function value() { return 1; }\n");
+              yield* fs.writeFileString(
+                path.join(checkout, "overlap.ts"),
+                "export function value() { return 2; }\n",
+              );
+              const detected = yield* Effect.gen(function* () {
+                const guard = yield* CollisionGuard.CollisionGuardService;
+                yield* guard.refresh;
+                return yield* guard.snapshot;
+              }).pipe(
+                Effect.provide(
+                  CollisionGuard.layer.pipe(
+                    Layer.provide(
+                      layerFoxWorkspace(
+                        machine.cwd,
+                        () => Effect.succeed(exited("")),
+                        () => undefined,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              expect(
+                detected.clashes.some(
+                  ({ left, right }) =>
+                    (left.threadIds.includes(winner!.threadId!) &&
+                      right.threadIds.includes(outside)) ||
+                    (right.threadIds.includes(winner!.threadId!) &&
+                      left.threadIds.includes(outside)),
+                ),
+              ).toBe(true);
+              yield* fs.remove(edited);
+            }
+            if (alternative === "undo-new-run") {
+              pauseResolve = true;
+              const undo = yield* service
+                .raceAction(scope, { ...input, action: { type: "undo" } })
+                .pipe(Effect.result, Effect.forkChild);
+              yield* Deferred.await(aboutToResolve);
+              yield* say(lead, "Start a new run");
+              yield* working(machine, lead);
+              yield* Deferred.succeed(keepMayResume, undefined);
+              expect(yield* Fiber.join(undo)).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("new run") },
+              });
+              expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+              return;
+            }
             expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
               "done",
             );
@@ -2119,7 +2230,7 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
               },
             ]);
             const raceGroups = (yield* service.list(scope, lead)).swarms;
-            expect(raceGroups.every((group) => group.clashes === undefined)).toBe(true);
+            expect(raceGroups.every((group) => group.clashes?.[0]?.id === crossRace.id)).toBe(true);
             expect(
               (yield* orchestrator.getThreadRecords(lead, ["messages"])).messages.map(
                 ({ text }) => text,
@@ -2144,6 +2255,11 @@ it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)
               )
             : Effect.void,
         ),
+        (path) => {
+          if (path !== startingPath) return false;
+          startingPath = undefined;
+          return true;
+        },
       );
     }),
 );

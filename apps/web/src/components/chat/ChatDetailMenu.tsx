@@ -4,7 +4,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { ChatDetail } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ListTreeIcon } from "lucide-react";
+import { EllipsisIcon, ListTreeIcon } from "lucide-react";
 
 import {
   getClientSettings,
@@ -40,8 +40,10 @@ const CHAT_DETAIL_DESCRIPTIONS = {
 } as const;
 
 export function cycleChatDetail(): void {
+  const { look, chatDetail } = getClientSettings();
+  if (look === "terminal") return;
   const levels = ChatDetail.literals;
-  const index = levels.indexOf(getClientSettings().chatDetail);
+  const index = levels.indexOf(chatDetail);
   persistClientSettingsPatch({ chatDetail: levels[(index + 1) % levels.length]! });
 }
 
@@ -56,7 +58,11 @@ export function ChatDetailMenu({
   const gt = useGT();
   const m = useMessages();
   const detail = useClientSettings((settings) => settings.chatDetail);
+  const terminal = useClientSettings((settings) => settings.look === "terminal");
   const terminalView = useTerminalView(threadRef);
+  const thread = useQuietThreadShell(threadRef);
+  const canContinue = thread !== null && readCanContinueInTerminal(thread);
+  if (terminal && !canContinue) return null;
   return (
     <Menu>
       <MenuTrigger
@@ -65,81 +71,92 @@ export function ChatDetailMenu({
             type="button"
             variant="ghost"
             size="sm"
-            aria-description={shortcut ?? undefined}
-            aria-label={gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`}
+            aria-description={terminal ? undefined : (shortcut ?? undefined)}
+            aria-label={
+              terminal
+                ? gt`Chat actions`
+                : gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`
+            }
           />
         }
       >
-        <ListTreeIcon className="app-terminal-look:hidden" />
-        <span
-          aria-hidden
-          className="@max-lg/chat-header:hidden app-terminal-look:inline max-sm:app-terminal-look:hidden"
-        >
-          {m(CHAT_DETAIL_LABELS[detail])}
-        </span>
-        <span aria-hidden className="hidden max-sm:app-terminal-look:inline">
-          ≣
-        </span>
-
-        {shortcut ? (
-          <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden app-terminal-look:hidden">
-            {shortcut}
-          </kbd>
-        ) : null}
+        {terminal ? (
+          <EllipsisIcon />
+        ) : (
+          <>
+            <ListTreeIcon />
+            <span aria-hidden className="@max-lg/chat-header:hidden">
+              {m(CHAT_DETAIL_LABELS[detail])}
+            </span>
+            {shortcut ? (
+              <kbd className="text-xs text-muted-foreground @max-lg/chat-header:hidden">
+                {shortcut}
+              </kbd>
+            ) : null}
+          </>
+        )}
       </MenuTrigger>
       <MenuPopup align="end" className="max-w-72">
-        {shortcut ? (
-          <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
-            {shortcut}
-          </kbd>
-        ) : null}
-        <MenuRadioGroup
-          aria-label={gt`Chat detail`}
-          value={detail}
-          onValueChange={(next: ChatDetail) => persistClientSettingsPatch({ chatDetail: next })}
-        >
-          {ChatDetail.literals.map((level) => (
-            <MenuRadioItem key={level} value={level} closeOnClick>
-              <span className="flex items-center gap-3">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span>{m(CHAT_DETAIL_LABELS[level])}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {m(CHAT_DETAIL_DESCRIPTIONS[level])}
+        {terminal ? null : (
+          <>
+            {shortcut ? (
+              <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
+                {shortcut}
+              </kbd>
+            ) : null}
+            <MenuRadioGroup
+              aria-label={gt`Chat detail`}
+              value={detail}
+              onValueChange={(next: ChatDetail) => persistClientSettingsPatch({ chatDetail: next })}
+            >
+              {ChatDetail.literals.map((level) => (
+                <MenuRadioItem key={level} value={level} closeOnClick>
+                  <span className="flex items-center gap-3">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span>{m(CHAT_DETAIL_LABELS[level])}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {m(CHAT_DETAIL_DESCRIPTIONS[level])}
+                      </span>
+                    </span>
+                    <MenuRadioItemIndicator />
                   </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+            <MenuSeparator />
+            <MenuCheckboxItem
+              checked={terminalView}
+              onCheckedChange={() => toggleTerminalView(threadRef)}
+              closeOnClick
+            >
+              <span className="flex min-w-0 flex-col">
+                <span>
+                  <T>Terminal view</T>
                 </span>
-                <MenuRadioItemIndicator />
+                <span className="text-muted-foreground text-xs">
+                  <T>This thread as a full terminal transcript</T>
+                </span>
               </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-        <MenuSeparator />
-        <MenuCheckboxItem
-          checked={terminalView}
-          onCheckedChange={() => toggleTerminalView(threadRef)}
-          closeOnClick
-        >
-          <span className="flex min-w-0 flex-col">
-            <span>
-              <T>Terminal view</T>
-            </span>
-            <span className="text-muted-foreground text-xs">
-              <T>This thread as a full terminal transcript</T>
-            </span>
-          </span>
-        </MenuCheckboxItem>
-        <ContinueInProgramItem threadRef={threadRef} />
+            </MenuCheckboxItem>
+          </>
+        )}
+        {canContinue ? <ContinueInProgramItem threadRef={threadRef} thread={thread} /> : null}
       </MenuPopup>
     </Menu>
   );
 }
 
 /** Hands the thread to the agent's own program. Only one of the two writes to the session at a time. */
-function ContinueInProgramItem({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const thread = useQuietThreadShell(threadRef);
+function ContinueInProgramItem({
+  threadRef,
+  thread,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly thread: NonNullable<ReturnType<typeof useQuietThreadShell>>;
+}) {
   const { continueInTerminal } = useAgentTerminal();
   const workspace = useWorkspaceRightPanel();
   const panels = useChatRightPanelStore();
-  if (thread === null || !readCanContinueInTerminal(thread)) return null;
   const working = !threadRuntimeCanArchive(thread.runtime);
   return (
     <MenuItem

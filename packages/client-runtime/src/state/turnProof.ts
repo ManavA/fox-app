@@ -2,9 +2,10 @@ import {
   commandRunsInsideCheckout,
   isCompoundCheck,
   isKnownNonCheck,
-  isReadOnlyCommand,
+  canChangeCheckout,
   recordedCheckBeforeHeredocWrite,
   recordedCheckKind,
+  recordedCheckKinds,
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
 export { recordedCheckKind, type CheckKind } from "@t3tools/shared/recorded-checks";
@@ -194,11 +195,12 @@ export function deriveTurnProofs(
   const summariesByRun = new Map(summaries.map((summary) => [summary.runId, summary]));
   const commandsByRun = new Map<RunId, RecordedCheck[]>();
   const unreportedExits = new Set<RunId>();
+  const unreportedTests = new Set<RunId>();
   const uncertainRuns = new Set<RunId>();
   const latestWrites = new Map<RunId, { id: string; at: number; previous: number }>();
   for (const { id, runId, command, startedAt, completedAt } of commands) {
     const summary = summariesByRun.get(runId);
-    if (summary === undefined || isReadOnlyCommand(command)) continue;
+    if (summary === undefined || !canChangeCheckout(command)) continue;
     const at = completedAt === undefined ? Infinity : Date.parse(completedAt);
     if (startedAt !== undefined && Date.parse(startedAt) > Date.parse(summary.completedAt))
       continue;
@@ -219,6 +221,7 @@ export function deriveTurnProofs(
       continue;
     if (exitCode === undefined) {
       if (!isKnownNonCheck(command)) unreportedExits.add(runId);
+      if (recordedCheckKinds(command).includes("tests")) unreportedTests.add(runId);
       continue;
     }
     const beforeHeredoc = recordedCheckBeforeHeredocWrite(command);
@@ -270,18 +273,31 @@ export function deriveTurnProofs(
       ),
     ];
     const checks = commandsByRun.get(summary.runId) ?? [];
+    const tests = checks.filter(
+      ({ kind, command }) =>
+        kind === "tests" || (kind === "checks" && recordedCheckKinds(command).includes("tests")),
+    );
+    const passedTest = tests.some(({ result }) => result === "passed");
+    const unknownTest =
+      !passedTest &&
+      (unreportedTests.has(summary.runId) || tests.some(({ result }) => result === "incomplete"));
+    const staleTest = !passedTest && tests.some(({ result }) => result === "beforeChange");
     const result = checks.some((check) => check.result === "failed")
       ? "failed"
-      : checks.some((check) => check.result === "passed")
-        ? "passed"
-        : checks.some((check) => check.result === "beforeChange")
+      : unknownTest
+        ? "incomplete"
+        : staleTest
           ? "beforeChange"
-          : checks.some(({ kind }) => kind !== null) ||
-              uncertainRuns.has(summary.runId) ||
-              unreportedExits.has(summary.runId) ||
-              partialRuns?.has(summary.runId) === true
-            ? "incomplete"
-            : "none";
+          : checks.some((check) => check.result === "passed")
+            ? "passed"
+            : checks.some((check) => check.result === "beforeChange")
+              ? "beforeChange"
+              : checks.some(({ kind }) => kind !== null) ||
+                  uncertainRuns.has(summary.runId) ||
+                  unreportedExits.has(summary.runId) ||
+                  partialRuns?.has(summary.runId) === true
+                ? "incomplete"
+                : "none";
     proofs.set(summary.runId, {
       checks,
       result,

@@ -30,7 +30,11 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { page } from "vite-plus/test/browser";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { render, stubGlobal } from "../../../test/render";
-import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "../../hooks/useSettings";
 import { cycleChatDetail } from "./ChatDetailMenu";
 import { ChatHeader } from "./ChatHeader";
 
@@ -212,4 +216,22 @@ it("keeps chat controls as labelled icons in a narrow pane", async () => {
   await expect.element(screen.getByRole("button", { name: "Chat detail: Normal" })).toBeVisible();
   await expect.element(screen.getByText("Normal", { exact: true })).not.toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Fix login redirects" })).toBeVisible();
+});
+
+it("keeps Standard detail and transcript controls out of the Terminal header", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+  await using screen = await render(header("New thread"));
+  await expect
+    .element(screen.getByRole("button", { name: /^Chat detail/ }))
+    .not.toBeInTheDocument();
+
+  cycleChatDetail();
+  expect(getClientSettings().chatDetail).toBe("normal");
+  await persistClientSettingsPatch({ look: "standard" }, async () => {});
+  await screen.getByRole("button", { name: "Chat detail: Normal" }).click();
+  await expect.element(page.getByRole("menuitemradio", { name: /^Everything/ })).toBeVisible();
+  await expect.element(page.getByRole("menuitemcheckbox", { name: /Terminal view/ })).toBeVisible();
 });

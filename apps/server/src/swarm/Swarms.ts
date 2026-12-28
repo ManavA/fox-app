@@ -2335,27 +2335,6 @@ const make = Effect.gen(function* () {
       const cwd = yield* fox
         .resolve({ projectId: lead.projectId, threadId: lead.id })
         .pipe(Effect.mapError(() => invalid("This chat's checkout is unavailable.")));
-      if (input.action.type === "undo") {
-        if (race.undone || race.kept === null || race.kept.lastMessageAt !== lastMessageAt(lead)) {
-          return yield* invalid("Undo is available until the next message.");
-        }
-        yield* raceGit.undo(cwd, race.base, race.kept.tree);
-        yield* stored(
-          store.updateRace(swarm.swarmId, {
-            ...race,
-            undone: true,
-            kept: { ...race.kept, cleanup: [] },
-          }),
-        );
-        yield* announce;
-        return "done" as const;
-      }
-      const { workerId, discard } = input.action;
-      const prior = race.undone ? null : race.kept;
-      if (prior !== null && prior.workerId !== workerId) {
-        return yield* invalid("This race already has a result.");
-      }
-      if (prior !== null && prior.cleanup.length === 0) return "done" as const;
       const checkLead = Effect.gen(function* () {
         const current = yield* shellOf(lead.id);
         if (
@@ -2374,6 +2353,50 @@ const make = Effect.gen(function* () {
           );
         }
       });
+      const checkLeadCheckout = Effect.gen(function* () {
+        yield* checkLead;
+        const currentCwd = yield* fox
+          .resolve({ projectId: lead.projectId, threadId: lead.id })
+          .pipe(Effect.mapError(() => invalid("This chat's checkout is unavailable.")));
+        if ((yield* workspaceLeaseKey(currentCwd)) !== (yield* workspaceLeaseKey(cwd))) {
+          return yield* invalid(
+            "This chat moved to a different checkout. Review the race and try again.",
+          );
+        }
+      });
+      if (input.action.type === "undo") {
+        const kept = race.kept;
+        if (race.undone || kept === null || kept.lastMessageAt !== lastMessageAt(lead)) {
+          return yield* invalid("Undo is available until the next message.");
+        }
+        return yield* withWorkspaceLease(
+          cwd,
+          threadDispatch.withDeletionLock(
+            threadDispatch.withLock(
+              lead.id,
+              Effect.gen(function* () {
+                yield* checkLeadCheckout;
+                yield* raceGit.undo(cwd, race.base, kept.tree);
+                yield* stored(
+                  store.updateRace(swarm.swarmId, {
+                    ...race,
+                    undone: true,
+                    kept: { ...kept, cleanup: [] },
+                  }),
+                );
+                yield* announce;
+                return "done" as const;
+              }),
+            ),
+          ),
+        );
+      }
+      const { workerId, discard } = input.action;
+      const prior = race.undone ? null : race.kept;
+      if (prior !== null && prior.workerId !== workerId) {
+        return yield* invalid("This race already has a result.");
+      }
+      if (prior !== null && prior.cleanup.length === 0) return "done" as const;
       const winner = rows.find((row) => row.workerId === workerId);
       const selected = winner?.threadId == null ? null : yield* shellOf(winner.threadId);
       const selectedTree = prior === null ? winner?.raceResult?.tree : undefined;
@@ -2394,34 +2417,53 @@ const make = Effect.gen(function* () {
           );
         }
       }
-      const candidates = rows.filter(
-        (row) =>
-          row.workerId !== workerId && (prior === null || prior.cleanup.includes(row.workerId)),
-      );
-      const losing: Array<{
-        workerId: string;
-        threadId: ThreadId;
-        path: string;
-        active: boolean;
-      }> = [];
-      for (const row of candidates) {
-        if (row.threadId === null) continue;
-        const child = yield* shellOf(row.threadId);
+      const checkSelected = Effect.gen(function* () {
+        if (selectedTree === undefined || selected?.worktreePath == null) return;
+        const current = yield* shellOf(selected.id);
         if (
-          child?.worktreePath == null ||
-          !(yield* fs
-            .exists(child.worktreePath)
-            .pipe(Effect.mapError(() => invalid("Could not read the losing checkout."))))
-        )
-          continue;
-        losing.push({
-          workerId: row.workerId,
-          threadId: child.id,
-          path: child.worktreePath,
-          active: child.activeRunId !== null,
-        });
-      }
-      const checkOwnership = Effect.gen(function* () {
+          current?.worktreePath !== selected.worktreePath ||
+          current.activeRunId !== null ||
+          (yield* raceGit.treeOf(selected.worktreePath)) !== selectedTree
+        ) {
+          return yield* invalid("The selected checkout changed. Review the worker chat.");
+        }
+      });
+      const losingCheckouts = Effect.fnUntraced(function* (
+        workers: ReadonlyArray<SwarmStore.WorkerRow>,
+      ) {
+        const losing: Array<{
+          workerId: string;
+          threadId: ThreadId;
+          path: string;
+          active: boolean;
+        }> = [];
+        for (const row of workers) {
+          if (
+            row.threadId === null ||
+            row.workerId === workerId ||
+            (prior !== null && !prior.cleanup.includes(row.workerId))
+          )
+            continue;
+          const child = yield* shellOf(row.threadId);
+          if (
+            child?.worktreePath == null ||
+            !(yield* fs
+              .exists(child.worktreePath)
+              .pipe(Effect.mapError(() => invalid("Could not read the losing checkout."))))
+          )
+            continue;
+          losing.push({
+            workerId: row.workerId,
+            threadId: child.id,
+            path: child.worktreePath,
+            active: child.activeRunId !== null,
+          });
+        }
+        return losing;
+      });
+      const checkOwnership = Effect.fnUntraced(function* (
+        losing: Effect.Success<ReturnType<typeof losingCheckouts>>,
+      ) {
         if (losing.length === 0) return;
         const bindings = yield* projections
           .getThreadWorktreePaths({ includeArchived: true })
@@ -2451,52 +2493,45 @@ const make = Effect.gen(function* () {
           }
         }
       });
-      yield* checkLead;
-      yield* checkOwnership;
       const approved = discard ? (input.action.discardWorkerIds ?? []) : [];
-      const needsDiscard = yield* Effect.filter(losing, (entry) =>
-        entry.active ? Effect.succeed(true) : raceGit.hasDiscardableWork(entry.path, race.base),
-      );
-      const discardWorkerIds = needsDiscard.map((entry) => entry.workerId);
-      if (discardWorkerIds.some((id) => !approved.includes(id))) return { discardWorkerIds };
+      const requiresDiscard = (losing: Effect.Success<ReturnType<typeof losingCheckouts>>) =>
+        Effect.filter(losing, (entry) =>
+          entry.active ? Effect.succeed(true) : raceGit.hasDiscardableWork(entry.path, race.base),
+        ).pipe(Effect.map((entries) => entries.map(({ workerId }) => workerId)));
+      yield* checkLead;
+      yield* checkSelected;
+      const initialLosers = yield* losingCheckouts(rows);
+      yield* checkOwnership(initialLosers);
+      const initiallyRequired = yield* requiresDiscard(initialLosers);
+      if (initiallyRequired.some((id) => !approved.includes(id))) {
+        return { discardWorkerIds: initiallyRequired };
+      }
       // Cancellation dispatches to the lead and workers. Take their command locks after it returns.
       if (prior === null) yield* stop(scope, { swarmId: swarm.swarmId });
-
+      const losing = yield* losingCheckouts(yield* stored(store.workersOf(swarm.swarmId)));
       const finishKeep = Effect.gen(function* () {
-        yield* checkLead;
-        const currentCwd = yield* fox
-          .resolve({ projectId: lead.projectId, threadId: lead.id })
-          .pipe(Effect.mapError(() => invalid("This chat's checkout is unavailable.")));
-        if ((yield* workspaceLeaseKey(currentCwd)) !== (yield* workspaceLeaseKey(cwd))) {
+        yield* checkLeadCheckout;
+        yield* checkSelected;
+        yield* checkOwnership(losing);
+        const currentLosers = yield* losingCheckouts(yield* stored(store.workersOf(swarm.swarmId)));
+        if (
+          currentLosers.length !== losing.length ||
+          currentLosers.some((entry, index) => {
+            const locked = losing[index];
+            return entry.threadId !== locked?.threadId || entry.path !== locked.path;
+          })
+        ) {
+          return yield* invalid("A losing checkout changed. Review it before keeping a result.");
+        }
+        if (currentLosers.some((entry) => entry.active)) {
           return yield* invalid(
-            "This chat moved to a different checkout. Review the race and try again.",
+            "A losing checkout is still in use. Try again when its chat is idle.",
           );
         }
-        yield* checkOwnership;
-        for (const entry of losing) {
-          const current = yield* shellOf(entry.threadId);
-          if (current?.worktreePath !== entry.path || current.activeRunId !== null) {
-            return yield* invalid(
-              "A losing checkout is still in use. Try again when its chat is idle.",
-            );
-          }
-          if (
-            !discardWorkerIds.includes(entry.workerId) &&
-            (yield* raceGit.hasDiscardableWork(entry.path, race.base))
-          ) {
-            return yield* invalid("A losing checkout changed. Review it before keeping a result.");
-          }
-        }
+        const discardWorkerIds = yield* requiresDiscard(currentLosers);
+        if (discardWorkerIds.some((id) => !approved.includes(id))) return { discardWorkerIds };
         let kept = prior;
-        if (selectedTree !== undefined && selected?.worktreePath != null) {
-          const current = yield* shellOf(selected.id);
-          if (
-            current?.worktreePath !== selected.worktreePath ||
-            current.activeRunId !== null ||
-            (yield* raceGit.treeOf(selected.worktreePath)) !== selectedTree
-          ) {
-            return yield* invalid("The selected checkout changed. Review the worker chat.");
-          }
+        if (selectedTree !== undefined) {
           yield* raceGit.keep(cwd, race.base, selectedTree);
           kept = {
             workerId,

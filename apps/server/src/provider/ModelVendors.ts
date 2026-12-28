@@ -33,6 +33,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
@@ -153,6 +154,7 @@ const runsInClaudeCode = (model: OpenRouterModel, now: number) =>
   !(model.expiration_date && Date.parse(model.expiration_date) <= now);
 
 const make = Effect.gen(function* () {
+  const saving = yield* Semaphore.make(1);
   const settingsService = yield* ServerSettingsModule.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const signIns = yield* OpenRouterSignIn.OpenRouterSignIn;
@@ -385,7 +387,19 @@ const make = Effect.gen(function* () {
     const settings = yield* readSettings;
     const existing = yield* savedInstance(settings, input);
     const key = yield* resolveKey(input, existing);
-    const requestedPlan = input.plan ?? savedPlan(existing);
+    const previousPlan = savedPlan(existing);
+    const requestedPlan = input.plan ?? previousPlan;
+    if (
+      vendor === "opencode" &&
+      previousPlan !== undefined &&
+      requestedPlan !== previousPlan &&
+      input.confirmPlanChange !== true
+    ) {
+      return yield* new ModelVendorError({
+        reason: "notSaved",
+        detail: "Confirm the OpenCode billing change before saving.",
+      });
+    }
     const listed = yield* checkKey(vendor, key, requestedPlan);
     if (vendor === "opencode" && listed.status !== "ok") {
       return yield* new ModelVendorError({
@@ -398,7 +412,6 @@ const make = Effect.gen(function* () {
     const openCodeName = (plan: OpenCodePlan) =>
       `OpenCode models · ${plan === "go" ? "Go subscription" : "Pay as you go"}`;
     const existingName = existing?.displayName;
-    const previousPlan = savedPlan(existing);
     if (vendor === "opencode" && requestedPlan !== undefined && requestedPlan !== plan) {
       return yield* new ModelVendorError({
         reason: "notSaved",
@@ -479,13 +492,26 @@ const make = Effect.gen(function* () {
         ...(backgroundModel === undefined ? {} : { vendorBackgroundModel: backgroundModel }),
       },
     };
-    yield* settingsService
-      .updateProviderInstance({
-        operation: existing === undefined ? "create" : "upsert",
-        instanceId,
-        instance,
-      })
-      .pipe(Effect.mapError(() => notSaved));
+    yield* saving.withPermits(1)(
+      Effect.gen(function* () {
+        if (vendor === "opencode" && existing !== undefined) {
+          const current = yield* savedInstance(yield* readSettings, input);
+          if (savedPlan(current) !== previousPlan) {
+            return yield* new ModelVendorError({
+              reason: "notSaved",
+              detail: "The OpenCode billing plan changed. Check this key again.",
+            });
+          }
+        }
+        yield* settingsService
+          .updateProviderInstance({
+            operation: existing === undefined ? "create" : "upsert",
+            instanceId,
+            instance,
+          })
+          .pipe(Effect.mapError(() => notSaved));
+      }),
+    );
     if (input.signIn !== undefined) yield* signIns.forgetProviderKey(input.signIn);
     return { instanceId };
   });

@@ -7,7 +7,7 @@ export function commandLine(command: string): string {
   return shell?.[2] ?? trimmed;
 }
 
-const leadingCd = /^cd\s+(?:"[^"]+"|'[^']+'|[^\s;&|]+)\s*&&\s*/;
+const leadingCd = /^cd[ \t]+(?:"[^"$`\\\r\n]+"|'[^'\r\n]+'|[^\s;&|$`<>\\]+)[ \t]*&&[ \t]*/;
 
 const shellSyntax = /[;&|\n`<>]|\$\(/;
 
@@ -21,10 +21,18 @@ function andCommands(line: string): string[] | null {
     : null;
 }
 
+function isReadOnlyInvocation(line: string): boolean {
+  if (/[$~*?{}]/.test(line)) return false;
+  return (
+    /^(?:ls|cat|pwd|head|tail|wc|stat)(?:\s|$)/.test(line) ||
+    /^git diff --check$/.test(line) ||
+    /^git status(?: (?:--short|--porcelain(?:=v[12])?|-[sb]+|--branch))*$/.test(line)
+  );
+}
+
 export function isReadOnlyCommand(command: string): boolean {
-  const line = commandLine(command);
-  if (shellSyntax.test(line) || /[$~*?{}]/.test(line)) return false;
-  return /^(?:ls|cat|pwd|head|tail|wc|stat)(?:\s|$)/.test(line) || /^git diff --check$/.test(line);
+  const parts = andCommands(commandLine(command).replace(leadingCd, ""));
+  return parts !== null && parts.every(isReadOnlyInvocation);
 }
 
 export function isKnownNonCheck(command: string): boolean {
@@ -37,16 +45,50 @@ export function isKnownNonCheck(command: string): boolean {
   );
 }
 
-export function recordedCheckKind(command: string): CheckKind | null {
+export function recordedCheckKinds(command: string): ReadonlyArray<CheckKind> {
   const parts = andCommands(commandLine(command).replace(leadingCd, ""));
-  if (parts === null) return null;
-  let kind: CheckKind | null = null;
+  if (parts === null) return [];
+  const kinds = new Set<CheckKind>();
   for (const part of parts) {
-    if (isReadOnlyCommand(part)) continue;
-    kind = singleCheckKind(part);
-    if (kind === null) return null;
+    if (isReadOnlyInvocation(part)) continue;
+    const kind = singleCheckKind(part);
+    if (kind === null) return [];
+    kinds.add(kind);
   }
-  return kind;
+  return [...kinds];
+}
+
+export function recordedCheckKind(command: string): CheckKind | null {
+  const kinds = recordedCheckKinds(command);
+  return kinds.length > 1 ? "checks" : (kinds[0] ?? null);
+}
+
+const checkInvocation = (part: string) =>
+  part
+    .replace(/^(?:(?:npx|bunx|pnpm exec|yarn exec)\s+(?:--\s+)?)/, "")
+    .replace(/^(?:\S+\/)(?=\w)/, "");
+
+const shellArguments = /(?:[^\s"']|"[^"]*"|'[^']*')+/g;
+const withoutQuotes = (arg: string) => arg.replace(/^(["'])(.*)\1$/, "$2");
+
+export function canChangeCheckout(command: string): boolean {
+  const parts = andCommands(commandLine(command).replace(leadingCd, ""));
+  if (parts === null) return true;
+  return parts.some((part) => {
+    if (isReadOnlyInvocation(part)) return false;
+    const kind = singleCheckKind(part);
+    if (kind === null || kind === "build" || kind === "checks") return true;
+    const [program, ...args] = (checkInvocation(part).match(shellArguments) ?? []).map(
+      withoutQuotes,
+    );
+    return (
+      (program === "tsc" || program === "tsgo") &&
+      !args.some(
+        (arg, index) =>
+          arg === "--noEmit=true" || (arg === "--noEmit" && args[index + 1] !== "false"),
+      )
+    );
+  });
 }
 
 export function recordedCheckBeforeHeredocWrite(command: string): string | undefined {
@@ -71,9 +113,16 @@ function singleCheckKind(line: string): CheckKind | null {
     )
   )
     return null;
-  const invocation = line
-    .replace(/^(?:(?:npx|bunx|pnpm exec|yarn exec)\s+(?:--\s+)?)/, "")
-    .replace(/^(?:\S+\/)(?=\w)/, "");
+  const invocation = checkInvocation(line);
+  if (
+    invocation
+      .match(shellArguments)
+      ?.slice(1)
+      .some((arg) =>
+        /^(?:--(?:fix(?:-only)?|write|update(?:-snapshots?)?)|-u)(?:=|$)/.test(withoutQuotes(arg)),
+      )
+  )
+    return null;
   const [program, action, next, ...args] = invocation.split(/\s+/);
   if (program === undefined) return null;
   if (program === "playwright") return action === "test" ? "tests" : null;
@@ -131,7 +180,7 @@ export function commandRunsInsideCheckout(command: string, cwd: string, checkout
   const parts = andCommands(line);
   if (parts === null) return false;
   // The executable may be installed outside the checkout. Paths after it select inputs.
-  const args = parts.flatMap((part) => part.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)?.slice(1) ?? []);
+  const args = parts.flatMap((part) => part.match(shellArguments)?.slice(1) ?? []);
   return args.every((arg) => {
     const value = arg.replace(/["']/g, "").replace(/^[^=]*=/, "");
     const path = value.replace(/^-[PCcp](?=\.\.$|\.{1,2}[/\\]|[/\\]|[a-zA-Z]:)/, "");

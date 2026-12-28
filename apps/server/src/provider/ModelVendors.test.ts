@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -67,7 +69,7 @@ const DEEPSEEK: Record<string, () => Response> = {
 };
 
 const setup = (
-  routes: Record<string, () => Response>,
+  routes: Record<string, (authorization?: string) => Response>,
   transport?: Layer.Layer<HttpClient.HttpClient>,
 ) => {
   const requests: Array<{ url: URL; authorization: string | undefined }> = [];
@@ -79,7 +81,8 @@ const setup = (
         requests.push({ url, authorization: request.headers.authorization });
         return HttpClientResponse.fromWeb(
           request,
-          routes[url.pathname]?.() ?? new Response(null, { status: 404 }),
+          routes[url.pathname]?.(request.headers.authorization) ??
+            new Response(null, { status: 404 }),
         );
       }),
     ),
@@ -382,6 +385,7 @@ it.effect("keeps the OpenCode plan on edit and rejects models from the other pla
         vendor: "opencode",
         instanceId,
         plan: "go",
+        confirmPlanChange: true,
         models: [flash],
       })
       .pipe(Effect.flip);
@@ -390,7 +394,13 @@ it.effect("keeps the OpenCode plan on edit and rejects models from the other pla
       ["credits", flash, "https://opencode.ai/inference/anthropic"],
       ["go", "go-model", "https://opencode.ai/inference/go/anthropic"],
     ] as const) {
-      yield* vendors.save({ vendor: "opencode", instanceId, plan, models: [slug] });
+      yield* vendors.save({
+        vendor: "opencode",
+        instanceId,
+        plan,
+        confirmPlanChange: true,
+        models: [slug],
+      });
       const saved = (yield* settings.getSettings).providerInstances[instanceId];
       expect(saved?.config).toMatchObject({
         vendorPlan: plan,
@@ -404,6 +414,86 @@ it.effect("keeps the OpenCode plan on edit and rejects models from the other pla
     }
   }).pipe(Effect.provide(fake.layer));
 });
+
+it.effect("preserves the saved Go key until a billing change is confirmed", () => {
+  const replacement = "replacement-key";
+  const go = openCodeRoutes(false, true)[consoleModels];
+  const credits = openCodeRoutes(true, false)[consoleModels];
+  const fake = setup({
+    [consoleModels]: (authorization) =>
+      authorization === `Bearer ${replacement}` ? credits() : go(),
+  });
+  return Effect.gen(function* () {
+    const vendors = yield* ModelVendors.ModelVendors;
+    const { instanceId } = yield* vendors.save({
+      vendor: "opencode",
+      key: KEY,
+      plan: "go",
+      models: ["go-model"],
+    });
+    const change = {
+      vendor: "opencode",
+      instanceId,
+      key: replacement,
+      plan: "credits",
+      models: [flash],
+    } as const;
+    const refusal = yield* vendors.save(change).pipe(Effect.result);
+    expect(refusal._tag).toBe("Failure");
+    const current = yield* vendors.check({ vendor: "opencode", instanceId });
+    expect(current.plan).toBe("go");
+    expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${KEY}`);
+    yield* vendors.save({ ...change, confirmPlanChange: true });
+    expect((yield* vendors.check({ vendor: "opencode", instanceId })).plan).toBe("credits");
+    expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${replacement}`);
+  }).pipe(Effect.provide(fake.layer));
+});
+
+it.effect("refuses a Go edit when another save changes the billing plan during verification", () =>
+  Effect.gen(function* () {
+    const verifying = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const catalog = openCodeRoutes(true, true)[consoleModels];
+    let pause = false;
+    const transport = Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (pause && request.headers.authorization === `Bearer ${KEY}`) {
+            yield* Deferred.succeed(verifying, undefined);
+            yield* Deferred.await(resume);
+          }
+          return HttpClientResponse.fromWeb(request, catalog());
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const vendors = yield* ModelVendors.ModelVendors;
+      const { instanceId } = yield* vendors.save({
+        vendor: "opencode",
+        key: KEY,
+        plan: "go",
+        models: ["go-model"],
+      });
+      pause = true;
+      const edit = yield* vendors
+        .save({ vendor: "opencode", instanceId, plan: "go", models: ["go-model"] })
+        .pipe(Effect.result, Effect.forkChild);
+      yield* Deferred.await(verifying);
+      yield* vendors.save({
+        vendor: "opencode",
+        instanceId,
+        key: "another-key",
+        plan: "credits",
+        confirmPlanChange: true,
+        models: [flash],
+      });
+      yield* Deferred.succeed(resume, undefined);
+      expect((yield* Fiber.join(edit))._tag).toBe("Failure");
+      expect((yield* vendors.check({ vendor: "opencode", instanceId })).plan).toBe("credits");
+    }).pipe(Effect.provide(setup({}, transport).layer));
+  }),
+);
 
 it.effect.each([
   { code: 401, expected: "wrongKey" },

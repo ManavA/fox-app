@@ -15,7 +15,12 @@ import {
 
 export type WelcomeServerConfig = Pick<
   ServerConfig,
-  "environment" | "managedPolicy" | "settings" | "modelVendors" | "dshSetup"
+  | "environment"
+  | "managedPolicy"
+  | "settings"
+  | "modelVendors"
+  | "supportedModelVendors"
+  | "dshSetup"
 >;
 
 const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -29,6 +34,7 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       previous.managedPolicy === config.managedPolicy &&
       previous.settings === config.settings &&
       previous.modelVendors === config.modelVendors &&
+      previous.supportedModelVendors === config.supportedModelVendors &&
       previous.dshSetup === config.dshSetup
     ) {
       return previous;
@@ -37,6 +43,9 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       environment: config.environment,
       settings: config.settings,
       ...(config.modelVendors === undefined ? {} : { modelVendors: config.modelVendors }),
+      ...(config.supportedModelVendors === undefined
+        ? {}
+        : { supportedModelVendors: config.supportedModelVendors }),
       ...(config.dshSetup === undefined ? {} : { dshSetup: config.dshSetup }),
       ...(config.managedPolicy !== undefined ? { managedPolicy: config.managedPolicy } : {}),
     };

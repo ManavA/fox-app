@@ -28,6 +28,7 @@ import { SuperAgentStatus } from "./computerControl.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ModelCapabilityProfiles, ProviderOptionDescriptor } from "./model.ts";
+import { ModelVendorId } from "./modelVendor.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import { HostPressure } from "./resourceTelemetry.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -1269,6 +1270,7 @@ export const ServerConfig = Schema.Struct({
   pastedSecretReferences: Schema.optionalKey(Schema.Boolean),
   /** Adds OpenRouter and DeepSeek as providers. */
   modelVendors: Schema.optionalKey(Schema.Boolean),
+  supportedModelVendors: Schema.optionalKey(ForwardCompatibleArray(ModelVendorId)),
   /** Finds and adds DeepSeek Harness (dsh). */
   dshSetup: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),

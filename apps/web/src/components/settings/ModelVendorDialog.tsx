@@ -61,6 +61,7 @@ interface ModelVendorDialogProps {
   /** Set to change an added provider, whose key is kept unless another is given. */
   readonly instanceId?: ProviderInstanceId | undefined;
   readonly savedModels?: ReadonlyArray<string> | undefined;
+  readonly savedPlan?: OpenCodePlan | undefined;
   readonly onClose: () => void;
   /** Returns to the list this vendor was picked from. */
   readonly onBack?: (() => void) | undefined;
@@ -95,6 +96,7 @@ export function ModelVendorSteps({
   vendor,
   instanceId,
   savedModels = [],
+  savedPlan,
   onClose,
   onBack,
   onSaved,
@@ -153,17 +155,21 @@ export function ModelVendorSteps({
       keyRef.current?.focus();
       return;
     }
+    const savedPlanUnavailable = savedPlan !== undefined && checkedPlan !== savedPlan;
     setSource(next);
     setChecked(result.value);
-    setPlan(checkedPlan);
+    setPlan(savedPlanUnavailable ? undefined : checkedPlan);
     setPicked((current) =>
-      initialVendorModels(models, current.length > 0 ? current : savedModels, checkedPlan),
+      savedPlanUnavailable
+        ? []
+        : initialVendorModels(models, current.length > 0 ? current : savedModels, checkedPlan),
     );
     setStep(1);
   };
 
+  const needsPlan = vendor === "opencode" && plan === undefined;
   const save = async () => {
-    if (!isPickedModels(picked)) return;
+    if (needsPlan || !isPickedModels(picked)) return;
     setBusy(true);
     setProblem(null);
     const result = await saveVendor({
@@ -171,6 +177,9 @@ export function ModelVendorSteps({
       ...(editing ? { instanceId } : {}),
       ...source,
       ...(plan === undefined ? {} : { plan }),
+      ...(plan !== undefined && savedPlan !== undefined && plan !== savedPlan
+        ? { confirmPlanChange: true }
+        : {}),
       models: picked,
     });
     setBusy(false);
@@ -202,7 +211,7 @@ export function ModelVendorSteps({
 
   const plans = checked?.plans ?? [];
   const models =
-    plan === undefined
+    vendor !== "opencode"
       ? withPickedFirst(checked?.models ?? [], savedModels)
       : (plans.find((option) => option.plan === plan)?.models ?? []);
   const selectPlan = (next: OpenCodePlan) => {
@@ -318,11 +327,19 @@ export function ModelVendorSteps({
               </>
             ) : (
               <>
-                {plans.length > 1 ? (
+                {plans.length > 1 || (plans.length > 0 && needsPlan) ? (
                   <fieldset disabled={busy} className="grid gap-2">
                     <legend className="mb-2 text-sm font-medium">
                       <T>Billing plan</T>
                     </legend>
+                    {needsPlan && savedPlan !== undefined ? (
+                      <p className="text-sm text-muted-foreground">
+                        <T>
+                          Choose a new billing plan to use this key. Your saved key stays in use
+                          until you save.
+                        </T>
+                      </p>
+                    ) : null}
                     {plans.map(({ plan: option }) => (
                       <label key={option} className="flex items-center gap-2 text-sm">
                         <input
@@ -374,60 +391,64 @@ export function ModelVendorSteps({
                     </AlertDescription>
                   </Alert>
                 ) : null}
-                <p className="text-sm text-muted-foreground">
-                  {first
-                    ? gt`New chats start with ${{ model: first.name }}. You can switch in the chat.`
-                    : gt`Pick the models you want in the model picker. The first one you pick starts new chats.`}
-                </p>
-                {models.length > 8 ? (
-                  <Input
-                    type="search"
-                    aria-label={gt`Search models`}
-                    placeholder={gt`Search ${{ count: models.length }} models`}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.preventDefault();
-                    }}
-                  />
-                ) : null}
-                <ul className="grid gap-0.5" aria-label={gt`Models`}>
-                  {shown.map((model) => (
-                    <li key={model.slug}>
-                      <label className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-muted">
-                        <Checkbox
-                          className="mt-0.5"
-                          checked={picked.includes(model.slug)}
-                          disabled={busy}
-                          onCheckedChange={() =>
-                            setPicked((current) => toggleVendorModel(current, model.slug))
-                          }
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span dir="auto" className="block text-sm text-foreground">
-                            {model.name}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">
-                            {vendorModelDetail(model, locale, m, plan)}
-                          </span>
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                {found.length === 0 ? (
-                  <p className="text-sm text-muted-foreground" role="status">
-                    {models.length === 0 && plan !== undefined ? (
-                      <T>No models are available on this plan.</T>
-                    ) : (
-                      <T>No models match your search.</T>
-                    )}
-                  </p>
-                ) : found.length > shown.length ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Search to see more models.</T>
-                  </p>
-                ) : null}
+                {needsPlan ? null : (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      {first
+                        ? gt`New chats start with ${{ model: first.name }}. You can switch in the chat.`
+                        : gt`Pick the models you want in the model picker. The first one you pick starts new chats.`}
+                    </p>
+                    {models.length > 8 ? (
+                      <Input
+                        type="search"
+                        aria-label={gt`Search models`}
+                        placeholder={gt`Search ${{ count: models.length }} models`}
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.preventDefault();
+                        }}
+                      />
+                    ) : null}
+                    <ul className="grid gap-0.5" aria-label={gt`Models`}>
+                      {shown.map((model) => (
+                        <li key={model.slug}>
+                          <label className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-muted">
+                            <Checkbox
+                              className="mt-0.5"
+                              checked={picked.includes(model.slug)}
+                              disabled={busy}
+                              onCheckedChange={() =>
+                                setPicked((current) => toggleVendorModel(current, model.slug))
+                              }
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span dir="auto" className="block text-sm text-foreground">
+                                {model.name}
+                              </span>
+                              <span className="block text-xs text-muted-foreground">
+                                {vendorModelDetail(model, locale, m, plan)}
+                              </span>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    {found.length === 0 ? (
+                      <p className="text-sm text-muted-foreground" role="status">
+                        {models.length === 0 && plan !== undefined ? (
+                          <T>No models are available on this plan.</T>
+                        ) : (
+                          <T>No models match your search.</T>
+                        )}
+                      </p>
+                    ) : found.length > shown.length ? (
+                      <p className="text-xs text-muted-foreground">
+                        <T>Search to see more models.</T>
+                      </p>
+                    ) : null}
+                  </>
+                )}
               </>
             )}
             {problem ? (
@@ -455,7 +476,7 @@ export function ModelVendorSteps({
             type="submit"
             form={id}
             size="sm"
-            disabled={busy || !canManage || (step === 1 && picked.length === 0)}
+            disabled={busy || !canManage || (step === 1 && (needsPlan || picked.length === 0))}
           >
             {busy ? <Spinner aria-hidden /> : null}
             {step === 0 ? gt`Next` : editing ? gt`Save` : gt`Add ${{ provider: label }}`}

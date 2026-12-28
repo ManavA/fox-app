@@ -278,6 +278,7 @@ function setup(
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
     modelVendors: true,
+    supportedModelVendors: ["openrouter", "opencode", "deepseek"],
     dshSetup: true,
   }).pipe(Atom.keepAlive);
   state.installs.clear();
