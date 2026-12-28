@@ -84,7 +84,7 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
             <MatrixListRow title={labels.empty} dimmed />
           ) : (
             rows.map((row) => (
-              <View key={row.id}>
+              <View key={row.id} style={{ paddingStart: Math.min(row.depth, 8) * 12 }}>
                 <MatrixListRow
                   title={row.change}
                   note={row.proof === undefined ? null : { tone: "muted", text: row.proof }}

@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 import { expect, it } from "@effect/vitest";
 
-import { createLessonWriter, localModelEndpoint } from "./lessonWriting.ts";
+import { createLessonWriter, decodeSkillProposal, localModelEndpoint } from "./lessonWriting.ts";
 
 const check = {
   command: "npm test",
@@ -109,5 +109,22 @@ it("can turn a known failure code into a specific hint without tool text", async
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
+  }
+});
+
+it("rejects a writer response that includes judge controls", () => {
+  const proposal = {
+    instructions: "Run the checks.",
+    evidenceIds: ["evidence"],
+    summary: "Run checks.",
+  };
+  expect(decodeSkillProposal(JSON.stringify(proposal))._tag).toBe("Some");
+  for (const extra of [
+    { limits: {} },
+    { mode: "automatic" },
+    { hiddenTasks: ["test"] },
+    { tools: ["writer"] },
+  ]) {
+    expect(decodeSkillProposal(JSON.stringify({ ...proposal, ...extra }))._tag).toBe("None");
   }
 });

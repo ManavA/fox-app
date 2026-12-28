@@ -40,10 +40,11 @@ import * as Terminal from "../terminal/Manager.ts";
 import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import { LessonMemoryService } from "./LessonMemoryService.ts";
 import { lessonFoxdb } from "./lessonFoxdb.ts";
-import { lessonWriterSkill } from "./lessonWriting.ts";
+import { createLessonWriter, defaultSkillWriter, lessonWriterSkill } from "./lessonWriting.ts";
 import { noticeFinishedWork } from "./improvementEvidence.ts";
 import { makeCodexImprovement } from "./improvementCodex.ts";
 import { trialCommand } from "./improvementSandbox.ts";
+import type { ExamTask } from "./improvementExam.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
 import { readSkillHistory } from "./improvementHistory.ts";
 import * as SavedSkills from "./SavedSkills.ts";
@@ -114,6 +115,7 @@ const make = Effect.gen(function* () {
   });
   const setup = yield* setupLearning();
   const codex = setup.codex;
+  const localWriter = createLessonWriter(env.FOX_LEARNING_MODEL_URL);
   let requested: string | undefined;
 
   const idle = Effect.gen(function* () {
@@ -137,6 +139,7 @@ const make = Effect.gen(function* () {
 
   const history = (project: ProjectId) =>
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
+  let activeExam: readonly ExamTask[] = [];
   let activeCases: Effect.Success<ReturnType<typeof history>> = [];
 
   const account = Effect.gen(function* () {
@@ -197,6 +200,11 @@ const make = Effect.gen(function* () {
     return { usedPercent: windows.map(({ usedPercent }) => usedPercent) };
   });
   const loop = yield* makeStoredSkillImprovement(stateDir, skills, {
+    initialWriter: {
+      name: lessonWriterSkill,
+      description: "Write improvements",
+      instructions: defaultSkillWriter,
+    },
     readiness: Effect.fn("SkillImprovement.readiness")(function* (projectId) {
       if (!codex || !(yield* idle)) return;
       const project = Option.getOrUndefined(
@@ -214,29 +222,53 @@ const make = Effect.gen(function* () {
       if (status.reason) return;
       return { idle: true, billing: "subscription" as const, usedPercent: status.usedPercent };
     }),
-    cases: (project) =>
-      history(project).pipe(
-        Effect.tap((cases) =>
-          Effect.sync(() => {
-            activeCases = cases;
-          }),
+    cases: Effect.fn("SkillImprovement.cases")(function* (projectId, pinned) {
+      const project = yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none));
+      activeExam =
+        codex && Option.isSome(project)
+          ? yield* codex.exam(project.value.workspaceRoot, pinned)
+          : [];
+      activeCases = yield* history(projectId);
+      return [
+        ...activeExam.map((task) => ({
+          id: task.id,
+          finishedAt: task.finishedAt,
+          hidden: task.hidden,
+          exam: true,
+          checks: 1 + (task.protectedTests?.length ?? 0),
+        })),
+        ...activeCases.filter(({ evidence }) =>
+          evidence.some(({ kind }) => kind === "failed-check"),
         ),
-      ),
+      ];
+    }),
     evidence: () =>
       Effect.sync(() =>
         activeCases.filter(({ hidden }) => !hidden).flatMap((task) => task.evidence),
       ),
     prepareTrial: (startsRound) => codex?.prepareTrial(startsRound) ?? Effect.succeed(false),
-    propose: ({ skill, evidence }) => codex?.propose(skill, evidence) ?? Effect.undefined,
+    propose: ({ skill, evidence, writerInstructions }) =>
+      Effect.promise((signal) =>
+        localWriter.propose(skill, evidence, writerInstructions ?? defaultSkillWriter, signal),
+      ),
+    screen: (input) => Effect.promise((signal) => localWriter.screen(input, signal)),
     replay: ({ task, skill }) => {
+      const examTask = activeExam.find(({ id }) => id === task.id);
+      if (codex && examTask) return codex.replayExam(examTask, skill);
       const recorded = activeCases.find(({ id }) => id === task.id);
       return codex && recorded ? codex.replay(recorded, skill) : Effect.succeed({});
+    },
+    unassisted: (task) => {
+      const examTask = activeExam.find(({ id }) => id === task.id);
+      return codex && examTask
+        ? codex.replayExam(examTask, { name: "baseline", description: "", instructions: "" })
+        : Effect.succeed({});
     },
   });
 
   const remember = Effect.fn("SkillImprovement.remember")(
     function* (entry: SkillImprovementEntry) {
-      if (entry.total === undefined) return;
+      if (entry.total === undefined || entry.writer) return;
       const cwd = yield* fox.resolve({ projectId: entry.projectId });
       const installation = yield* fox.inspect(cwd);
       if (!installation.root) return;
@@ -257,7 +289,9 @@ const make = Effect.gen(function* () {
     function* () {
       const view = yield* loop.view;
       if (view.mode === "off" || !(yield* idle)) return;
-      const pending = view.entries.find(({ status }) => status === "waiting" || status === "ready");
+      const pending = view.entries.find(
+        ({ status, writer }) => !writer && (status === "waiting" || status === "ready"),
+      );
       if (pending) {
         if (
           view.mode === "automatic" &&
@@ -360,8 +394,14 @@ const make = Effect.gen(function* () {
               undone,
               evidence: observation.evidence.map(({ id, kind }) => ({ id, kind })),
             },
-            skills.readSnapshot(thread.projectId, lessonWriterSkill).pipe(
-              Effect.map((skill) => skill?.instructions),
+            loop.writerInstructions(thread.projectId).pipe(
+              Effect.filterOrElse(
+                (instructions) => instructions !== undefined,
+                () =>
+                  skills
+                    .readSnapshot(thread.projectId, lessonWriterSkill)
+                    .pipe(Effect.map((skill) => skill?.instructions)),
+              ),
               Effect.orElseSucceed(() => undefined),
             ),
             idle,
@@ -483,7 +523,9 @@ const make = Effect.gen(function* () {
         const view = yield* loop.view;
         if (
           view.mode !== "off" &&
-          view.entries.some((entry) => entry.id === id && entry.status === "waiting")
+          view.entries.some(
+            (entry) => entry.id === id && entry.status === "waiting" && !entry.writer,
+          )
         ) {
           requested = id;
         }

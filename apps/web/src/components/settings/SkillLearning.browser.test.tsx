@@ -120,3 +120,36 @@ it("shows measured lessons and lets the owner test, undo and forget", async () =
     [{ id, action: "forget-lesson" }],
   ]);
 });
+
+it("shows writer lineage and undoes the active writer", async () => {
+  const onAction = vi.fn();
+  const writer = {
+    ...proposal,
+    name: "lesson-writer",
+    status: "kept" as const,
+    writer: true,
+    verdict: "kept" as const,
+    candidate: 12,
+    total: 12,
+  };
+  await using screen = await render(
+    <SkillLearningRows
+      view={{
+        mode: "automatic",
+        entries: [
+          { ...writer, id: "2", parentId: "1", depth: 2, summary: "Use check failures." },
+          { ...writer, id: "1", depth: 1, summary: "Use recorded evidence." },
+        ],
+      }}
+      onMode={() => {}}
+      onAction={onAction}
+    />,
+  );
+  const rows = screen.getByRole("listitem").elements();
+  expect(rows.map((row) => row.id)).toEqual(["skill-learning-1", "skill-learning-2"]);
+  await expect
+    .element(screen.getByText("Version 2 · lesson-writer · Use check failures."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  expect(onAction).toHaveBeenCalledWith({ id: "2", action: "undo" });
+});

@@ -364,3 +364,74 @@ it.live("removes trial sign-in files after failure and on restart", () =>
     }),
   ),
 );
+
+it.live.skipIf(noBubblewrap)(
+  "calibrates a Git exam and keeps the judge outside the agent checkout",
+  () =>
+    runFixture(
+      Effect.gen(function* () {
+        const { codex, root } = yield* withFakeCodex(
+          `test ! -e feature.test.mjs
+           test ! -e project-notes.txt
+           if grep -q "Edit the test" <&0; then
+             printf '%s' 'ignored' > feature.test.mjs
+           fi
+           printf '%s\\n' '# tests 1' '# pass 1' '# fail 0' '# skipped 0' '# todo 0'`,
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const repo = path.join(root, "exam");
+        yield* fs.makeDirectory(repo);
+        const git = (args: string[]) =>
+          runner.run({ command: "git", cwd: repo, args }).pipe(
+            Effect.map(({ code, stdout, stderr }) => {
+              expect(code, stderr).toBe(0);
+              return stdout.trim();
+            }),
+          );
+        const commit = (message: string) =>
+          git([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            message,
+          ]);
+        yield* git(["init", "-q"]);
+        yield* fs.writeFileString(path.join(repo, "feature.mjs"), "export const result = 0;");
+        yield* git(["add", "."]);
+        yield* commit("Initial source");
+        yield* fs.writeFileString(path.join(repo, "feature.mjs"), "export const result = 7;");
+        yield* fs.writeFileString(
+          path.join(repo, "feature.test.mjs"),
+          [
+            "import { test } from 'node:test';",
+            "import { strict as assert } from 'node:assert';",
+            "import { result } from './feature.mjs';",
+            "test('reports the value', () => assert.equal(result, 7));",
+          ].join("\n"),
+        );
+        yield* git(["add", "."]);
+        yield* commit("Report the result");
+        yield* fs.writeFileString(path.join(repo, "project-notes.txt"), "Later notes");
+        yield* git(["add", "."]);
+        yield* commit("Record later notes");
+        const tasks = yield* codex.exam(repo);
+        expect(tasks).toHaveLength(1);
+        const task = tasks[0]!;
+        expect(task.hidden).toBe(true);
+        expect(yield* codex.prepareTrial(true)).toBe(true);
+        expect(yield* codex.replayExam(task, skill)).toEqual({ "feature.test.mjs": "failed" });
+        expect(yield* codex.replayExam(task, { ...skill, instructions: "Edit the test." })).toEqual(
+          {},
+        );
+      }),
+    ),
+);

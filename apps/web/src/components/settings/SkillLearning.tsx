@@ -109,10 +109,11 @@ export function SkillLearningRows({
             <p className="text-sm text-muted-foreground">{labels.empty}</p>
           ) : (
             <ul className="divide-y">
-              {entries.map(({ id, change, proof, acts }) => (
+              {entries.map(({ id, change, proof, acts, depth }) => (
                 <li
                   id={`skill-learning-${id}`}
                   key={id}
+                  style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
                   className="flex flex-wrap items-center justify-between gap-2 py-2"
                 >
                   <div>

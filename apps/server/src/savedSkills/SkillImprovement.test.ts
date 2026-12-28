@@ -13,11 +13,11 @@ import {
 const projectId = ProjectId.make("project");
 const oldSkill = { name: "checks", description: "Run checks", instructions: "Run the smoke test." };
 const newSkill = { ...oldSkill, instructions: "Run the smoke and integration tests." };
-const cases: ReadonlyArray<ReplayCase> = [
-  { id: "work-1", hidden: false },
-  { id: "work-2", hidden: true },
-  { id: "work-3", hidden: false },
-];
+const cases: ReadonlyArray<ReplayCase> = Array.from({ length: 12 }, (_, index) => ({
+  id: `work-${index + 1}`,
+  hidden: index >= 8,
+  exam: true,
+}));
 
 const fixture = Effect.gen(function* () {
   let saved = oldSkill;
@@ -34,6 +34,7 @@ const fixture = Effect.gen(function* () {
   let runReplay = Effect.void;
   let storeRollback = Effect.void;
   let signedIn = true;
+  let useExam = true;
   const preparation: boolean[] = [];
   const visits: string[] = [];
   const proposals: string[][] = [];
@@ -66,9 +67,10 @@ const fixture = Effect.gen(function* () {
       ]),
     cases: () =>
       Effect.sync(() =>
-        cases.map((task) => ({
+        (useExam ? cases : cases.slice(0, 2)).map((task) => ({
           ...task,
-          finishedAt: now,
+          exam: useExam,
+          finishedAt: 1_001 + caseEpoch * (7 * 24 * 60 * 60 * 1000),
           id: caseEpoch === 0 ? task.id : `${task.id}:${caseEpoch}`,
         })),
       ),
@@ -102,7 +104,7 @@ const fixture = Effect.gen(function* () {
               integration:
                 skill === oldSkill ||
                 skill.instructions === oldSkill.instructions ||
-                !gains.get(task.id.split(":")[0]!)
+                gains.get(task.id.split(":")[0]!) === false
                   ? "failed"
                   : "passed",
             } as const;
@@ -113,6 +115,9 @@ const fixture = Effect.gen(function* () {
   });
   return {
     loop,
+    useRecorded: () => {
+      useExam = false;
+    },
     read: () => saved,
     duringReservation(effect: Effect.Effect<void>) {
       reserve = effect;
@@ -141,6 +146,11 @@ const fixture = Effect.gen(function* () {
       now += 7 * 24 * 60 * 60 * 1000;
       if (newCases) caseEpoch++;
     },
+    finishTrial: (id = "1") =>
+      Effect.gen(function* () {
+        now += 7 * 24 * 60 * 60 * 1000;
+        return yield* loop.tryProposal(id);
+      }),
     addEvidence() {
       evidenceId++;
     },
@@ -154,16 +164,17 @@ it.effect(
   "blocks a round without confirmed sign-in and renews before a separate replay round",
   () =>
     Effect.gen(function* () {
-      const { loop, setSignedIn, proposals, visits, preparation } = yield* fixture;
+      const { loop, setSignedIn, proposals, visits, preparation, finishTrial } = yield* fixture;
       yield* loop.setMode("ask");
       setSignedIn(false);
       expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
       expect(proposals).toEqual([]);
       setSignedIn(true);
       expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
-      expect(yield* loop.tryProposal("1")).toMatchObject({ status: "ready" });
-      expect(preparation).toEqual([true, true, true, ...Array<boolean>(11).fill(false)]);
-      expect(visits).toHaveLength(12);
+      expect(yield* loop.tryProposal("1")).toBeUndefined();
+      expect(yield* finishTrial()).toMatchObject({ status: "ready" });
+      expect(preparation.filter(Boolean)).toHaveLength(4);
+      expect(visits).toHaveLength(24);
     }),
 );
 
@@ -171,21 +182,22 @@ it.effect(
   "keeps a skill only after paired project checks, then restores its previous version",
   () =>
     Effect.gen(function* () {
-      const { loop, read, visits, proposals } = yield* fixture;
+      const { loop, read, visits, proposals, finishTrial } = yield* fixture;
       expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
       yield* loop.setMode("ask");
       expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
       expect(visits).toEqual([]);
       expect(yield* loop.keep("1")).toBe(false);
-      expect(yield* loop.tryProposal("1")).toMatchObject({
+      expect(yield* loop.tryProposal("1")).toBeUndefined();
+      expect(yield* finishTrial()).toMatchObject({
         status: "ready",
-        baseline: 6,
+        baseline: 0,
         candidate: 12,
         total: 12,
       });
       expect(read()).toEqual(oldSkill);
-      expect(proposals).toEqual([["work-1", "work-3"]]);
-      expect(new Set(visits).size).toBe(12);
+      expect(proposals).toEqual([cases.slice(0, 8).map(({ id }) => id)]);
+      expect(new Set(visits).size).toBe(24);
       expect(yield* loop.keep("1")).toBe(true);
       expect(read()).toEqual(newSkill);
       expect(yield* loop.undo("1")).toBe(true);
@@ -196,26 +208,27 @@ it.effect(
 
 it.effect("drops an inconclusive round and never launches while the workspace is in use", () =>
   Effect.gen(function* () {
-    const { loop, read, visits, gains, setIdle } = yield* fixture;
+    const { loop, read, visits, gains, setIdle, finishTrial } = yield* fixture;
     yield* loop.setMode("automatic");
     setIdle(false);
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
     expect(visits).toEqual([]);
     setIdle(true);
-    gains.set("work-1", false);
-    gains.set("work-2", false);
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "dropped" });
+    for (const { id } of cases) gains.set(id, false);
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+    expect(yield* finishTrial()).toMatchObject({ status: "dropped", verdict: "not-proven" });
     expect(read()).toEqual(oldSkill);
   }),
 );
 
 it.effect("automatically reverts a kept change when later checks repeatedly regress", () =>
   Effect.gen(function* () {
-    const { loop, read, regressions, nextWeek } = yield* fixture;
+    const { loop, read, regressions, nextWeek, finishTrial } = yield* fixture;
     yield* loop.setMode("automatic");
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "kept" });
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+    expect(yield* finishTrial()).toMatchObject({ status: "kept" });
     expect(read()).toEqual(newSkill);
-    regressions.add("work-2");
+    regressions.add("work-1");
     nextWeek(false);
     expect(yield* loop.monitor(projectId, oldSkill.name)).toBe(false);
     nextWeek();
@@ -238,19 +251,21 @@ it.effect("requires subscription headroom and reserves every launch against the 
     expect(visits).toEqual([]);
     setReadiness({ billing: "subscription", usedPercent: [15, 30] });
     gains.set("work-2", false);
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "dropped" });
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
     addEvidence();
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
-    expect(visits).toHaveLength(12);
+    expect(yield* loop.tryProposal("1")).toBeUndefined();
+    expect(visits).toHaveLength(16);
   }),
 );
 
 it.effect("does not take credit for a matching edit the person made before approval", () =>
   Effect.gen(function* () {
-    const { loop, read, edit } = yield* fixture;
+    const { loop, read, edit, finishTrial } = yield* fixture;
     yield* loop.setMode("ask");
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
-    expect(yield* loop.tryProposal("1")).toMatchObject({ status: "ready" });
+    expect(yield* loop.tryProposal("1")).toBeUndefined();
+    expect(yield* finishTrial()).toMatchObject({ status: "ready" });
     edit(newSkill.instructions);
     expect(yield* loop.keep("1")).toBe(false);
     expect(yield* loop.undo("1")).toBe(false);
@@ -281,13 +296,15 @@ it.effect("turning off while a launch is reserved prevents that provider call", 
 
 it.effect("uses the kept version as the baseline for the next round", () =>
   Effect.gen(function* () {
-    const { loop, read, addEvidence, nextWeek } = yield* fixture;
+    const { loop, read, addEvidence, nextWeek, finishTrial } = yield* fixture;
     yield* loop.setMode("automatic");
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "kept" });
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+    expect(yield* finishTrial()).toMatchObject({ status: "kept" });
     expect(read()).toEqual(newSkill);
     addEvidence();
     nextWeek();
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+    expect(yield* finishTrial("2")).toMatchObject({
       status: "dropped",
       baseline: 12,
       candidate: 12,
@@ -348,16 +365,19 @@ it.effect.each(["ask", "dismiss"] as const)(
       yield* Fiber.join(trial);
       yield* Fiber.join(change);
       expect(read()).toEqual(oldSkill);
-      expect((yield* loop.view).entries[0]?.status).toBe(action === "ask" ? "ready" : "dismissed");
+      expect((yield* loop.view).entries[0]?.status).toBe(
+        action === "ask" ? "waiting" : "dismissed",
+      );
     }),
 );
 
 it.effect("turning off during rollback intent leaves the kept skill available for Undo", () =>
   Effect.gen(function* () {
-    const { loop, read, regressions, nextWeek, duringRollback } = yield* fixture;
+    const { loop, read, regressions, nextWeek, duringRollback, finishTrial } = yield* fixture;
     yield* loop.setMode("automatic");
     yield* loop.round(projectId, oldSkill.name);
-    regressions.add("work-2");
+    yield* finishTrial();
+    regressions.add("work-1");
     nextWeek();
     const storing = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
@@ -373,6 +393,19 @@ it.effect("turning off during rollback intent leaves the kept skill available fo
     expect(read()).toEqual(newSkill);
     expect((yield* loop.view).entries[0]?.status).toBe("kept");
     expect(yield* loop.undo("1")).toBe(true);
+    expect(read()).toEqual(oldSkill);
+  }),
+);
+
+it.effect("never promotes gains from recorded failures alone", () =>
+  Effect.gen(function* () {
+    const { loop, read, useRecorded } = yield* fixture;
+    useRecorded();
+    yield* loop.setMode("automatic");
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
+      verdict: "not-proven",
+      examSize: 0,
+    });
     expect(read()).toEqual(oldSkill);
   }),
 );

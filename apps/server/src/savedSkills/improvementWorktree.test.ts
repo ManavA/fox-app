@@ -45,6 +45,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       yield* fs.writeFileString(file, "current checkout");
       yield* git(["add", "."]);
       yield* git([...commit, "later"]);
+      const later = yield* git(["rev-parse", "HEAD"]);
       const before = yield* git(["worktree", "list", "--porcelain"]);
       const trialRoot = path.join(root, "skill-trials");
       const abandoned = path.join(trialRoot, "trial-123xyz");
@@ -57,6 +58,11 @@ it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       const scratch = yield* worktrees.checkout(repo, start, (checkout) =>
         Effect.gen(function* () {
           expect(yield* fs.readFileString(path.join(checkout, "task.txt"))).toBe("at task start");
+          const isolatedGit = (args: string[]) =>
+            runner.run({ command: "git", args, cwd: checkout });
+          expect((yield* isolatedGit(["cat-file", "-e", later])).code).not.toBe(0);
+          expect((yield* isolatedGit(["remote"])).stdout.trim()).toBe("");
+          expect((yield* isolatedGit(["reflog", "show"])).stdout.trim()).toBe("");
           yield* fs.writeFileString(path.join(checkout, "task.txt"), "trial edit");
           return checkout;
         }),

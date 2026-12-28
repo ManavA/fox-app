@@ -105,6 +105,8 @@ const gitProcess = [
   "-c",
   "core.fsmonitor=false",
   "-c",
+  "core.logAllRefUpdates=false",
+  "-c",
   "protocol.file.allow=always",
   "-c",
   "protocol.allow=never",

@@ -279,11 +279,13 @@ it.live(
               { id: "failed-test", kind: "failed-check" as const, detail: "release notes" },
             ]),
           cases: () =>
-            Effect.succeed([
-              { id: "public", hidden: false },
-              { id: "holdout", hidden: true },
-              { id: "public-2", hidden: false },
-            ]),
+            Effect.succeed(
+              Array.from({ length: 12 }, (_, index) => ({
+                id: String(index),
+                hidden: index >= 8,
+                exam: true,
+              })),
+            ),
           prepareTrial: () => Effect.succeed(true),
           propose: ({
             visibleCases,
@@ -291,9 +293,21 @@ it.live(
             readonly visibleCases: ReadonlyArray<{ readonly id: string }>;
           }) =>
             Effect.sync(() => {
-              expect(visibleCases.map(({ id }) => id)).toEqual(["public", "public-2"]);
+              expect(visibleCases.map(({ id }) => id)).toEqual([
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+              ]);
               return {
-                instructions: "Include the version and every fix.",
+                instructions: skill.instructions.replace(
+                  "Then write.",
+                  "Include the version and every fix.",
+                ),
                 evidenceIds: ["failed-test"],
               };
             }),
@@ -310,8 +324,8 @@ it.live(
                 directories.add(checkout);
                 // The fake agent writes the task's artifact. The judge reads it from outside the checkout.
                 const output = path.join(checkout, "notes.txt");
-                const versionLine = task.id === "public" ? "v1.0.0" : "v2.0.0";
-                const fix = task.id === "public" ? "Fix browser crash" : "Fix dropped messages";
+                const versionLine = task.id === "0" ? "v1.0.0" : "v2.0.0";
+                const fix = task.id === "0" ? "Fix browser crash" : "Fix dropped messages";
                 yield* fs.writeFileString(
                   output,
                   version.instructions.includes("every fix")
@@ -346,14 +360,20 @@ it.live(
         };
         const loop = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         yield* loop.setMode("automatic");
-        expect(yield* loop.round(projectId, skill.name)).toMatchObject({
-          baseline: 6,
+        expect(yield* loop.round(projectId, skill.name)).toMatchObject({ status: "waiting" });
+        const stateFile = path.join(stateDir, "skill-improvement.json");
+        const stored = JSON.parse(yield* fs.readFileString(stateFile));
+        yield* fs.writeFileString(stateFile, JSON.stringify({ ...stored, launches: [] }));
+        const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
+        expect(yield* restarted.tryProposal("1")).toMatchObject({
+          baseline: 0,
           candidate: 12,
           status: "kept",
         });
-        expect(directories.size).toBe(12);
-        expect((yield* skills.list)[0]?.instructions).toBe("Include the version and every fix.");
-        const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
+        expect(directories.size).toBe(24);
+        expect((yield* skills.list)[0]?.instructions).toContain(
+          "Include the version and every fix.",
+        );
         expect((yield* restarted.view).mode).toBe("automatic");
         expect(yield* restarted.undo("1")).toBe(true);
         expect(yield* fs.readFileString(file)).toBe(original);

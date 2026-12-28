@@ -104,26 +104,79 @@ export function skillLearningMode(value: string): SkillImprovementMode | undefin
 
 export function skillLearningRows(view: SkillImprovementView, m: M) {
   const undoable = new Set<string>();
-  const trials = (view.mode === "off" ? [] : view.entries).flatMap(
-    ({ id, projectId, name, status, baseline, candidate, total, summary }) => {
+  const entries = view.mode === "off" ? [] : view.entries;
+  const byParent = Map.groupBy(entries, ({ parentId }) => parentId);
+  const ids = new Set(entries.map(({ id }) => id));
+  const branch = (
+    root: SkillImprovementView["entries"][number],
+  ): SkillImprovementView["entries"] => [root, ...(byParent.get(root.id) ?? []).flatMap(branch)];
+  const ordered = entries
+    .filter(({ parentId }) => parentId === undefined || !ids.has(parentId))
+    .flatMap(branch);
+  for (const { id, name, projectId, status } of entries) {
+    if (status === "kept") {
+      const key = JSON.stringify([projectId, name]);
+      if (!undoable.has(key)) {
+        undoable.add(key);
+        undoable.add(id);
+      }
+    }
+  }
+  const trials = ordered.flatMap(
+    ({
+      id,
+      name,
+      status,
+      baseline,
+      candidate,
+      total,
+      summary,
+      depth,
+      writer,
+      verdict,
+      examSize,
+    }) => {
       if (status === "dismissed") return [];
-      const skill = JSON.stringify([projectId, name]);
       const acts: Array<{ action: SkillImprovementAction["action"]; disabled: boolean }> = [];
       if (status === "waiting" || status === "ready") {
-        if (status === "waiting") {
+        if (status === "waiting" && !writer) {
           acts.push({
             action: "try",
             disabled: view.requestedId === id || view.unavailable !== undefined,
           });
         }
-        acts.push(
-          { action: "keep", disabled: status !== "ready" },
-          { action: "dismiss", disabled: false },
-        );
+        if (!writer || status === "ready")
+          acts.push({ action: "keep", disabled: status !== "ready" });
+        acts.push({ action: "dismiss", disabled: false });
       }
-      if (status === "kept" && !undoable.has(skill)) {
+      if (status === "kept" && undoable.has(id)) {
         acts.push({ action: "undo", disabled: false });
-        undoable.add(skill);
+      }
+      if (depth !== undefined || verdict !== undefined) {
+        const result =
+          status === "undone" || status === "reverted"
+            ? m(msg("Undone"))
+            : status === "kept"
+              ? m(msg("Kept"))
+              : status === "ready" || status === "tested"
+                ? m(msg("Passed"))
+                : status === "superseded"
+                  ? m(msg("Superseded"))
+                  : status === "waiting" || status === "applying"
+                    ? m(msg("Pending"))
+                    : verdict === "refused"
+                      ? m(msg("Refused"))
+                      : m(msg("Not proven"));
+        const version = m(msg`Version ${{ id }}`);
+        const change = summary ? `${version} · ${name} · ${summary}` : `${version} · ${name}`;
+        const count = writer
+          ? m(msg`${{ candidate }} of ${{ total: total ?? 0 }} children passed`)
+          : examSize !== undefined && examSize < 12
+            ? m(msg`${{ examSize }} of 12 exam tasks`)
+            : undefined;
+        return [
+          { id, depth: depth ?? 0, change, proof: count ? `${result} · ${count}` : result, acts },
+        ];
       }
       const change =
         status === "waiting" || status === "ready"
@@ -143,7 +196,7 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
           : m(
               msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
             );
-      return [{ id, change, proof, acts }];
+      return [{ id, depth: 0, change, proof, acts }];
     },
   );
   const outcomes = {
@@ -154,6 +207,7 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
   };
   const lessons = (view.lessons ?? []).map(({ id, text, project, effect, disabled }) => ({
     id,
+    depth: 0,
     change: text,
     proof: [
       project,
