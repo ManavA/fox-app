@@ -4,6 +4,10 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as Mime from "effect/http/Mime";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
+import {
+  DESKTOP_SERVICE_ACTIVITY_PATH,
+  DesktopServiceActivity,
+} from "@t3tools/contracts/desktopBootstrap";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
@@ -68,6 +72,7 @@ import {
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./assets/AttachmentUpload.ts";
+import * as KeepAwake from "./background/KeepAwake.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
@@ -89,6 +94,7 @@ import {
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
 import { requestUrl } from "./requestUrl.ts";
+import * as TerminalManager from "./terminal/Manager.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -758,6 +764,22 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
       return HttpServerResponse.empty({ status: 404 });
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
+  }),
+);
+
+const encodeDesktopServiceActivity = HttpServerResponse.schemaJson(DesktopServiceActivity);
+
+/** The desktop app replaces the background service only while this says that nothing works in it. */
+export const layerDesktopServiceActivityRoute = HttpRouter.add(
+  "GET",
+  DESKTOP_SERVICE_ACTIVITY_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const terminals = yield* TerminalManager.TerminalManager;
+    const working =
+      (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true))) ||
+      (yield* terminals.listMetadata).some((terminal) => terminal.hasRunningSubprocess);
+    return yield* encodeDesktopServiceActivity({ working });
   }),
 );
 

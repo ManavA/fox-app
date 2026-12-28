@@ -21,6 +21,7 @@ import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { type AppRuntimeSource, installAppRuntime } from "./appRuntime.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
@@ -232,6 +233,9 @@ export function renderBootServicePlist(
       `  <integer>90</integer>`,
       `  <key>ProcessType</key>`,
       `  <string>Interactive</string>`,
+      // macOS lists the service under the app in Login Items instead of under a script's name.
+      `  <key>AssociatedBundleIdentifiers</key>`,
+      `  <string>com.foxapp.desktop</string>`,
     ],
   });
 }
@@ -914,6 +918,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  /** Install this app instead of downloading a release. */
+  readonly appRuntime?: AppRuntimeSource;
 }) {
   const hostExecPath = yield* HostProcess.ExecutablePath;
   const platform = yield* HostProcess.Platform;
@@ -1531,7 +1537,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly start?: boolean;
     readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
   }) {
-    if (!published) return yield* new BootServiceUnpublishedError({});
+    const { appRuntime } = input;
+    if (!published && appRuntime === undefined) return yield* new BootServiceUnpublishedError({});
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {
       return yield* new BootServiceBaseDirUnsupportedError({ baseDir: input.baseDir });
@@ -1572,25 +1579,39 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
     }
 
-    yield* ensurePinnedRuntimeInstalled({
-      ...(options?.onProgress === undefined ? {} : { onProgress: options.onProgress }),
-      baseDir: input.baseDir,
-      version: input.cliVersion,
-      fs,
-      path,
-      runner,
-      httpClient,
-      platform,
-      arch,
-      releaseBaseUrl,
-      validate: (runtime) =>
-        runStagedServicePreflight({
-          runner,
-          runtime,
-          targetVersion: input.cliVersion,
-          databasePath: dbPath,
-        }),
-    }).pipe(
+    const validate = (runtime: PinnedRuntimePaths) =>
+      runStagedServicePreflight({
+        runner,
+        runtime,
+        targetVersion: input.cliVersion,
+        databasePath: dbPath,
+      });
+    const installRuntime =
+      appRuntime === undefined
+        ? ensurePinnedRuntimeInstalled({
+            ...(options?.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+            baseDir: input.baseDir,
+            version: input.cliVersion,
+            fs,
+            path,
+            runner,
+            httpClient,
+            platform,
+            arch,
+            releaseBaseUrl,
+            validate,
+          })
+        : installAppRuntime({
+            baseDir: input.baseDir,
+            version: input.cliVersion,
+            source: appRuntime,
+            validate,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(HostProcess.Platform, platform),
+          );
+    yield* installRuntime.pipe(
       Effect.provideService(FoxReleasesPublished, published),
       Effect.mapError((error) =>
         error._tag === "PinnedRuntimeInstallError"
@@ -1982,4 +2003,6 @@ export const layer = (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  /** Install this app instead of downloading a release. */
+  readonly appRuntime?: AppRuntimeSource;
 }) => Layer.effect(BootService, make(input));

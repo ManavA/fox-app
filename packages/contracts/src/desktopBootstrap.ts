@@ -49,3 +49,16 @@ export const DESKTOP_UPDATE_RESTART_MARKER_FILE = "desktop-update-restart";
 
 export const DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
 export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;
+
+/** In the server's `secrets` directory. The desktop app signs in to the background service with it. */
+export const DESKTOP_SERVICE_SECRET_FILE = "desktop-service";
+
+/** What `fox-app service app` prints for the desktop app. */
+export const DesktopServiceOutcome = Schema.Struct({
+  outcome: Schema.Literals(["current", "outdated", "installed", "newer"]),
+});
+export type DesktopServiceOutcome = typeof DesktopServiceOutcome.Type;
+
+/** Tells the desktop app whether replacing the service now would end someone's work. */
+export const DESKTOP_SERVICE_ACTIVITY_PATH = "/api/desktop/activity";
+export const DesktopServiceActivity = Schema.Struct({ working: Schema.Boolean });
