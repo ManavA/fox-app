@@ -83,6 +83,7 @@ describe("terminal path edge whitespace", () => {
 
 describe("native program resume", () => {
   it("passes an exact session ID to each supported program", () => {
+    expect(nativeProgramResumeArgs("claude", "session-123")).toEqual(["--resume", "session-123"]);
     expect(nativeProgramResumeArgs("codex", "a23c32d7-a8a0-40f2-b453-bfb5c615335d")).toEqual([
       "resume",
       "a23c32d7-a8a0-40f2-b453-bfb5c615335d",
@@ -95,7 +96,10 @@ describe("native program resume", () => {
       "--resume",
       "session-123",
     ]);
-    expect(nativeProgramResumeArgs("antigravity", "session-123")).toBeNull();
+    expect(nativeProgramResumeArgs("antigravity", "session-123")).toEqual([
+      "--conversation",
+      "session-123",
+    ]);
     expect(nativeProgramResumeArgs("codex", "--last")).toBeNull();
   });
 });
