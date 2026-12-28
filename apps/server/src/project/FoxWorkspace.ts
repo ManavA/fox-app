@@ -86,6 +86,11 @@ export class FoxWorkspace extends Context.Service<
       cwd: string,
       args: ReadonlyArray<string>,
     ) => Effect.Effect<ProcessRunner.ProcessRunOutput, ProcessRunner.ProcessRunError>;
+    readonly testDiff: (
+      executable: string,
+      cwd: string,
+      base: string,
+    ) => Effect.Effect<ProcessRunner.ProcessRunOutput, ProcessRunner.ProcessRunError>;
     readonly checkout: (cwd: string) => Effect.Effect<FoxCheckout>;
     /** Whether `cwd` is the top of a repository's main checkout, not a linked worktree. */
     readonly isMainCheckout: (cwd: string) => Effect.Effect<boolean>;
@@ -167,6 +172,15 @@ const make = Effect.gen(function* () {
   const run: FoxWorkspace["Service"]["run"] = (executable, cwd, args) =>
     runner.run({ command: executable, args, cwd, env, ...light });
 
+  const testDiff: FoxWorkspace["Service"]["testDiff"] = (executable, cwd, base) =>
+    runner.run({
+      command: executable,
+      args: ["tests", "diff", "--run", "--base", base, "--json"],
+      cwd,
+      env,
+      timeout: "5 minutes",
+      maxOutputBytes: 1024 * 1024,
+    });
   const inspect: FoxWorkspace["Service"]["inspect"] = Effect.fn("FoxWorkspace.inspect")(
     function* (cwd) {
       const executable = yield* findExecutable("fox");
@@ -333,6 +347,7 @@ const make = Effect.gen(function* () {
     answer,
     share,
     run,
+    testDiff,
     checkout,
     isMainCheckout,
     localize,

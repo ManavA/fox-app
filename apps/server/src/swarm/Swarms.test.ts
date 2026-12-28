@@ -63,6 +63,8 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { FoxWorkspace } from "../project/FoxWorkspace.ts";
+import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
@@ -261,9 +263,22 @@ const makeMachine = Effect.fnUntraced(function* (
           : end(providerThread.appThreadId, "interrupted"),
     });
 
+  const noChecks = Layer.effect(
+    FoxWorkspace,
+    Effect.map(FoxWorkspace, (fox) => ({ ...fox, resolve: () => Effect.succeed(cwd) })),
+  ).pipe(
+    Layer.provide(
+      layerFoxWorkspace(
+        cwd,
+        () => Effect.succeed(exited("")),
+        () => undefined,
+      ),
+    ),
+  );
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
+      Layer.provide(noChecks),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
@@ -338,7 +353,7 @@ const working = (machine: Machine, threadId: ThreadId, times = 1) =>
     (count) => count >= times,
   );
 
-const openLead = (
+const createLead = (
   machine: Machine,
   runtimeMode: RuntimeMode = "full-access",
   worktreePath: string | null = machine.cwd,
@@ -359,6 +374,15 @@ const openLead = (
       createdBy: "user",
       creationSource: "web",
     });
+  });
+
+const openLead = (
+  machine: Machine,
+  runtimeMode: RuntimeMode = "full-access",
+  worktreePath: string | null = machine.cwd,
+) =>
+  Effect.gen(function* () {
+    yield* createLead(machine, runtimeMode, worktreePath);
     yield* say(lead, "Lead a group");
     yield* working(machine, lead);
   });
@@ -1090,6 +1114,7 @@ it.live("the tool gives agents short rows, and only a full-access client directs
             worker: expect.stringMatching(/^worker-/),
             title: "Review it",
             state: "working",
+            taskId: expect.any(String),
             threadId: expect.any(String),
           },
         ],
@@ -1388,6 +1413,86 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
       expect(after[0]!.changedFiles).toEqual({ count: 2, paths: ["README.md", "draft.txt"] });
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
+    }),
+  ),
+);
+
+it.live("races the first message and keeps one result with a working loser", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-race-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Race",
+        workspaceRoot: machine.cwd,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* swarms;
+      const scope = personScope("full-access");
+      const request = {
+        leadThreadId: lead,
+        task: "Fix the test",
+        createThread: {
+          projectId: ProjectId.make("project:swarm"),
+          title: "Fix the test",
+          modelSelection: { instanceId: claude.instanceId, model: claude.model },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          workspaceStrategy: { type: "root" },
+        },
+        agents: [codex, codex],
+      } as const;
+      const group = yield* service.raceStart(scope, request);
+      const replayed = yield* service.raceStart(scope, request);
+      expect(replayed.swarmId).toBe(group.swarmId);
+      expect(replayed.workers.map(({ workerId }) => workerId)).toEqual(
+        group.workers.map(({ workerId }) => workerId),
+      );
+      const [winner, loser] = group.workers;
+      expect(winner?.threadId).not.toBeNull();
+      expect(loser?.threadId).not.toBeNull();
+      yield* working(machine, winner!.threadId!);
+      yield* working(machine, loser!.threadId!);
+
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const selected = (yield* orchestrator.getThreadShell(winner!.threadId!))?.worktreePath;
+      const other = (yield* orchestrator.getThreadShell(loser!.threadId!))?.worktreePath;
+      expect(selected).toBeTruthy();
+      expect(other).toBeTruthy();
+      yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
+      yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
+      yield* machine.end(winner!.threadId!, "completed", "Fixed.");
+      const compared = yield* eventually(
+        groupOf(lead),
+        (group) => group.race?.results[winner!.workerId] != null,
+      );
+      expect(compared.race?.results[winner!.workerId]).toMatchObject({ files: 1, lines: 1 });
+      expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(0);
+      expect((yield* orchestrator.getThreadProjection(lead)).messages).toEqual(
+        expect.arrayContaining([expect.objectContaining({ role: "user", text: "Fix the test" })]),
+      );
+
+      const input = { swarmId: group.swarmId, leadThreadId: lead };
+      const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
+      const dirtyFile = path.join(machine.cwd, "my-edit.txt");
+      yield* fs.writeFileString(dirtyFile, "keep my edit");
+      const confirmed = { ...input, action: { ...keep, discard: true } };
+      expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe("Failure");
+      expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
+      expect((yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId).not.toBeNull();
+      yield* fs.remove(dirtyFile);
+      expect(yield* service.raceAction(scope, { ...input, action: keep })).toBe("confirm-discard");
+      expect(
+        yield* Effect.all(
+          [service.raceAction(scope, confirmed), service.raceAction(scope, confirmed)],
+          { concurrency: 2 },
+        ),
+      ).toEqual(["done", "done"]);
+      expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+      expect(yield* fs.exists(other!)).toBe(false);
+      expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe("done");
+      expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
     }),
   ),
 );

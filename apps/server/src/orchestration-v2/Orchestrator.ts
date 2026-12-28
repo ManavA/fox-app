@@ -8807,6 +8807,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (command.racePrompt === true && projection.runs.length !== 0) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The chat already has a first message.",
+      });
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -10488,7 +10495,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* ensureProviderCanChange(command, projection.thread);
       }
       const checkpointScope =
-        dispatchMode.type === "defer_start"
+        dispatchMode.type === "defer_start" || command.racePrompt === true
           ? null
           : yield* resolveCheckpointCwd(projection.thread, modelSelection).pipe(
               mapDispatchError(command),
@@ -10514,11 +10521,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
-        status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+        status:
+          command.racePrompt === true
+            ? "completed"
+            : dispatchMode.type === "defer_start"
+              ? "preparing"
+              : "starting",
         queuePosition: null,
         requestedAt: now,
-        startedAt: null,
-        completedAt: null,
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
         checkpointId: null,
         contextHandoffId: legacyImportHandoff?.id ?? null,
         ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
@@ -10548,9 +10560,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId,
         providerTurnId: null,
         reason: "initial",
-        status: "pending",
-        startedAt: null,
-        completedAt: null,
+        status: command.racePrompt === true ? "completed" : "pending",
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
       };
       const rootNode: OrchestrationV2ExecutionNode = {
         id: rootNodeId,
@@ -10559,15 +10571,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         parentNodeId: null,
         rootNodeId,
         kind: "root_turn",
-        status: "pending",
+        status: command.racePrompt === true ? "completed" : "pending",
         countsForRun: true,
         providerThreadId,
         providerTurnId: null,
         nativeItemRef: null,
         runtimeRequestId: null,
         checkpointScopeId: checkpointScope?.id ?? null,
-        startedAt: null,
-        completedAt: null,
+        startedAt: command.racePrompt === true ? now : null,
+        completedAt: command.racePrompt === true ? now : null,
       };
       const message: OrchestrationV2ConversationMessage = {
         createdBy: command.createdBy,
@@ -10788,7 +10800,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         request: { type: "provider-turn.start", runId },
       } satisfies PendingOrchestrationEffectV2;
-      if (dispatchMode.type !== "defer_start") {
+      if (dispatchMode.type !== "defer_start" && command.racePrompt !== true) {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
       return;
@@ -18039,6 +18051,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const cohort = input.parentRun?.delegatedCompletion;
     if (
+      input.task.completionWake === "never" ||
       input.parentRun === undefined ||
       input.parentProjection.thread.archivedAt !== null ||
       input.parentProjection.thread.deletedAt !== null ||

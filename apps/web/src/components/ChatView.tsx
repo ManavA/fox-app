@@ -212,6 +212,8 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { ThreadRaces } from "./chat/ThreadRaces";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -3723,7 +3725,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
+  const { onSend, onRaceSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3815,6 +3817,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const onRaceSendStable = useStableCallback(onRaceSend);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4513,7 +4516,27 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    <>
+                      {isServerThread && activeThreadRef !== null ? (
+                        <ThreadRaces
+                          key={routeThreadKey}
+                          environmentId={activeThreadRef.environmentId}
+                          threadId={activeThreadRef.threadId}
+                          onSeeChanges={(worker) => {
+                            if (worker.threadId === null) return;
+                            const ref = scopeThreadRef(worker.environmentId, worker.threadId);
+                            rightPanelStore.getState().open(ref, "diff");
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(ref),
+                            });
+                          }}
+                        />
+                      ) : null}
+                      {timelineFooter}
+                    </>
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />
@@ -4816,6 +4839,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onPageScrollRelease={onComposerPageScrollReleaseStable}
                                 onCompactContext={onComposerCompactContextStable}
                                 onSend={onComposerSendStable}
+                                onRaceSend={onRaceSendStable}
                                 onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}

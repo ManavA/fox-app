@@ -111,6 +111,41 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("fills the remote-stop migration gap on a race preview database", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 187 });
+      const raceMigration = yield* Effect.promise(() => import("./Migrations/189_SwarmRaces.ts"));
+      yield* raceMigration.default;
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (189, 'SwarmRaces')`;
+
+      const beforeRepair = yield* history;
+      const backupCalls: number[] = [];
+      assert.deepStrictEqual(
+        yield* runMigrations({
+          beforeUpgrade: (latest) =>
+            Effect.gen(function* () {
+              backupCalls.push(latest);
+              const recorded = yield* history.pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orDie,
+              );
+              assert.deepStrictEqual(recorded, beforeRepair);
+            }),
+        }),
+        [[188, "SwarmRemoteStops"]],
+      );
+      assert.deepStrictEqual(backupCalls, [189]);
+      assert.deepStrictEqual(yield* history, migrationManifest);
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(swarm_workers)`;
+      assert.includeMembers(
+        columns.map(({ name }) => name),
+        ["pending_stop", "returned_branch", "result_checked", "race_result_json"],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("keeps the migrations that finished before a later one failed", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

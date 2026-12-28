@@ -1185,6 +1185,8 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.merge(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Swarms.layer.pipe(
+        Layer.provide(FoxWorkspace.layer),
+        Layer.provide(ProcessRunner.layer),
         Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
         Layer.provide(ProjectionStoreV2.layer),
         Layer.provideMerge(

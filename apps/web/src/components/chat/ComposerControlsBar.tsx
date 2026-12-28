@@ -40,6 +40,8 @@ const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-for
 
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
+  onRace?: (() => void) | undefined;
+  raceCount?: number | undefined;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
@@ -297,18 +299,22 @@ export function ComposerControlsBar(props: {
         })}
         <div
           data-resting-controls-overflow
-          aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
-          inert={hiddenRestingBlockIds.length === 0 || undefined}
+          aria-hidden={(hiddenRestingBlockIds.length === 0 && !props.onRace) || undefined}
+          inert={(hiddenRestingBlockIds.length === 0 && !props.onRace) || undefined}
           className={cn(
             "min-w-0 shrink-0",
-            hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
+            hiddenRestingBlockIds.length === 0 &&
+              !props.onRace &&
+              "pointer-events-none invisible absolute",
           )}
         >
           <CompactComposerControlsMenu
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
-            hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
+            hidden={composerControlsHidden || (hiddenRestingBlockIds.length === 0 && !props.onRace)}
+            onRace={props.onRace}
+            raceCount={props.raceCount}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}

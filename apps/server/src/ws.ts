@@ -1341,6 +1341,8 @@ export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
 const SWARM_WS_RPC_TAGS = [
   WS_METHODS.swarmSubscribe,
   WS_METHODS.swarmStart,
+  WS_METHODS.raceStart,
+  WS_METHODS.raceAction,
   WS_METHODS.swarmSend,
   WS_METHODS.swarmTellClash,
   WS_METHODS.swarmStop,
@@ -3497,14 +3499,26 @@ export const layerSwarmWsRpc = (
         client: undefined,
       };
       return SwarmWsRpcGroup.of({
-        [WS_METHODS.swarmSubscribe]: ({ threadId, clashesOnly, includeActivity }) =>
+        [WS_METHODS.swarmSubscribe]: ({
+          threadId,
+          clashesOnly,
+          racesOnly,
+          includeActivity = true,
+        }) =>
           Stream.unwrap(
             Effect.gen(function* () {
+              if (racesOnly === true) {
+                const changes = yield* swarms.subscribeChanges(includeActivity);
+                const list = swarms.list(scope, threadId, { racesOnly: true, includeActivity });
+                return Stream.fromEffect(list).pipe(
+                  Stream.concat(changes.pipe(Stream.mapEffect(() => list))),
+                );
+              }
               if (!canReadClashes) {
                 if (clashesOnly === true)
                   return Stream.succeed({ swarms: [], running: 0, limit: 0 });
                 const groupChanges = yield* swarms.subscribeChanges(includeActivity);
-                const list = swarms.list(scope, threadId, includeActivity).pipe(
+                const list = swarms.list(scope, threadId, { includeActivity }).pipe(
                   Effect.map((groups): typeof SwarmListResult.Type => ({
                     ...groups,
                     swarms: groups.swarms.map(({ clashes: _clashes, ...group }) => group),
@@ -3535,7 +3549,7 @@ export const layerSwarmWsRpc = (
               }
               const groupChanges = yield* swarms.subscribeChanges(includeActivity);
               const list = Effect.all({
-                groups: swarms.list(scope, threadId, includeActivity),
+                groups: swarms.list(scope, threadId, { includeActivity }),
                 clashes: current,
               }).pipe(
                 Effect.map(({ groups, clashes }) => ({
@@ -3551,6 +3565,8 @@ export const layerSwarmWsRpc = (
             }),
           ),
 
+        [WS_METHODS.raceStart]: (input) => swarms.raceStart(scope, input),
+        [WS_METHODS.raceAction]: (input) => swarms.raceAction(scope, input),
         [WS_METHODS.swarmStart]: (input) => swarms.start(scope, input),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
           workerId === undefined

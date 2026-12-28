@@ -1,6 +1,6 @@
 import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
-import { SwarmTask } from "@t3tools/contracts/swarm";
+import { RaceEvidence, SwarmTask } from "@t3tools/contracts/swarm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,7 +13,37 @@ import type * as SqlError from "effect/sql/SqlError";
 export type WorkerRowState = "queued" | "starting" | "running" | "done" | "failed" | "stopped";
 export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
 
+const RaceState = Schema.Struct({
+  base: Schema.String,
+  kept: Schema.NullOr(
+    Schema.Struct({
+      workerId: Schema.String,
+      tree: Schema.String,
+      lastMessageAt: Schema.NullOr(Schema.String),
+      cleanup: Schema.Array(Schema.String),
+      discard: Schema.Boolean,
+    }),
+  ),
+  undone: Schema.Boolean,
+});
+export type RaceState = typeof RaceState.Type;
+const RaceResult = Schema.NullOr(
+  Schema.Struct({
+    tree: Schema.String,
+    evidence: RaceEvidence,
+  }),
+);
+export type RaceResult = typeof RaceResult.Type;
+const RaceJson = Schema.fromJsonString(RaceState);
+const RaceResultJson = Schema.fromJsonString(RaceResult);
+
+const decodeRace = Schema.decodeSync(RaceJson);
+const encodeRace = Schema.encodeSync(RaceJson);
+const decodeRaceResult = Schema.decodeSync(RaceResultJson);
+const encodeRaceResult = Schema.encodeSync(RaceResultJson);
+
 export interface SwarmRow {
+  readonly race: RaceState | null;
   readonly swarmId: string;
   readonly leadThreadId: ThreadId;
   readonly title: string;
@@ -22,6 +52,8 @@ export interface SwarmRow {
 }
 
 export interface WorkerRow {
+  readonly raceTarget: OrchestratorMcpTarget | null;
+  readonly raceResult: RaceResult | undefined;
   readonly workerId: string;
   readonly swarmId: string;
   readonly parentThreadId: ThreadId;
@@ -44,6 +76,7 @@ export interface WorkerRow {
 }
 
 interface SwarmRecord {
+  readonly race_json: string | null;
   readonly swarm_id: string;
   readonly lead_thread_id: string;
   readonly title: string;
@@ -51,6 +84,8 @@ interface SwarmRecord {
   readonly stopped_at: string | null;
 }
 interface WorkerRecord {
+  readonly race_target_json: string | null;
+  readonly race_result_json: string | null;
   readonly worker_id: string;
   readonly swarm_id: string;
   readonly parent_thread_id: string;
@@ -79,6 +114,7 @@ const encodeTask = Schema.encodeSync(TaskJson);
 const decodeTask = Schema.decodeUnknownSync(TaskJson);
 
 const swarmOf = (row: SwarmRecord): SwarmRow => ({
+  race: row.race_json == null ? null : decodeRace(row.race_json),
   swarmId: row.swarm_id,
   leadThreadId: ThreadId.make(row.lead_thread_id),
   title: row.title,
@@ -86,6 +122,8 @@ const swarmOf = (row: SwarmRecord): SwarmRow => ({
   stoppedAt: row.stopped_at,
 });
 const workerOf = (row: WorkerRecord): WorkerRow => ({
+  raceTarget: row.race_target_json == null ? null : decodeTarget(row.race_target_json),
+  raceResult: row.race_result_json == null ? undefined : decodeRaceResult(row.race_result_json),
   workerId: row.worker_id,
   swarmId: row.swarm_id,
   parentThreadId: ThreadId.make(row.parent_thread_id),
@@ -114,12 +152,14 @@ const make = Effect.gen(function* () {
   const workers = (rows: ReadonlyArray<WorkerRecord>) => rows.map(workerOf);
 
   return {
-    addSwarm: (swarm: Pick<SwarmRow, "swarmId" | "leadThreadId" | "title">) =>
+    addSwarm: (
+      swarm: Pick<SwarmRow, "swarmId" | "leadThreadId" | "title"> & { readonly race?: RaceState },
+    ) =>
       Effect.flatMap(
         now,
         (at) => sql`
-          INSERT INTO swarms (swarm_id, lead_thread_id, title, created_at)
-          VALUES (${swarm.swarmId}, ${swarm.leadThreadId}, ${swarm.title}, ${at})
+          INSERT INTO swarms (swarm_id, lead_thread_id, title, created_at, race_json)
+          VALUES (${swarm.swarmId}, ${swarm.leadThreadId}, ${swarm.title}, ${at}, ${swarm.race === undefined ? null : encodeRace(swarm.race)})
         `,
       ).pipe(Effect.asVoid),
     addWorkers: (
@@ -127,7 +167,7 @@ const make = Effect.gen(function* () {
         Pick<
           WorkerRow,
           "workerId" | "swarmId" | "parentThreadId" | "depth" | "environmentId" | "task"
-        >
+        > & { readonly raceTarget?: OrchestratorMcpTarget }
       >,
     ) =>
       Effect.flatMap(now, (at) =>
@@ -137,16 +177,30 @@ const make = Effect.gen(function* () {
             (worker) => sql`
               INSERT INTO swarm_workers (
                 worker_id, swarm_id, parent_thread_id, depth, environment_id, task_json, state,
-                created_at
+                created_at, race_target_json
               ) VALUES (
                 ${worker.workerId}, ${worker.swarmId}, ${worker.parentThreadId}, ${worker.depth},
-                ${worker.environmentId}, ${encodeTask(worker.task)}, 'queued', ${at}
+                ${worker.environmentId}, ${encodeTask(worker.task)}, 'queued', ${at},
+                ${worker.raceTarget === undefined ? null : encodeTarget(worker.raceTarget)}
               )
             `,
             { discard: true },
           ),
         ),
       ),
+    updateRace: (swarmId: string, race: RaceState) =>
+      sql`UPDATE swarms SET race_json = ${encodeRace(race)} WHERE swarm_id = ${swarmId}`.pipe(
+        Effect.asVoid,
+      ),
+    raceResult: (workerId: string, result: RaceResult) =>
+      sql`UPDATE swarm_workers SET race_result_json = ${encodeRaceResult(result)} WHERE worker_id = ${workerId}`.pipe(
+        Effect.asVoid,
+      ),
+    uncheckedRacers: sql<WorkerRecord>`
+      SELECT w.* FROM swarm_workers AS w JOIN swarms AS s ON s.swarm_id = w.swarm_id
+      WHERE s.race_json IS NOT NULL AND s.stopped_at IS NULL AND w.state = 'done' AND w.race_result_json IS NULL
+      ORDER BY w.position
+    `.pipe(Effect.map(workers)),
     swarm: (swarmId: string) =>
       sql<SwarmRecord>`SELECT * FROM swarms WHERE swarm_id = ${swarmId}`.pipe(
         Effect.map((rows) => rows.map(swarmOf)[0]),

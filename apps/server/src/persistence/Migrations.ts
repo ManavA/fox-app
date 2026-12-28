@@ -19,6 +19,12 @@ import {
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 
+const swarmRemoteStops = [
+  188,
+  "SwarmRemoteStops",
+  () => import("./Migrations/188_SwarmRemoteStops.ts"),
+] as const;
+
 const migrationEntries = [
   [1, "OrchestrationEvents", () => import("./Migrations/001_OrchestrationEvents.ts")],
   [
@@ -532,7 +538,8 @@ const migrationEntries = [
   [185, "FewerEventIndexWrites", () => import("./Migrations/185_FewerEventIndexWrites.ts")],
   [186, "Swarms", () => import("./Migrations/186_Swarms.ts")],
   [187, "SwarmWorkerLaunch", () => import("./Migrations/187_SwarmWorkerLaunch.ts")],
-  [188, "SwarmRemoteStops", () => import("./Migrations/188_SwarmRemoteStops.ts")],
+  swarmRemoteStops,
+  [189, "SwarmRaces", () => import("./Migrations/189_SwarmRaces.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -642,7 +649,12 @@ export function checkMigrationHistory(
   }
   const latest = history.at(-1)?.id ?? 0;
   const names = new Map(history.map(({ id, name }) => [id, name]));
+  const missingRemoteStops =
+    throughId >= swarmRemoteStops[0] &&
+    names.get(189) === "SwarmRaces" &&
+    !names.has(swarmRemoteStops[0]);
   for (const [id, name] of migrationManifest) {
+    if (id === swarmRemoteStops[0] && missingRemoteStops) continue;
     if (id < FIRST_V2_MIGRATION_ID || id > latest || id > throughId) continue;
     const actual = names.get(id);
     if (actual !== name) {
@@ -651,7 +663,7 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return { history, latest, preview: history !== recorded, missingRemoteStops };
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
@@ -659,7 +671,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) return { latest: 0, preview: false, missingRemoteStops: false };
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -676,7 +688,11 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return {
+    latest: result.latest,
+    preview: result.preview,
+    missingRemoteStops: result.missingRemoteStops,
+  };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -702,6 +718,21 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   );
 });
 
+const applySkippedRemoteStops = Effect.fn("applySkippedRemoteStops")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [id, name, load] = swarmRemoteStops;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const applied = yield* sql`SELECT 1 FROM effect_sql_migrations WHERE migration_id = ${id}`;
+      if (applied.length > 0) return [];
+      const migration = yield* Effect.promise(load);
+      yield* migration.default;
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${id}, ${name})`;
+      return [[id, name] as const];
+    }),
+  );
+});
+
 const run = Migrator.make({});
 
 export interface RunMigrationsOptions {
@@ -717,9 +748,17 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   beforeUpgrade,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const {
+    latest: latestRecordedId,
+    preview,
+    missingRemoteStops,
+  } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (
+    preview ||
+    missingRemoteStops ||
+    latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)
+  ) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
     if (beforeUpgrade && latestRecordedId > 0) yield* beforeUpgrade(latestRecordedId);
   }
@@ -731,6 +770,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  if (missingRemoteStops) executedMigrations.push(...(yield* applySkippedRemoteStops()));
   yield* Effect.gen(function* () {
     const prefetch =
       latestRecordedId > 0 &&

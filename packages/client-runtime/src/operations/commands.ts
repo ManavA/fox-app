@@ -887,6 +887,40 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
   });
 });
 
+export function bootstrapWorkspaceStrategy(input: StartThreadBootstrap | undefined) {
+  const bootstrap = input?.createThread;
+  const prepareWorktree = input?.prepareWorktree;
+  return prepareWorktree !== undefined
+    ? {
+        type: "worktree" as const,
+        ...(prepareWorktree.baseBranch === undefined
+          ? {}
+          : { baseRef: prepareWorktree.baseBranch }),
+        ...(prepareWorktree.plainProjectBaseBranch === undefined
+          ? {}
+          : { plainProjectBaseRef: prepareWorktree.plainProjectBaseBranch }),
+        ...(prepareWorktree.branch === undefined ? {} : { branch: prepareWorktree.branch }),
+        ...(prepareWorktree.startFromOrigin === undefined
+          ? {}
+          : { startFromOrigin: prepareWorktree.startFromOrigin }),
+        ...(prepareWorktree.repositories === undefined
+          ? {}
+          : { repositories: prepareWorktree.repositories }),
+      }
+    : bootstrap?.worktreePath
+      ? {
+          type: "existing_worktree" as const,
+          worktreePath: bootstrap.worktreePath,
+          ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
+        }
+      : {
+          type: "root" as const,
+          ...(bootstrap?.branch === null || bootstrap?.branch === undefined
+            ? {}
+            : { branch: bootstrap.branch }),
+        };
+}
+
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
@@ -917,36 +951,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
-    const workspaceStrategy =
-      prepareWorktree !== undefined
-        ? {
-            type: "worktree" as const,
-            ...(prepareWorktree.baseBranch === undefined
-              ? {}
-              : { baseRef: prepareWorktree.baseBranch }),
-            ...(prepareWorktree.plainProjectBaseBranch === undefined
-              ? {}
-              : { plainProjectBaseRef: prepareWorktree.plainProjectBaseBranch }),
-            ...(prepareWorktree.branch === undefined ? {} : { branch: prepareWorktree.branch }),
-            ...(prepareWorktree.startFromOrigin === undefined
-              ? {}
-              : { startFromOrigin: prepareWorktree.startFromOrigin }),
-            ...(prepareWorktree.repositories === undefined
-              ? {}
-              : { repositories: prepareWorktree.repositories }),
-          }
-        : bootstrap?.worktreePath
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-            };
+    const workspaceStrategy = bootstrapWorkspaceStrategy(input.bootstrap);
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",
