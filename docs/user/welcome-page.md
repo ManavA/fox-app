@@ -3,11 +3,12 @@
 The Welcome page sets up Fox in a few short steps on a fresh local installation. You can skip every step. Only a ready agent matters for chatting.
 
 1. **Welcome**: Start setup, or choose **Skip for now**.
-2. **Look**: Light or dark, how much of the agent's work a chat shows, and a theme. Each choice changes Fox right away. Code colors are in **Settings → Appearance**.
-3. **Your work**: Import projects and chats, take over your Ghostty look, and index a project with FoxDB. Shown when an agent is ready or this computer has a Ghostty config.
-4. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps.
-5. **Phone and tablet**: Pair a phone or tablet by scanning a code. Shown on the computer that runs Fox, unless a policy keeps other devices out.
-6. **Ready**: Three of your keyboard shortcuts and a button that starts a new thread. Without a project, **Add a project first** goes back to your work. Without an agent, **Set up an agent** goes back to the agents.
+2. Use **Look** to choose light, dark, or system mode and decide how much of the agent's work a chat shows.
+3. Use **Colors** to try themes in a live preview of chat, code, changes, and the terminal. Basic is selected on a fresh install. The terminal can match the theme or use its own colors. [Appearance and themes](./appearance.md)
+4. **Your work**: Import projects and chats, take over your Ghostty look, and index a project with FoxDB. Shown when an agent is ready or this computer has a Ghostty config.
+5. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps.
+6. **Phone and tablet**: Pair a phone or tablet by scanning a code. Shown on the computer that runs Fox, unless a policy keeps other devices out.
+7. **Ready**: Three of your keyboard shortcuts and a button that starts a new thread. Without a project, **Add a project first** goes back to your work. Without an agent, **Set up an agent** goes back to the agents.
 
 The round arrow goes back, **Continue** goes on, and **Skip this step** is below it. Click the progress bar at the top to jump to a step. On the keyboard, **Enter** presses the main button, **Escape** skips the step, and the left and right arrows move between steps, or between choices inside a group. If you close or restart Fox, setup opens at the same step.
 

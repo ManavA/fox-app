@@ -89,6 +89,7 @@ type TypographySettings = Pick<
   | "codeTheme"
   | "terminalLook"
   | "monospaceChat"
+  | "terminalColors"
   | "fontSmoothing"
 >;
 
@@ -125,6 +126,9 @@ export function getChangedTypographySettingLabels(
       : []),
     ...(settings.codeTheme !== DEFAULT_UNIFIED_SETTINGS.codeTheme
       ? [resolve(msg("Code colors"))]
+      : []),
+    ...(settings.terminalColors !== DEFAULT_UNIFIED_SETTINGS.terminalColors
+      ? [resolve(msg("Terminal colors"))]
       : []),
     ...(settings.fontSmoothing !== DEFAULT_UNIFIED_SETTINGS.fontSmoothing
       ? [resolve(msg("Font smoothing"))]

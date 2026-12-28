@@ -99,6 +99,7 @@ impl Setup {
                     granted: row.granted,
                     refused: row.refused,
                     optional: row.optional,
+                    tried: false,
                 })
                 .collect(),
         )

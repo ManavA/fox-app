@@ -29,7 +29,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts/threadPullRequest";
 import { mSource, msg, T, useGT, useMessages, Var, plural, part, select } from "gt-react";
-import { FolderGit2Icon, TerminalIcon } from "lucide-react";
+import { CheckIcon, FolderGit2Icon, TerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
   useEnvironmentLabel,
@@ -1226,25 +1226,37 @@ export function ThreadWorktreeIndicator({
   );
 }
 
+const THREAD_STATUS_MARKS = {
+  approval: TriangleAlertIcon,
+  failed: XIcon,
+  completed: CheckIcon,
+};
+
 function ThreadStatusLabel({ status }: { status: ThreadStatusPill }) {
   const m = useMessages();
   const label = m(status.label);
+  const Mark = status.mark && THREAD_STATUS_MARKS[status.mark];
   return (
     <SharedTooltipTrigger
       render={
         <span
           role="img"
           aria-label={label}
+          data-thread-status-mark={status.mark}
           className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
         />
       }
       label={label}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
-          status.pulse ? "motion-safe:animate-status-pulse" : ""
-        }`}
-      />
+      {Mark ? (
+        <Mark aria-hidden className="size-3" />
+      ) : (
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
+            status.pulse ? "motion-safe:animate-status-pulse" : ""
+          }`}
+        />
+      )}
       <span className="hidden md:inline">{label}</span>
     </SharedTooltipTrigger>
   );

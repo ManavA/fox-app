@@ -1,11 +1,8 @@
-import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
 
 import type { MessageResolver } from "../i18n/messages";
-import { useCustomThemes } from "../hooks/useCustomThemes";
-import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
-import { useTheme } from "../hooks/useTheme";
+import { endThemePreview, previewTheme, useTheme } from "../hooks/useTheme";
 import { getThemeDefinition } from "../themePalette";
 import {
   ADDON_ICON_CLASS,
@@ -14,6 +11,7 @@ import {
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
 import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
+import { useThemeGroups } from "./settings/themeGroups";
 import {
   STANDARD_THEME_CARDS,
   getThemeCardDefinition,
@@ -37,22 +35,15 @@ export function notifyThemeSaveFailure(m: MessageResolver): void {
   );
 }
 
-// Reads its own source hooks so the compiler caches the cards on them. Taking the
-// sources as arguments would leave it hook-free, and the compiler would cache nothing.
-function useThemeCards() {
-  const customThemes = useCustomThemes();
-  const environmentThemes = useEnvironmentThemeDefinitions();
-  const seen = new Set<string>();
-  return [
-    ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
-      .filter((definition) => {
-        if (seen.has(definition.id)) return false;
-        seen.add(definition.id);
-        return true;
-      })
-      .map(getThemeCardDefinition),
-  ];
+const STOCK_THEME_VALUE = "theme:standard";
+const THEME_VALUE_PREFIX = "theme:palette:";
+
+/** Colours the app with the theme of the highlighted row; any other row brings the chosen one back. */
+export function previewHighlightedTheme(value: string | null): void {
+  if (value === STOCK_THEME_VALUE) previewTheme("system");
+  else if (value?.startsWith(THEME_VALUE_PREFIX)) {
+    previewTheme(value.slice(THEME_VALUE_PREFIX.length));
+  } else endThemePreview();
 }
 
 export function useCommandPaletteThemeItems() {
@@ -65,7 +56,7 @@ export function useCommandPaletteThemeItems() {
     setTheme,
     setThemeHalf,
   } = useTheme();
-  const themeCards = useThemeCards();
+  const themeGroups = useThemeGroups();
   const gt = useGT();
   const messages = useMessages();
 
@@ -77,13 +68,15 @@ export function useCommandPaletteThemeItems() {
     icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
     shortcutCommand: "theme.select",
-    groups: [
-      {
-        value: "themes",
-        label: gt`Change theme`,
-        items: themeCards.map(({ id, label, previews }) => ({
+    groups: themeGroups.map((group) => ({
+      value: `themes:${group.id}`,
+      label: group.label,
+      items: group.choices.map(({ id, label, theme: definition }) => {
+        const { previews } =
+          definition === null ? STANDARD_THEME_CARDS[0]! : getThemeCardDefinition(definition);
+        return {
           kind: "action",
-          value: id === null ? "theme:standard" : `theme:palette:${id}`,
+          value: id === null ? STOCK_THEME_VALUE : `${THEME_VALUE_PREFIX}${id}`,
           title: label,
           description:
             previews.length === 1
@@ -91,7 +84,7 @@ export function useCommandPaletteThemeItems() {
                 ? gt`For light mode`
                 : gt`For dark mode`
               : undefined,
-          searchTerms: [label, "theme", "appearance"],
+          searchTerms: [label, group.label, "theme", "appearance"],
           icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
           titleTrailingContent: (
             <span className="flex shrink-0 items-center gap-2">
@@ -114,14 +107,14 @@ export function useCommandPaletteThemeItems() {
           ),
           run: async () => {
             const saved =
-              previews.length === 1 && id !== null
+              previews.length === 1 && id !== null && group.id === "own"
                 ? setThemeHalf(previews[0]!.mode, id)
                 : setTheme(id ?? appearanceMode);
             if (!saved) notifyThemeSaveFailure(messages);
           },
-        })),
-      },
-    ],
+        };
+      }),
+    })),
   };
 
   const changeAppearanceItem: CommandPaletteSubmenuItem = {

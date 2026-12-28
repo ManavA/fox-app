@@ -4,7 +4,9 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 ## Switch themes and appearance
 
-- **Web and desktop**: Open **Settings → Appearance** to choose a theme and light, dark, or system mode. Select the light or dark preview on a theme card to pair different themes with each mode.
+- On **web and desktop**, open **Settings → Appearance** to choose a theme and light, dark, or system mode. Basic is the default and follows the system appearance on a new installation. Your saved theme choice carries over.
+- Browse **Fox**, **T3 Code**, **Classics**, **Vivid**, **Terminal**, and **Accessible**, or use **Search themes**. Choose **Both**, **Light**, or **Dark** before selecting a theme. Under **Your themes**, you can also select the light or dark preview on a card.
+- In the built-in picker and the command palette, hover over a theme or highlight it with the arrow keys to preview it. Press **Escape** to restore your chosen theme. Click or press **Enter** to keep the previewed theme.
   - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Windows/Linux), or **Change theme** in the command palette.
   - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Windows/Linux), or **Change appearance** in the command palette.
 - **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
@@ -21,6 +23,10 @@ If text looks thin on a Mac, turn off **Settings → Appearance → Font smoothi
 ## Terminal look
 
 **Settings → Appearance → Terminal look** (on by default, web and desktop) draws the agent's steps in chats [like its own terminal](./activity-log.md#terminal-look). **Monospace messages** (off by default) sets messages and thinking in the code font too.
+
+## Terminal colors
+
+Open **Settings → Appearance → Terminal colors** to give the terminal its own colors. **Match the theme** follows the app's theme. You can also choose a different theme or use your detected Ghostty colors. Import a Ghostty or iTerm2 color file with **Add theme**, then choose it from **Terminal colors**.
 
 ## Composer context
 
@@ -44,7 +50,7 @@ On web and desktop, choose **Create theme** in **Settings → Appearance** to ed
 
 ### Use your Ghostty or iTerm2 look
 
-**Settings → Appearance → Add theme** also takes a Ghostty config, a Ghostty theme file, or an iTerm2 `.itermcolors` file. On desktop, if this computer has a Ghostty config, **Use my Ghostty look** appears at the top.
+**Settings → Appearance → Add theme** also takes a Ghostty config, a Ghostty theme file, or an iTerm2 `.itermcolors` file. If the desktop app finds a Ghostty look, **Use my terminal's look** appears in the **Terminal** theme group.
 
 - The background, text, cursor, selection and 16 terminal colors become a theme for the whole app. A config with a light and a dark theme gives you both.
 - A Ghostty config also sets the terminal font, size, and cursor shape and blink.

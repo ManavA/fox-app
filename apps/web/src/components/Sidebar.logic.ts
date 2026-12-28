@@ -875,6 +875,7 @@ export interface ThreadStatusPill {
   colorClass: string;
   dotClass: string;
   pulse: boolean;
+  mark?: "approval" | "failed" | "completed";
 }
 
 type ThreadStatusInput = Pick<
@@ -1271,6 +1272,7 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-amber-600 dark:text-amber-300/90",
       dotClass: "bg-amber-500 dark:bg-amber-300/90",
       pulse: false,
+      mark: "approval",
     };
   }
 
@@ -1348,6 +1350,7 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-red-600 dark:text-red-300/90",
       dotClass: "bg-red-500 dark:bg-red-300/90",
       pulse: false,
+      mark: "failed",
     };
   }
 
@@ -1373,6 +1376,7 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-emerald-600 dark:text-emerald-300/90",
       dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
       pulse: false,
+      mark: "completed",
     };
   }
 

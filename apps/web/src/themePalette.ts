@@ -1,4 +1,5 @@
 import type { CodeTheme } from "@t3tools/contracts/settings";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
 import type { EnvironmentTheme } from "@t3tools/contracts/server";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -38,13 +39,14 @@ import {
   parseThemeCollection,
   parseThemeFile as parseSharedThemeFile,
   parseThemeSyntax,
+  parseThemeStates,
   parseThemeTerminalPalette,
   renameTheme as renameSharedTheme,
   THEME_FILE_VERSION,
   type ThemeFile,
 } from "@t3tools/shared/themeFile";
 import {
-  BUILT_IN_THEMES,
+  type ThemeStates,
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
@@ -236,6 +238,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   const collection = parseThemeCollection(value.collection);
   const syntax = parseThemeSyntax(value.syntax);
   const terminalPalette = parseThemeTerminalPalette(value.terminalPalette);
+  const states = parseThemeStates(value.states);
 
   return {
     id: value.id,
@@ -245,6 +248,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
     ...(variants ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
     ...(terminalPalette ? { terminalPalette } : {}),
+    ...(states ? { states } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(isThemeCss(value.css) && value.css.length > 0 ? { css: value.css } : {}),
@@ -495,7 +499,7 @@ const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>>
 };
 
 /** Close to what index.css paints with no theme selected; other roles, like muted text, differ. */
-function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
+export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
   return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
 }
 
@@ -561,7 +565,7 @@ function applyContextChipVariables(root: HTMLElement, colors: ThemeColors): void
   }
 }
 
-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
+const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = APP_THEMES;
 
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
@@ -829,6 +833,7 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
     ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),
     ...(canonicalTheme.terminalPalette ? { terminalPalette: canonicalTheme.terminalPalette } : {}),
+    ...(canonicalTheme.states ? { states: canonicalTheme.states } : {}),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
@@ -839,9 +844,83 @@ export function getThemeColorVariable(role: ThemeColorRole): string {
 
 export const TERMINAL_PALETTE_VARIABLE = "--terminal-ansi-palette";
 
+let appliedTerminalPalette: ThemeTerminalPalette | undefined;
+
+/** The terminal's own 16 colours; undefined while it has the stock ones. */
+export function getAppliedTerminalPalette(): ThemeTerminalPalette | undefined {
+  return appliedTerminalPalette;
+}
+
 function applyTerminalPalette(root: HTMLElement, palette: ThemeTerminalPalette | undefined): void {
+  if (appliedTerminalPalette !== palette) {
+    appliedTerminalPalette = palette;
+    notifyThemeSyntaxListeners();
+  }
   if (palette) root.style.setProperty(TERMINAL_PALETTE_VARIABLE, palette.join(" "));
   else root.style.removeProperty(TERMINAL_PALETTE_VARIABLE);
+}
+
+/** The terminal keeps to the colours of the app's theme. */
+export const TERMINAL_COLORS_OF_THEME = "match";
+let terminalColors: string = TERMINAL_COLORS_OF_THEME;
+
+const TERMINAL_COLOR_VARIABLES = {
+  "--terminal-background": "terminalBackground",
+  "--terminal-foreground": "terminalForeground",
+  "--terminal-cursor": "terminalCursor",
+  "--terminal-selection-background": "terminalSelection",
+} as const satisfies Record<string, ThemeColorRole>;
+
+/** Gives the terminal the colours of one theme, whatever theme the app has. */
+export function setTerminalColors(themeId: string): void {
+  if (terminalColors === themeId) return;
+  terminalColors = themeId;
+  repaintTerminal?.();
+}
+
+let repaintTerminal: (() => void) | null = null;
+
+function applyTerminalColors(
+  root: HTMLElement,
+  appearance: ThemeAppearance,
+  ownPalette: ThemeTerminalPalette | undefined,
+): void {
+  repaintTerminal = () => applyTerminalColors(root, appearance, ownPalette);
+  const chosen =
+    terminalColors === TERMINAL_COLORS_OF_THEME ? null : getThemeDefinition(terminalColors);
+  if (chosen === null) {
+    for (const variable of Object.keys(TERMINAL_COLOR_VARIABLES)) {
+      root.style.removeProperty(variable);
+    }
+    applyTerminalPalette(root, ownPalette);
+    return;
+  }
+  const mode = getThemeColorsForMode(chosen, appearance) ? appearance : chosen.appearance;
+  const colors = getThemeColorsForMode(chosen, mode) ?? chosen.colors;
+  for (const [variable, role] of Object.entries(TERMINAL_COLOR_VARIABLES)) {
+    root.style.setProperty(variable, colors[role]);
+  }
+  applyTerminalPalette(root, chosen.terminalPalette?.[mode]);
+}
+
+const STATE_VARIABLES: Readonly<Record<keyof ThemeStates, string>> = {
+  success: "--app-theme-success",
+  successForeground: "--app-theme-success-foreground",
+  info: "--app-theme-info",
+  infoForeground: "--app-theme-info-foreground",
+  added: "--app-theme-added",
+  addedForeground: "--app-theme-added-foreground",
+  removed: "--app-theme-removed",
+  removedForeground: "--app-theme-removed-foreground",
+};
+
+function applyThemeStates(root: HTMLElement, states: ThemeStates | undefined): void {
+  if (states) root.dataset.themeStates = "true";
+  else delete root.dataset.themeStates;
+  for (const [role, variable] of Object.entries(STATE_VARIABLES)) {
+    if (states) root.style.setProperty(variable, states[role as keyof ThemeStates]);
+    else root.style.removeProperty(variable);
+  }
 }
 
 export const THEME_PREVIEW_ID = "__preview";
@@ -853,6 +932,7 @@ export function applyThemeColorPreview(
   syntax: ThemeDefinition["syntax"],
   css?: string,
   terminalPalette?: ThemeTerminalPalette,
+  states?: ThemeStates,
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -863,12 +943,20 @@ export function applyThemeColorPreview(
   for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
-  applyTerminalPalette(root, terminalPalette);
+  applyTerminalColors(root, appearance, terminalPalette);
+  applyThemeStates(root, states);
   applyContextChipVariables(root, colors);
   applyThemeCss(css);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
   applyThemeBackground(undefined);
   setAppliedThemeSyntax(syntax);
+  setThemePreviewAppearance(appearance);
+}
+
+/** Shows a theme while a person looks at it in a picker. `refreshTheme` ends it. */
+export function previewThemePalette(theme: ThemePreference, appearance: ThemeAppearance): void {
+  applyThemePalette(theme, appearance);
+  document.documentElement.classList.toggle("dark", appearance === "dark");
   setThemePreviewAppearance(appearance);
 }
 
@@ -891,13 +979,15 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
-    applyTerminalPalette(root, palette.terminalPalette?.[mode]);
+    applyTerminalColors(root, mode, palette.terminalPalette?.[mode]);
+    applyThemeStates(root, palette.states?.[mode]);
     applyContextChipVariables(root, colors);
     return;
   }
 
   delete root.dataset.themeId;
-  applyTerminalPalette(root, undefined);
+  applyTerminalColors(root, appearance ?? "light", undefined);
+  applyThemeStates(root, undefined);
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }

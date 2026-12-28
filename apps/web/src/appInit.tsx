@@ -57,7 +57,7 @@ import {
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
-import { setCodeTheme } from "./themePalette";
+import { setCodeTheme, setTerminalColors } from "./themePalette";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
@@ -122,6 +122,7 @@ function startClientAppearance(): void {
       }
     }
     setCodeTheme(settings.codeTheme);
+    setTerminalColors(settings.terminalColors);
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||

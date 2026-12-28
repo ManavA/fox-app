@@ -2,6 +2,8 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { expect, it, vi } from "vite-plus/test";
 
+import "~/index.css";
+import { getThemeSnapshot, setAppearanceMode, setTheme } from "../hooks/useTheme";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { makeThreadFixture } from "../test-fixtures";
@@ -62,3 +64,49 @@ it("updates palette PR status from linked snapshots without a legacy link or bra
   await expect.element(screen.getByLabelText("PR #7 - Draft: Linked change")).toBeVisible();
   await expect.element(screen.getByLabelText("PR #7, status pending")).not.toBeInTheDocument();
 });
+
+it.each(["fox-red-green-safe", "fox-blue-yellow-safe"])(
+  "shows different marks for approval, completion, and failure in %s",
+  async (theme) => {
+    const previous = getThemeSnapshot();
+    setAppearanceMode("dark");
+    setTheme(theme);
+    const latestRun = {
+      runId: "run" as never,
+      assistantMessageId: null,
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: "2026-01-01T00:00:01.000Z",
+    };
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <ThreadRowLeadingStatus
+            thread={makeThreadFixture({ environmentId, hasPendingApprovals: true })}
+          />
+          <ThreadRowLeadingStatus
+            thread={makeThreadFixture({
+              environmentId,
+              lastVisitedAt: latestRun.startedAt,
+              latestRun: { ...latestRun, status: "completed" },
+            })}
+          />
+          <ThreadRowLeadingStatus
+            thread={makeThreadFixture({
+              environmentId,
+              latestRun: { ...latestRun, status: "failed" },
+            })}
+          />
+        </AppAtomRegistryProvider>,
+      );
+      const marks = ["Pending Approval", "Completed", "Failed"].map(
+        (name) => screen.getByRole("img", { name }).element().querySelector("svg")?.innerHTML,
+      );
+      expect(marks.every(Boolean)).toBe(true);
+      expect(new Set(marks).size).toBe(3);
+    } finally {
+      setTheme(previous.theme);
+      setAppearanceMode(previous.appearanceMode);
+    }
+  },
+);

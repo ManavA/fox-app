@@ -3,6 +3,7 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import {
+  isThemeColor,
   createVividThemeColors,
   getDefaultThemeColors,
   localizedError,
@@ -15,6 +16,7 @@ import {
   type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
+  type ThemeStates,
   type ThemeSyntax,
 } from "./themePalettes.ts";
 
@@ -36,6 +38,7 @@ export type ThemeFile = Readonly<{
   css?: string;
   syntax?: ThemeDefinition["syntax"];
   terminalPalette?: ThemeDefinition["terminalPalette"];
+  states?: ThemeDefinition["states"];
 }>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -103,6 +106,31 @@ export function parseThemeTerminalPalette(value: unknown): ThemeDefinition["term
     ),
   );
   return Object.keys(palettes).length > 0 ? palettes : undefined;
+}
+
+const THEME_STATE_ROLES = [
+  "success",
+  "successForeground",
+  "info",
+  "infoForeground",
+  "added",
+  "addedForeground",
+  "removed",
+  "removedForeground",
+] as const satisfies ReadonlyArray<keyof ThemeStates>;
+
+export function parseThemeStates(value: unknown): ThemeDefinition["states"] {
+  if (!isRecord(value)) return undefined;
+  const states: Partial<Record<ThemeAppearance, ThemeStates>> = {};
+  for (const appearance of ["light", "dark"] as const) {
+    const colors = value[appearance];
+    if (isRecord(colors) && THEME_STATE_ROLES.every((role) => isThemeColor(colors[role]))) {
+      states[appearance] = Object.fromEntries(
+        THEME_STATE_ROLES.map((role) => [role, colors[role]]),
+      ) as ThemeStates;
+    }
+  }
+  return Object.keys(states).length > 0 ? states : undefined;
 }
 
 export function isReservedThemeId(themeId: string): boolean {
@@ -275,6 +303,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
   }
   const syntax = parseThemeSyntax(value.syntax);
   const terminalPalette = parseThemeTerminalPalette(value.terminalPalette);
+  const states = parseThemeStates(value.states);
 
   return {
     id,
@@ -284,6 +313,7 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
     ...(terminalPalette ? { terminalPalette } : {}),
+    ...(states ? { states } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(value.css ? { css: value.css } : {}),

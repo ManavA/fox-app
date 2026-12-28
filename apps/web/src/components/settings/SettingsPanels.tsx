@@ -37,6 +37,7 @@ import {
   type ResponseStreamingMode,
   type QuitConfirmationMode,
 } from "@t3tools/contracts/settings";
+import { BASIC_THEME_ID } from "@t3tools/shared/themePalettes";
 import {
   managedUpdatesDenial,
   managedUpdatesMessage,
@@ -502,7 +503,7 @@ export function useSettingsRestore(onRestored?: () => void) {
 
   const changedSettingLabels = [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
-    ...(theme !== "system" ? [gt`Theme`] : []),
+    ...(theme !== BASIC_THEME_ID ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
@@ -709,7 +710,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       previousTheme = readThemePreference();
     } catch {}
     const liveHalves = readThemeHalves();
-    const needsThemeReset = previousTheme !== "system";
+    const needsThemeReset = previousTheme !== BASIC_THEME_ID;
     const needsMixReset = liveHalves !== null;
     const needsFollowSystemReset = readAppearanceModePreference(previousTheme) !== "system";
     const notifyThemeRestoreFailure = () => {
@@ -728,7 +729,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       if (previousHalves?.light) setThemeHalf("light", previousHalves.light);
       if (previousHalves?.dark) setThemeHalf("dark", previousHalves.dark);
     };
-    if (needsThemeReset && !setTheme("system")) {
+    if (needsThemeReset && !setTheme(BASIC_THEME_ID)) {
       notifyThemeRestoreFailure();
       return;
     }
@@ -823,6 +824,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
       monospaceChat: DEFAULT_UNIFIED_SETTINGS.monospaceChat,
+      terminalColors: DEFAULT_UNIFIED_SETTINGS.terminalColors,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
       browserDefaultZoomFactor: DEFAULT_UNIFIED_SETTINGS.browserDefaultZoomFactor,

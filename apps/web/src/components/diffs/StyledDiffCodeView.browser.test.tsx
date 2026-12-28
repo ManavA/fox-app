@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
+import { getThemeSnapshot, setAppearanceMode, setTheme } from "../../hooks/useTheme";
 
 vi.mock(import("../../hooks/useTheme"), async (original) => ({
   ...(await original()),
@@ -80,6 +81,16 @@ function RepeatedDiffs({
 
 describe("repeated diff blocks", () => {
   it("renders every repeated block and collapses only the clicked one", async () => {
+    const previous = getThemeSnapshot();
+    // Keep the palette stable while the fixture primes the worker cache.
+    setTheme("dark");
+    setAppearanceMode("dark");
+    using _theme = {
+      [Symbol.dispose]() {
+        setTheme(previous.theme);
+        setAppearanceMode(previous.appearanceMode);
+      },
+    };
     const parsed = getRenderablePatch(
       ["first", "second", "second"]
         .map((content) =>

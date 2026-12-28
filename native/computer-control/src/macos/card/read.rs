@@ -4,7 +4,6 @@ use super::In;
 use serde::{Deserialize, Serialize};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs::File;
-use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,12 +25,10 @@ pub struct Answers {
     pub subject: Option<String>,
 }
 
-/// Only Full Disk Access opens it, and trying shows no question.
+/// Only Full Disk Access opens it, and trying shows no question. The copy in the home folder is
+/// gone in macOS 27.
 fn may_read_disk() -> bool {
-    std::env::var_os("HOME").is_some_and(|home| {
-        File::open(Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db"))
-            .is_ok()
-    })
+    File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok()
 }
 
 unsafe extern "C" {

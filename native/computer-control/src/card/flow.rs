@@ -23,6 +23,8 @@ pub struct Row {
     pub refused: bool,
     /// The card does not wait for it.
     pub optional: bool,
+    /// The icon went into its list, but macOS has not confirmed it.
+    pub tried: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,9 +129,13 @@ impl Flow {
         &self.rows
     }
 
-    /// The first row that is missing. Its button stands out.
+    /// The first row that is missing. Its button stands out. One that macOS does not confirm
+    /// goes to the end, so that it does not hold up the others.
     pub fn next(&self) -> Option<&Row> {
-        self.rows.iter().find(|row| !row.granted && !row.optional)
+        self.rows
+            .iter()
+            .filter(|row| !row.granted && !row.optional)
+            .min_by_key(|row| row.tried)
     }
 
     fn open(&self) -> Option<&Row> {
@@ -183,6 +189,9 @@ impl Flow {
                 self.dragging = false;
                 if taken {
                     self.dropped = Some(now);
+                    if let Some(index) = self.active {
+                        self.rows[index].tried = true;
+                    }
                 }
             }
             Event::MovedByPerson => self.moved = true,
@@ -252,6 +261,7 @@ mod tests {
                     granted: false,
                     refused: false,
                     optional: *id == "microphone",
+                    tried: false,
                 })
                 .collect(),
         )
@@ -296,6 +306,16 @@ mod tests {
 
     fn read(id: &str, granted: bool) -> Event<'_> {
         Event::Read { id, granted }
+    }
+
+    #[test]
+    fn a_grant_that_macos_does_not_confirm_does_not_hold_up_the_next() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("accessibility"));
+        card.on(ms(1), Event::Dropped { taken: true });
+        assert_eq!(card.next().unwrap().id, "screen");
+        card.on(ms(2), read("screen", true));
+        assert_eq!(card.next().unwrap().id, "accessibility");
     }
 
     #[test]

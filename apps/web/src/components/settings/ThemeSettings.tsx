@@ -15,6 +15,7 @@ import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { textDirection } from "../../textDirection";
 import {
+  getThemeColorsForMode,
   getThemeDefinition,
   singleAppearanceOf,
   getThemeModes,
@@ -40,7 +41,6 @@ import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
-  MAINTAINER_THEMES,
   STANDARD_THEME_CARDS,
   getThemeCardDefinition,
   previewColorsOf,
@@ -49,7 +49,13 @@ import {
   type ThemeCardDefinition,
   type ThemeMode,
 } from "./ThemePreviewCircles";
+import { ThemePicker } from "./ThemePicker";
 import { ThemeWireframe } from "./ThemeWireframe";
+import { useThemeGroups, type ThemeChoice } from "./themeGroups";
+import { YourTerminalTheme } from "./YourTerminalTheme";
+import { useGhosttyLook } from "../onboarding/steps/useGhosttyLook";
+import { Input } from "../ui/input";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { T, useGT, plural, part } from "gt-react";
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
@@ -452,6 +458,7 @@ function ThemeLibraryCard({
 
 function CustomThemeCollectionCard({
   themes,
+  side,
   activeModesFor,
   onUse,
   onUseMode,
@@ -461,6 +468,7 @@ function CustomThemeCollectionCard({
   onRemove,
 }: {
   themes: ReadonlyArray<ThemeDefinition>;
+  side: ThemeAppearance | "both";
   activeModesFor: (themeId: string) => ReadonlyArray<ThemeMode>;
   onUse: (theme: ThemeDefinition) => void;
   onUseMode: (theme: ThemeDefinition, mode: ThemeMode) => void;
@@ -486,6 +494,15 @@ function CustomThemeCollectionCard({
   const selectCollectionDefaults = () => {
     if (themes.length === 1) {
       onUse(theme);
+      return;
+    }
+    if (side !== "both") {
+      const selected = side === "light" ? defaultLightTheme : defaultDarkTheme;
+      if (selected === undefined) onUse(theme);
+      else {
+        onUseMode(selected, side);
+        setVariantIndex(themes.indexOf(selected));
+      }
       return;
     }
     if (defaultLightTheme) onUseMode(defaultLightTheme, "light");
@@ -558,6 +575,10 @@ export function ThemeLibrary({
   const gt = useGT();
   const openThemeEditor = useThemeEditorStore((store) => store.openThemeEditor);
   const environmentThemes = useEnvironmentThemeDefinitions();
+  const themeGroups = useThemeGroups();
+  const ghostty = useGhosttyLook(true);
+  const [search, setSearch] = useState("");
+  const [side, setSide] = useState<ThemeAppearance | "both">("both");
   const [themeRemovalTarget, setThemeRemovalTarget] = useState<{
     theme: ThemeDefinition;
     collectionThemes: ReadonlyArray<ThemeDefinition>;
@@ -693,7 +714,7 @@ export function ThemeLibrary({
 
   const renderWireframe = (mode: ThemeMode) => (
     <ThemeWireframe
-      className="h-[8.75rem]"
+      className="h-[clamp(5.5rem,18vh,8.75rem)]"
       panes={
         mode === "system"
           ? [
@@ -745,6 +766,8 @@ export function ThemeLibrary({
     </div>
   );
 
+  const words = search.trim().toLocaleLowerCase();
+  const matches = (label: string) => label.toLocaleLowerCase().includes(words);
   const customThemeCollections = [
     ...customThemes
       .reduce((groups, customTheme) => {
@@ -757,82 +780,77 @@ export function ThemeLibrary({
         return groups;
       }, new Map<string, ThemeDefinition[]>())
       .entries(),
-  ];
+  ].filter(([, themes]) =>
+    themes.some(
+      ({ label, collection }) => matches(label) || (collection && matches(collection.label)),
+    ),
+  );
+  const matchingEnvironmentThemes = environmentThemes.filter(
+    ({ id, label }) => matches(label) && !customThemes.some((theme) => theme.id === id),
+  );
+  const pickerGroups = themeGroups
+    .filter((group) => group.id !== "own")
+    .map((group) => ({
+      ...group,
+      choices: matches(group.label)
+        ? group.choices
+        : group.choices.filter((choice) => matches(choice.label)),
+    }))
+    .filter((group) => group.choices.length > 0);
+  const hasOwnThemes = customThemeCollections.length > 0 || matchingEnvironmentThemes.length > 0;
+
+  const chooseTheme = ({ id, theme: definition }: Pick<ThemeChoice, "id" | "theme">) => {
+    if (side === "both") {
+      persistTheme(id ?? appearanceMode);
+      return;
+    }
+    if (definition !== null && getThemeColorsForMode(definition, side) === null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title:
+            side === "light"
+              ? gt`${{ label: definition.label }} has no light version`
+              : gt`${{ label: definition.label }} has no dark version`,
+        }),
+      );
+      return;
+    }
+    assignHalf(side, id);
+  };
+  const chooseOwnTheme = (definition: ThemeDefinition) => {
+    const half = singleAppearanceOf(definition);
+    if (side === "both" && half !== null) assignHalf(half, definition.id);
+    else chooseTheme({ id: definition.id, theme: definition });
+  };
 
   const renderPairGrid = () => (
     <div
       className="grid w-full gap-2"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))" }}
+      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 16rem), 1fr))" }}
     >
-      {STANDARD_THEME_CARDS.map((standardTheme) => (
+      {matchingEnvironmentThemes.map((environmentTheme) => (
         <ThemeLibraryCard
-          activeModes={pickedModesFor(null)}
+          activeModes={pickedModesFor(environmentTheme.id)}
           isActive={false}
-          key={standardTheme.id}
+          key={environmentTheme.id}
           onDuplicate={() =>
             openThemeEditor({
               editingThemeId: null,
-              seedThemeId: null,
-              seedName: gt`${{ label: standardTheme.label }} copy`,
+              seedThemeId: environmentTheme.id,
+              seedName: gt`${{ label: environmentTheme.label }} copy`,
               initialAppearance,
             })
           }
-          onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
-          onUseMode={handlePairPick(null)}
-          theme={standardTheme}
+          onUse={() => chooseOwnTheme(environmentTheme)}
+          onUseMode={handlePairPick(environmentTheme.id)}
+          theme={getThemeCardDefinition(environmentTheme)}
         />
       ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
-        const card = getThemeCardDefinition(maintainerTheme);
-        return (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(maintainerTheme.id)}
-            isActive={false}
-            key={maintainerTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: maintainerTheme.id,
-                seedName: gt`${{ label: maintainerTheme.label }} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => persistTheme(maintainerTheme.id)}
-            onUseMode={handlePairPick(maintainerTheme.id)}
-            theme={card}
-          />
-        );
-      })}
-      {environmentThemes
-        .filter(
-          // Saved themes win id resolution; show only their card to avoid duplicate keys.
-          (environmentTheme) => !customThemes.some((theme) => theme.id === environmentTheme.id),
-        )
-        .map((environmentTheme) => (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(environmentTheme.id)}
-            isActive={false}
-            key={environmentTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: environmentTheme.id,
-                seedName: gt`${{ label: environmentTheme.label }} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => {
-              const half = singleAppearanceOf(environmentTheme);
-              if (half === null) persistTheme(environmentTheme.id);
-              else assignHalf(half, environmentTheme.id);
-            }}
-            onUseMode={handlePairPick(environmentTheme.id)}
-            theme={getThemeCardDefinition(environmentTheme)}
-          />
-        ))}
       {customThemeCollections.map(([collectionId, themes]) => (
         <CustomThemeCollectionCard
           activeModesFor={pickedModesFor}
+          side={side}
           key={collectionId}
           onDownload={(customTheme) =>
             downloadThemeFile(`${customTheme.id}.json`, serializeThemeFile(customTheme))
@@ -854,11 +872,7 @@ export function ThemeLibrary({
             })
           }
           onRemove={(customTheme) => handleRemoveTheme(customTheme, themes)}
-          onUse={(customTheme) => {
-            const modes = getThemeModes(customTheme);
-            if (modes.length === 1) assignHalf(modes[0]!, customTheme.id);
-            else persistTheme(customTheme.id);
-          }}
+          onUse={chooseOwnTheme}
           onUseMode={(customTheme, mode) => handlePairPick(customTheme.id)(mode)}
           themes={themes}
         />
@@ -896,7 +910,60 @@ export function ThemeLibrary({
           </Button>
         </div>
       </div>
-      {renderPairGrid()}
+      <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4">
+        <Input
+          type="search"
+          size="sm"
+          className="w-48"
+          placeholder={gt`Search themes`}
+          aria-label={gt`Search themes`}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+        />
+        <span className="ms-auto text-xs text-muted-foreground">
+          <T>Use for</T>
+        </span>
+        <ToggleGroup
+          aria-label={gt`Use a theme for`}
+          size="xs"
+          variant="segmented"
+          value={[side]}
+          onValueChange={([next]) => {
+            if (next === "both" || next === "light" || next === "dark") setSide(next);
+          }}
+        >
+          <Toggle value="both">
+            <T context="a theme for light and dark">Both</T>
+          </Toggle>
+          <Toggle value="light">
+            <T>Light</T>
+          </Toggle>
+          <Toggle value="dark">
+            <T>Dark</T>
+          </Toggle>
+        </ToggleGroup>
+      </div>
+      {pickerGroups.length === 0 && !hasOwnThemes ? (
+        <p className="px-3 text-sm text-muted-foreground sm:px-4">
+          <T>No theme has that name.</T>
+        </p>
+      ) : null}
+      {pickerGroups.length > 0 ? (
+        <ThemePicker
+          groups={pickerGroups}
+          appearance={side === "both" ? initialAppearance : side}
+          owners={{ light: lightOwner, dark: darkOwner }}
+          onChoose={chooseTheme}
+          terminalExtra={<YourTerminalTheme ghostty={ghostty} />}
+          className="px-3 sm:px-4"
+        />
+      ) : null}
+      {hasOwnThemes ? (
+        <h3 className="px-3 pt-4 text-base font-semibold text-foreground sm:px-4">
+          <T>Your themes</T>
+        </h3>
+      ) : null}
+      {hasOwnThemes ? renderPairGrid() : null}
       <ThemeImportDialog
         onLookApplied={(theme) => {
           toastManager.add(

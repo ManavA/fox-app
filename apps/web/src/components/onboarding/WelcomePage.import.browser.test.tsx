@@ -656,9 +656,11 @@ it("runs from the keyboard, and applies a look at once", async () => {
   await expect.element(screen.getByRole("radio", { name: "Everything" })).toBeChecked();
   expect(getClientSettings().chatDetail).toBe("everything");
   await userEvent.keyboard("{Enter}");
+  await title("Choose your colors").toBeVisible();
+  await userEvent.keyboard("{Enter}");
   await title("Bring your work").toBeVisible();
   await userEvent.keyboard("{ArrowLeft}");
-  await title("Choose your look").toBeVisible();
+  await title("Choose your colors").toBeVisible();
   await userEvent.keyboard("{Escape}");
   await title("Bring your work").toBeVisible();
   expect(state.onDone).not.toHaveBeenCalled();

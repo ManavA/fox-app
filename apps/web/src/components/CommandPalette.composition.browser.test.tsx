@@ -71,6 +71,8 @@ vi.mock("./ProjectFavicon", async (original) => ({
   ProjectFavicon: () => null,
 }));
 vi.mock("../hooks/useTheme", () => ({
+  endThemePreview: () => false,
+  previewTheme: () => undefined,
   useRenderedAppearance: () => "light",
   useTheme: () => ({ theme: "t3-chat", resolvedTheme: "light", appearanceMode: "light" }),
 }));
