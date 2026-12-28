@@ -11,7 +11,7 @@ It comes with two projects that also work without the app:
 - [fox-db](https://github.com/ManavA/fox-db): a local code graph plus long-term memory that all your agents share. They can look up callers, see what a change breaks and remember past decisions.
 - [fox-dev](https://github.com/ManavA/fox-dev): a skill pack for planning, TDD, debugging and code review.
 
-Recursive self-improvement lands in the next update. It writes rules from failed checks, replays them on past work and keeps only what helps.
+It also does recursive self-improvement. It writes rules from failed checks, replays them on past work and keeps only what helps.
 
 **Are you an agent, or do you want yours to explain Fox?** Read [FOR-AGENTS.md](./FOR-AGENTS.md). It tells agents what Fox is, how to set it up with you, and what they can do with it.
 
@@ -25,11 +25,13 @@ _Codex leads a group of Codex and Claude workers through a repository of more th
 
 Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 
-1. Download `Fox-2.0.0-beta.1-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Apple has notarized it.
+1. Download `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Apple has notarized it.
 2. Open it, drag Fox to Applications, then open Fox.
 3. Follow the setup. It finds the agents on your Mac and lets you choose a look.
 
 Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
+
+New in beta 2: learning from failed checks, tmux-style keys, panes you can drag, and terminals that agents can script. See the [release note](./docs/releases/2.0.0-beta.2.md).
 
 ## What makes Fox different
 
@@ -52,6 +54,7 @@ Fox learns from checks that failed. It writes a short rule, tries it on past wor
 - **What Fox learned** shows each rule and its measured effect.
 - **Undo** stops a rule. **Forget** removes it. If a rule makes work worse, Fox can take it back.
 - A model on your own computer can write the rules while the Mac is idle and plugged in.
+- Turn it on in **Settings → Providers → Fox in your agents**.
 
 ### Computer control
 
@@ -98,7 +101,10 @@ Run the real Codex, Claude Code or OpenCode program in a tab, with its own comma
 _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 
 - **Status:** a tab shows when a program works, needs you, is done or failed.
-- **Panes:** up to four in a tab. Drag the line between them, or make one full size while the others run.
+- **Panes:** up to four in a tab. Drag a pane to a new side, swap two, or give it its own tab. Make one full size while the others run.
+- **tmux-style keys:** choose `Ctrl+B` or `Ctrl+Space` as the prefix, then split, move, zoom and change tabs. Wait a moment, and the pane shows the keys.
+- **Find any terminal:** search by name, program, project or folder, also on your other computers.
+- **Long prompts and files:** write many lines in a message box and send them as one block. Paste a picture or drop files, and the paths go in.
 - **Command marks:** see which command failed, jump between commands, or send one with its output to the chat.
 - **Long history:** keep up to 50,000 lines for each terminal, and search them.
 - **Undo close:** the program keeps running for 10 seconds, so a wrong key costs nothing.
@@ -112,12 +118,13 @@ _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 - **After a restart,** Fox restores the layout and resumes the agent programs that saved their session.
 - **Several computers, one window.** Agents on your laptop, a server and another Mac are in one list. You can start work on any of them.
 - **Agents can run agents.** Codex or Claude in a plain terminal can start a group, send it messages and wait for the result.
+- **Agents can use your panes.** With [`fox-app terminal`](./docs/user/terminal.md#control-terminals-from-scripts), one agent opens a pane beside it, starts another agent there, gives it a task and waits until it is done or needs you.
 
 ### Always know who needs you
 
 The sidebar sorts agents from all projects into **Needs you**, **Done**, **Working** and **Idle**. Each working agent shows its newest line. One shortcut opens the next agent that needs you, and you can answer it without leaving your page. The menu bar icon counts them while you use other apps, and you choose separate alerts for needs you, done and failed.
 
-Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Put two chats side by side when you want to follow both.
+Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Right-click a tab to rename it, mute it or mark it as unread. Put two chats side by side when you want to follow both.
 
 ### See the result beside the chat
 
@@ -152,7 +159,6 @@ Fox builds on [T3 Code](https://github.com/pingdotgg/t3code), and these parts co
 
 ## Beta limits
 
-- Recursive learning comes with beta 2. The other features on this page are in beta 1.
 - Updates are manual. This release is only for Apple silicon.
 - Computer control does not work while agents run in the background after you quit Fox.
 - Native resume and the return to a Fox chat depend on what the agent program saves.

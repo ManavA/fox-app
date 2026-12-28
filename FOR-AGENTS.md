@@ -75,6 +75,17 @@ fox-app swarm wait <group id>
 fox-app swarm read <worker id>
 ```
 
+In a Fox terminal with Full access, open another agent beside you and give it a task:
+
+```sh
+worker=$(fox-app terminal open --split right --name "Review" -- codex)
+fox-app terminal send "$worker" "Review the current diff." --enter
+fox-app terminal wait "$worker" --for needs-you,done,failed --timeout 10m
+fox-app terminal read "$worker" --lines 30
+```
+
+Wait until the program shows its prompt before you send. See the [terminal commands](./docs/user/cli.md#terminal-commands).
+
 Most of these commands take `--json`. Add `--help` to any command for its flags. To give an agent the `t3_*` tools outside Fox, [connect it over MCP](./docs/user/outside-agents.md).
 
 Agents use the person's subscriptions. Say so before you start a large group.
@@ -98,12 +109,13 @@ Offer one of these that fits the person's project:
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
 - **How do I update?** Download the new DMG. The beta does not update itself.
 
-## Not in beta 1
+## New in beta 2
 
-These come with beta 2. Check the installed version with `fox-app --version` before you offer them.
+Check the installed version with `fox-app --version` before you offer these. Beta 1 does not have them.
 
-- **Recursive learning:** Fox writes a rule after a failed check, tries it on past work and keeps it if the result is better.
+- **Recursive learning:** Fox writes a rule after a failed check, tries it on past work and keeps it if the result is better. The person turns it on in **Settings → Providers → Fox in your agents**, and can undo or forget each rule there.
 - **`fox-app terminal`:** open, read, write to and wait for Fox terminals from a script.
+- **tmux-style keys:** off until the person chooses a prefix in **Settings → Keybindings → Terminal prefix key**.
 
 ## When something fails
 
