@@ -1,6 +1,11 @@
+import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@t3tools/contracts/auth";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   AuthSessionId,
@@ -873,12 +878,40 @@ it.live("the window sees groups created by an agent and can stop them", () =>
   onMachine((machine) =>
     Effect.gen(function* () {
       yield* openLead(machine);
+      const side = {
+        threadIds: [lead],
+        title: "Lead",
+        path: "sample.ts",
+        before: "return 0;",
+        after: "return 1;",
+      };
+      const clash = {
+        id: "clash:sample",
+        kind: "both",
+        symbol: "sample",
+        path: side.path,
+        left: side,
+        right: { ...side, threadIds: [ThreadId.make("thread:other")], title: "Other" },
+      } as const;
+      let told: string | undefined;
+      const collisionLayer = Layer.succeed(CollisionGuard.CollisionGuardService, {
+        list: Effect.succeed([clash]),
+        changes: Effect.succeed(Stream.empty),
+        tell: (id: string) =>
+          Effect.sync(() => {
+            told = id;
+          }),
+      });
+      const scopes = [
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+        AuthFilesystemReadScope,
+      ];
       const client = yield* RpcTest.makeClient(Ws.SwarmWsRpcGroup).pipe(
         Effect.provide(
-          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("test-window")).pipe(
-            Layer.merge(
-              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-            ),
+          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("test-window"), scopes).pipe(
+            Layer.provide(collisionLayer),
+            Layer.merge(RpcAuthorization.layer(scopes)),
             Layer.merge(
               RpcInstrumentation.makeRpcInstrumentationLayer({
                 userAgent: undefined,
@@ -888,6 +921,12 @@ it.live("the window sees groups created by an agent and can stop them", () =>
           ),
         ),
       );
+      const visible = yield* client[WS_METHODS.swarmSubscribe]({ clashesOnly: true }).pipe(
+        Stream.runHead,
+      );
+      expect(Option.getOrThrow(visible).clashes).toEqual([clash]);
+      yield* client[WS_METHODS.swarmTellClash]({ id: clash.id });
+      expect(told).toBe(clash.id);
       const updates = client[WS_METHODS.swarmSubscribe]({ threadId: lead });
       const waiting = yield* updates.pipe(
         Stream.filter(({ swarms }) => swarms.length > 0),

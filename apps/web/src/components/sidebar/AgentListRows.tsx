@@ -1,3 +1,4 @@
+import { CollisionRows } from "../fox/CollisionRows";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { AgentListState } from "@t3tools/client-runtime/state/agent-list";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -102,6 +103,9 @@ export function AgentSubagentRow(props: {
           </span>
         ) : null}
       </button>
+      {thread.worktreePath === null ? null : (
+        <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
+      )}
     </li>
   );
 }

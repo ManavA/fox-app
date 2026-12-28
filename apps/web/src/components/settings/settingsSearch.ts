@@ -1252,6 +1252,14 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "swarm-tell-clashes",
+    title: msg("Tell both agents about clashes automatically"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("collision clash agents")],
+    environmentOnly: true,
+  },
+  {
     id: "swarm-workers",
     title: msg("Swarm workers"),
     to: "/settings/threads",

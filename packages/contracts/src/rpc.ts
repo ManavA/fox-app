@@ -632,6 +632,7 @@ export const WS_METHODS = {
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
   swarmSend: "swarm.send",
+  swarmTellClash: "swarm.tellClash",
   swarmStop: "swarm.stop",
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
@@ -2956,7 +2957,10 @@ const SwarmTarget = {
   workerId: Schema.optionalKey(TrimmedNonEmptyString),
 };
 const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
-  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  payload: Schema.Struct({
+    threadId: Schema.optionalKey(ThreadId),
+    clashesOnly: Schema.optionalKey(Schema.Boolean),
+  }),
   success: SwarmListResult,
   error: SwarmRpcError,
   stream: true,
@@ -2979,6 +2983,11 @@ const WsSwarmSendRpc = Rpc.make(WS_METHODS.swarmSend, {
     message: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
   }),
   success: SwarmSendResult,
+  error: SwarmRpcError,
+});
+const WsSwarmTellClashRpc = Rpc.make(WS_METHODS.swarmTellClash, {
+  payload: Schema.Struct({ id: TrimmedNonEmptyString }),
+  success: Schema.Void,
   error: SwarmRpcError,
 });
 const WsSwarmStopRpc = Rpc.make(WS_METHODS.swarmStop, {
@@ -3599,6 +3608,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSwarmSubscribeRpc,
   WsSwarmStartRpc,
   WsSwarmSendRpc,
+  WsSwarmTellClashRpc,
   WsSwarmStopRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);

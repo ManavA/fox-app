@@ -19,6 +19,7 @@ import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { CollisionRows } from "../fox/CollisionRows";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
@@ -306,18 +307,27 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               />
             ) : null,
           repositories: show.repositories ? (
-            <ThreadRepositorySections
-              environmentId={props.environmentId}
-              threadId={props.threadId}
-              projectId={props.projectId}
-              isServerThread={props.isServerThread}
-              threadCwd={props.gitCwd}
-              taskFolder={taskFolder}
-              reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
-              onTaskFolderChange={taskFolderQuery.refresh}
-              explainsEmpty={!folderIsRepo}
-              showActions={visible.gitActions}
-            />
+            <>
+              {props.threadId != null && props.environmentId != null && props.isServerThread ? (
+                <CollisionRows
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  group
+                />
+              ) : null}
+              <ThreadRepositorySections
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
+                isServerThread={props.isServerThread}
+                threadCwd={props.gitCwd}
+                taskFolder={taskFolder}
+                reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
+                onTaskFolderChange={taskFolderQuery.refresh}
+                explainsEmpty={!folderIsRepo}
+                showActions={visible.gitActions}
+              />
+            </>
           ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (

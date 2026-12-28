@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
@@ -176,6 +177,9 @@ const countsOf = (workers: ReadonlyArray<SwarmWorker>): SwarmCounts => {
 
 const make = Effect.gen(function* () {
   const store = yield* SwarmStore.SwarmStore;
+  const guard = Option.getOrUndefined(
+    yield* Effect.serviceOption(CollisionGuard.CollisionGuardService),
+  );
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -348,12 +352,17 @@ const make = Effect.gen(function* () {
       concurrency: 8,
     });
     const counts = countsOf(workers);
+    const threadIds = new Set([swarm.leadThreadId, ...workers.map((worker) => worker.threadId)]);
+    const clashes = (yield* guard?.list ?? Effect.succeed([])).filter(({ left, right }) =>
+      [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
+    );
     return {
       ...swarm,
       environmentId: hereId,
       counts,
       waitingFor: counts.queued === 0 ? null : waitingFor,
       workers,
+      ...(clashes.length === 0 ? {} : { clashes }),
     } satisfies Swarm;
   });
 

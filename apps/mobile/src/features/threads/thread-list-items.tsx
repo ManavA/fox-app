@@ -1,3 +1,4 @@
+import { CollisionRows } from "./CollisionRows";
 import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
@@ -2913,6 +2914,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         >
           {withMenu}
         </ThreadSwipeable>
+      )}
+      {thread.worktreePath === null ? null : (
+        <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
       )}
     </View>
   );

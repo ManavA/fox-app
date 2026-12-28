@@ -1,3 +1,4 @@
+import { CollisionRows } from "../thread/CollisionRows.tsx";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -1914,9 +1915,14 @@ function ThreadListRowView(props: ThreadRowData) {
     );
   }
   const row = (
-    <Pressable onPress={openThread} style={background}>
-      {rowContent}
-    </Pressable>
+    <View>
+      <Pressable onPress={openThread} style={background}>
+        {rowContent}
+      </Pressable>
+      {thread.worktreePath === null ? null : (
+        <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
+      )}
+    </View>
   );
 
   // The swipe view stays mounted while the row cannot swipe: swiping becomes available once the

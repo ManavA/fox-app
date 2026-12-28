@@ -734,6 +734,15 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             )}
+            {!projectSelected ? (
+              <GroupedSection title={m(msg("Agent groups"))}>
+                {toggle(
+                  "swarmTellClashes",
+                  m(msg("Tell both agents about clashes automatically")),
+                  "",
+                )}
+              </GroupedSection>
+            ) : null}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",

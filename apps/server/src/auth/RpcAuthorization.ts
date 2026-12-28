@@ -384,6 +384,9 @@ const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  if (method === WS_METHODS.swarmTellClash) {
+    return [AuthOrchestrationOperateScope, AuthFilesystemReadScope];
+  }
   if (method === WS_METHODS.projectsCheckCallers) {
     return [AuthFilesystemReadScope, AuthTerminalOperateScope];
   }

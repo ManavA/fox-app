@@ -1,4 +1,7 @@
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
+import type { SwarmListResult } from "@t3tools/contracts/swarm";
 import { msg } from "gt-i18n";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { translatableMessage } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationGetTurnDiffResult } from "@t3tools/contracts/checkpointDiff";
@@ -204,6 +207,16 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         });
       }),
     }),
+    swarm: {
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:swarm",
+        tag: WS_METHODS.swarmSubscribe,
+      }),
+      tellClash: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:swarm:tell-clash",
+        tag: WS_METHODS.swarmTellClash,
+      }),
+    },
     v2: {
       dispatchCommand: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:orchestration-v2:dispatch-command",
@@ -347,4 +360,31 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
     }),
   };
+}
+
+export function clashesForThread(
+  data: typeof SwarmListResult.Type | null | undefined,
+  threadId: ThreadId,
+  group: boolean,
+): ReadonlyArray<CollisionClash> {
+  if (group) {
+    return [
+      ...new Map(
+        data?.swarms.flatMap(({ clashes }) =>
+          (clashes ?? []).map((clash) => [clash.id, clash] as const),
+        ),
+      ).values(),
+    ];
+  }
+  return (
+    data?.clashes?.filter(
+      ({ left, right }) => left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
+    ) ?? []
+  );
+}
+
+export function otherClashAgent(clash: CollisionClash, threadId: ThreadId): string {
+  if (clash.left.threadIds.includes(threadId)) return clash.right.title;
+  if (clash.right.threadIds.includes(threadId)) return clash.left.title;
+  return `${clash.left.title} / ${clash.right.title}`;
 }

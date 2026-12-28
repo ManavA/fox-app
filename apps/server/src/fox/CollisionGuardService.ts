@@ -1,0 +1,353 @@
+import {
+  CommandId,
+  MessageId,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Semaphore from "effect/Semaphore";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
+import * as FoxWorkspace from "../project/FoxWorkspace.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { makeCollisionGit } from "./collisionGit.ts";
+import { codeTokens, findClashes, normalizedCode, type ChangedCode } from "./collisionGuard.ts";
+
+interface Tree {
+  readonly root: string;
+  readonly threadIds: ReadonlyArray<ThreadId>;
+}
+
+interface Recipient {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+}
+
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const encode = (value: unknown) => JSON.stringify(value);
+const clip = (value: string, length: number) =>
+  value.length <= length ? value : value.slice(0, length) + "\n…";
+
+export class CollisionGuardService extends Context.Service<
+  CollisionGuardService,
+  {
+    readonly list: Effect.Effect<ReadonlyArray<CollisionClash>>;
+    readonly changes: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+    readonly tell: (id: string) => Effect.Effect<void, OrchestratorMcpFailure>;
+  }
+>()("t3/fox/CollisionGuardService") {}
+
+const make = Effect.gen(function* () {
+  const digester = yield* Digest.Digest;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const fox = yield* FoxWorkspace.FoxWorkspace;
+  const git = yield* makeCollisionGit;
+  const changes = yield* PubSub.sliding<void>(1);
+  const wakes = yield* Queue.sliding<void>(1);
+  const sending = yield* Semaphore.make(1);
+  let clashes: ReadonlyArray<CollisionClash> = [];
+  let recipients = new Map<ThreadId, Recipient>();
+  let byRepository = new Map<string, ReadonlyArray<CollisionClash>>();
+  const delivered = new Set<string>();
+
+  const tell = Effect.fn("CollisionGuard.tell")(function* (id: string) {
+    yield* sending.withPermits(1)(
+      Effect.gen(function* () {
+        const clash = clashes.find((entry) => entry.id === id);
+        if (clash === undefined) return yield* invalid("This clash has gone.");
+        const failures = yield* Effect.forEach(
+          [
+            [clash.left, clash.right],
+            [clash.right, clash.left],
+          ] as const,
+          ([side, other]) =>
+            Effect.gen(function* () {
+              const recipient = side.threadIds
+                .map((threadId) => recipients.get(threadId))
+                .find((entry) => entry !== undefined);
+              if (recipient === undefined) return true;
+              const key = `collision:${id}:${recipient.threadId}`;
+              if (delivered.has(key)) return false;
+              const result = yield* threads
+                .sendToThread({
+                  projectId: recipient.projectId,
+                  threadId: recipient.threadId,
+                  commandId: CommandId.make(key),
+                  messageId: MessageId.make(key),
+                  mode: "queue",
+                  attachments: [],
+                  createdBy: "system",
+                  creationSource: "server",
+                  text:
+                    `Clash with ${other.title}: ${clash.symbol} in ${clash.path}. Their change in ${other.path}:\n` +
+                    `Before:\n${clip(other.before, 400)}\nAfter:\n${clip(other.after, 400)}`,
+                })
+                .pipe(Effect.option);
+              if (result._tag === "Some") delivered.add(key);
+              return result._tag === "None";
+            }),
+        );
+        if (failures.some(Boolean)) return yield* invalid("A chat could not receive the clash.");
+      }),
+    );
+  });
+
+  const indexedCallers = Effect.fn("CollisionGuard.indexedCallers")(function* (
+    main: string,
+    entries: ReadonlyArray<ChangedCode>,
+  ) {
+    const targets = [
+      ...new Map(
+        entries
+          .filter((item) => item.breaksCallers && item.symbol !== undefined)
+          .map((item) => [encode([item.path, item.symbol]), item]),
+      ).values(),
+    ];
+    return (yield* Effect.forEach(
+      targets.slice(0, 12),
+      (target) => {
+        const symbol = target.symbol!;
+        return fox
+          .share(
+            main,
+            ["code", symbol, "--rel", "callers", "--json", "--budget", "4000"],
+            FoxGraphPage,
+            undefined,
+          )
+          .pipe(
+            Effect.map((page) => {
+              const match = page.matches[0];
+              return page.stale ||
+                page.ambiguous ||
+                match?.path !== target.path ||
+                match.name !== symbol
+                ? []
+                : page.edges
+                    .filter((edge) => edge.certainty === "certain")
+                    .map((edge) => ({ edge, target: { path: target.path, symbol } }));
+            }),
+            Effect.timeoutOrElse({ duration: "750 millis", orElse: () => Effect.succeed([]) }),
+            Effect.orElseSucceed(() => []),
+          );
+      },
+      { concurrency: 2 },
+    )).flat();
+  });
+
+  const addIndexedCallers = (
+    indexed: Effect.Success<ReturnType<typeof indexedCallers>>,
+    entries: ReadonlyArray<ChangedCode>,
+  ) =>
+    entries.map((entry) => {
+      const lines = entry.baseLines ?? entry.range;
+      if (lines === undefined) return entry;
+      const tokens = codeTokens(entry.after);
+      const calls = indexed
+        .filter(
+          ({ edge, target }) =>
+            edge.path === entry.path &&
+            edge.line >= lines.start &&
+            edge.line <= lines.end &&
+            tokens.some(
+              (token, index) =>
+                token === target.symbol &&
+                tokens[index + 1] === "(" &&
+                !["function", "fn"].includes(tokens[index - 1] ?? ""),
+            ),
+        )
+        .map(({ target }) => target);
+      return calls.length === 0 ? entry : { ...entry, calls: [...(entry.calls ?? []), ...calls] };
+    });
+
+  const scanRepository = Effect.fn("CollisionGuard.scanRepository")(function* (
+    trees: ReadonlyArray<Tree>,
+    titles: Record<ThreadId, string>,
+  ) {
+    const first = trees[0];
+    if (first === undefined || trees.length < 2) return [];
+    const worktrees = yield* git.run(first.root, ["worktree", "list", "--porcelain", "-z"]);
+    const main = worktrees
+      ?.split("\0")
+      .find((field) => field.startsWith("worktree "))
+      ?.slice(9);
+    if (main === undefined) return [];
+    const head = (yield* git.run(main, ["rev-parse", "HEAD"]))?.trim();
+    if (head === undefined) return [];
+    const snapshots = yield* Effect.forEach(
+      trees,
+      (tree) =>
+        Effect.gen(function* () {
+          const base = (yield* git.run(tree.root, ["merge-base", head, "HEAD"]))?.trim();
+          if (base === undefined) return undefined;
+          return { ...tree, changes: yield* git.changes(tree.root, base, head) };
+        }),
+      { concurrency: 3 },
+    );
+    const indexed = yield* indexedCallers(
+      main,
+      snapshots.flatMap((snapshot) => snapshot?.changes ?? []),
+    ).pipe(Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.succeed([]) }));
+    const comparable = snapshots.flatMap((tree) =>
+      tree === undefined || tree.changes.length === 0
+        ? []
+        : [{ ...tree, changes: addIndexedCallers(indexed, tree.changes) }],
+    );
+    const results: CollisionClash[] = [];
+    for (const [index, left] of comparable.entries()) {
+      for (const right of comparable.slice(index + 1)) {
+        const side = (tree: Tree, edit: ChangedCode) => ({
+          threadIds: tree.threadIds,
+          title: titles[tree.threadIds[0]!] ?? "Agent",
+          path: edit.path,
+          before: clip(edit.preview?.before ?? edit.before, 2_000),
+          after: clip(edit.preview?.after ?? edit.after, 2_000),
+        });
+        const identity = (tree: Tree, edit: ChangedCode) => [
+          tree.root,
+          edit.path,
+          edit.symbol ?? edit.range,
+          normalizedCode(edit.path, edit.before),
+          normalizedCode(edit.path, edit.after),
+        ];
+        for (const clash of findClashes(left.changes, right.changes)) {
+          results.push({
+            id: yield* digester.digestHex(
+              Digest.sha256,
+              new TextEncoder().encode(
+                encode([clash.kind, identity(left, clash.left), identity(right, clash.right)]),
+              ),
+            ),
+            kind: clash.kind,
+            symbol: clash.target.symbol ?? `line ${Math.max(1, clash.target.range?.start ?? 1)}`,
+            path: clash.target.path,
+            left: side(left, clash.left),
+            right: side(right, clash.right),
+          });
+        }
+      }
+    }
+    return results;
+  });
+
+  const scan = Effect.fn("CollisionGuard.scan")(function* () {
+    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
+    if (bindings.length < 2) {
+      byRepository.clear();
+      recipients.clear();
+      if (clashes.length > 0) {
+        clashes = [];
+        yield* PubSub.publish(changes, undefined);
+      }
+      return;
+    }
+    const found = yield* Effect.forEach(
+      new Set(bindings.map(({ worktreePath }) => worktreePath)),
+      (path) => git.identify(path).pipe(Effect.map((tree) => [path, tree] as const)),
+      { concurrency: 4 },
+    );
+    const byPath = new Map(found);
+    const repositories = new Map<string, Map<string, ThreadId[]>>();
+    for (const { threadId, worktreePath } of bindings) {
+      const tree = byPath.get(worktreePath);
+      if (tree === undefined) continue;
+      const repository = repositories.get(tree.common) ?? new Map<string, ThreadId[]>();
+      repositories.set(tree.common, repository);
+      const ids = repository.get(tree.root) ?? [];
+      repository.set(tree.root, ids);
+      ids.push(threadId);
+    }
+    const titles = yield* projections.getThreadTitles(bindings.map(({ threadId }) => threadId));
+    const next = yield* Effect.forEach(
+      repositories,
+      ([common, trees]) =>
+        scanRepository(
+          [...trees]
+            .toSorted(([a], [b]) => a.localeCompare(b))
+            .map(([root, ids]) => ({ root, threadIds: ids.toSorted() })),
+          titles,
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: "8 seconds",
+            orElse: () => Effect.succeed(byRepository.get(common) ?? []),
+          }),
+          Effect.map((clashes) => [common, clashes] as const),
+        ),
+      { concurrency: 2 },
+    );
+    byRepository = new Map(next);
+    const detected = [...byRepository.values()].flat();
+    if (encode(detected) !== encode(clashes)) {
+      const ids = new Set(
+        detected.flatMap(({ left, right }) => [...left.threadIds, ...right.threadIds]),
+      );
+      const rows = yield* Effect.forEach(ids, projections.findThread, { concurrency: 4 });
+      recipients = new Map(
+        rows.flatMap((row) =>
+          row === null || row.archivedAt !== null
+            ? []
+            : [[row.id, { threadId: row.id, projectId: row.projectId }]],
+        ),
+      );
+      clashes = detected;
+      yield* PubSub.publish(changes, undefined);
+    }
+  });
+
+  const wake = Queue.offer(wakes, undefined);
+  const guardScan = scan().pipe(Effect.timeout("20 seconds"), Effect.ignore);
+  yield* forkParked(Effect.forever(wake.pipe(Effect.andThen(Effect.sleep("12 seconds")))));
+  yield* forkParked(
+    Stream.runForEach(
+      threads.streamReactorEvents("withTurnItems").pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.status !== "running" &&
+            event.payload.status !== "queued",
+        ),
+        Stream.debounce("750 millis"),
+      ),
+      () => wake,
+    ),
+  );
+  yield* forkParked(
+    Effect.forever(
+      Queue.take(wakes).pipe(
+        Effect.andThen(guardScan),
+        Effect.andThen(
+          Effect.gen(function* () {
+            const current = yield* settings.getSettings.pipe(Effect.option);
+            if (current._tag === "Some" && current.value.swarmTellClashes) {
+              yield* Effect.forEach(clashes, ({ id }) => tell(id).pipe(Effect.ignore), {
+                discard: true,
+              });
+            }
+          }),
+        ),
+      ),
+    ),
+  );
+
+  return CollisionGuardService.of({
+    list: Effect.sync(() => clashes),
+    changes: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
+    tell,
+  });
+});
+
+export const layer = Layer.effect(CollisionGuardService, make);

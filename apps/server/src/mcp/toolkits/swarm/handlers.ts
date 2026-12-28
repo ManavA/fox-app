@@ -25,17 +25,29 @@ const workerRow = (worker: SwarmWorker) => ({
   ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
 });
 
+const withoutClashDiffs = ({ clashes: _clashes, ...group }: Swarm) => group;
 /** Agents read short rows; the person's clients get the whole group. */
 const groupResult = (
   scope: McpInvocationContext.McpInvocationScope,
   swarm: Swarm,
   results: ReadonlyArray<Swarms.WorkerResult> = [],
 ) => {
-  if (scope.thread === undefined) return { group: swarm.swarmId, swarms: [swarm] };
+  if (scope.thread === undefined)
+    return { group: swarm.swarmId, swarms: [withoutClashDiffs(swarm)] };
   return {
     group: swarm.swarmId,
     counts: swarm.counts,
     ...(swarm.waitingFor === null ? {} : { waitingFor: swarm.waitingFor }),
+    ...(swarm.clashes === undefined
+      ? {}
+      : {
+          clashes: swarm.clashes.map(({ kind, symbol, path, left, right }) => ({
+            kind,
+            symbol,
+            path,
+            agents: [left.title, right.title],
+          })),
+        }),
     workers: swarm.workers.map((worker) => {
       const result = results.find(({ workerId }) => workerId === worker.workerId);
       return {
@@ -60,7 +72,8 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const listed = yield* (yield* Swarms.Swarms).list(scope, input.threadId);
-        if (scope.thread === undefined) return listed;
+        if (scope.thread === undefined)
+          return { ...listed, swarms: listed.swarms.map(withoutClashDiffs) };
         const swarm = listed.swarms.find(
           ({ swarmId }) => input.group === undefined || swarmId === input.group,
         );

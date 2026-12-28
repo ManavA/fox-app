@@ -1758,6 +1758,7 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
+  swarmTellClashes: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   swarmWorkerModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2553,6 +2554,7 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
+  swarmTellClashes: Schema.optionalKey(Schema.Boolean),
   swarmWorkerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),

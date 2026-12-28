@@ -189,6 +189,7 @@ import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolve
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as FoxWorkspace from "./project/FoxWorkspace.ts";
+import * as CollisionGuard from "./fox/CollisionGuardService.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovals from "./workspace/LayoutCommandApprovals.ts";
@@ -1186,6 +1187,13 @@ const layerMakeRoutes = Layer.mergeAll(
       Swarms.layer.pipe(
         Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
         Layer.provide(ProjectionStoreV2.layer),
+        Layer.provideMerge(
+          CollisionGuard.layer.pipe(
+            Layer.provide(ProjectionStoreV2.layer),
+            Layer.provide(FoxWorkspace.layer),
+            Layer.provide(ProcessRunner.layer),
+          ),
+        ),
       ),
     ),
   ),
