@@ -3602,6 +3602,7 @@ it.effect("ProviderSessionManagerV2 refreshes a pinned idle session on command_o
       append: ({ chunk }) => Queue.offer(appended, chunk).pipe(Effect.asVoid),
       finish: () => Effect.void,
       subscribe: () => Stream.empty,
+      activityLines: Stream.empty,
       withLiveOutput: Effect.succeed,
     });
 
