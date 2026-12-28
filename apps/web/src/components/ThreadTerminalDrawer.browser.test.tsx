@@ -81,6 +81,12 @@ const fixture = vi.hoisted(() => ({
   jumps: [] as string[],
   pastes: [] as string[],
   dropTarget: "remote" as "local" | "remote",
+  upload: (_input: {
+    entry: { file: File };
+    signal: AbortSignal;
+    onProgress: (progress: number) => void;
+  }): Promise<string> => Promise.reject(new Error("Unexpected upload")),
+
   runWrite: (_input?: {
     threadId: string;
     data: string;
@@ -110,6 +116,7 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
       isAlternateScreen: () => fixture.alternateScreen,
       paste: (text: string) => fixture.pastes.push(text),
+      encodePaste: (text: string) => text,
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
         fixture.sharedGrids.push(grid),
@@ -124,7 +131,8 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
         key === "then" ? undefined : key in target ? Reflect.get(target, key) : () => undefined,
     },
   );
-vi.mock("@t3tools/terminal-ghostty/surface", () => ({
+vi.mock("@t3tools/terminal-ghostty/surface", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/terminal-ghostty/surface")>()),
   GhosttyTerminalSurface: {
     create: (mount: HTMLElement, options: GhosttyTerminalSurfaceOptions) =>
       new Promise((resolve) => {
@@ -321,6 +329,14 @@ vi.mock("../state/terminal", () => ({
       fixture.terminalMetadata(environmentId),
   },
 }));
+vi.mock("./terminal/terminalFileDrop", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./terminal/terminalFileDrop")>();
+  return {
+    ...actual,
+    resolveTerminalFile: (input: Parameters<typeof actual.resolveTerminalFile>[0]) =>
+      fixture.dropTarget === "local" ? actual.resolveTerminalFile(input) : fixture.upload(input),
+  };
+});
 vi.mock("./chat/localBackendPath", () => ({
   readFolderDropTarget: () => fixture.dropTarget,
   resolveBackendPath: async (path: string) => path,
@@ -432,6 +448,7 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
   fixture.runWrite = () => Promise.resolve({ _tag: "Success" });
   fixture.supportsConditionalWrites = true;
+  fixture.dropTarget = "remote";
   fixture.metadata.clear();
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   useTerminalUiStateStore.setState(useTerminalUiStateStore.getInitialState());
@@ -537,6 +554,38 @@ it("sends the command under the pointer to the chat with its line numbers", asyn
   );
   expect(show.mock.calls[0]![0].map((item) => item.id)).toContain("copy-command-output");
   fixture.localApi = null;
+});
+
+it("keeps message drafts separate when leaving and reopening terminals", async () => {
+  const { original, other } = setup("running");
+  fixture.localApi = { contextMenu: { show: async () => "write-message" } };
+  const drawer = (threadRef: ScopedThreadRef) => (
+    <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+  );
+  try {
+    await using screen = await render(drawer(original));
+    const openMessage = () =>
+      act(async () => {
+        fixture.pendingSurfaces.shift()?.();
+        await Promise.resolve();
+        fixture.surfaceOptions.at(-1)!.onContextMenu?.(new MouseEvent("contextmenu"));
+      });
+    await openMessage();
+    const editor = screen.getByRole("textbox", { name: "Terminal message" });
+    await expect.element(editor).toBeVisible();
+    await userEvent.fill(editor, "first draft");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(editor).not.toBeInTheDocument();
+    await screen.rerender(drawer(other));
+    await openMessage();
+    await expect.element(editor).toHaveValue("");
+    await userEvent.fill(editor, "second draft");
+    await screen.rerender(drawer(original));
+    await openMessage();
+    await expect.element(editor).toHaveValue("first draft");
+  } finally {
+    fixture.localApi = null;
+  }
 });
 
 it("jumps between commands with the default shortcuts", async () => {
@@ -1017,36 +1066,96 @@ it("renames a terminal in the list, and leaves the name alone on Escape", async 
   expect(onRenameTerminal.mock.calls).toEqual([["term-2", "Build"]]);
 });
 
-it("types the quoted path of a dropped file, and leaves the drop to the chat without one", async () => {
+it.each(["success", "failed", "cancelled", "restarted"] as const)(
+  "handles a remote file batch when %s",
+  async (outcome) => {
+    const { other: threadRef } = setup("running");
+    const onParentDrop = vi.fn();
+    let finishUpload!: (path: string) => void;
+    let failUpload!: (error: Error) => void;
+    const waiting = new Promise<string>((resolve, reject) => {
+      finishUpload = resolve;
+      failUpload = reject;
+    });
+    fixture.upload = vi.fn(async ({ entry, signal, onProgress }) => {
+      if (entry.file.name !== "two.txt") return `/host/${entry.file.name}`;
+      onProgress(0.5);
+      signal.addEventListener("abort", () => failUpload(new Error("Cancelled")), { once: true });
+      return waiting;
+    });
+    await using screen = await render(
+      <div onDrop={onParentDrop}>
+        <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+      </div>,
+    );
+    await act(async () => {
+      fixture.pendingSurfaces.shift()?.();
+    });
+    const dataTransfer = new DataTransfer();
+    for (const name of ["one.txt", "two.txt", "three notes.txt"]) {
+      dataTransfer.items.add(new File(["x"], name));
+    }
+    await act(async () => {
+      fixture.surfaceMounts
+        .at(-1)!
+        .dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    });
+    await expect.element(screen.getByText("two.txt", { exact: true })).toBeVisible();
+    expect(onParentDrop).not.toHaveBeenCalled();
+    expect(fixture.writes).toEqual([]);
+    if (outcome === "cancelled") {
+      await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    } else {
+      await act(async () => {
+        if (outcome === "restarted") fixture.sessionEvent(threadRef, "restarted", 456);
+        if (outcome === "failed") failUpload(new Error("Transfer failed"));
+        else finishUpload("/host/two.txt");
+      });
+    }
+    if (outcome === "failed") {
+      await expect.element(screen.getByText(/Could not attach two.txt/)).toBeVisible();
+    } else if (outcome === "restarted") {
+      await expect.element(screen.getByRole("button", { name: "Copy path" })).toBeVisible();
+    }
+    expect(fixture.writes).toEqual(
+      outcome === "success"
+        ? [
+            {
+              threadId: threadRef.threadId,
+              data: "/host/one.txt /host/two.txt '/host/three notes.txt' ",
+              expectedPid: 123,
+            },
+          ]
+        : [],
+    );
+    expect(fixture.upload).toHaveBeenCalledTimes(
+      outcome === "failed" || outcome === "cancelled" ? 2 : 3,
+    );
+  },
+);
+
+it("uses an existing local file without uploading it", async () => {
   const { other: threadRef } = setup("running");
-  fixture.pastes = [];
-  const onParentDrop = vi.fn();
-  await using _screen = await render(
-    <div onDrop={onParentDrop}>
-      <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
-    </div>,
-  );
+  fixture.dropTarget = "local";
+  using _bridge = stubGlobal("desktopBridge", {
+    getPathForFile: (file: File) => `/tmp/${file.name}`,
+  });
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
   await act(async () => {
     fixture.pendingSurfaces.shift()?.();
   });
-  const drop = () => {
+  await act(async () => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File(["x"], "my notes.txt"));
     fixture.surfaceMounts
       .at(-1)!
       .dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
-  };
-
-  await act(async () => drop());
-  expect(onParentDrop).toHaveBeenCalledTimes(1);
-
-  fixture.dropTarget = "local";
-  using _bridge = stubGlobal("desktopBridge", {
-    getPathForFile: (file: File) => `/tmp/${file.name}`,
   });
-  await act(async () => drop());
-  await vi.waitFor(() => expect(fixture.pastes).toEqual(["'/tmp/my notes.txt' "]));
-  expect(onParentDrop).toHaveBeenCalledTimes(1);
+  expect(fixture.writes).toContainEqual({
+    threadId: threadRef.threadId,
+    data: "'/tmp/my notes.txt' ",
+    expectedPid: 123,
+  });
 });
 
 it("clears the history on Cmd+K, and only redraws a full-screen program", async () => {

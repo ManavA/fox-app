@@ -1,3 +1,4 @@
+import type { TerminalMessageTarget } from "./terminalMessageDrafts.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
@@ -5,6 +6,7 @@ import {
   chunkTerminalWrite,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   terminalWritePhase,
+  TERMINAL_WRITE_MAX_LENGTH,
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalCloseInput,
@@ -39,6 +41,7 @@ import {
   EMPTY_TERMINAL_BUFFER_STATE,
   nextTerminalAttachSeedState,
   type TerminalBufferState,
+  type TerminalSessionState,
 } from "./terminalSession.ts";
 import { terminalOutputText } from "./terminalOutput.ts";
 
@@ -50,6 +53,65 @@ interface TerminalMetadataFeed {
 interface CachedTerminalBuffer {
   readonly buffer: TerminalBufferState;
   readonly attachSignature: string | undefined;
+}
+
+export {
+  clearTerminalMessageDraft,
+  readTerminalMessageDraftTarget,
+  readTerminalMessageDraft,
+  saveTerminalMessageDraft,
+} from "./terminalMessageDrafts.ts";
+
+export function terminalMessageTarget(session: TerminalSessionState): TerminalMessageTarget | null {
+  if (session.status !== "running" || session.pid === null) return null;
+  return {
+    expectedPid: session.pid,
+    ...(session.sessionGeneration === null
+      ? {}
+      : { expectedSessionGeneration: session.sessionGeneration }),
+    ...(session.summary === null ? {} : { expectedForeground: session.hasRunningSubprocess }),
+    ...(session.summary?.foregroundPid === undefined
+      ? {}
+      : { expectedForegroundPid: session.summary.foregroundPid }),
+  };
+}
+
+export function terminalMessageMatchesTarget(
+  session: TerminalSessionState,
+  target: TerminalMessageTarget | null,
+): boolean {
+  return (
+    target === null ||
+    (session.pid === target.expectedPid &&
+      (target.expectedSessionGeneration === undefined ||
+        session.sessionGeneration === target.expectedSessionGeneration) &&
+      (target.expectedForeground === undefined ||
+        session.hasRunningSubprocess === target.expectedForeground) &&
+      (target.expectedForegroundPid === undefined ||
+        session.summary?.foregroundPid === target.expectedForegroundPid))
+  );
+}
+
+export function terminalMessageWrite(
+  target: Pick<TerminalWriteInput, "threadId" | "terminalId">,
+  session: TerminalSessionState,
+  data: string,
+  send: boolean,
+): TerminalWriteInput | null {
+  if (
+    !session.supportsSubmit ||
+    session.status !== "running" ||
+    session.pid === null ||
+    data.length === 0 ||
+    data.length > TERMINAL_WRITE_MAX_LENGTH
+  )
+    return null;
+  return {
+    ...target,
+    data,
+    ...terminalMessageTarget(session),
+    ...(send ? { submit: true } : {}),
+  };
 }
 
 export function mobileTerminalPrimaryAction(terminalId: string, canOperate: boolean) {

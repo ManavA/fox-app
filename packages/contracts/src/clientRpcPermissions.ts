@@ -1,3 +1,4 @@
+import { AttachmentCreateUploadUrlInput } from "./assets.ts";
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
@@ -19,6 +20,7 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.attachmentsCreateUploadUrl]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillLearningSetMode]: AuthSettingsWriteScope,
   [WS_METHODS.skillLearningAct]: AuthSettingsWriteScope,
   [WS_METHODS.raceStart]: AuthOrchestrationOperateScope,
@@ -140,6 +142,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const decodeAttachmentUpload = Schema.decodeUnknownSync(AttachmentCreateUploadUrlInput);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -148,6 +151,14 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.attachmentsCreateUploadUrl && input !== undefined) {
+    const payload = decodeAttachmentUpload(input);
+    return [
+      payload.type === "file" && payload.terminalThreadId !== undefined
+        ? AuthTerminalOperateScope
+        : AuthOrchestrationOperateScope,
+    ];
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

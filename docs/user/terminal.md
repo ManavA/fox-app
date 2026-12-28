@@ -101,7 +101,18 @@ A new terminal or split starts in the folder that the active terminal is in. Thi
 
 On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
 
-In the desktop app, drop files or folders on a terminal to insert their paths, quoted for the shell. This needs a terminal that runs on this computer; in others the drop goes to the chat.
+Paste a picture or drop files on a terminal to insert their paths, quoted for the shell. Fox never presses Enter for you. If the clipboard also has text, Fox pastes the text.
+
+- Dropped files that are already on the terminal's computer are not copied: their own paths go in.
+- Pasted pictures, and files for a terminal on another computer, are uploaded first. A line in the pane shows the progress and **Cancel**. All paths go in together when the last file has arrived. The files stay until you delete the thread.
+- If the program ends or changes during the upload, Fox inserts nothing and offers to copy the paths.
+- Folders work only in a terminal on this computer.
+
+The phone apps do not take pasted or dropped files in a terminal yet.
+
+## Write a long message
+
+**Write a message** in the command palette or the terminal's right-click menu opens a text field at the bottom of the pane. Write as many lines as you need, attach files, then send it as one block to the program. **Insert without sending** leaves Enter to you. `Esc` closes the field and keeps the draft until you send it or close the terminal.
 
 On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
 

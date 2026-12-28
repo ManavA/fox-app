@@ -394,6 +394,10 @@ export const TerminalWriteInput = Schema.Struct({
   reply: Schema.optionalKey(Schema.Boolean),
   // Reject the write if the process that owns the paste has gone.
   expectedPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  expectedSessionGeneration: Schema.optionalKey(Schema.String),
+  expectedForeground: Schema.optionalKey(Schema.Boolean),
+  expectedForegroundPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  submit: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(({ data, plainWrite }) => (plainWrite === "abort") === (data.length === 0)),
 );
@@ -473,6 +477,7 @@ export const TerminalSessionSnapshot = Schema.Struct({
   status: TerminalSessionStatus,
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   supportsConditionalWrites: Schema.optional(Schema.Boolean),
+  supportsSubmit: Schema.optionalKey(Schema.Boolean),
   history: Schema.String,
   // Parser state of an unfinished prefix omitted after the replayable history.
   historySequenceState: Schema.optional(
@@ -532,6 +537,7 @@ export const TerminalSummary = Schema.Struct({
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),
   hasRunningSubprocess: Schema.Boolean,
+  foregroundPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   label: Schema.String.check(Schema.isMaxLength(128)),
   updatedAt: Schema.String,
   /** The last command that ran for ten seconds or more. Absent from older servers. */

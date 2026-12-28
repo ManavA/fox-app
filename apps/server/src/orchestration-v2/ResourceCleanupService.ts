@@ -10,6 +10,7 @@ import {
   parseAttachmentFileExtension,
   removeAttachmentFiles,
   resolveAttachmentPathById,
+  terminalAttachmentDirectory,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -71,13 +72,17 @@ export const layer = Layer.effect(
       cleanupTerminals: Effect.fn("ResourceCleanupService.cleanupTerminals")(function (
         threadId: string,
       ) {
-        return terminals
-          .close({ threadId, deleteHistory: true })
-          .pipe(
-            Effect.mapError(
-              (cause) => new ResourceCleanupError({ operation: "terminal", threadId, cause }),
-            ),
-          );
+        return terminals.close({ threadId, deleteHistory: true }).pipe(
+          Effect.andThen(
+            fileSystem.remove(terminalAttachmentDirectory(config.attachmentsDir, threadId), {
+              recursive: true,
+              force: true,
+            }),
+          ),
+          Effect.mapError(
+            (cause) => new ResourceCleanupError({ operation: "terminal", threadId, cause }),
+          ),
+        );
       }),
       cleanupPreviews: Effect.fn("ResourceCleanupService.cleanupPreviews")(function (
         threadId: string,

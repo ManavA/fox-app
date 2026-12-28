@@ -18,8 +18,12 @@ function visibleText(text: string): string {
 }
 
 /** Asks before a paste that the program in the terminal could run line by line. */
-export async function confirmTerminalPaste(text: string, view: Window): Promise<boolean> {
-  if (!getClientSettings().confirmTerminalPaste) return true;
+export async function confirmTerminalPaste(
+  text: string,
+  view: Window,
+  options?: { readonly edit?: () => void; readonly required?: boolean },
+): Promise<boolean> {
+  if (!options?.required && !getClientSettings().confirmTerminalPaste) return true;
   const m = await getMessages();
   const isCut = text.length > MAX_PREVIEW_LENGTH;
   const answer = requestConfirmDialog(
@@ -34,6 +38,7 @@ export async function confirmTerminalPaste(text: string, view: Window): Promise<
     {
       confirmLabel: m(msg("Paste")),
       initialFocus: "confirm",
+      ...(options?.edit ? { alternate: { label: m(msg("Edit first")), run: options.edit } } : {}),
       details: (
         <pre className="rounded-md bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">
           {visibleText(text)}

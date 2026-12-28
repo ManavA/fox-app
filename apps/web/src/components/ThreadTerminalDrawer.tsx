@@ -19,6 +19,13 @@ import {
 import {
   INITIAL_TERMINAL_OUTPUT_CURSOR,
   readTerminalOutputUpdate,
+  terminalMessageWrite,
+  terminalMessageTarget,
+  terminalMessageMatchesTarget,
+  readTerminalMessageDraftTarget,
+  clearTerminalMessageDraft,
+  readTerminalMessageDraft,
+  saveTerminalMessageDraft,
   type TerminalOutputCursor,
   type TerminalOutputUpdate,
   type TerminalSessionState,
@@ -38,6 +45,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_TERMINAL_HISTORY_LINES,
   terminalBufferBytes,
+  TERMINAL_WRITE_MAX_LENGTH,
   TerminalProcessChangedError,
   type TerminalProgramStatus,
   type TerminalWriteInput,
@@ -48,7 +56,6 @@ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
-  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -68,6 +75,8 @@ import { cn } from "~/lib/utils";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
   GhosttyTerminalSurface,
+  isRiskyPaste,
+  readClipboardImages,
   type GhosttyTerminalSurfaceOptions,
   type TerminalFindMatch,
 } from "@t3tools/terminal-ghostty/surface";
@@ -82,6 +91,7 @@ import {
   isTerminalClearHistoryShortcut,
   isTerminalClearShortcut,
   isTerminalFindShortcut,
+  resolveShortcutCommand,
   isTerminalNewShortcut,
   isTerminalCycleShortcut,
   terminalCommandJump,
@@ -117,11 +127,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
+import { useEnvironmentConnectedWithConfig } from "../state/environments";
+import { TerminalMessageBox } from "./terminal/TerminalMessageBox";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
-import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
+import {
+  makeWorkspaceFileDropHandlers,
+  type WorkspaceFileDropEntry,
+} from "./chat/workspaceFileDrop";
 import { confirmTerminalPaste } from "./terminal/confirmTerminalPaste";
-import { canDropFilesOnTerminal, droppedFilesAsArguments } from "./terminal/terminalFileDrop";
+import { quoteDroppedPaths, resolveTerminalFile } from "./terminal/terminalFileDrop";
 import { TabNameInput } from "./TabNameInput";
 import { TerminalProgramIcon } from "./terminal/TerminalProgramIcon";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
@@ -430,6 +445,7 @@ export type TerminalContextMenuAction =
   | "copy-command-output"
   | "send-command-to-chat"
   | "paste"
+  | "write-message"
   | "select-all"
   | "clear"
   | "scroll-to-bottom";
@@ -487,6 +503,12 @@ function terminalContextMenuItems(
       ...(options.readOnly ? { disabled: true } : {}),
       ...(options.command ? { separatorBefore: true } : {}),
     },
+    {
+      id: "write-message",
+      label: m(msg("Write message")),
+      ...(options.readOnly ? { disabled: true } : {}),
+    },
+
     { id: "select-all", label: m(msg({ context: "select all terminal text" })`Select all`) },
     { id: "scroll-to-bottom", label: m(msg("Jump to latest")) },
     {
@@ -592,6 +614,15 @@ function TerminalSessionViewport({
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
   const copyModeRef = useRef(false);
+  const [isFileOver, setIsFileOver] = useState(false);
+  const uploadController = useRef<AbortController | null>(null);
+  const [fileActivity, setFileActivity] = useState<
+    | { readonly name: string; readonly progress: number }
+    | { readonly error: string; readonly paths?: string }
+    | null
+  >(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts a transfer when its pane unmounts
+  useEffect(() => () => uploadController.current?.abort(), []);
   const [copyMode, setCopyMode] = useState(false);
   const startCopyMode = () => {
     const terminal = terminalRef.current;
@@ -604,6 +635,11 @@ function TerminalSessionViewport({
   const clearRef = useRef<(() => void) | null>(null);
   const environmentId = threadRef.environmentId;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const connected = useEnvironmentConnectedWithConfig(environmentId);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const [messageOpen, setMessageOpen] = useState(false);
+  const messageKey = JSON.stringify([environmentId, threadId, terminalId]);
+  const [messageText, setMessageText] = useState(() => readTerminalMessageDraft(messageKey));
   const hasTerminalWriteAccess = useEffectEvent(() =>
     readEnvironmentScope(environmentId, AuthTerminalOperateScope),
   );
@@ -813,6 +849,196 @@ function TerminalSessionViewport({
   // the surface reads the session itself, so output chunks never re-render here.
   useAtomMount(terminalSessionAtom);
   const readTerminalSession = useEffectEvent(() => appAtomRegistry.get(terminalSessionAtom));
+  const [messageTarget, setMessageTarget] = useState(() =>
+    readTerminalMessageDraftTarget(messageKey),
+  );
+  const changeMessage = (text: string) => {
+    saveTerminalMessageDraft(
+      appAtomRegistry,
+      terminalEnvironment.metadata({ environmentId, input: null }),
+      threadId,
+      terminalId,
+      messageKey,
+      text,
+      messageTarget ?? terminalMessageTarget(appAtomRegistry.get(terminalSessionAtom)),
+    );
+    setMessageText(text);
+  };
+  const [messageBusy, setMessageBusy] = useState(false);
+  const messageWriting = useRef(false);
+  const openMessage = (text?: string) => {
+    if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return false;
+    setMessageTarget(
+      readTerminalMessageDraftTarget(messageKey) ??
+        terminalMessageTarget(appAtomRegistry.get(terminalSessionAtom)),
+    );
+    if (text !== undefined) changeMessage(text);
+    setMessageOpen(true);
+    return true;
+  };
+  const editPastedMessageFromMenu = useEffectEvent(() => openMessage());
+  const editPastedMessage = useEffectEvent((text: string) => openMessage(text));
+  const closeMessage = () => {
+    setMessageOpen(false);
+    terminalRef.current?.focus();
+  };
+  const messageReady = useAtomValue(
+    terminalSessionAtom,
+    (session) =>
+      session.status === "running" &&
+      session.supportsSubmit &&
+      session.pid !== null &&
+      terminalMessageMatchesTarget(session, messageTarget),
+  );
+  const insertFiles = async (
+    entries: readonly WorkspaceFileDropEntry[],
+    insert?: (text: string) => boolean,
+  ) => {
+    const session = appAtomRegistry.get(terminalSessionAtom);
+    setIsFileOver(false);
+    if (
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
+      session.status !== "running" ||
+      session.pid === null ||
+      uploadController.current
+    )
+      return;
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    const controller = new AbortController();
+    uploadController.current = controller;
+    const paths: string[] = [];
+    let name = "";
+    try {
+      for (const entry of entries) {
+        name = entry.file.name;
+        setFileActivity({ name, progress: 0 });
+        paths.push(
+          await resolveTerminalFile({
+            environmentId,
+            threadId,
+            entry,
+            signal: controller.signal,
+            onProgress: (progress) => setFileActivity({ name, progress }),
+          }),
+        );
+        controller.signal.throwIfAborted();
+      }
+      const config = appAtomRegistry.get(configAtom);
+      if (paths.some(isRiskyPaste)) {
+        throw new Error(m(msg("The file path contains a control character.")));
+      }
+      const text = quoteDroppedPaths(
+        paths,
+        config?.environment.platform.os === "windows" ? "windows" : "posix",
+      );
+      const current = appAtomRegistry.get(terminalSessionAtom);
+      if (
+        terminalRef.current !== terminal ||
+        !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
+        current.status !== "running" ||
+        current.pid !== session.pid ||
+        current.sessionGeneration !== session.sessionGeneration ||
+        current.hasRunningSubprocess !== session.hasRunningSubprocess ||
+        (session.summary?.foregroundPid !== undefined &&
+          current.summary?.foregroundPid !== session.summary.foregroundPid)
+      ) {
+        setFileActivity({ error: m(msg("The terminal program ended or restarted.")), paths: text });
+        return;
+      }
+      if (insert) {
+        if (!insert(text)) {
+          setFileActivity({ error: m(msg("Could not insert the paths.")), paths: text });
+          return;
+        }
+      } else {
+        if (!session.supportsConditionalWrites) {
+          // Local files can still be inserted on older servers, as before.
+          terminal.paste(text);
+        } else {
+          const result = await runTerminalWrite({
+            environmentId,
+            input: {
+              threadId,
+              terminalId,
+              ...terminalMessageTarget(session),
+              data: terminal.encodePaste(text),
+            },
+          });
+          if (result._tag !== "Success") {
+            setFileActivity({
+              error: isTerminalProcessChanged(squashAtomCommandFailure(result))
+                ? m(msg("The terminal program ended or restarted."))
+                : m(msg("Could not insert the paths.")),
+              paths: text,
+            });
+            return;
+          }
+        }
+      }
+      setFileActivity(null);
+    } catch (error) {
+      const detail = thrownErrorMessage(error, m) ?? m(msg("Upload failed"));
+      setFileActivity(
+        controller.signal.aborted
+          ? null
+          : {
+              error: m(msg`Could not attach ${{ name }}. ${{ detail }}`),
+            },
+      );
+    } finally {
+      uploadController.current = null;
+    }
+  };
+  const pasteTerminalFiles = useEffectEvent(
+    (files: File[]) => void insertFiles(files.map((file) => ({ file, directory: false }))),
+  );
+  const submitMessage = async (send: boolean) => {
+    const terminal = terminalRef.current;
+    const session = appAtomRegistry.get(terminalSessionAtom);
+    if (
+      !terminal ||
+      !connected ||
+      !canOperateTerminal ||
+      !messageReady ||
+      session.pid === null ||
+      !session.supportsSubmit ||
+      session.status !== "running" ||
+      !terminalMessageMatchesTarget(session, messageTarget) ||
+      messageWriting.current
+    )
+      return;
+    messageWriting.current = true;
+    setMessageBusy(true);
+    const view = terminal.input.ownerDocument.defaultView ?? window;
+    try {
+      if (
+        isRiskyPaste(messageText) &&
+        !terminal.acceptsPasteAsBlock() &&
+        !(await confirmTerminalPaste(messageText, view, { required: true }))
+      )
+        return;
+      if (terminalRef.current !== terminal) return;
+      const data = terminal.encodePaste(messageText);
+      if (data.length === 0) return;
+      if (data.length > TERMINAL_WRITE_MAX_LENGTH) {
+        setFileActivity({ error: m(msg("The terminal message is too long.")) });
+        return;
+      }
+      const input = terminalMessageWrite({ threadId, terminalId }, session, data, send);
+      if (!input) return;
+      const result = await runTerminalWrite({ environmentId, input });
+      if (result._tag === "Success") {
+        if (send) changeMessage("");
+        closeMessage();
+      } else {
+        setFileActivity({ error: m(msg("Could not write the terminal message.")) });
+      }
+    } finally {
+      messageWriting.current = false;
+      setMessageBusy(false);
+    }
+  };
   const subscribeTerminalSession = useEffectEvent(
     (listener: (session: TerminalSessionState) => void) =>
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
@@ -840,6 +1066,9 @@ function TerminalSessionViewport({
   const synchronizeTerminalStatus = useEffectEvent(
     (terminal: GhosttyTerminalSurface, status: TerminalSessionState["status"], version: number) => {
       const synchronized = synchronizedStatusRef.current;
+      if (version > 0 && status === "closed") {
+        clearTerminalMessageDraft(messageKey);
+      }
       if (version > 0 && status === "running") {
         hasHandledExitRef.current = false;
       } else if (
@@ -851,6 +1080,11 @@ function TerminalSessionViewport({
           terminal,
           status === "closed" ? m(msg("Terminal closed")) : m(msg("Process exited")),
         );
+        if (
+          status === "exited" &&
+          (uploadController.current || readTerminalMessageDraft(messageKey).length > 0)
+        )
+          return;
         window.setTimeout(() => {
           if (hasHandledExitRef.current) {
             handleSessionExited();
@@ -951,9 +1185,28 @@ function TerminalSessionViewport({
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSelectionChange: () => {},
         beforeKey: (event) => handleBeforeKey(event),
-        confirmPaste: async (text) =>
-          !hasTerminalWriteAccess() ||
-          confirmTerminalPaste(text, mount.ownerDocument.defaultView ?? window),
+        onPasteFiles: pasteTerminalFiles,
+        confirmPaste: async (text) => {
+          if (!hasTerminalWriteAccess()) return false;
+          const before = readTerminalSession();
+          let edited = false;
+          const confirmed = await confirmTerminalPaste(
+            text,
+            mount.ownerDocument.defaultView ?? window,
+            {
+              edit: () => {
+                edited = editPastedMessage(text);
+              },
+            },
+          );
+          if (edited) return "edit";
+          const after = readTerminalSession();
+          return (
+            confirmed &&
+            before.pid === after.pid &&
+            before.sessionGeneration === after.sessionGeneration
+          );
+        },
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
         validateLink: (text) => validateTerminalLink(text),
@@ -1117,14 +1370,18 @@ function TerminalSessionViewport({
         try {
           // Let the surface own clipboard reads so paste shortcuts can supersede an in-flight menu paste.
           await activeTerminal.pasteFromClipboard(
-            () =>
-              readTextFromClipboard({
+            async () => {
+              const text = await readTextFromClipboard({
                 target: "terminal input",
                 unavailableMessage: msg(
                   "Clipboard API is unavailable while reading terminal input.",
                 ),
                 failureMessage: msg("Failed to read terminal input from the clipboard."),
-              }),
+              });
+              return (
+                text || readClipboardImages(mount.ownerDocument.defaultView?.navigator.clipboard)
+              );
+            },
             () => requestId === selectionActionRequestIdRef.current,
           );
         } catch (error) {
@@ -1191,6 +1448,9 @@ function TerminalSessionViewport({
                 text: commandText,
               });
             }
+            return;
+          case "write-message":
+            editPastedMessageFromMenu();
             return;
           case "paste":
             await pasteFromClipboard(requestId);
@@ -1400,6 +1660,14 @@ function TerminalSessionViewport({
         const currentKeybindings = readKeybindings();
         const options = { context: { ...readThreadShortcutContext(), terminalFocus: true } };
         if (preventTerminalCloseShortcut(event, currentKeybindings)) {
+          return false;
+        }
+        if (
+          resolveShortcutCommand(event, currentKeybindings, options) === "terminal.writeMessage" &&
+          editPastedMessageFromMenu()
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
           return false;
         }
         if (isTerminalFindShortcut(event)) {
@@ -1633,6 +1901,7 @@ function TerminalSessionViewport({
       focus,
       actions: {
         find: showFind,
+        writeMessage: () => openMessage(),
         copyMode: startCopyMode,
         clear: () => clearRef.current?.(),
         selectAll: () => terminalRef.current?.selectAll(),
@@ -1692,40 +1961,38 @@ function TerminalSessionViewport({
     terminal?.focus();
   };
   const findTotal = find.matches.length;
-  const [isFileOver, setIsFileOver] = useState(false);
-  const insertDroppedFiles = async (files: File[]) => {
-    const terminal = terminalRef.current;
-    terminal?.focus();
-    const text = await droppedFilesAsArguments(environmentId, files);
-    if (terminalRef.current === terminal) terminal?.paste(text);
-  };
   const fileDrop = () =>
     makeWorkspaceFileDropHandlers({
       setDragActive: setIsFileOver,
-      addFiles: (files) => void insertDroppedFiles(files),
-      addFolders: (folders) => void insertDroppedFiles(folders),
+      onUnreadyImages: () => setFileActivity({ error: m(msg("Some images could not be read.")) }),
+      addEntries: (entries) => {
+        terminalRef.current?.focus();
+        void insertFiles(entries);
+      },
     });
-  // Elsewhere the drop goes on to the chat, which can upload the file.
-  const takesDrop = (event: ReactDragEvent) => {
-    if (!canOperateTerminal || !canDropFilesOnTerminal(environmentId)) return false;
-    event.stopPropagation();
-    return true;
-  };
-
   return (
     <div
-      className="relative h-full w-full"
+      className="relative flex h-full w-full flex-col"
       onDragEnter={(event) => {
-        if (takesDrop(event)) fileDrop().onDragEnter(event);
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.stopPropagation();
+        if (canOperateTerminal) fileDrop().onDragEnter(event);
       }}
       onDragOver={(event) => {
-        if (takesDrop(event)) fileDrop().onDragOver(event);
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.stopPropagation();
+        event.preventDefault();
+        if (canOperateTerminal) fileDrop().onDragOver(event);
       }}
       onDragLeave={(event) => {
-        if (takesDrop(event)) fileDrop().onDragLeave(event);
+        event.stopPropagation();
+        fileDrop().onDragLeave(event);
       }}
       onDrop={(event) => {
-        if (takesDrop(event)) fileDrop().onDrop(event);
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.stopPropagation();
+        event.preventDefault();
+        if (canOperateTerminal) fileDrop().onDrop(event);
       }}
       onKeyDown={(event) => {
         const native = event.nativeEvent;
@@ -1739,8 +2006,64 @@ function TerminalSessionViewport({
       <div
         ref={attachContainer}
         tabIndex={-1}
-        className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
+        className="relative min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
       />
+      {messageOpen ? (
+        <TerminalMessageBox
+          text={messageText}
+          sendShortcut={sendShortcut}
+          ready={connected && canOperateTerminal && messageReady}
+          sending={messageBusy}
+          busy={messageBusy || (fileActivity !== null && "progress" in fileActivity)}
+          onChange={changeMessage}
+          onClose={closeMessage}
+          onSubmit={(send) => void submitMessage(send)}
+          onFiles={(entries, insert) => void insertFiles(entries, insert)}
+        />
+      ) : null}
+
+      {fileActivity ? (
+        <div
+          className={cn(
+            "absolute inset-x-2 z-20 flex items-center gap-2 rounded-md border bg-background px-2 text-xs",
+            messageOpen ? "top-2" : "bottom-2",
+          )}
+        >
+          {"error" in fileActivity ? (
+            <>
+              <span role="status">{fileActivity.error}</span>
+              {fileActivity.paths ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    if (fileActivity.paths)
+                      void writeTextToClipboard(fileActivity.paths).catch(() => {});
+                  }}
+                >{gt`Copy path`}</Button>
+              ) : null}
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => setFileActivity(null)}
+              >{gt`Close`}</Button>
+            </>
+          ) : (
+            <>
+              <span className="truncate" role="status">
+                {fileActivity.name}
+              </span>
+              <progress aria-label={gt`Upload progress`} value={fileActivity.progress} max={1} />
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => uploadController.current?.abort()}
+              >{gt`Cancel`}</Button>
+            </>
+          )}
+        </div>
+      ) : null}
+
       {isFileOver ? (
         <div className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center rounded-md border border-dashed border-primary/60 bg-primary/5">
           <span

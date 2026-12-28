@@ -648,8 +648,24 @@ export interface GhosttySelectionPosition {
 export type OptionAsAlt = "off" | "both" | "left" | "right";
 
 /** Whether pasted text could run or control something. Tabs only indent. */
-function isRiskyPaste(text: string): boolean {
+export function isRiskyPaste(text: string): boolean {
   return /[^\P{Cc}\t]/u.test(text);
+}
+
+export async function readClipboardImages(clipboard: Clipboard | undefined): Promise<File[]> {
+  if (!clipboard?.read) return [];
+  const items = await clipboard.read();
+  return Promise.all(
+    items.flatMap((item) => {
+      const type = item.types.find((candidate) => candidate.startsWith("image/"));
+      if (!type) return [];
+      return [
+        item
+          .getType(type)
+          .then((blob) => new File([blob], `clipboard.${type.split("/")[1]}`, { type })),
+      ];
+    }),
+  );
 }
 
 export interface TerminalInputStyle {
@@ -683,7 +699,8 @@ export interface GhosttyTerminalSurfaceOptions {
    * Asked before a paste with line breaks or control characters, unless the program takes pastes as
    * one block. Without it every paste goes through.
    */
-  readonly confirmPaste?: (text: string) => Promise<boolean>;
+  readonly onPasteFiles?: (files: File[]) => void;
+  readonly confirmPaste?: (text: string) => Promise<boolean | "edit">;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
   readonly canActivateLink?: (text: string) => boolean;
   readonly validateLink?: (text: string) => Promise<boolean>;
@@ -825,7 +842,8 @@ export class GhosttyTerminalSurface {
   private pasteShortcutToken = 0;
   // Chromium can deliver native paste after the clipboard read resolves.
   // Suppress its duplicate only for the current shortcut gesture.
-  private pasteShortcutGesture: { code: string; readText: string } | null = null;
+  private pasteShortcutGesture: { code: string; readText: string; readFiles: boolean } | null =
+    null;
   private copyShortcutToken = 0;
   private copyRow: { readonly cursor: number; readonly anchor: number } | null = null;
   private clearSelectionAfterCopy = false;
@@ -1288,14 +1306,15 @@ export class GhosttyTerminalSurface {
 
   /** Claims before reading; later shortcut or native pastes supersede the pending read. */
   async pasteFromClipboard(
-    readText: () => Promise<string>,
+    readText: () => Promise<string | File[]>,
     isCurrent: () => boolean = () => true,
   ): Promise<void> {
     const token = ++this.pasteShortcutToken;
     const text = await readText();
     if (!this.visible || this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
     this.pasteShortcutToken += 1;
-    this.paste(text);
+    if (typeof text === "string") this.paste(text);
+    else if (text.length > 0) this.options.onPasteFiles?.(text);
   }
 
   /** Types `text` as a paste. A risky one waits for the person when the app asks to confirm. */
@@ -1308,13 +1327,21 @@ export class GhosttyTerminalSurface {
     }
     void confirmPaste(text).then((confirmed) => {
       if (this.disposed) return;
-      if (confirmed) this.sendPaste(text);
-      this.focus();
+      if (confirmed === true) this.sendPaste(text);
+      if (confirmed !== "edit") this.focus();
     });
   }
 
+  acceptsPasteAsBlock(): boolean {
+    return this.core.acceptsPasteAsBlock();
+  }
+
+  encodePaste(text: string): string {
+    return this.core.encodePaste(text);
+  }
+
   private sendPaste(text: string): void {
-    const encoded = this.core.encodePaste(text);
+    const encoded = this.encodePaste(text);
     if (encoded.length > 0) this.options.onData(encoded);
   }
 
@@ -1892,7 +1919,8 @@ export class GhosttyTerminalSurface {
       return;
     }
     if (isTerminalPasteShortcut(event)) {
-      const gesture = { code: event.code, readText: "" };
+      if (this.input.readOnly) return;
+      const gesture = { code: event.code, readText: "", readFiles: false };
       this.pasteShortcutGesture = gesture;
       const clipboard = this.view.navigator.clipboard;
       if (typeof clipboard?.readText === "function") {
@@ -1909,16 +1937,29 @@ export class GhosttyTerminalSurface {
             return;
           }
           if (this.disposed || this.pasteShortcutToken !== token) return;
-          void clipboard.readText().then(
-            (text) => {
-              if (this.disposed || this.pasteShortcutToken !== token) return;
+          try {
+            const text = await clipboard.readText();
+            if (this.disposed || this.pasteShortcutToken !== token || this.input.readOnly) return;
+            if (text.length > 0) {
               this.pasteShortcutToken += 1;
-              if (text.length === 0) return;
-              if (this.pasteShortcutGesture === gesture) gesture.readText = text;
+              gesture.readText = text;
               this.paste(text);
-            },
-            () => {},
-          );
+            } else if (this.options.onPasteFiles) {
+              const files = await readClipboardImages(clipboard);
+              if (
+                this.disposed ||
+                this.pasteShortcutToken !== token ||
+                this.input.readOnly ||
+                files.length === 0
+              )
+                return;
+              this.pasteShortcutToken += 1;
+              gesture.readFiles = true;
+              this.options.onPasteFiles(files);
+            }
+          } catch {
+            // The native paste event can still deliver the clipboard.
+          }
         }, 0);
       }
       return;
@@ -2074,8 +2115,17 @@ export class GhosttyTerminalSurface {
   private readonly onPaste = (event: ClipboardEvent) => {
     // Default textarea insertion would bypass bracketed-paste encoding through onInput.
     event.preventDefault();
+    if (this.input.readOnly) return;
     const data = event.clipboardData?.getData("text/plain") ?? "";
-    if (data.length === 0) return;
+    if (data.length === 0) {
+      const files = Array.from(event.clipboardData?.files ?? []);
+      if (files.length > 0) {
+        const previous = this.pasteShortcutGesture;
+        this.cancelPendingPaste();
+        if (!previous?.readText && !previous?.readFiles) this.options.onPasteFiles?.(files);
+      }
+      return;
+    }
     if (data === this.pasteShortcutGesture?.readText) {
       // The shortcut's clipboard read already sent this paste.
       this.pasteShortcutGesture = null;

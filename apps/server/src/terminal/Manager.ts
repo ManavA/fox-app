@@ -393,6 +393,7 @@ interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;
   readonly childCommand: string | null;
   readonly processIds: ReadonlyArray<number>;
+  readonly foregroundPid?: number;
   readonly codexLauncherChild?: number;
 }
 
@@ -478,6 +479,7 @@ interface TerminalSessionState {
   unsubscribeExit: (() => void) | null;
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
+  foregroundPid: number | null;
   runtimeEnv: Record<string, string> | null;
   /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
   runtimeUnsetEnv: ReadonlyArray<string>;
@@ -629,6 +631,7 @@ function snapshot(
     status: session.status,
     pid: session.pid,
     supportsConditionalWrites: true,
+    supportsSubmit: true,
     ...snapshotHistory(session, supportsSnapshotSequenceState),
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
@@ -720,6 +723,7 @@ function snapshotForAttach(
     status: session.status,
     pid: session.pid,
     supportsConditionalWrites: true,
+    supportsSubmit: true,
     history: delta,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
@@ -747,6 +751,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: hasForegroundWork(session),
+    ...(session.foregroundPid === null ? {} : { foregroundPid: session.foregroundPid }),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
@@ -1252,6 +1257,7 @@ function deriveSubprocessInspectResult(
   return {
     hasRunningSubprocess: true,
     childCommand: normalized ? truncateTerminalWireLabel(normalized) : null,
+    foregroundPid: childPid,
     processIds: [...processIds],
     ...(codexLauncherChild === undefined ? {} : { codexLauncherChild }),
   };
@@ -3999,6 +4005,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
+        session.foregroundPid = null;
         endProgram(session.programSignals);
         session.status = "exited";
         session.pendingHistoryControlSequence = "";
@@ -4098,6 +4105,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.pid = null;
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
+      session.foregroundPid = null;
       session.status = "exited";
       session.pendingHistoryControlSequence = "";
       session.omittedQueries = [];
@@ -4285,6 +4293,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.exitSignal = null;
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
+      session.foregroundPid = null;
       session.pendingProcessEvents = [];
       session.pendingProcessEventIndex = 0;
       session.processEventDrainRunning = false;
@@ -4492,6 +4501,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.process = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
+        session.foregroundPid = null;
         session.pendingProcessEvents = [];
         session.pendingProcessEventIndex = 0;
         session.processEventDrainRunning = false;
@@ -4705,13 +4715,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           liveSession.value.pid !== terminalPid ||
           liveSession.value.process !== process ||
           (liveSession.value.hasRunningSubprocess === next.hasRunningSubprocess &&
-            liveSession.value.childCommandLabel === nextChildLabel)
+            liveSession.value.childCommandLabel === nextChildLabel &&
+            liveSession.value.foregroundPid === (next.foregroundPid ?? null))
         ) {
           return [Option.none(), state] as const;
         }
 
         liveSession.value.hasRunningSubprocess = next.hasRunningSubprocess;
         liveSession.value.childCommandLabel = nextChildLabel;
+        liveSession.value.foregroundPid = next.foregroundPid ?? null;
         const eventStamp = advanceEventSequence(liveSession.value);
         // Only this poll's own event may advance the mark without waking it.
         mark += 1;
@@ -4898,6 +4910,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         unsubscribeExit: null,
         hasRunningSubprocess: false,
         childCommandLabel: null,
+        foregroundPid: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
@@ -5864,14 +5877,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const bracketed = input.bracketedPaste !== undefined;
     const found = yield* getSession(input.threadId, terminalId);
     if (Option.isNone(found)) {
-      if (input.expectedPid !== undefined) return yield* new TerminalProcessChangedError();
+      if (input.expectedPid !== undefined || input.expectedSessionGeneration !== undefined) {
+        return yield* new TerminalProcessChangedError();
+      }
       return yield* new TerminalSessionLookupError({ threadId: input.threadId, terminalId });
     }
     const session = found.value;
     const process = session.process;
     if (
-      input.expectedPid !== undefined &&
-      (process?.pid !== input.expectedPid || session.status !== "running")
+      (input.expectedSessionGeneration !== undefined &&
+        input.expectedSessionGeneration !== session.sessionGeneration) ||
+      (input.expectedPid !== undefined &&
+        (process?.pid !== input.expectedPid || session.status !== "running"))
     ) {
       return yield* new TerminalProcessChangedError();
     }
@@ -5911,6 +5928,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         terminalPid: process.pid,
         cause,
       });
+    if (input.submit && (phase || input.binary || input.reply || input.expectedPid === undefined)) {
+      return yield* writeError("Invalid terminal submit");
+    }
     const writeData = (data: string, binary?: boolean) =>
       Effect.try({
         try: () => {
@@ -6034,18 +6054,34 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
         continue;
       }
-      if (canWrite === undefined) break;
-      if (!(yield* canWrite)) return false;
+      if (input.expectedForegroundPid !== undefined) {
+        const { inspector } = yield* acquireSubprocessInspector(
+          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+        );
+        const current = Result.isSuccess(inspector)
+          ? yield* inspector.success(process.pid, session.shell).pipe(Effect.option)
+          : Option.none();
+        if (Option.isNone(current) || current.value.foregroundPid !== input.expectedForegroundPid) {
+          return yield* new TerminalProcessChangedError();
+        }
+      }
+      if (canWrite !== undefined && !(yield* canWrite)) return false;
       if (session.process !== process || session.status !== "running") {
         return yield* new TerminalProcessChangedError();
       }
       if (!activePastes.has(process)) break;
     }
+    if (
+      input.expectedForeground !== undefined &&
+      input.expectedForeground !== hasForegroundWork(session)
+    ) {
+      return yield* new TerminalProcessChangedError();
+    }
     if (heldLine?.cancelled) {
       return yield* writeError("Input cancelled before the shell was ready");
     }
     if (phase !== "start" || viewerId === undefined) {
-      yield* writeData(input.data, input.binary);
+      yield* writeData(input.submit ? input.data + "\r" : input.data, input.binary);
       return true;
     }
     if (bracketed && !input.data.startsWith(TERMINAL_BRACKETED_PASTE_START)) {
