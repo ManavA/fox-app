@@ -230,23 +230,26 @@ export const make = Effect.gen(function* () {
       ...env,
       [key]: mergePathEntries(env[key], managedPaths.join(windows ? ";" : ":"), hostPlatform),
     };
-    return yield* Effect.forEach(
+    const installed = (yield* Effect.forEach(
       Object.keys(NATIVE_TERMINAL_AGENTS) as NativeTerminalAgent[],
       (agent) =>
-        agent === "deepseek" && !hasDshProfile
-          ? Effect.succeed([])
-          : Effect.promise(async () => {
-              for (const command of NATIVE_TERMINAL_AGENTS[agent].commands) {
-                if (await resolveExecutable(command, hostPlatform, search)) return [agent];
-              }
-              return [];
-            }),
+        Effect.promise(async () => {
+          for (const command of NATIVE_TERMINAL_AGENTS[agent].commands) {
+            if (await resolveExecutable(command, hostPlatform, search)) return [{ agent, command }];
+          }
+          return [];
+        }),
       { concurrency: "unbounded" },
-    );
+    )).flat();
+    return {
+      agents: installed.flatMap(({ agent }) =>
+        agent === "deepseek" && !hasDshProfile ? [] : [agent],
+      ),
+      dshInstalled: installed.some(({ command }) => command === "dsh"),
+    };
   }).pipe(
-    Effect.map((agents) => agents.flat()),
     Effect.timeoutOption("2 seconds"),
-    Effect.map(Option.getOrElse(() => [])),
+    Effect.map(Option.getOrElse(() => ({ agents: [], dshInstalled: false }))),
     Effect.forkScoped,
   );
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
@@ -456,7 +459,7 @@ export const make = Effect.gen(function* () {
         { label: machineLabel, machine },
         { agentActivityPublishing, alwaysOn },
         name,
-        agents,
+        { agents, dshInstalled },
       ] = yield* Effect.all(
         [Fiber.join(hostMetadataFiber), runtimeFields, environmentName, Fiber.join(nativeAgents)],
         {
@@ -476,6 +479,7 @@ export const make = Effect.gen(function* () {
           ...baseDescriptor.capabilities,
           agentActivityPublishing,
           nativeTerminalAgents: agents,
+          dshInstalled,
         },
       };
     }),

@@ -351,7 +351,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const codexHomePath = yield* makeTempDir("codex-record-");
         const cwd = yield* makeTempDir("native-workspace-");
         const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
-        const timestamps = [0, 1, 2, 3, 4].map((i) => `2026-03-17T19:12:2${i}.000Z`);
+        const timestamps = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `2026-03-17T19:12:2${i}.000Z`);
         const records =
           source === "codex"
             ? [
@@ -365,6 +365,39 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
                     name: "exec_command",
                     call_id: "call",
                     arguments: '{"cmd":"pwd"}',
+                  },
+                },
+                {
+                  type: "event_msg",
+                  payload: {
+                    type: "exec_command_end",
+                    call_id: "call",
+                    command: ["pwd"],
+                    aggregated_output: "/workspace\n",
+                    exit_code: 2,
+                  },
+                },
+                {
+                  type: "response_item",
+                  payload: {
+                    type: "custom_tool_call",
+                    name: "apply_patch",
+                    call_id: "patch",
+                    input: "*** Begin Patch\n*** End Patch",
+                  },
+                },
+                {
+                  type: "event_msg",
+                  payload: {
+                    type: "patch_apply_end",
+                    call_id: "patch",
+                    success: true,
+                    changes: {
+                      "app.ts": { type: "update", unified_diff: "@@\n-old\n+new" },
+                      "add.ts": { type: "add", content: "added\n" },
+                      "remove.ts": { type: "delete", content: "removed\n" },
+                      "old.ts": { type: "update", move_path: "new.ts" },
+                    },
                   },
                 },
                 {
@@ -439,9 +472,35 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
         expect(history?.map((entry) => ("role" in entry ? entry.text : entry.type))).toEqual(
           source === "codex"
-            ? ["New question", "command_execution", "New answer"]
+            ? [
+                "New question",
+                "command_execution",
+                "file_change",
+                "file_change",
+                "file_change",
+                "file_change",
+                "New answer",
+              ]
             : ["New question", "dynamic_tool", "file_change", "New answer"],
         );
+        if (source === "codex") {
+          expect(history?.[1]).toMatchObject({
+            type: "command_execution",
+            input: "pwd",
+            output: "/workspace\n",
+            exitCode: 2,
+          });
+          expect(history?.[2]).toMatchObject({
+            type: "file_change",
+            fileName: "app.ts",
+            diffStr: "@@\n-old\n+new",
+          });
+          expect(history?.slice(3, 6)).toMatchObject([
+            { fileName: "add.ts", newStr: "added\n" },
+            { fileName: "remove.ts", oldStr: "removed\n" },
+            { fileName: "new.ts", changes: [{ path: "new.ts", oldPath: "old.ts" }] },
+          ]);
+        }
       }),
   );
   describe("scan", () => {

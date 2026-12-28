@@ -92,6 +92,17 @@ const savedInstances = Effect.flatMap(
   (service) => service.getSettings,
 ).pipe(Effect.map((settings) => settings.providerInstances));
 
+it.live("adds an installed dsh as a chat without credentials", () =>
+  run(
+    { version: "0.3.0" },
+    Effect.gen(function* () {
+      const setup = yield* DshSetup.DshSetup;
+      expect((yield* setup.save({ installedOnly: true })).instanceId).toBe(dsh);
+      expect((yield* savedInstances)[dsh]?.enabled).toBe(true);
+    }),
+  ),
+);
+
 it.live("says whether dsh is missing, too old or ready", () =>
   Effect.gen(function* () {
     expect(yield* run({}, check)).toEqual({ status: "notInstalled", hasKey: false });

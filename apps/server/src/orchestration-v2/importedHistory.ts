@@ -22,8 +22,14 @@ export type ImportedHistoryEntry =
           readonly input: unknown;
           readonly output?: unknown;
         }
-      | { readonly type: "command_execution"; readonly input: string; readonly output?: string }
-      | { readonly type: "file_change"; readonly fileName: string }
+      | Pick<
+          Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
+          "type" | "input" | "output" | "cwd" | "exitCode"
+        >
+      | Pick<
+          Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
+          "type" | "fileName" | "operation" | "diffStr" | "oldStr" | "newStr" | "changes"
+        >
     ));
 
 /**
@@ -68,7 +74,13 @@ export function importedMessageEvents(input: {
   });
   if ("type" in input.message) {
     const { createdAt: _createdAt, ...activity } = input.message;
-    return [turnItemEvent({ ...common, ...activity })];
+    const status =
+      activity.type === "command_execution" &&
+      activity.exitCode !== undefined &&
+      activity.exitCode !== 0
+        ? "failed"
+        : common.status;
+    return [turnItemEvent({ ...common, ...activity, status })];
   }
   if (input.message.role === "reasoning") {
     return [

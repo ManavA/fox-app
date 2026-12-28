@@ -114,7 +114,11 @@ import {
   dynamicToolSurface,
   dynamicToolTitle,
 } from "@t3tools/shared/toolActivity";
-import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
+import {
+  getModelSelectionStringOptionValue,
+  getProviderOptionCurrentValue,
+  modelSelectionsEqual,
+} from "@t3tools/shared/model";
 import {
   appendGeneratedImageEmbeds,
   generatedMediaEmbed,
@@ -987,10 +991,10 @@ function codexReasoningEffort(
   const descriptor = models
     .find((candidate) => candidate.slug === modelSelection.model)
     ?.capabilities?.optionDescriptors?.find((candidate) => candidate.id === "reasoningEffort");
+  const value = getProviderOptionCurrentValue(descriptor);
   return (
     getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
-    (descriptor?.type === "select" ? descriptor.currentValue : undefined) ??
-    codexDefaultReasoningEffortOverride(modelSelection.model)
+    (typeof value === "string" ? value : codexDefaultReasoningEffortOverride(modelSelection.model))
   );
 }
 
@@ -2737,7 +2741,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         args: [
           ...args,
           ...codexMcpListLaunchArgs(resolveCodexLaunchArgs(settings.launchArgs, environment)),
-          ...codexTerminalModelArgs(modelSelection, codexReasoningEffort([], modelSelection)),
+          ...codexTerminalModelArgs(
+            modelSelection,
+            codexReasoningEffort(
+              yield* adapterOptions.models ?? Effect.succeed([]),
+              modelSelection,
+            ),
+          ),
         ],
         label: "Codex",
         env: {

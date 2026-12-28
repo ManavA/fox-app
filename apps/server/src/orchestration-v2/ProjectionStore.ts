@@ -4795,19 +4795,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         )
                         AND item.turn_item_id NOT GLOB 'native-return:*'
                       )
-                      OR (
-                        item.run_id IS NULL AND item.turn_item_id GLOB 'native-return:*'
-                        AND item.updated_at <= ${window.forkCreatedAt === undefined ? null : DateTime.formatIso(window.forkCreatedAt)}
-                        AND item.updated_at < COALESCE((
-                          SELECT later.requested_at FROM orchestration_v2_projection_runs AS later
-                          WHERE later.thread_id = item.thread_id
-                            AND later.ordinal > (
-                              SELECT ordinal FROM orchestration_v2_projection_runs
-                              WHERE run_id = ${window.requiredRunId ?? null}
-                            )
-                          ORDER BY later.ordinal LIMIT 1
-                        ), '9999')
-                      )
+                      ${
+                        window.forkCreatedAt === undefined
+                          ? sql``
+                          : sql`
+                        OR (
+                          item.run_id IS NULL AND item.turn_item_id GLOB 'native-return:*'
+                          AND EXISTS (
+                            SELECT 1 FROM orchestration_v2_projection_turn_items AS returned
+                            WHERE returned.rowid = item.rowid
+                              AND returned.updated_at <= ${DateTime.formatIso(window.forkCreatedAt)}
+                              AND returned.updated_at < COALESCE((
+                                SELECT later.requested_at FROM orchestration_v2_projection_runs AS later
+                                WHERE later.thread_id = item.thread_id
+                                  AND later.ordinal > (
+                                    SELECT ordinal FROM orchestration_v2_projection_runs
+                                    WHERE run_id = ${window.requiredRunId ?? null}
+                                  )
+                                ORDER BY later.ordinal LIMIT 1
+                              ), '9999')
+                          )
+                        )`
+                      }
                       OR (
                         run.ordinal <= (
                           SELECT required_run.ordinal

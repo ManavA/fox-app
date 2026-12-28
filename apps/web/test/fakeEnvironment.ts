@@ -714,6 +714,7 @@ export function installFakeEnvironment(
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
+    readonly dshInstalled?: boolean;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly cloudVoiceTranscription?: boolean;
@@ -739,6 +740,7 @@ export function installFakeEnvironment(
       capabilities: {
         ...config.environment.capabilities,
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
+        dshInstalled: options?.dshInstalled === true,
         ...(options?.nativeTerminalAgents === undefined
           ? {}
           : { nativeTerminalAgents: options.nativeTerminalAgents }),

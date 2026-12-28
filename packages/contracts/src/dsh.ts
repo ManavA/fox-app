@@ -24,6 +24,7 @@ export type CheckDshResult = typeof CheckDshResult.Type;
 
 export const SaveDshInput = Schema.Struct({
   ...DshInstance,
+  installedOnly: Schema.optionalKey(Schema.Boolean),
   /** Left out to keep the key that Fox or dsh already has. */
   key: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
 });

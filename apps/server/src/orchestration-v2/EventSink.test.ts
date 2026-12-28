@@ -53,12 +53,14 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
+import returnedTerminalPositions from "../persistence/Migrations/191_ReturnedTerminalPositions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
+import { importedMessageEvents } from "./importedHistory.ts";
 import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./LiveStreamBudget.ts";
 import { planProjectCommand } from "./ProjectCommands.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -126,6 +128,104 @@ it.effect("stores no text that an agent typed into an app, alone or in a batch",
     assert.include(text, "[not recorded]");
     assert.include(text, "typed_into_a_password_field");
   }).pipe(Effect.provide(Layer.fresh(layerTest))),
+);
+
+it.effect.each([false, true])(
+  "keeps terminal turns between Fox runs across database reopen (repair: %s)",
+  (repair) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "native-return-order-" });
+      const stores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provideMerge(SqlitePersistence.layerFromPath(path.join(dir, "statev2.sqlite"))),
+      );
+      const threadId = ThreadId.make("terminal-return-order");
+      const now = yield* DateTime.now;
+      const native = ["user", "assistant", "user", "assistant"].flatMap((role, index) =>
+        importedMessageEvents({
+          prefix: "native-return:fixture",
+          threadId,
+          index,
+          message: {
+            role: role === "user" ? "user" : "assistant",
+            text: `Native message ${index}`,
+            createdAt: DateTime.formatIso(
+              DateTime.add(now, { seconds: 3, milliseconds: index + 1 }),
+            ),
+          },
+        }),
+      );
+      const noticeId = TurnItemId.make("returned-from-terminal:notice");
+      const notice = turnItemUpdatedEvent(
+        "notice",
+        makeTurnItem(threadId, noticeId, DateTime.add(now, { seconds: 3, milliseconds: 5 }), {
+          type: "system_notice",
+          message: "Returned",
+          runId: null,
+        }),
+      );
+      const expected = [
+        "item:1",
+        "item:2",
+        "item:3",
+        ...native.flatMap((event) =>
+          event.type === "turn-item.updated" ? [event.payload.id] : [],
+        ),
+        noticeId,
+        "item:4",
+      ];
+      const read = Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const stored = yield* store.getThreadSnapshotWindow(threadId, { rowLimit: 30 });
+        assert.deepEqual(
+          stored.projection.visibleTurnItems.map(({ item }) => item.id),
+          expected,
+        );
+      });
+
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({ events: [threadCreatedEvent("created", makeThread(threadId, now))] });
+        const run = (ordinal: number) => {
+          const at = DateTime.add(now, { seconds: ordinal });
+          const runId = RunId.make(`run:${ordinal}`);
+          const itemId = TurnItemId.make(`item:${ordinal}`);
+          return sink.write({
+            events: [
+              runEvent(
+                `created:${ordinal}`,
+                "run.created",
+                makeRun(threadId, runId, at, { ordinal, status: "completed" }),
+              ),
+              turnItemUpdatedEvent(itemId, makeDynamicToolItem(threadId, itemId, at, { runId })),
+            ],
+          });
+        };
+        for (const ordinal of [1, 2, 3]) yield* run(ordinal);
+        yield* sink.write({ events: [...native, notice] });
+        yield* run(4);
+        if (repair) {
+          const sql = yield* SqlClient.SqlClient;
+          for (const [index, event] of [...native, notice].entries()) {
+            if (event.type !== "turn-item.updated") continue;
+            yield* sql`
+              UPDATE orchestration_v2_turn_item_positions SET ordinal = ${index + 1}
+              WHERE thread_id = ${threadId} AND turn_item_id = ${event.payload.id}
+            `;
+            yield* sql`
+              UPDATE orchestration_v2_projection_turn_items
+              SET ordinal = ${index + 1}, payload_json = json_set(payload_json, '$.ordinal', ${index + 1})
+              WHERE turn_item_id = ${event.payload.id}
+            `;
+          }
+          yield* returnedTerminalPositions;
+        }
+        yield* read;
+      }).pipe(Effect.provide(EventSink.layer.pipe(Layer.provideMerge(stores))));
+      yield* read.pipe(Effect.provide(stores));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("rejects a planned fork whose source was deleted before it committed", () =>

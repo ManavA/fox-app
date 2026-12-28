@@ -952,9 +952,8 @@ export function WorkspaceView({
                     </MenuItem>
                   ))}
                   {tabLaunch.deepSeekChat ? (
-                    <MenuItem onClick={() => void tabLaunch.openChat(tabLaunch.deepSeekChat)}>
-                      <span>{gt`DeepSeek chat`}</span>
-                      <span className="text-muted-foreground">{gt`Add a tui profile in DeepSeek to use the terminal.`}</span>
+                    <MenuItem onClick={() => void tabLaunch.openDeepSeekChat()}>
+                      {gt`DeepSeek`}
                     </MenuItem>
                   ) : null}
                   {tabLaunch.hasWorktree ? (

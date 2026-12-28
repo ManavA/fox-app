@@ -207,11 +207,22 @@ const TranscriptRecord = Schema.Struct({
       name: Schema.optional(Schema.String),
       call_id: Schema.optional(Schema.String),
       success: Schema.optional(Schema.Boolean),
+      command: Schema.optional(Schema.Array(Schema.String)),
+      aggregated_output: Schema.optional(Schema.String),
+      exit_code: Schema.optional(Schema.Int),
       arguments: Schema.optional(Schema.String),
       input: Schema.optional(Schema.String),
       output: Schema.optional(Schema.Unknown),
       changes: Schema.optional(
-        Schema.Record(Schema.String, Schema.Struct({ type: Schema.optional(Schema.String) })),
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({
+            type: Schema.optional(Schema.String),
+            unified_diff: Schema.optional(Schema.String),
+            content: Schema.optional(Schema.String),
+            move_path: Schema.optional(Schema.NullOr(Schema.String)),
+          }),
+        ),
       ),
       content: Schema.optional(Schema.Array(TranscriptContentBlock)),
       internal_chat_message_metadata_passthrough: Schema.optional(Schema.Unknown),
@@ -1047,8 +1058,21 @@ function nativeTranscriptActivity(
 ): ReadonlyArray<ImportedHistoryEntry & { readonly sourceIndex: number }> {
   const results = new Map<string, unknown>();
   const successfulClaudeTools = new Set<string>();
+  const patches = new Set<string>();
+  const commands = new Map<string, NonNullable<DecodedTranscriptRecord["payload"]>>();
   for (const { payload, message, timestamp, isSidechain } of records) {
     if (isSidechain || !(Date.parse(timestamp ?? "") >= since)) continue;
+    if (payload?.type === "exec_command_end" && payload.call_id) {
+      commands.set(payload.call_id, payload);
+    }
+    if (
+      payload?.type === "patch_apply_end" &&
+      payload.call_id &&
+      payload.success !== false &&
+      Object.keys(payload.changes ?? {}).length > 0
+    ) {
+      patches.add(payload.call_id);
+    }
     if (payload?.call_id && payload.type?.endsWith("_call_output") && payload.output !== undefined)
       results.set(payload.call_id, payload.output);
     if (!Array.isArray(message?.content)) continue;
@@ -1067,7 +1091,7 @@ function nativeTranscriptActivity(
     name: string,
     input: unknown,
   ) => {
-    if (!name.trim() || (id && seen.has(id))) return;
+    if (!name.trim() || (id && (seen.has(id) || patches.has(id)))) return;
     if (id) seen.add(id);
     const output = id ? results.get(id) : undefined;
     let args: unknown = input;
@@ -1079,14 +1103,27 @@ function nativeTranscriptActivity(
       }
     }
     const object = args !== null && typeof args === "object" ? args : {};
+    const execution = id ? commands.get(id) : undefined;
     const command = "command" in object ? object.command : "cmd" in object ? object.cmd : undefined;
-    if (typeof command === "string") {
+    const commandInput = typeof command === "string" ? command : execution?.command?.join(" ");
+    if (commandInput !== undefined) {
+      const commandOutput = execution?.aggregated_output ?? output;
+      const rendered =
+        execution === undefined && typeof output === "string"
+          ? /^Chunk ID: [^\n]*\nWall time: [^\n]*\nProcess exited with code (-?\d+)\n(?:Original token count: \d+\n)?(?:Final output:|Output:)\n([\s\S]*)$/u.exec(
+              output,
+            )
+          : null;
+      const exitCode =
+        execution?.exit_code ?? (rendered === null ? undefined : Number(rendered[1]));
       activity.push({
         sourceIndex,
         createdAt,
         type: "command_execution",
-        input: command,
-        ...(typeof output !== "string" ? {} : { output }),
+        input: commandInput,
+        ...(execution?.cwd === undefined ? {} : { cwd: execution.cwd }),
+        ...(typeof commandOutput !== "string" ? {} : { output: rendered?.[2] ?? commandOutput }),
+        ...(exitCode === undefined ? {} : { exitCode }),
       });
     } else {
       activity.push({
@@ -1117,9 +1154,40 @@ function nativeTranscriptActivity(
         payload.name,
         payload.arguments ?? payload.input,
       );
+    if (payload?.type === "exec_command_end" && payload.call_id && payload.command) {
+      recordTool(sourceIndex, timestamp, payload.call_id, "exec_command", undefined);
+    }
     if (payload?.type === "patch_apply_end" && payload.success !== false) {
-      for (const fileName of Object.keys(payload.changes ?? {}))
-        activity.push({ sourceIndex, createdAt: timestamp, type: "file_change", fileName });
+      for (const [fileName, change] of Object.entries(payload.changes ?? {})) {
+        const destination = change.move_path || undefined;
+        const operation =
+          destination !== undefined
+            ? "move"
+            : change.type === "add"
+              ? "create"
+              : change.type === "delete"
+                ? "delete"
+                : change.type === "update"
+                  ? "edit"
+                  : undefined;
+        activity.push({
+          sourceIndex,
+          createdAt: timestamp,
+          type: "file_change",
+          fileName: destination ?? fileName,
+          ...(operation === undefined ? {} : { operation }),
+          ...(change.unified_diff === undefined ? {} : { diffStr: change.unified_diff }),
+          ...(change.type === "add" && change.content !== undefined
+            ? { newStr: change.content }
+            : {}),
+          ...(change.type === "delete" && change.content !== undefined
+            ? { oldStr: change.content }
+            : {}),
+          ...(destination === undefined
+            ? {}
+            : { changes: [{ operation: "move", path: destination, oldPath: fileName }] }),
+        });
+      }
     }
     if (!Array.isArray(message?.content)) continue;
     for (const block of message.content) {

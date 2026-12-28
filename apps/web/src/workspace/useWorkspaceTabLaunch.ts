@@ -1,11 +1,12 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_VARIANT_CHOICE_ID, getProviderOptionCurrentValue } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { getDefaultProviderInstanceModel } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { AuthProvidersManageScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   DEFAULT_TERMINAL_ID,
@@ -21,7 +22,7 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { focusTerminalOnNavigation } from "../lib/terminalFocus";
 import { newDraftId, newThreadId, randomUUID } from "../lib/utils";
 import { useProject } from "../state/entities";
-import { environmentServerConfigsAtom } from "../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -38,15 +39,17 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
   const navigate = useNavigate();
   const newChat = useNewThreadHandler();
   const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
+  const saveDsh = useAtomCommand(serverEnvironment.saveDsh, "add DeepSeek");
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, "refresh DeepSeek");
   const createWorktree = useAtomCommand(vcsEnvironment.createWorktree, "create terminal worktree");
   const project = useProject(projectRef);
   const environmentId = projectRef?.environmentId ?? null;
   const canOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const installed = useAtomValue(environmentServerConfigsAtom, (configs) =>
-    environmentId === null
-      ? undefined
-      : configs.get(environmentId)?.environment.capabilities.nativeTerminalAgents,
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const capabilities = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    environmentId === null ? undefined : configs.get(environmentId)?.environment.capabilities,
   );
+  const installed = capabilities?.nativeTerminalAgents;
   const branch = useAtomValue(
     project === null || !canOperate
       ? NO_CHAT_GIT_STATUS_ATOM
@@ -79,7 +82,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       (provider) =>
         provider.enabled &&
         (agent === "deepseek"
-          ? provider.driver === "acpRegistry" && provider.vendor === "dsh"
+          ? provider.driver === "acpRegistry" && provider.vendor === "dsh" && provider.installed
           : provider.driver === (agent === "claude" ? "claudeAgent" : agent)),
     );
     if (
@@ -102,10 +105,53 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     projectRef === null
       ? undefined
       : newChat(projectRef, modelSelection === undefined ? undefined : { modelSelection });
+  const deepSeekSelection = modelSelectionFor("deepseek");
   const deepSeekChat =
-    installed !== undefined && !installed.includes("deepseek")
-      ? modelSelectionFor("deepseek")
-      : undefined;
+    installed !== undefined &&
+    !installed.includes("deepseek") &&
+    (deepSeekSelection !== undefined ||
+      (capabilities?.dshInstalled === true && canManageProviders));
+  const openDeepSeekChat = async () => {
+    if (deepSeekSelection !== undefined) {
+      await openChat(deepSeekSelection);
+    } else if (environmentId !== null && project !== null) {
+      const result = await saveDsh({ environmentId, input: { installedOnly: true } });
+      if (result._tag === "Failure") return;
+      const { instanceId } = result.value;
+      const refreshed = await refreshProviders({
+        environmentId,
+        input: { instanceId, cwd: project.workspaceRoot },
+      });
+      if (refreshed._tag === "Success") {
+        await openChat({
+          instanceId,
+          model:
+            getDefaultProviderInstanceModel(refreshed.value.providers, instanceId) ?? "default",
+        });
+      }
+    }
+  };
+  const terminalSelectionFor = (agent: NativeTerminalAgent) => {
+    const selection = modelSelectionFor(agent);
+    if (selection === undefined || environmentId === null) return selection;
+    const provider = appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(environmentId)
+      ?.providers.find(({ instanceId }) => instanceId === selection.instanceId);
+    const descriptors =
+      provider?.models.find(({ slug }) => slug === selection.model)?.capabilities
+        ?.optionDescriptors ?? [];
+    const defaults = descriptors.flatMap((descriptor) => {
+      if (selection.options?.some(({ id }) => id === descriptor.id)) return [];
+      const value = getProviderOptionCurrentValue(descriptor, selection);
+      return value === undefined || value === DEFAULT_VARIANT_CHOICE_ID
+        ? []
+        : [{ id: descriptor.id, value }];
+    });
+    return defaults.length === 0
+      ? selection
+      : { ...selection, options: [...(selection.options ?? []), ...defaults] };
+  };
   const launch = async (kind: LaunchKind, inWorktree = false) => {
     if (projectRef === null || project === null) return;
     if (kind === "chat") {
@@ -135,7 +181,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       worktreePath = result.value.worktree.path;
       worktreeBranch = result.value.worktree.refName;
     }
-    const selection = kind === "terminal" ? undefined : modelSelectionFor(kind);
+    const selection = kind === "terminal" ? undefined : terminalSelectionFor(kind);
     const opened = await openTerminal({
       environmentId: thread.environmentId,
       input: {
@@ -185,6 +231,7 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
     modelSelectionFor,
     openChat,
     deepSeekChat,
+    openDeepSeekChat,
     hasWorktree: canOperate && branch !== null,
   };
 }

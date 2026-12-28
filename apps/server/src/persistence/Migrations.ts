@@ -541,6 +541,7 @@ const migrationEntries = [
   swarmRemoteStops,
   [189, "SwarmRaces", () => import("./Migrations/189_SwarmRaces.ts")],
   [190, "SwarmPlacementReason", () => import("./Migrations/190_SwarmPlacementReason.ts")],
+  [191, "ReturnedTerminalPositions", () => import("./Migrations/191_ReturnedTerminalPositions.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

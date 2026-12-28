@@ -2316,13 +2316,121 @@ it("splits an empty chat without a scrollbar and closes the split with Escape", 
   await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
 });
 
+it("shows returned turns once between earlier and later Fox turns after reload", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("return-order", 4);
+  const positioned = thread.items.map((item, index) => ({
+    ...item,
+    ordinal: (Math.floor(index / 2) + 1) * 1_000_000 + (index % 2),
+  }));
+  const native = threadWithHistory("terminal", 2).items.map((item, index) => ({
+    ...item,
+    id: TurnItemId.make(`native-return:browser:${index}`),
+    threadId: thread.id,
+    runId: null,
+    ordinal: 3_000_002 + index,
+  }));
+  const populated = {
+    ...thread,
+    items: [...positioned.slice(0, 6), ...native, ...positioned.slice(6)],
+  };
+  const prompts = [
+    "return-order: question 0",
+    "return-order: question 1",
+    "return-order: question 2",
+    "terminal: question 0",
+    "terminal: question 1",
+    "return-order: question 3",
+  ];
+  using _environment = installFakeEnvironment([populated]);
+  for (const mode of ["initial", "reload"]) {
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const chat = page.getByRole("region", { name: "Chat", exact: true });
+    await expect.element(chat.getByText(prompts.at(-1)!, { exact: true })).toBeVisible();
+    const rows = prompts.map((text) => chat.getByText(text, { exact: true }));
+    for (const row of rows) await expect.poll(() => row.all().length).toBe(1);
+    expect(
+      rows.every(
+        (row, index) =>
+          index === 0 ||
+          Boolean(
+            rows[index - 1]!.element().compareDocumentPosition(row.element()) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+      ),
+      mode,
+    ).toBe(true);
+  }
+});
+
+it("offers installed DeepSeek as a chat before provider setup", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-deepseek", 1);
+  using _environment = installFakeEnvironment([thread], {
+    nativeTerminalAgents: [],
+    dshInstalled: true,
+  });
+  const saved = vi.fn(() =>
+    Effect.succeed({
+      instanceId: ProviderInstanceId.make("dsh"),
+      noCredit: false,
+    }),
+  );
+  using _save = answerRpc(WS_METHODS.serverSaveDsh, saved);
+  const refresh = vi.fn(() =>
+    Effect.succeed({
+      providers: [
+        {
+          ...CODEX_PROVIDER,
+          instanceId: "dsh",
+          driver: "acpRegistry",
+          vendor: "dsh",
+          models: [
+            { slug: "deepseek-chat", name: "DeepSeek", isCustom: false, capabilities: null },
+          ],
+        },
+      ],
+    }),
+  );
+  using _refresh = answerRpc(WS_METHODS.serverRefreshProviders, refresh);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "DeepSeek", exact: true }).click();
+  await expect
+    .element(page.getByRole("tab", { name: "New chat", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledWith(
+    expect.objectContaining({ instanceId: "dsh" }),
+    ENVIRONMENT_ID,
+  );
+});
+
 it("opens an installed native agent in its own full-size terminal tab", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native", 1);
   const adopted = threadWithHistory("native-adopted", 1);
   using _environment = installFakeEnvironment([thread, adopted], {
     nativeTerminalAgents: ["claude"],
-    providers: [{ ...CLAUDE_PROVIDER, adoptsNativeTab: true }],
+    providers: [
+      {
+        ...CLAUDE_PROVIDER,
+        adoptsNativeTab: true,
+        models: CLAUDE_PROVIDER.models.map((model) => ({
+          ...model,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                type: "select",
+                label: "Effort",
+                options: [{ id: "high", label: "High", isDefault: true }],
+              },
+            ],
+          },
+        })),
+      },
+    ],
   });
   const launches: TerminalOpenInput[] = [];
   const snapshot = ({ threadId, terminalId, cwd }: TerminalOpenInput): TerminalSessionSnapshot => ({
@@ -2399,6 +2507,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
     expect.objectContaining({
       cwd: "/workspace/render",
       nativeAgentAction: "start",
+      nativeModelSelection: expect.objectContaining({ options: [{ id: "effort", value: "high" }] }),
       terminalId: expect.stringMatching(/^native-claude-/),
     }),
   ]);

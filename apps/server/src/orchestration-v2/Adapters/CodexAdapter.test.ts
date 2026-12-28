@@ -2933,6 +2933,47 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 });
 
 describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => {
+  it.effect.each([undefined, "high"])(
+    "uses the picker selection for a terminal resume (%s)",
+    (effort) =>
+      Effect.gen(function* () {
+        const modelSelection = {
+          ...CODEX_TEST_MODEL_SELECTION,
+          ...(effort === undefined ? {} : { options: [{ id: "reasoningEffort", value: effort }] }),
+        };
+        const { adapter, thread } = yield* openCodexHarness({
+          models: Effect.succeed([
+            {
+              slug: modelSelection.model,
+              name: modelSelection.model,
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                    currentValue: "low",
+                  },
+                ],
+              },
+            },
+          ]),
+        });
+        const terminal = yield* adapter.terminalCommand!({
+          threadId: thread.threadId,
+          providerThread: thread.currentProviderThread(),
+          modelSelection,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        assert.include(terminal.args, `model_reasoning_effort="${effort ?? "low"}"`);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     { userAgent: "T3 Code/0.156.1", restores: true },
     { userAgent: "T3 Code/0.171.0", restores: false },

@@ -25,6 +25,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -116,13 +117,11 @@ const make = Effect.gen(function* () {
   const hasKey = (environment: NodeJS.ProcessEnv) =>
     dshHasKey(environment, homeDirectory).pipe(Effect.provide(services));
 
-  const check = Effect.fn("DshSetup.check")(function* (input: CheckDshInput) {
-    const found = yield* findInstance(yield* readSettings, input.instanceId);
-    const environment = instanceEnvironment(found?.instance);
-    const decoded = yield* decodeSettings(found?.instance.config ?? dshInstanceConfig()).pipe(
-      Effect.option,
-    );
-    const version = yield* Effect.flatMap(Effect.fromOption(decoded), (settings) =>
+  const installedVersion = (
+    decoded: Option.Option<AcpRegistrySettings>,
+    environment: NodeJS.ProcessEnv,
+  ) =>
+    Effect.flatMap(Effect.fromOption(decoded), (settings) =>
       catalog
         .resolve(settings, homeDirectory, environment)
         .pipe(Effect.flatMap(({ spawn }) => checkDshVersion(spawn, settings))),
@@ -131,6 +130,13 @@ const make = Effect.gen(function* () {
       Effect.provide(services),
       Effect.orElseSucceed(() => ({ status: "notInstalled" as const })),
     );
+  const check = Effect.fn("DshSetup.check")(function* (input: CheckDshInput) {
+    const found = yield* findInstance(yield* readSettings, input.instanceId);
+    const environment = instanceEnvironment(found?.instance);
+    const decoded = yield* decodeSettings(found?.instance.config ?? dshInstanceConfig()).pipe(
+      Effect.option,
+    );
+    const version = yield* installedVersion(decoded, environment);
     const signedIn =
       version.status === "ok" &&
       decoded._tag === "Some" &&
@@ -173,6 +179,17 @@ const make = Effect.gen(function* () {
         });
       }
       noCredit = status === "noCredit";
+    } else if (input.installedOnly) {
+      const decoded = yield* decodeSettings(found?.instance.config ?? dshInstanceConfig()).pipe(
+        Effect.option,
+      );
+      const version = yield* installedVersion(decoded, instanceEnvironment(found?.instance));
+      if (version.status !== "ok") {
+        return yield* new ModelVendorError({
+          reason: "notSaved",
+          detail: "DeepSeek is unavailable.",
+        });
+      }
     } else if (!(yield* hasKey(instanceEnvironment(found?.instance)))) {
       const available = yield* check(input);
       if (!available.hasAccount) {
