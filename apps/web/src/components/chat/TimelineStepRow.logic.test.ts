@@ -164,6 +164,13 @@ describe("stepLabel", () => {
     expect(stepLabel(entry, undefined)).toBe("tracker: get issue");
   });
 
+  it("does not repeat a command already at the end of its description", () => {
+    const entry = command({
+      command: "npm test",
+      structuredPayload: { type: "command_execution", description: "Run npm test" },
+    } as Partial<TimelineWorkEntry>);
+    expect(stepLabel(entry, undefined)).toBe("Run npm test");
+  });
   it("shows the first line of a script", () => {
     const entry = command({ command: "cat <<'X' > a.txt\nhello\nX" });
     expect(stepLabel(entry, undefined)).toBe("Ran cat <<'X' > a.txt …");

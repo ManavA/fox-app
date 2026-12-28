@@ -68,6 +68,7 @@ interface V2ItemInspectorProps {
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
   readonly rowLabel?: string | undefined;
+  readonly rowCommandClipped?: boolean;
   rowShowsStepDetails?: boolean | undefined;
 }
 
@@ -423,7 +424,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     filePaths?.filePath != null && labelNamesFile(props.rowLabel ?? "", filePaths.filePath);
   const command =
     item.type === "command_execution" && item.input ? commandDisplayText(item.input) : undefined;
-  const rowShowsCommand = command && props.rowLabel?.endsWith(command);
+  const rowShowsCommand = command && props.rowLabel?.endsWith(command) && !props.rowCommandClipped;
   const fileSearchFailure = item.type === "file_search" ? fileSearchFailureText(item) : null;
   const outputState = fetched.output;
   const showsOutputStatus =
@@ -456,6 +457,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "command_execution" ? (
         <ShellCommandBlock
           command={rowShowsCommand ? undefined : item.input}
+          foldCommand={props.rowLabel !== undefined}
           status={
             item.exitCode !== undefined && item.exitCode !== 0 ? (
               <span className="shrink-0 font-mono text-destructive">

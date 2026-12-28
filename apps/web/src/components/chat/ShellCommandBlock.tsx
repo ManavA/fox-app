@@ -92,7 +92,7 @@ export function InlineShellCommand({ code }: { code: string }) {
   );
 }
 
-function CollapsibleCommand({ code }: { code: string }) {
+function CollapsibleCommand({ code, folded }: { code: string; folded: boolean }) {
   const gt = useGT();
   const id = useId();
   const [expanded, setExpanded] = useState(false);
@@ -103,6 +103,20 @@ function CollapsibleCommand({ code }: { code: string }) {
     update();
     return observeResize(box, update);
   };
+  if (folded) {
+    return (
+      <div className="min-w-0">
+        <InlineButton tone="muted" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? gt`Hide command` : gt`Show command`}
+        </InlineButton>
+        {expanded ? (
+          <div className="font-mono whitespace-pre-wrap wrap-anywhere text-foreground/85">
+            <InlineShellCommand code={code} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 flex-1">
       <div
@@ -132,10 +146,12 @@ function CollapsibleCommand({ code }: { code: string }) {
 
 export function ShellCommandBlock({
   command,
+  foldCommand = false,
   status,
   children,
 }: {
   command: string | undefined;
+  foldCommand?: boolean;
   status?: ReactNode;
   children: ReactNode;
 }) {
@@ -151,7 +167,7 @@ export function ShellCommandBlock({
               <span aria-hidden className="font-mono text-muted-foreground select-none">
                 $
               </span>
-              <CollapsibleCommand code={code} />
+              <CollapsibleCommand code={code} folded={foldCommand} />
             </>
           ) : null}
           {status}

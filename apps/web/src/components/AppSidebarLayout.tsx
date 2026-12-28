@@ -1,3 +1,4 @@
+import { navigateHistory } from "../navigationHistory";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -162,12 +163,12 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
       "navigation.back": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.back();
+        navigateHistory("back");
       },
       "navigation.forward": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.forward();
+        navigateHistory("forward");
       },
     },
     {

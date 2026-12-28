@@ -1,6 +1,10 @@
 import { terminalOutputSlice } from "@t3tools/shared/terminalOutput";
-import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
-import { toolGroupAction, workEntryFileLabel } from "@t3tools/client-runtime/work-log/presentation";
+import { commandPreview } from "@t3tools/client-runtime/work-log/command-label";
+import {
+  toolGroupAction,
+  workEntryCommandDescription,
+  workEntryFileLabel,
+} from "@t3tools/client-runtime/work-log/presentation";
 import { claudeSkillInvocation, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentation";
 import { mSource, msg } from "gt-react";
@@ -50,8 +54,7 @@ export function outputTail(text: string, keep: number) {
 function shownCommand(entry: TimelineWorkEntry): string | null {
   const command = entry.command?.trim();
   if (entry.itemType !== "command_execution" || !command) return null;
-  const [first = "", ...rest] = commandDisplayText(command).split("\n");
-  return rest.length > 0 ? `${first} …` : first;
+  return commandPreview(command);
 }
 
 /** What the step acted on, so its row can set it apart from the verb. */
@@ -91,6 +94,12 @@ export function stepLabel(
     // Some agents only send a tool's wire name, mcp__server__tool.
     const [, server, tool] = /^mcp__(.+?)__(.+)$/iu.exec(label) ?? [];
     return server && tool ? `${server}: ${tool.replaceAll("_", " ")}` : label;
+  }
+  const description = workEntryCommandDescription(entry, resolve);
+  if (description) {
+    return description === program || description.endsWith(` ${program}`)
+      ? description
+      : `${description} · ${program}`;
   }
   switch (entry.toolLifecycleStatus) {
     case "inProgress":

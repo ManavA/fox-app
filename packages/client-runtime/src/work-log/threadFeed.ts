@@ -1,3 +1,4 @@
+import { visibleWorkBlockSteps } from "./workBlocks.ts";
 import {
   commandApprovalLabel,
   foldCommandApprovals,
@@ -3285,6 +3286,17 @@ function appendToolGroupRows(
     });
     return;
   }
+  const hasFailed = (activity: ThreadFeedActivity) =>
+    workEntryDisplayIndicatesToolFailure(activity.workEntry);
+  const preview = live
+    ? expanded
+      ? activities
+      : []
+    : visibleWorkBlockSteps(
+        activities,
+        { detail: activities.length > 5 ? "normal" : "brief", running: false, toggled: expanded },
+        hasFailed,
+      );
   const headerActivities = live ? [latestActivity] : activities;
   const primarySourceActivity = headerActivities.find(
     (activity) => activity.workEntry.toolSource !== undefined,
@@ -3327,22 +3339,17 @@ function appendToolGroupRows(
     ...(summaryToolIcon ? { summaryToolIcon } : {}),
     ...(thought ? { thought } : {}),
     ...(streamingThoughtItemId !== undefined ? { streamingThoughtItemId } : {}),
-    hasFailure: (() => {
-      const lastToolLike = activities.findLast((activity) => activity.toolLike);
-      return (
-        lastToolLike !== undefined && workEntryDisplayIndicatesToolFailure(lastToolLike.workEntry)
-      );
-    })(),
+    hasFailure: activities.some(hasFailed),
     live,
     shimmer,
   });
-  if (!expanded) return;
+  if (preview.length === 0) return;
   result.push({
     type: "activity-group",
     id: `work-details:${groupId}`,
     createdAt: activities[0]!.createdAt,
     runId: activities[0]!.runId,
-    activities: activities.map((activity) => ({
+    activities: preview.map((activity) => ({
       ...activity,
       groupedToolDetail: true,
       live:

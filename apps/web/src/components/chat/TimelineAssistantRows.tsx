@@ -19,7 +19,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, ReplyIcon, BotIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -50,13 +50,20 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
+  const finalAnswer = row.showAssistantMeta || row.assistantMetaBelow;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div className="relative min-w-0 px-1 py-2 text-foreground app-terminal-look:py-0.5">
         <MessageAuthorHeading>Fox</MessageAuthorHeading>
+        {finalAnswer ? (
+          <div className="mb-2 flex items-center gap-2 border-t border-border pt-2 text-xs font-medium app-terminal-look:hidden">
+            <T>Answer</T>
+          </div>
+        ) : null}
         <div
+          className="relative ps-5 app-terminal-look:ps-0"
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
@@ -67,6 +74,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
           }}
         >
+          <BotIcon
+            aria-hidden
+            className="absolute start-0 top-1.5 size-3 app-terminal-look:hidden"
+          />
           <AssistantCitationSource
             messageId={row.message.id}
             {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}

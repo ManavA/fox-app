@@ -169,16 +169,17 @@ it("changes how much of the agent's work chats show", async () => {
     [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
   };
   await using screen = await render(header("New thread"));
-  await screen.getByRole("button", { name: "Chat detail: Normal" }).click();
-  await page.getByRole("menuitemradio", { name: /^Everything/ }).click();
+  await screen.getByRole("button", { name: "Detail: Normal" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Chat detail: Everything" }))
+    .element(page.getByText("Applies to the whole chat, also earlier messages."))
     .toBeVisible();
+  await page.getByRole("menuitemradio", { name: /^Everything/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Detail: Everything" })).toBeVisible();
   expect(getClientSettings().chatDetail).toBe("everything");
 
   // What the shortcut and the command palette run.
   cycleChatDetail();
-  await expect.element(screen.getByRole("button", { name: "Chat detail: Brief" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Detail: Brief" })).toBeVisible();
 });
 
 it("keeps chat controls as labelled icons in a narrow pane", async () => {
@@ -213,7 +214,7 @@ it("keeps chat controls as labelled icons in a narrow pane", async () => {
   );
   await expect.element(screen.getByRole("button", { name: "Check & search" })).toBeVisible();
   await expect.element(screen.getByText("Check & search", { exact: true })).not.toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Chat detail: Normal" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Detail: Normal" })).toBeVisible();
   await expect.element(screen.getByText("Normal", { exact: true })).not.toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Fix login redirects" })).toBeVisible();
 });
@@ -224,14 +225,12 @@ it("keeps Standard detail and transcript controls out of the Terminal header", a
     [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
   };
   await using screen = await render(header("New thread"));
-  await expect
-    .element(screen.getByRole("button", { name: /^Chat detail/ }))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /^Detail:/ })).not.toBeInTheDocument();
 
   cycleChatDetail();
   expect(getClientSettings().chatDetail).toBe("normal");
   await persistClientSettingsPatch({ look: "standard" }, async () => {});
-  await screen.getByRole("button", { name: "Chat detail: Normal" }).click();
+  await screen.getByRole("button", { name: "Detail: Normal" }).click();
   await expect.element(page.getByRole("menuitemradio", { name: /^Everything/ })).toBeVisible();
   await expect.element(page.getByRole("menuitemcheckbox", { name: /Terminal view/ })).toBeVisible();
 });

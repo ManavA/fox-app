@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -26,16 +28,40 @@ export function isAgentTerminalOpen(sessions: ReadonlyArray<KnownTerminalSession
   );
 }
 
-export function readCanContinueInTerminal(thread: EnvironmentThreadShell): boolean {
-  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
+function supportsTerminalContinuation(
+  config: ServerConfig | undefined,
+  thread: EnvironmentThreadShell,
+) {
   return (
     config?.environment.capabilities.threadContinueInTerminal === true &&
     config.providers.some(
       ({ instanceId, driver }) =>
         instanceId === thread.providerInstanceId && driver === "claudeAgent",
+    )
+  );
+}
+
+export function readCanContinueInTerminal(thread: EnvironmentThreadShell): boolean {
+  return (
+    supportsTerminalContinuation(
+      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
+      thread,
     ) &&
     appAtomRegistry.get(terminalEnvironment.continueThread.permissionAtom(thread.environmentId))
   );
+}
+
+export function useCanContinueInTerminal(
+  environmentId: ScopedThreadRef["environmentId"],
+  thread: EnvironmentThreadShell | null,
+): boolean {
+  const supported = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      thread !== null && supportsTerminalContinuation(configs.get(environmentId), thread),
+  );
+  const permitted = useAtomValue(terminalEnvironment.continueThread.permissionAtom(environmentId));
+  return supported && permitted;
 }
 
 /** Moves a thread between Fox and its agent's own terminal session. */

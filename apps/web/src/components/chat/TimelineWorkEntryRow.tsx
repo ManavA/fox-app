@@ -24,6 +24,7 @@ import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
+  workEntryCommandDescription,
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
 } from "@t3tools/client-runtime/work-log/presentation";
@@ -359,7 +360,15 @@ export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<Time
 }
 
 /** Thinking as it streams, in a quieter voice than the reply. */
-function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: OpenChatDetail }) {
+function ThoughtStep({
+  entry,
+  detail,
+  compact,
+}: {
+  entry: TimelineWorkEntry;
+  detail: OpenChatDetail;
+  compact?: boolean | undefined;
+}) {
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const gt = useGT();
   const isStreaming =
@@ -367,15 +376,16 @@ function ThoughtStep({ entry, detail }: { entry: TimelineWorkEntry; detail: Open
   return (
     <section
       aria-label={isStreaming ? gt`Thinking` : gt`Thought`}
-      className="ms-3 min-w-0 border-s-2 border-border/70 py-0.5 ps-4"
+      className="ms-3 min-w-0 py-0.5 ps-2 italic opacity-80"
       data-work-entry-id={entry.id}
     >
-      <ReasoningTraceEntry entry={entry} isStreaming={isStreaming} detail={detail} />
+      <ReasoningTraceEntry entry={entry} isStreaming={isStreaming && !compact} detail={detail} />
     </section>
   );
 }
 
 type WorkEntryRowProps = {
+  compact?: boolean | undefined;
   detail?: OpenChatDetail | undefined;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
@@ -410,7 +420,7 @@ function rowRelatedThreads(
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   if (props.detail && props.workEntry.itemType === "reasoning") {
-    return <ThoughtStep entry={props.workEntry} detail={props.detail} />;
+    return <ThoughtStep entry={props.workEntry} detail={props.detail} compact={props.compact} />;
   }
   const item = props.workEntry.projectedItem?.item;
   const childThreadId =
@@ -476,7 +486,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const m = useMessages();
   const showWorkspaceName = ctx.showWorkspaceName ?? true;
   const displayLabel =
-    detail || (!showWorkspaceName && workEntry.itemType === "file_change")
+    detail ||
+    workEntry.itemType === "command_execution" ||
+    (!showWorkspaceName && workEntry.itemType === "file_change")
       ? stepLabel(workEntry, workspaceRoot, m, showWorkspaceName)
       : props.displayLabel;
   const { threadRef, onImageExpand, timestampFormat } = ctx;
@@ -534,17 +546,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
+  const expandedCommand = expanded && item?.type === "command_execution";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
   useLayoutEffect(() => {
     const label = labelRef.current;
-    const measures = labelOnly ? !expanded : opensFileName && !labelCutOff;
+    const measures = expandedCommand || (labelOnly ? !expanded : opensFileName && !labelCutOff);
     if (!label || !measures || !previewText) return;
     const measure = () => setLabelCutOff(label.scrollWidth > label.clientWidth);
     measure();
     return observeResize(label, measure);
-  }, [labelOnly, expanded, opensFileName, labelCutOff, previewText]);
-  const labelUncut =
-    expanded && (item?.type === "command_execution" || labelOnly || (opensFileName && labelCutOff));
+  }, [labelOnly, expanded, expandedCommand, opensFileName, labelCutOff, previewText]);
+  const labelUncut = expanded && (labelOnly || (opensFileName && labelCutOff));
   // Only a notice's summary names its threads; a question can repeat a thread's title by chance.
   const threadNames =
     item?.type === "notification"
@@ -552,7 +564,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : { parts: [previewText], unnamed: relatedThreads };
   // Every name in the label is a link, so none may be cut off.
   const wrapLabel = thoughtPreview !== null || labelUncut || threadNames.parts.length > 1;
-  const selectableLabel = labelUncut || opensFileName;
+  const selectableLabel = labelUncut || opensFileName || expandedCommand;
   const commandNotice =
     !wrapLabel && item?.type === "notification" && item.summary === previewText
       ? commandNotificationLabel(item)
@@ -929,7 +941,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   target={stepTarget(workEntry, workspaceRoot, showWorkspaceName)}
                   input={stepInput(workEntry)}
                   command={workEntry.itemType === "command_execution"}
-                  showPrompt={showsPrompt}
+                  showPrompt={showsPrompt && !workEntryCommandDescription(workEntry, m)}
                 />
               ) : (
                 threadNames.parts.map((part) =>
@@ -1050,7 +1062,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
-      {detail && (!expanded || item?.type === "file_change") ? (
+      {detail && (!props.compact || expanded) && (!expanded || item?.type === "file_change") ? (
         <StepPreview entry={workEntry} detail={detail} onExpand={toggleExpanded} />
       ) : null}
       {expanded && viewedImage && threadRef ? (
@@ -1097,6 +1109,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
               rowLabel={previewText}
+              rowCommandClipped={expandedCommand && labelCutOff}
               rowShowsStepDetails={detail !== undefined}
             />
           ) : showsPlainToolOutput && workEntry.projectedItem ? (

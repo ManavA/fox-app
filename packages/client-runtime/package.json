@@ -262,6 +262,7 @@
     "./work-log/output-view": "./src/work-log/outputView.ts",
     "./work-log/embedded-scripts": "./src/work-log/embeddedScripts.ts",
     "./work-log/syntax-tokens": "./src/work-log/syntaxTokens.ts",
+    "./work-log/work-blocks": "./src/work-log/workBlocks.ts",
     "./work-log/scroll-anchor": "./src/work-log/scrollAnchor.ts",
     "./pull-request-link-input": "./src/pullRequestLinkInput.ts",
     "./change-request-links": "./src/changeRequestLinks.ts",

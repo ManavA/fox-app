@@ -1,3 +1,4 @@
+import type { ChatDetail } from "@t3tools/contracts/settings";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -116,6 +117,7 @@ export interface TimelineRowSharedState {
   onRetryWorkspacePreparation: ((runId: RunId) => void) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
+  chatDetail: ChatDetail;
   workGroupViewState: WorkGroupViewState;
 }
 

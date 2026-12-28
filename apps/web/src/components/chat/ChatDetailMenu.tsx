@@ -12,7 +12,7 @@ import {
   useClientSettings,
 } from "../../hooks/useSettings";
 import { toggleTerminalView, useTerminalView } from "../../terminalViewStore";
-import { readCanContinueInTerminal, useAgentTerminal } from "../../state/agentTerminal";
+import { useAgentTerminal, useCanContinueInTerminal } from "../../state/agentTerminal";
 import { useQuietThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
 import {
@@ -35,7 +35,7 @@ export const CHAT_DETAIL_LABELS = {
 
 const CHAT_DETAIL_DESCRIPTIONS = {
   brief: msg("Steps folded into short summaries"),
-  normal: msg("Thinking and each step, with short output"),
+  normal: msg("Recent steps and live output"),
   everything: msg("All thinking, inputs and output, opened"),
 } as const;
 
@@ -61,7 +61,7 @@ export function ChatDetailMenu({
   const terminal = useClientSettings((settings) => settings.look === "terminal");
   const terminalView = useTerminalView(threadRef);
   const thread = useQuietThreadShell(threadRef);
-  const canContinue = thread !== null && readCanContinueInTerminal(thread);
+  const canContinue = useCanContinueInTerminal(threadRef.environmentId, thread);
   if (terminal && !canContinue) return null;
   return (
     <Menu>
@@ -73,9 +73,7 @@ export function ChatDetailMenu({
             size="sm"
             aria-description={terminal ? undefined : (shortcut ?? undefined)}
             aria-label={
-              terminal
-                ? gt`Chat actions`
-                : gt`Chat detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`
+              terminal ? gt`Chat actions` : gt`Detail: ${{ level: m(CHAT_DETAIL_LABELS[detail]) }}`
             }
           />
         }
@@ -99,6 +97,9 @@ export function ChatDetailMenu({
       <MenuPopup align="end" className="max-w-72">
         {terminal ? null : (
           <>
+            <p className="px-2 py-1 text-xs text-muted-foreground">
+              <T>Applies to the whole chat, also earlier messages.</T>
+            </p>
             {shortcut ? (
               <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
                 {shortcut}
@@ -140,7 +141,9 @@ export function ChatDetailMenu({
             </MenuCheckboxItem>
           </>
         )}
-        {canContinue ? <ContinueInProgramItem threadRef={threadRef} thread={thread} /> : null}
+        {canContinue && thread ? (
+          <ContinueInProgramItem threadRef={threadRef} thread={thread} />
+        ) : null}
       </MenuPopup>
     </Menu>
   );

@@ -86,7 +86,11 @@ export function ExpandedOutput({
     !raw && !running && result?.text === text && result.command === command ? result.view : null;
   const context = { cwd, threadRef };
   return (
-    <div ref={observe} data-output-view={view?.kind}>
+    <div
+      ref={observe}
+      data-output-view={view?.kind}
+      className={command === undefined ? undefined : "whitespace-pre"}
+    >
       {text ? (
         <div className="sticky top-0 z-1 flex items-center justify-end gap-2 bg-code font-sans select-none">
           {!running ? (
@@ -102,7 +106,9 @@ export function ExpandedOutput({
         </div>
       ) : null}
       {raw ? (
-        <div className="whitespace-pre-wrap wrap-anywhere">{text}</div>
+        <div className={command === undefined ? "whitespace-pre-wrap wrap-anywhere" : undefined}>
+          {text}
+        </div>
       ) : !view ? (
         <CommandOutputText text={text} inference={false} />
       ) : view.kind === "sections" ? (

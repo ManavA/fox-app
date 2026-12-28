@@ -39,7 +39,7 @@ const LIVE_OUTPUT_LINES = 10;
 const DIFF_LINES = { normal: 8, everything: 400 };
 const stepBodyClassName = "ms-7.5 mb-1 min-w-0";
 const outputClassName =
-  "font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal whitespace-pre-wrap wrap-anywhere select-text text-secondary-label";
+  "font-mono text-(length:--font-size-code,var(--text-xs)) leading-normal select-text text-secondary-label";
 
 function useStepItem(entry: TimelineWorkEntry) {
   const ctx = use(TimelineRowCtx);
@@ -133,7 +133,14 @@ export function CommandStepOutput({
   const command = item?.type === "command_execution" ? item.input : entry.command;
   if (detail === "brief") {
     return (
-      <div className={cn(stepBodyClassName, outputClassName, "truncate")} data-live-output="">
+      <div
+        className={cn(
+          stepBodyClassName,
+          outputClassName,
+          "overflow-hidden text-ellipsis whitespace-pre",
+        )}
+        data-live-output=""
+      >
         <CommandOutputText
           text={outputTail(text, 1).tail}
           command={command}
@@ -153,12 +160,14 @@ export function CommandStepOutput({
       </div>
     );
   }
-  if (terminalLook && running) {
+  if (running && (terminalLook || detail === "normal")) {
     const { hidden, tail } = outputTail(text, LIVE_OUTPUT_LINES);
     return (
       <div className={cn(stepBodyClassName, outputClassName)} data-live-output="">
-        {hidden > 0 ? <ShowMoreLines count={hidden} earlier onShow={onExpand} /> : null}
-        <CommandOutputText text={tail} command={command} inference={inference} />
+        {terminalLook && hidden > 0 ? (
+          <ShowMoreLines count={hidden} earlier onShow={onExpand} />
+        ) : null}
+        <CommandExcerpt text={tail} command={command} inference={inference} />
       </div>
     );
   }
@@ -168,19 +177,11 @@ export function CommandStepOutput({
   );
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
-      {running ? (
-        <CommandOutputText text={head} command={command} inference={inference} />
-      ) : (
-        <CommandExcerpt text={head} command={command} inference={inference} />
-      )}
+      <CommandExcerpt text={head} command={command} inference={inference} />
       {hidden > 0 ? (
         <>
           <ShowMoreLines count={hidden} onShow={onExpand} />
-          {running ? (
-            <CommandOutputText text={tail} command={command} inference={inference} />
-          ) : (
-            <CommandExcerpt text={tail} command={command} inference={inference} />
-          )}
+          <CommandExcerpt text={tail} command={command} inference={inference} />
         </>
       ) : null}
     </div>
@@ -402,7 +403,7 @@ export function StepThought({
           syncLayout();
         }}
       >
-        <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere text-start">
+        <span className="min-w-0 truncate text-start">
           {summary} · {liveThoughtLine(text.slice(0, 2048))}
         </span>
       </MoreButton>
@@ -426,15 +427,15 @@ export function StepLabel({
   input: string | null;
 }) {
   const terminalLook = use(TerminalLookContext);
-  const at = target ? label.indexOf(target) : -1;
-  // The prompt mark beside a command already says that it ran.
-  if (command && showPrompt && terminalLook && target) {
-    return (
-      <span className="text-foreground">
+  const at = target ? (command ? label.lastIndexOf(target) : label.indexOf(target)) : -1;
+  const commandText =
+    command && target ? (
+      <span className="font-mono text-secondary-label opacity-90 contrast-more:opacity-100">
         <InlineShellCommand code={target} />
       </span>
-    );
-  }
+    ) : null;
+  // The prompt mark beside a command already says that it ran.
+  if (showPrompt && terminalLook && commandText) return commandText;
   if (!target || at === -1) {
     return input === null ? (
       label
@@ -447,9 +448,7 @@ export function StepLabel({
   return (
     <>
       {label.slice(0, at)}
-      <span className="font-mono text-foreground">
-        {command ? <InlineShellCommand code={target} /> : target}
-      </span>
+      {commandText ?? <span className="font-mono text-secondary-label">{target}</span>}
       {label.slice(at + target.length)}
     </>
   );

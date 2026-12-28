@@ -62,6 +62,7 @@ const clientSettingsListeners = new Set<() => void>();
 const clientSettingsHydrationListeners = new Set<() => void>();
 type ClientSettingsHydrationStatus = "pending" | "ready" | "failed" | "retrying";
 let clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
+let chatDetailRevision = 0;
 let clientSettingsHydrationStatus: ClientSettingsHydrationStatus = "pending";
 let clientSettingsHydrationPromise: Promise<void> | null = null;
 let clientSettingsHydrationGeneration = 0;
@@ -86,6 +87,7 @@ function getClientSettingsSnapshot(): ClientSettings {
 }
 
 function replaceClientSettingsSnapshot(settings: ClientSettings): void {
+  if (clientSettingsSnapshot.chatDetail !== settings.chatDetail) chatDetailRevision += 1;
   clientSettingsSnapshot = settings;
   emitClientSettingsChange();
 }
@@ -320,6 +322,13 @@ export function useClientSettings<T = ClientSettings>(
     selector ?? (selectWholeClientSettings as (settings: ClientSettings) => T),
     Equal.equals,
   );
+}
+
+export function useChatDetailPreference() {
+  return useClientSettings((settings) => ({
+    detail: settings.chatDetail,
+    revision: chatDetailRevision,
+  }));
 }
 
 export function mergeEnvironmentSettings(

@@ -2468,7 +2468,7 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
-  await page.getByRole("button", { name: /^Chat detail/ }).click();
+  await page.getByRole("button", { name: /^Detail:/ }).click();
   await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
   const returnButton = page.getByRole("button", { name: "Return to Fox" });
   await expect.element(returnButton).toBeVisible();
@@ -2482,11 +2482,16 @@ it("moves a Claude thread to its terminal, blocks sending there, and returns", a
   await returnButton.click();
   await expect.element(returnButton).not.toBeInTheDocument();
 
-  await page.getByRole("button", { name: /^Chat detail/ }).click();
-  await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
-  await expect.element(returnButton).toBeVisible();
-  await returnButton.click();
-  await expect.element(returnButton).not.toBeInTheDocument();
+  await act(async () => updateClientSettings({ look: "terminal" }));
+  try {
+    await page.getByRole("button", { name: "Chat actions" }).click();
+    await page.getByRole("menuitem", { name: /Continue in terminal/ }).click();
+    await expect.element(returnButton).toBeVisible();
+    await returnButton.click();
+    await expect.element(returnButton).not.toBeInTheDocument();
+  } finally {
+    await act(async () => updateClientSettings({ look: "standard" }));
+  }
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
