@@ -2216,11 +2216,6 @@ export default function ChatView(props: ChatViewProps) {
     "terminal.split",
     terminalShortcutLabelOptions,
   );
-  const splitTerminalVerticalShortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    "terminal.splitVertical",
-    terminalShortcutLabelOptions,
-  );
   const newTerminalShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "terminal.new",
@@ -2342,7 +2337,6 @@ export default function ChatView(props: ChatViewProps) {
     setTerminalOpenStable,
     splitPanelTerminalStable,
     renameTerminal,
-    splitPanelTerminalVerticalStable,
     toggleTerminalVisibilityStable,
     shortcuts: terminalShortcuts,
   } = useChatTerminalActions({
@@ -4133,13 +4127,11 @@ export default function ChatView(props: ChatViewProps) {
         keybindings,
         onAddTerminalContext: addTerminalContextToDraftStable,
         onSplitTerminal: splitPanelTerminalStable,
-        onSplitTerminalVertical: splitPanelTerminalVerticalStable,
         onNewTerminal: addTerminalSurfaceStable,
         onActiveTerminalChange: activatePanelTerminalStable,
         onCloseTerminal: closePanelTerminalStable,
         onRenameTerminal: renameTerminal,
         splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
-        splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
         newShortcutLabel: newTerminalShortcutLabel ?? undefined,
         closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
       }}
@@ -4971,7 +4963,6 @@ export default function ChatView(props: ChatViewProps) {
             onTerminalOpenChange={setTerminalOpenStable}
             toggleShortcutLabel={toggleTerminalShortcutLabel ?? undefined}
             splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
-            splitVerticalShortcutLabel={splitTerminalVerticalShortcutLabel ?? undefined}
             newShortcutLabel={newTerminalShortcutLabel ?? undefined}
             closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
             keybindings={keybindings}

@@ -39,6 +39,9 @@ Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the ser
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
 | Previous / next command    | `Cmd+Up` / `Cmd+Down`              | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`          |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
+| Full-size pane on or off   | `Cmd+Shift+Enter`                  | `Ctrl+Shift+Enter`                           |
+
+Every terminal action is also in the command palette, under **Terminal**. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keybindings**.
 
 Find marks every match and counts them; Enter and Shift+Enter step through them. In a full-screen program such as an editor, `Cmd+K` only makes the program draw its screen again. `Ctrl+L` clears the screen and keeps the history.
 
@@ -74,9 +77,19 @@ When a program asks for you, finishes, fails, sends a notification or rings the 
 
 Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for progress, OSC 9, 99 and 777 for notifications, and the bell. The host's server reads them, so a terminal that no window shows still reports.
 
+## Splits
+
+On web and desktop, a terminal tab starts with one pane. **Split** opens a second terminal beside it. To put one below, use **Split down** in the command palette or its shortcut.
+
+- Drag the line between two panes to resize them, or select it and use the arrow keys.
+- **Full-size pane on or off** lets the pane you are in fill the tab. The others keep running behind it.
+- When you close a pane, its neighbor takes the space.
+
+A tab holds up to four panes; after that, a split opens a new tab. T3 Code keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
+
 ## Names and folders
 
-A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
+A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no tab, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
 
 When you close a terminal, T3 Code offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload T3 Code in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
 

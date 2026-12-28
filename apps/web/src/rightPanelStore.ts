@@ -9,7 +9,19 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import {
+  terminalPaneLayout,
+  withTerminalPaneLayout,
+  type TerminalPanes,
+} from "./components/terminal/terminalPanes";
 import { restoreOrder } from "./lib/restoreOrder";
+import {
+  removePane,
+  restorePane,
+  splitPane,
+  type PaneLayout,
+  type PaneNode,
+} from "./panes/paneTree";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -54,14 +66,12 @@ export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
-  | {
+  | ({
       id: `terminal:${string}`;
       kind: "terminal";
       resourceId: string;
-      terminalIds: string[];
       activeTerminalId: string;
-      splitDirection?: "horizontal" | "vertical";
-    }
+    } & TerminalPanes)
   | { id: "diff"; kind: "diff" }
   | {
       id: "files";
@@ -289,6 +299,7 @@ interface RightPanelStoreState {
     direction?: "horizontal" | "vertical",
   ) => void;
   activateTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
+  setPaneLayout: (ref: ScopedThreadRef, surfaceId: string, layout: PaneLayout) => void;
   closeTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
   /** Undoes a close of terminals; `before` is the thread's state from before the close. */
   restoreTerminals: (
@@ -801,8 +812,10 @@ const withoutTerminal = (
     surfaces: current.surfaces.map((entry) =>
       entry.id === surfaceId && entry.kind === "terminal"
         ? {
-            ...entry,
-            terminalIds,
+            ...withTerminalPaneLayout(entry, {
+              ...terminalPaneLayout(entry),
+              root: removePane(terminalPaneLayout(entry).root, terminalId)!,
+            }),
             activeTerminalId:
               entry.activeTerminalId === terminalId
                 ? terminalIds[
@@ -835,9 +848,13 @@ const withRestoredTerminals = (
     if (restored.length === 0) continue;
     const open = surfacesById.get(surface.id);
     const remaining = open?.kind === "terminal" ? open : null;
+    const old = terminalPaneLayout(surface).root;
+    const root = restored.reduce<PaneNode | null>(
+      (current, id) => (current === null ? id : restorePane(current, old, id)),
+      remaining === null ? null : terminalPaneLayout(remaining).root,
+    );
     surfacesById.set(surface.id, {
-      ...surface,
-      terminalIds: restoreOrder(surface.terminalIds, remaining?.terminalIds ?? [], restored),
+      ...withTerminalPaneLayout(surface, { root: root!, zoomed: false }),
       activeTerminalId:
         remaining === null || restored.includes(surface.activeTerminalId)
           ? surface.activeTerminalId
@@ -1557,14 +1574,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             activeSurfaceId: surfaceId,
             surfaces: current.surfaces.map((surface) => {
               if (surface.id !== surfaceId || surface.kind !== "terminal") return surface;
-              const { splitDirection: _splitDirection, ...baseSurface } = surface;
               return {
-                ...baseSurface,
-                terminalIds: surface.terminalIds.includes(terminalId)
-                  ? surface.terminalIds
-                  : [...surface.terminalIds, terminalId],
+                ...withTerminalPaneLayout(surface, {
+                  root: splitPane(
+                    terminalPaneLayout(surface).root,
+                    surface.activeTerminalId,
+                    terminalId,
+                    direction,
+                  ),
+                  zoomed: false,
+                }),
                 activeTerminalId: terminalId,
-                ...(direction === "vertical" ? { splitDirection: "vertical" as const } : {}),
               };
             }),
           })),
@@ -1579,6 +1599,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               surface.kind === "terminal" &&
               surface.terminalIds.includes(terminalId)
                 ? { ...surface, activeTerminalId: terminalId }
+                : surface,
+            ),
+          })),
+        ),
+      setPaneLayout: (ref, surfaceId, layout) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) =>
+              surface.id === surfaceId && surface.kind === "terminal"
+                ? withTerminalPaneLayout(surface, layout)
                 : surface,
             ),
           })),

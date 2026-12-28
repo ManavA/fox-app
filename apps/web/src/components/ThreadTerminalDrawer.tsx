@@ -15,7 +15,7 @@ import {
   type TerminalOutputUpdate,
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
-import { Plus, Square, SquareSplitHorizontal, SquareSplitVertical, Trash2, X } from "lucide-react";
+import { Maximize2, Plus, Square, SquareSplitHorizontal, Trash2, X } from "lucide-react";
 import {
   AuthPreviewOperateScope,
   AuthFilesystemReadScope,
@@ -82,11 +82,17 @@ import {
   terminalDeleteShortcutData,
   terminalNavigationShortcutData,
 } from "../keybindings";
+import { DEFAULT_THREAD_TERMINAL_HEIGHT, type ThreadTerminalGroup } from "../types";
+import { PaneSplit } from "../panes/PaneSplit";
+import type { PaneLayout } from "../panes/paneTree";
+import { normalizeTerminalGroups } from "../terminalUiStateStore";
+import { terminalPaneLayout } from "./terminal/terminalPanes";
 import {
-  DEFAULT_THREAD_TERMINAL_HEIGHT,
-  MAX_TERMINALS_PER_GROUP,
-  type ThreadTerminalGroup,
-} from "../types";
+  endTerminalRename,
+  startTerminalRename,
+  terminalRenameKey,
+  useTerminalRenameStore,
+} from "./terminal/terminalRenameStore";
 import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
@@ -613,6 +619,7 @@ function TerminalSessionViewport({
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
   const visibleRef = useRef(visible);
+  const clearRef = useRef<(() => void) | null>(null);
   const environmentId = threadRef.environmentId;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const hasTerminalWriteAccess = useEffectEvent(() =>
@@ -1364,6 +1371,8 @@ function TerminalSessionViewport({
         return false;
       }
 
+      clearRef.current = () => void clearTerminal();
+
       const redrawScreen = () =>
         sendTerminalInput("\u000c", readMessages()(msg("Failed to clear terminal")));
 
@@ -1535,6 +1544,13 @@ function TerminalSessionViewport({
       element: mount,
       isVisible: () => visibleRef.current,
       focus,
+      actions: {
+        find: showFind,
+        clear: () => clearRef.current?.(),
+        selectAll: () => terminalRef.current?.selectAll(),
+        scrollToBottom: () => terminalRef.current?.scrollToBottom(),
+        jumpToCommand: (direction) => terminalRef.current?.jumpToCommand(direction) ?? false,
+      },
     });
     return () => {
       unregister();
@@ -1655,7 +1671,7 @@ function TerminalSessionViewport({
           onQueryChange={changeFindQuery}
           onStep={stepFind}
           onClose={closeFind}
-          // Over the drawer's split, new and close buttons, which share this corner.
+          // Over the drawer's buttons, which share this corner.
           className="top-2 right-2"
         />
       ) : null}
@@ -1679,15 +1695,14 @@ interface ThreadTerminalDrawerProps {
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
   onSplitTerminal: () => void;
-  onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
   onHideTerminal?: () => void;
   toggleShortcutLabel?: string | undefined;
   splitShortcutLabel?: string | undefined;
-  splitVerticalShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
   onActiveTerminalChange: (terminalId: string) => void;
+  onPaneLayoutChange: (groupId: string, layout: PaneLayout) => void;
   onRenameTerminal?: (terminalId: string, name: string) => void;
   onCloseTerminal: CloseTerminal;
   onHeightChange: (height: number) => void;
@@ -1752,14 +1767,14 @@ function TerminalActionButton({
   );
 }
 
-function TerminalSplitPanes({
-  terminalIds,
-  splitDirection,
+function TerminalPanes({
+  layout,
   activeTerminalId,
   terminalLabelById,
   resolveLaunchLocation,
   onActiveTerminalChange,
   onCloseTerminal,
+  onLayoutChange,
   advancedTypography,
   threadRef,
   threadId,
@@ -1767,13 +1782,13 @@ function TerminalSplitPanes({
   visible,
   keybindings,
 }: {
-  terminalIds: readonly string[];
-  splitDirection: "horizontal" | "vertical";
+  layout: PaneLayout;
   activeTerminalId: string;
   terminalLabelById: ReadonlyMap<string, string>;
   resolveLaunchLocation: (terminalId: string) => TerminalLaunchLocation;
   onActiveTerminalChange: (terminalId: string) => void;
   onCloseTerminal: CloseTerminal;
+  onLayoutChange: (layout: PaneLayout) => void;
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
@@ -1783,62 +1798,42 @@ function TerminalSplitPanes({
 }) {
   const gt = useGT();
   return (
-    <div
-      className="grid h-full w-full min-w-0 gap-0 overflow-hidden"
-      style={
-        splitDirection === "vertical"
-          ? {
-              gridTemplateRows: `repeat(${terminalIds.length}, minmax(0, 1fr))`,
-            }
-          : {
-              gridTemplateColumns: `repeat(${terminalIds.length}, minmax(0, 1fr))`,
-            }
-      }
-    >
-      {terminalIds.map((terminalId) => {
-        const terminalLaunchLocation = resolveLaunchLocation(terminalId);
+    <PaneSplit
+      layout={layout}
+      active={activeTerminalId}
+      onLayoutChange={onLayoutChange}
+      renderPane={(terminalId, isShown) => {
+        const { cwd, worktreePath, runtimeEnv } = resolveLaunchLocation(terminalId);
         return (
           <div
-            key={terminalId}
-            className={`min-h-0 min-w-0 ${
-              splitDirection === "vertical"
-                ? "border-t first:border-t-0"
-                : "border-l first:border-l-0"
-            } ${terminalId === activeTerminalId ? "border-border" : "border-border/70"}`}
+            className="h-full"
             onPointerDownCapture={() => {
-              if (terminalId !== activeTerminalId) {
-                onActiveTerminalChange(terminalId);
-              }
+              if (terminalId !== activeTerminalId) onActiveTerminalChange(terminalId);
             }}
           >
-            <div className="h-full">
-              <TerminalViewport
-                advancedTypography={advancedTypography}
-                threadRef={threadRef}
-                threadId={threadId}
-                terminalId={terminalId}
-                terminalLabel={terminalLabelById.get(terminalId) ?? gt`Terminal`}
-                cwd={terminalLaunchLocation.cwd}
-                {...(terminalLaunchLocation.worktreePath !== undefined
-                  ? { worktreePath: terminalLaunchLocation.worktreePath }
-                  : {})}
-                {...(terminalLaunchLocation.runtimeEnv
-                  ? { runtimeEnv: terminalLaunchLocation.runtimeEnv }
-                  : {})}
-                onSessionExited={() => onCloseTerminal(terminalId, threadRef, { exited: true })}
-                onAddTerminalContext={onAddTerminalContext}
-                visible={visible}
-                keybindings={keybindings}
-              />
-            </div>
+            <TerminalViewport
+              advancedTypography={advancedTypography}
+              threadRef={threadRef}
+              threadId={threadId}
+              terminalId={terminalId}
+              terminalLabel={terminalLabelById.get(terminalId) ?? gt`Terminal`}
+              cwd={cwd}
+              {...(worktreePath !== undefined ? { worktreePath } : {})}
+              {...(runtimeEnv ? { runtimeEnv } : {})}
+              onSessionExited={() => onCloseTerminal(terminalId, threadRef, { exited: true })}
+              onAddTerminalContext={onAddTerminalContext}
+              visible={visible && isShown}
+              keybindings={keybindings}
+            />
           </div>
         );
-      })}
-    </div>
+      }}
+    />
   );
 }
 
 function TerminalSidebarGroup({
+  threadRef,
   terminalGroup,
   activeTerminalId,
   showHeader,
@@ -1850,6 +1845,7 @@ function TerminalSidebarGroup({
   onCloseTerminal,
   onRenameTerminal,
 }: {
+  threadRef: ScopedThreadRef;
   terminalGroup: ThreadTerminalGroup;
   activeTerminalId: string;
   showHeader: boolean;
@@ -1862,7 +1858,7 @@ function TerminalSidebarGroup({
   onRenameTerminal: ((terminalId: string, name: string) => void) | undefined;
 }) {
   const gt = useGT();
-  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const renamingKey = useTerminalRenameStore((state) => state.key);
   const openTabMenu = async (event: ReactMouseEvent, terminalId: string) => {
     const api = readLocalApi();
     if (!api || !onRenameTerminal) return;
@@ -1875,7 +1871,7 @@ function TerminalSidebarGroup({
       { x: event.clientX, y: event.clientY },
       contextMenuSourceOf(event),
     );
-    if (action === "rename") setRenamingId(terminalId);
+    if (action === "rename") startTerminalRename(threadRef, terminalId);
     if (action === "close") onCloseTerminal(terminalId);
   };
   const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
@@ -1886,13 +1882,13 @@ function TerminalSidebarGroup({
   const isSplitGroup = terminalCount > 1;
   const groupLabel = !isSplitGroup
     ? gt({ context: "terminal group with one terminal" })`Single`
-    : terminalGroup.splitDirection === "vertical"
-      ? gt({ context: "terminals split vertically" })`Stacked`
-      : gt({ context: "terminals split horizontally" })`Side by side`;
+    : terminalGroup.zoomed
+      ? gt({ context: "one terminal of a split fills the tab" })`Full size`
+      : gt({ context: "terminals that share a tab" })`Split`;
   const GroupIcon = !isSplitGroup
     ? Square
-    : terminalGroup.splitDirection === "vertical"
-      ? SquareSplitVertical
+    : terminalGroup.zoomed
+      ? Maximize2
       : SquareSplitHorizontal;
 
   return (
@@ -1947,13 +1943,13 @@ function TerminalSidebarGroup({
               ) : (
                 <TerminalProgramIcon status={program} />
               )}
-              {renamingId === terminalId ? (
+              {renamingKey === terminalRenameKey(threadRef, terminalId) ? (
                 <TabNameInput
                   label={gt`Terminal name`}
                   name={terminalLabel}
                   className="mr-1 flex-1"
                   onFinish={(name) => {
-                    setRenamingId(null);
+                    endTerminalRename();
                     if (name !== terminalLabel) onRenameTerminal?.(terminalId, name);
                   }}
                 />
@@ -1964,7 +1960,9 @@ function TerminalSidebarGroup({
                   aria-pressed={isActive}
                   onClick={() => onActiveTerminalChange(terminalId)}
                   onDoubleClick={() => {
-                    if (canOperateTerminal && onRenameTerminal) setRenamingId(terminalId);
+                    if (canOperateTerminal && onRenameTerminal) {
+                      startTerminalRename(threadRef, terminalId);
+                    }
                   }}
                 >
                   <span className="min-w-0 flex-1 truncate">{terminalLabel}</span>
@@ -1998,15 +1996,14 @@ export default function ThreadTerminalDrawer({
   terminalGroups,
   activeTerminalGroupId,
   onSplitTerminal,
-  onSplitTerminalVertical,
   onNewTerminal,
   onHideTerminal,
   toggleShortcutLabel,
   splitShortcutLabel,
-  splitVerticalShortcutLabel,
   newShortcutLabel,
   closeShortcutLabel,
   onActiveTerminalChange,
+  onPaneLayoutChange,
   onRenameTerminal,
   onCloseTerminal,
   onHeightChange,
@@ -2053,79 +2050,13 @@ export default function ThreadTerminalDrawer({
     }
     return normalizedIds;
   })();
-  const resolvedTerminalGroups = (() => {
-    if (normalizedTerminalIds.length === 0) {
-      return [];
-    }
-    const validTerminalIdSet = new Set(normalizedTerminalIds);
-    const assignedTerminalIds = new Set<string>();
-    const usedGroupIds = new Set<string>();
-    const nextGroups: ThreadTerminalGroup[] = [];
-
-    const assignUniqueGroupId = (groupId: string): string => {
-      if (!usedGroupIds.has(groupId)) {
-        usedGroupIds.add(groupId);
-        return groupId;
-      }
-      let suffix = 2;
-      while (usedGroupIds.has(`${groupId}-${suffix}`)) {
-        suffix += 1;
-      }
-      const uniqueGroupId = `${groupId}-${suffix}`;
-      usedGroupIds.add(uniqueGroupId);
-      return uniqueGroupId;
-    };
-
-    for (const terminalGroup of terminalGroups) {
-      const nextTerminalIds: string[] = [];
-      const seenGroupTerminalIds = new Set<string>();
-      for (const id of terminalGroup.terminalIds) {
-        const terminalId = id.trim();
-        if (terminalId.length === 0) continue;
-        if (seenGroupTerminalIds.has(terminalId)) continue;
-        seenGroupTerminalIds.add(terminalId);
-        if (!validTerminalIdSet.has(terminalId)) continue;
-        if (assignedTerminalIds.has(terminalId)) continue;
-        nextTerminalIds.push(terminalId);
-      }
-      if (nextTerminalIds.length === 0) continue;
-
-      for (const terminalId of nextTerminalIds) {
-        assignedTerminalIds.add(terminalId);
-      }
-
-      const baseGroupId =
-        terminalGroup.id.trim().length > 0
-          ? terminalGroup.id.trim()
-          : `group-${nextTerminalIds[0] ?? normalizedTerminalIds[0] ?? ""}`;
-      nextGroups.push({
-        id: assignUniqueGroupId(baseGroupId),
-        terminalIds: nextTerminalIds,
-        ...(terminalGroup.splitDirection === "vertical"
-          ? { splitDirection: "vertical" as const }
-          : {}),
-      });
-    }
-
-    for (const terminalId of normalizedTerminalIds) {
-      if (assignedTerminalIds.has(terminalId)) continue;
-      nextGroups.push({
-        id: assignUniqueGroupId(`group-${terminalId}`),
-        terminalIds: [terminalId],
-      });
-    }
-
-    const terminalOrderIndex = new Map(
-      normalizedTerminalIds.map((id, index) => [id, index] as const),
-    );
-    nextGroups.sort((left, right) => {
-      const rank = (ids: readonly string[]) =>
-        Math.min(...ids.map((id) => terminalOrderIndex.get(id) ?? Number.POSITIVE_INFINITY));
-      return rank(left.terminalIds) - rank(right.terminalIds);
-    });
-
-    return nextGroups;
-  })();
+  const terminalOrder = new Map(normalizedTerminalIds.map((id, index) => [id, index]));
+  const groupRank = (group: ThreadTerminalGroup) =>
+    Math.min(...group.terminalIds.map((id) => terminalOrder.get(id)!));
+  const resolvedTerminalGroups = normalizeTerminalGroups(
+    terminalGroups,
+    normalizedTerminalIds,
+  ).toSorted((left, right) => groupRank(left) - groupRank(right));
   const groupIndexByTerminalId = (() => {
     const next = new Map<string, number>();
     for (const [index, terminalGroup] of resolvedTerminalGroups.entries()) {
@@ -2159,32 +2090,24 @@ export default function ThreadTerminalDrawer({
       ? groupIndexById
       : (groupIndexByTerminalId.get(resolvedActiveTerminalId) ?? 0);
 
-  const visibleTerminalIds =
-    resolvedTerminalGroups[resolvedActiveGroupIndex]?.terminalIds ??
-    (normalizedTerminalIds.length > 0 ? [resolvedActiveTerminalId] : []);
-  const splitDirection =
-    resolvedTerminalGroups[resolvedActiveGroupIndex]?.splitDirection ?? "horizontal";
+  const activeTerminalGroup = resolvedTerminalGroups[resolvedActiveGroupIndex];
+  const onlyTerminalLabel = terminalLabelById.get(resolvedActiveTerminalId) ?? "";
+  const isRenamingOnlyTerminal =
+    useTerminalRenameStore((state) => state.key) ===
+    terminalRenameKey(threadRef, resolvedActiveTerminalId);
   const hasTerminalSidebar = normalizedTerminalIds.length > 1;
   const showGroupHeaders =
     resolvedTerminalGroups.length > 1 ||
     resolvedTerminalGroups.some((terminalGroup) => terminalGroup.terminalIds.length > 1);
-  const hasReachedSplitLimit = visibleTerminalIds.length >= MAX_TERMINALS_PER_GROUP;
   const resolveTerminalLaunchLocation = (terminalId: string): TerminalLaunchLocation =>
     terminalLaunchLocationsById?.get(terminalId) ?? {
       cwd,
       ...(worktreePath !== undefined ? { worktreePath } : {}),
       ...(runtimeEnv ? { runtimeEnv } : {}),
     };
-  const splitTerminalActionLabel = hasReachedSplitLimit
-    ? gt`Split Terminal Horizontally (max ${{ max: MAX_TERMINALS_PER_GROUP }} per group)`
-    : splitShortcutLabel
-      ? gt`Split Terminal Horizontally (${{ shortcut: splitShortcutLabel }})`
-      : gt`Split Terminal Horizontally`;
-  const splitTerminalVerticalActionLabel = hasReachedSplitLimit
-    ? gt`Split Terminal Vertically (max ${{ max: MAX_TERMINALS_PER_GROUP }} per group)`
-    : splitVerticalShortcutLabel
-      ? gt`Split Terminal Vertically (${{ shortcut: splitVerticalShortcutLabel }})`
-      : gt`Split Terminal Vertically`;
+  const splitTerminalActionLabel = splitShortcutLabel
+    ? gt`Split Terminal (${{ shortcut: splitShortcutLabel }})`
+    : gt`Split Terminal`;
   const newTerminalActionLabel = newShortcutLabel
     ? gt`New Terminal (${{ shortcut: newShortcutLabel }})`
     : gt`New Terminal`;
@@ -2209,12 +2132,7 @@ export default function ThreadTerminalDrawer({
     </TerminalActionButton>
   );
   const onSplitTerminalAction = () => {
-    if (!canOperateTerminal || hasReachedSplitLimit) return;
-    onSplitTerminal();
-  };
-  const onSplitTerminalVerticalAction = () => {
-    if (!canOperateTerminal || hasReachedSplitLimit) return;
-    onSplitTerminalVertical();
+    if (canOperateTerminal) onSplitTerminal();
   };
   const onNewTerminalAction = () => {
     if (!canOperateTerminal) return;
@@ -2384,30 +2302,29 @@ export default function ThreadTerminalDrawer({
 
       {!hasTerminalSidebar && (
         <FloatingTerminalToolbar>
+          {isRenamingOnlyTerminal ? (
+            <TabNameInput
+              label={gt`Terminal name`}
+              name={onlyTerminalLabel}
+              className="mx-1 w-40 text-xs"
+              onFinish={(name) => {
+                endTerminalRename();
+                if (name !== onlyTerminalLabel) onRenameTerminal?.(resolvedActiveTerminalId, name);
+                requestAnimationFrame(() => {
+                  if (document.activeElement === document.body) {
+                    focusTerminal(threadRef, resolvedActiveTerminalId);
+                  }
+                });
+              }}
+            />
+          ) : null}
           <TerminalActionButton
             disabled={!canOperateTerminal}
-            className={`p-1 text-foreground/90 transition-colors ${
-              hasReachedSplitLimit
-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
-            }`}
+            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
             onClick={onSplitTerminalAction}
             label={splitTerminalActionLabel}
           >
             <SquareSplitHorizontal className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className={`p-1 text-foreground/90 transition-colors ${
-              hasReachedSplitLimit
-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
-            }`}
-            onClick={onSplitTerminalVerticalAction}
-            label={splitTerminalVerticalActionLabel}
-          >
-            <SquareSplitVertical className="size-3.25" />
           </TerminalActionButton>
           <div className="h-4 w-px bg-border/80" />
           <TerminalActionButton
@@ -2440,21 +2357,23 @@ export default function ThreadTerminalDrawer({
           )}
         >
           <div className="min-w-0 flex-1">
-            <TerminalSplitPanes
-              terminalIds={visibleTerminalIds}
-              splitDirection={splitDirection}
-              activeTerminalId={resolvedActiveTerminalId}
-              terminalLabelById={terminalLabelById}
-              resolveLaunchLocation={resolveTerminalLaunchLocation}
-              onActiveTerminalChange={onActiveTerminalChange}
-              onCloseTerminal={onCloseTerminal}
-              advancedTypography={advancedTypography}
-              threadRef={threadRef}
-              threadId={threadId}
-              onAddTerminalContext={onAddTerminalContext}
-              visible={visible}
-              keybindings={keybindings}
-            />
+            {activeTerminalGroup ? (
+              <TerminalPanes
+                layout={terminalPaneLayout(activeTerminalGroup)}
+                activeTerminalId={resolvedActiveTerminalId}
+                terminalLabelById={terminalLabelById}
+                resolveLaunchLocation={resolveTerminalLaunchLocation}
+                onActiveTerminalChange={onActiveTerminalChange}
+                onCloseTerminal={onCloseTerminal}
+                onLayoutChange={(layout) => onPaneLayoutChange(activeTerminalGroup.id, layout)}
+                advancedTypography={advancedTypography}
+                threadRef={threadRef}
+                threadId={threadId}
+                onAddTerminalContext={onAddTerminalContext}
+                visible={visible}
+                keybindings={keybindings}
+              />
+            ) : null}
           </div>
 
           {hasTerminalSidebar && (
@@ -2464,27 +2383,11 @@ export default function ThreadTerminalDrawer({
                 <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
-                    className={`inline-flex h-full items-center px-1 text-foreground/90 transition-colors ${
-                      hasReachedSplitLimit
-                        ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
-                    }`}
+                    className="inline-flex h-full items-center px-1 text-foreground/90 transition-colors hover:bg-accent/70"
                     onClick={onSplitTerminalAction}
                     label={splitTerminalActionLabel}
                   >
                     <SquareSplitHorizontal className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className={`inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors ${
-                      hasReachedSplitLimit
-                        ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
-                    }`}
-                    onClick={onSplitTerminalVerticalAction}
-                    label={splitTerminalVerticalActionLabel}
-                  >
-                    <SquareSplitVertical className="size-3.25" />
                   </TerminalActionButton>
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
@@ -2510,6 +2413,7 @@ export default function ThreadTerminalDrawer({
                 {resolvedTerminalGroups.map((terminalGroup) => (
                   <TerminalSidebarGroup
                     key={terminalGroup.id}
+                    threadRef={threadRef}
                     terminalGroup={terminalGroup}
                     activeTerminalId={resolvedActiveTerminalId}
                     showHeader={showGroupHeaders}

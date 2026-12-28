@@ -53,6 +53,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+  AuthTerminalOperateScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -196,6 +197,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   dispatchCommandPalette,
   getCommandPaletteReturnFocus,
+  runPendingPaletteCommand,
   useCommandPaletteMount,
   useCommandPalettePopupMount,
   useCommandPaletteStore,
@@ -279,6 +281,7 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
+import { useCommandPaletteTerminalItem } from "./CommandPaletteTerminalItem";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import {
   CommandPaletteThreadQueryContext,
@@ -452,7 +455,7 @@ function CommandPaletteDialog(props: {
       data-palette-mode={props.mode}
       data-testid="command-palette"
       finalFocus={() => {
-        if (restoreWorkspaceFocusFromPalette()) return false;
+        if (restoreWorkspaceFocusFromPalette() || runPendingPaletteCommand()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
@@ -1007,6 +1010,15 @@ function OpenCommandPaletteDialog(props: {
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
   });
+  const canOperateTerminals = useEnvironmentScope(
+    activeThread?.environmentId ?? null,
+    AuthTerminalOperateScope,
+  );
+  const terminalItem = useCommandPaletteTerminalItem(
+    activeThread && canOperateTerminals
+      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+      : null,
+  );
   const currentProjectCwdForBrowse =
     workspaceFolder === null &&
     browseEnvironmentId &&
@@ -1998,6 +2010,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+  if (terminalItem) actionItems.push(terminalItem);
 
   actionItems.push({
     kind: "action",

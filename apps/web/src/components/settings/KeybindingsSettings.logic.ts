@@ -1,10 +1,12 @@
 import {
   STATIC_KEYBINDING_COMMANDS,
+  TERMINAL_KEYBINDING_COMMANDS,
   type KeybindingCommand,
   type KeybindingShortcut,
   type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
+  type TerminalKeybindingCommand,
 } from "@t3tools/contracts/keybindings";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import {
@@ -29,6 +31,7 @@ import {
 } from "../../keybindings";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { isMacPlatform } from "../../lib/utils";
+import { TERMINAL_ACTIONS } from "../terminal/terminalActions";
 import { METRIC_OPTIONS, WINDOW_OPTIONS } from "../usage/usageShortcuts";
 
 // Rank every usage command; mixing rank and alphabetical comparisons makes order input-dependent.
@@ -562,6 +565,10 @@ export function buildKeybindingCommandOptions(
   return [...commands].toSorted((left, right) => compareCommands(left, right, label));
 }
 
+const TERMINAL_COMMAND_LABELS = Object.fromEntries(
+  TERMINAL_KEYBINDING_COMMANDS.map((command) => [command, TERMINAL_ACTIONS[command].settingsLabel]),
+) as Record<TerminalKeybindingCommand, string>;
+
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
@@ -578,15 +585,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "sidebar.toggle": msg("Sidebar: Toggle"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),
-  "terminal.toggle": msg("Terminal: Toggle"),
-  "terminal.split": msg("Terminal: Split"),
-  "terminal.splitVertical": msg("Terminal: Split Vertical"),
-  "terminal.new": msg("Terminal: New"),
-  "terminal.close": msg("Terminal: Close"),
-  "terminal.previousCommand": msg("Terminal: Previous command"),
-  "terminal.nextCommand": msg("Terminal: Next command"),
-  "terminal.previous": msg("Terminal: Previous"),
-  "terminal.next": msg("Terminal: Next"),
+  ...TERMINAL_COMMAND_LABELS,
   "rightPanel.toggle": msg("Right Panel: Toggle"),
   "rightPanel.new": msg("Right Panel: New"),
   "threadPanel.toggle": msg("Thread Panel: Toggle"),

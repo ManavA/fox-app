@@ -30,7 +30,6 @@ interface ChatTerminalDrawersProps {
   readonly onTerminalOpenChange: (open: boolean) => void;
   readonly toggleShortcutLabel: string | undefined;
   readonly splitShortcutLabel: string | undefined;
-  readonly splitVerticalShortcutLabel: string | undefined;
   readonly newShortcutLabel: string | undefined;
   readonly closeShortcutLabel: string | undefined;
   readonly keybindings: ResolvedKeybindingsConfig;
@@ -111,7 +110,6 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
       onTerminalOpenChange={props.onTerminalOpenChange}
       toggleShortcutLabel={props.toggleShortcutLabel}
       splitShortcutLabel={props.splitShortcutLabel}
-      splitVerticalShortcutLabel={props.splitVerticalShortcutLabel}
       newShortcutLabel={props.newShortcutLabel}
       closeShortcutLabel={props.closeShortcutLabel}
       keybindings={props.keybindings}

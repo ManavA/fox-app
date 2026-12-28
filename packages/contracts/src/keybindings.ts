@@ -62,12 +62,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ] as const;
 
-export const STATIC_KEYBINDING_COMMANDS = [
-  "workspace.focusNext",
-  "workspace.focusPrevious",
-  "sidebar.toggle",
-  "navigation.back",
-  "navigation.forward",
+export const TERMINAL_KEYBINDING_COMMANDS = [
   "terminal.toggle",
   "terminal.split",
   "terminal.splitVertical",
@@ -77,6 +72,22 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "terminal.next",
   "terminal.previousCommand",
   "terminal.nextCommand",
+  "terminal.zoom",
+  "terminal.rename",
+  "terminal.find",
+  "terminal.clear",
+  "terminal.selectAll",
+  "terminal.scrollToBottom",
+] as const;
+export type TerminalKeybindingCommand = (typeof TERMINAL_KEYBINDING_COMMANDS)[number];
+
+export const STATIC_KEYBINDING_COMMANDS = [
+  "workspace.focusNext",
+  "workspace.focusPrevious",
+  "sidebar.toggle",
+  "navigation.back",
+  "navigation.forward",
+  ...TERMINAL_KEYBINDING_COMMANDS,
   "rightPanel.toggle",
   "rightPanel.new",
   "threadPanel.toggle",

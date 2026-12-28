@@ -1,3 +1,4 @@
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
   scopeProjectRef,
   scopeThreadRef,
@@ -2132,4 +2133,36 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("the palette makes a terminal pane full size, and a fifth split opens a tab", async () => {
+  const thread = threadWithHistory("terminal-palette", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+  const store = useTerminalUiStateStore.getState();
+  using _drawer = { [Symbol.dispose]: () => store.clearTerminalUiState(threadRef) };
+  store.newTerminal(threadRef, "term-1");
+  for (const id of ["term-2", "term-3", "term-4"]) store.splitTerminal(threadRef, id);
+  const readGroups = () =>
+    selectThreadTerminalUiState(
+      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+      threadRef,
+    ).terminalGroups;
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  const runFromPalette = async (search: string, title: string) => {
+    await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+    await page.getByRole("dialog").getByRole("combobox").fill(search);
+    await page
+      .getByRole("option", { name: new RegExp(`^${title}`) })
+      .first()
+      .click();
+  };
+  await runFromPalette("terminal full-size", "Terminal: Full-size pane on or off");
+  await vi.waitFor(() => expect(readGroups().map((group) => group.zoomed)).toEqual([true]));
+  await runFromPalette("terminal split down", "Terminal: Split down");
+  await vi.waitFor(() =>
+    expect(readGroups().map((group) => group.terminalIds.length)).toEqual([4, 1]),
+  );
 });

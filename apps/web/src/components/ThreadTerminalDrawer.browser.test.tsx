@@ -1,3 +1,6 @@
+import { startTerminalRename } from "./terminal/terminalRenameStore";
+import type { PaneLayout } from "../panes/paneTree";
+import type { ThreadTerminalGroup } from "../types";
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
@@ -368,6 +371,8 @@ function Drawer(props: {
   onActiveTerminalChange?: (terminalId: string) => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   onRenameTerminal?: (terminalId: string, name: string) => void;
+  terminalGroup?: Omit<ThreadTerminalGroup, "id" | "terminalIds">;
+  onPaneLayoutChange?: (groupId: string, layout: PaneLayout) => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
   const activeTerminalId = props.activeTerminalId ?? "term-1";
@@ -379,10 +384,10 @@ function Drawer(props: {
       height={240}
       terminalIds={terminalIds}
       activeTerminalId={activeTerminalId}
-      terminalGroups={[{ id: "group-1", terminalIds }]}
+      terminalGroups={[{ id: "group-1", terminalIds, ...props.terminalGroup }]}
       activeTerminalGroupId="group-1"
       onSplitTerminal={() => {}}
-      onSplitTerminalVertical={() => {}}
+      onPaneLayoutChange={props.onPaneLayoutChange ?? (() => {})}
       onNewTerminal={() => {}}
       onActiveTerminalChange={props.onActiveTerminalChange ?? (() => {})}
       onCloseTerminal={props.onCloseTerminal}
@@ -1061,4 +1066,77 @@ it("clears the history on Cmd+K, and only redraws a full-screen program", async 
   await pressClear();
   fixture.alternateScreen = false;
   expect(sent()).toEqual(["\f"]);
+});
+
+const SPLIT = {
+  layout: { direction: "horizontal", ratio: 0.5, first: "term-1", second: "term-2" },
+} as const;
+
+it("resizes a split with its divider and reports the size once", async () => {
+  const { other: threadRef } = setup("running");
+  const onPaneLayoutChange = vi.fn();
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2"]}
+      terminalGroup={SPLIT}
+      onPaneLayoutChange={onPaneLayoutChange}
+    />,
+  );
+  const divider = screen.getByRole("separator", { name: "Resize pane width" }).element();
+  const pane = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
+  const { left, width } = pane();
+  const pointer = (type: string, clientX: number) =>
+    act(async () => {
+      divider.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY: 5 }),
+      );
+    });
+  // A synthetic pointer cannot be captured.
+  vi.spyOn(divider as HTMLElement, "setPointerCapture").mockImplementation(() => {});
+  await pointer("pointerdown", left + width);
+  await pointer("pointermove", left + width * 1.2);
+  await pointer("pointermove", left + width * 1.5);
+  expect(pane().width).toBeCloseTo(width * 1.5, 0);
+  expect(onPaneLayoutChange).not.toHaveBeenCalled();
+  await pointer("pointerup", left + width * 1.5);
+  expect(onPaneLayoutChange.mock.calls).toEqual([
+    ["group-1", { root: { ...SPLIT.layout, ratio: expect.closeTo(0.75) }, zoomed: false }],
+  ]);
+});
+
+it("fills the tab with one pane and keeps the others running behind it", async () => {
+  const { other: threadRef } = setup("running");
+  const drawer = (zoomed: boolean) => (
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2"]}
+      terminalGroup={{ ...SPLIT, ...(zoomed ? { zoomed: true as const } : {}) }}
+    />
+  );
+  await using screen = await render(drawer(false));
+  const pane = (id: string) => document.querySelector<HTMLElement>(`[data-pane="${id}"]`)!;
+  const [first, second] = [pane("term-1"), pane("term-2")];
+  const { width } = first.getBoundingClientRect();
+  await screen.rerender(drawer(true));
+  expect(first.getBoundingClientRect().width).toBeCloseTo(width * 2, 0);
+  expect(pane("term-2")).toBe(second);
+  expect(second.inert).toBe(true);
+  expect(second.getBoundingClientRect().width).toBeCloseTo(width, 0);
+});
+
+it("renames the only terminal", async () => {
+  const { other: threadRef } = setup("running");
+  const onRenameTerminal = vi.fn();
+  await using screen = await render(
+    <Drawer threadRef={threadRef} onCloseTerminal={() => {}} onRenameTerminal={onRenameTerminal} />,
+  );
+  await act(async () => startTerminalRename(threadRef, "term-1"));
+  const field = screen.getByRole("textbox", { name: "Terminal name" });
+  await field.fill("server");
+  await userEvent.keyboard("{Enter}");
+  expect(onRenameTerminal.mock.calls).toEqual([["term-1", "server"]]);
+  expect(document.querySelector('input[aria-label="Terminal name"]')).toBeNull();
 });

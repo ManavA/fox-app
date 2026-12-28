@@ -152,10 +152,63 @@ describe("terminalUiStateStore actions", () => {
 
     store.restoreTerminal(THREAD_REF, before, "undo-1");
     expect(read().terminalGroups).toEqual([
-      { id: "group-undo-1", terminalIds: ["undo-1", "undo-2"], splitDirection: "vertical" },
+      {
+        id: "group-undo-1",
+        terminalIds: ["undo-1", "undo-2"],
+        layout: { direction: "vertical", ratio: 0.5, first: "undo-1", second: "undo-2" },
+      },
       { id: "group-undo-3", terminalIds: ["undo-3"] },
       { id: "group-undo-4", terminalIds: ["undo-4"] },
     ]);
     expect(read().activeTerminalId).toBe("undo-1");
+  });
+
+  it("nests splits, and keeps them and the full-size pane through a restart", async () => {
+    const store = useTerminalUiStateStore.getState();
+    const readGroup = () =>
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        THREAD_REF,
+      ).terminalGroups[0]!;
+    store.newTerminal(THREAD_REF, "a");
+    store.splitTerminal(THREAD_REF, "b");
+    store.splitTerminalVertical(THREAD_REF, "c");
+    const root = {
+      direction: "horizontal",
+      ratio: 0.7,
+      first: "a",
+      second: { direction: "vertical", ratio: 0.5, first: "b", second: "c" },
+    } as const;
+    store.setPaneLayout(THREAD_REF, "group-a", { root, zoomed: true });
+    const saved = readGroup();
+    expect(saved).toEqual({
+      id: "group-a",
+      terminalIds: ["a", "b", "c"],
+      layout: root,
+      zoomed: true,
+    });
+
+    await useTerminalUiStateStore.persist.rehydrate();
+    store.setActiveTerminal(THREAD_REF, "b");
+    expect(readGroup()).toEqual(saved);
+    store.closeTerminal(THREAD_REF, "b");
+    expect(readGroup()).toEqual({
+      id: "group-a",
+      terminalIds: ["a", "c"],
+      layout: { ...root, second: "c" },
+      zoomed: true,
+    });
+  });
+
+  it("opens a tab for a split past four panes", () => {
+    const store = useTerminalUiStateStore.getState();
+    store.newTerminal(THREAD_REF, "1");
+    for (const id of ["2", "3", "4", "5"]) store.splitTerminal(THREAD_REF, id);
+    expect(
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        THREAD_REF,
+      ).terminalGroups.map((group) => group.terminalIds),
+    ).toEqual([["1", "2", "3", "4"], ["5"]]);
   });
 });

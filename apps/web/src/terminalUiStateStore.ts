@@ -2,12 +2,19 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { terminalPaneLayout, withTerminalPaneLayout } from "./components/terminal/terminalPanes";
 import { restoreOrder } from "./lib/restoreOrder";
 import { resolveStorage } from "./lib/storage";
 import {
+  MAX_PANES_PER_TAB,
+  removePane,
+  restorePane,
+  splitPane,
+  type PaneLayout,
+} from "./panes/paneTree";
+import {
   DEFAULT_THREAD_TERMINAL_HEIGHT,
   DEFAULT_THREAD_TERMINAL_ID,
-  MAX_TERMINALS_PER_GROUP,
   type ThreadTerminalGroup,
 } from "./types";
 
@@ -89,7 +96,7 @@ function normalizeTerminalGroupIds(terminalIds: string[]): string[] {
   return normalizeTerminalIds(terminalIds);
 }
 
-function normalizeTerminalGroups(
+export function normalizeTerminalGroups(
   terminalGroups: ThreadTerminalGroup[],
   terminalIds: string[],
 ): ThreadTerminalGroup[] {
@@ -116,10 +123,10 @@ function normalizeTerminalGroups(
       group.id.trim().length > 0
         ? group.id.trim()
         : fallbackGroupId(groupTerminalIds[0] ?? terminalIds[0] ?? "");
+    const kept = { ...group, terminalIds: groupTerminalIds };
     nextGroups.push({
+      ...withTerminalPaneLayout(kept, terminalPaneLayout(kept)),
       id: assignUniqueGroupId(baseGroupId, usedGroupIds),
-      terminalIds: groupTerminalIds,
-      ...(group.splitDirection === "vertical" ? { splitDirection: "vertical" as const } : {}),
     });
   }
 
@@ -149,11 +156,9 @@ function terminalGroupsEqual(left: ThreadTerminalGroup[], right: ThreadTerminalG
     const rightGroup = right[index];
     if (!leftGroup || !rightGroup) return false;
     if (leftGroup.id !== rightGroup.id) return false;
-    if (
-      (leftGroup.splitDirection ?? "horizontal") !== (rightGroup.splitDirection ?? "horizontal")
-    ) {
-      return false;
-    }
+    if (leftGroup.splitDirection !== rightGroup.splitDirection) return false;
+    if (leftGroup.zoomed !== rightGroup.zoomed) return false;
+    if (JSON.stringify(leftGroup.layout) !== JSON.stringify(rightGroup.layout)) return false;
     if (!arraysEqual(leftGroup.terminalIds, rightGroup.terminalIds)) return false;
   }
   return true;
@@ -237,11 +242,13 @@ function terminalThreadKey(threadRef: ScopedThreadRef): string {
 }
 
 function copyTerminalGroups(groups: ThreadTerminalGroup[]): ThreadTerminalGroup[] {
-  return groups.map((group) => ({
-    id: group.id,
-    terminalIds: [...group.terminalIds],
-    ...(group.splitDirection === "vertical" ? { splitDirection: "vertical" as const } : {}),
-  }));
+  return groups.map((group) => ({ ...group, terminalIds: [...group.terminalIds] }));
+}
+
+function withoutPane(group: ThreadTerminalGroup, terminalId: string): ThreadTerminalGroup | null {
+  const layout = terminalPaneLayout(group);
+  const root = removePane(layout.root, terminalId);
+  return root === null ? null : withTerminalPaneLayout(group, { ...layout, root });
 }
 
 function upsertTerminalIntoGroups(
@@ -264,12 +271,9 @@ function upsertTerminalIntoGroups(
 
   const existingGroupIndex = findGroupIndexByTerminalId(terminalGroups, terminalId);
   if (existingGroupIndex >= 0) {
-    terminalGroups[existingGroupIndex]!.terminalIds = terminalGroups[
-      existingGroupIndex
-    ]!.terminalIds.filter((id) => id !== terminalId);
-    if (terminalGroups[existingGroupIndex]!.terminalIds.length === 0) {
-      terminalGroups.splice(existingGroupIndex, 1);
-    }
+    const remaining = withoutPane(terminalGroups[existingGroupIndex]!, terminalId);
+    if (remaining === null) terminalGroups.splice(existingGroupIndex, 1);
+    else terminalGroups[existingGroupIndex] = remaining;
   }
 
   if (effectiveMode === "new") {
@@ -306,28 +310,18 @@ function upsertTerminalIntoGroups(
   if (!destinationGroup) {
     return normalized;
   }
-  const destinationTerminalIdSet = new Set(destinationGroup.terminalIds);
-
-  if (
-    isNewTerminal &&
-    !destinationTerminalIdSet.has(terminalId) &&
-    destinationGroup.terminalIds.length >= MAX_TERMINALS_PER_GROUP
-  ) {
-    return normalized;
-  }
-
-  if (!destinationTerminalIdSet.has(terminalId)) {
-    const anchorIndex = destinationGroup.terminalIds.indexOf(normalized.activeTerminalId);
-    if (anchorIndex >= 0) {
-      destinationGroup.terminalIds.splice(anchorIndex + 1, 0, terminalId);
-    } else {
-      destinationGroup.terminalIds.push(terminalId);
+  if (!destinationGroup.terminalIds.includes(terminalId)) {
+    if (destinationGroup.terminalIds.length >= MAX_PANES_PER_TAB) {
+      return upsertTerminalIntoGroups(normalized, terminalId, "new");
     }
-  }
-  if (splitDirection === "vertical") {
-    destinationGroup.splitDirection = "vertical";
-  } else {
-    delete destinationGroup.splitDirection;
+    const anchor = destinationGroup.terminalIds.includes(normalized.activeTerminalId)
+      ? normalized.activeTerminalId
+      : destinationGroup.terminalIds.at(-1)!;
+    const { root } = terminalPaneLayout(destinationGroup);
+    terminalGroups[activeGroupIndex] = withTerminalPaneLayout(destinationGroup, {
+      root: splitPane(root, anchor, terminalId, splitDirection),
+      zoomed: false,
+    });
   }
 
   return normalizeThreadTerminalUiState({
@@ -429,10 +423,8 @@ function closeThreadTerminal(
 
   const terminalGroups: ThreadTerminalGroup[] = [];
   for (const group of normalized.terminalGroups) {
-    const terminalIds = group.terminalIds.filter((id) => id !== terminalId);
-    if (terminalIds.length > 0) {
-      terminalGroups.push({ ...group, terminalIds });
-    }
+    const remaining = withoutPane(group, terminalId);
+    if (remaining !== null) terminalGroups.push(remaining);
   }
 
   const nextActiveTerminalGroupId =
@@ -457,15 +449,28 @@ function restoreThreadTerminal(
 ): ThreadTerminalUiState {
   const group = before.terminalGroups.find((entry) => entry.terminalIds.includes(terminalId));
   if (!group || state.terminalIds.includes(terminalId)) return state;
-  const remaining = state.terminalGroups.find((entry) => entry.id === group.id)?.terminalIds ?? [];
-  if (remaining.length >= MAX_TERMINALS_PER_GROUP) {
+  const remaining = state.terminalGroups.find((entry) => entry.id === group.id);
+  if (
+    remaining !== undefined &&
+    remaining.terminalIds.length >= Math.max(MAX_PANES_PER_TAB, group.terminalIds.length)
+  ) {
     return upsertTerminalIntoGroups(state, terminalId, "new");
   }
   const groupsById = new Map(state.terminalGroups.map((entry) => [entry.id, entry]));
-  groupsById.set(group.id, {
-    ...group,
-    terminalIds: restoreOrder(group.terminalIds, remaining, [terminalId]),
-  });
+  groupsById.set(
+    group.id,
+    withTerminalPaneLayout(group, {
+      root:
+        remaining === undefined
+          ? terminalId
+          : restorePane(
+              terminalPaneLayout(remaining).root,
+              terminalPaneLayout(group).root,
+              terminalId,
+            ),
+      zoomed: false,
+    }),
+  );
   return normalizeThreadTerminalUiState({
     ...state,
     terminalOpen: true,
@@ -630,6 +635,7 @@ interface TerminalUiStateStoreState {
     options?: { open?: boolean; active?: boolean },
   ) => void;
   setActiveTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
+  setPaneLayout: (threadRef: ScopedThreadRef, groupId: string, layout: PaneLayout) => void;
   closeTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
   /** Undoes `closeTerminal`; `before` is the thread's state from before the close. */
   restoreTerminal: (
@@ -786,6 +792,15 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           ),
         setActiveTerminal: (threadRef, terminalId) =>
           updateTerminal(threadRef, (state) => setThreadActiveTerminal(state, terminalId)),
+        setPaneLayout: (threadRef, groupId, layout) =>
+          updateTerminal(threadRef, (state) =>
+            normalizeThreadTerminalUiState({
+              ...state,
+              terminalGroups: state.terminalGroups.map((group) =>
+                group.id === groupId ? withTerminalPaneLayout(group, layout) : group,
+              ),
+            }),
+          ),
         closeTerminal: (threadRef, terminalId) =>
           updateTerminal(threadRef, (state) => closeThreadTerminal(state, terminalId), {
             terminalId,
