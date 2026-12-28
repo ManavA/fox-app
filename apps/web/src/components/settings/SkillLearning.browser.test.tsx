@@ -1,0 +1,75 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+import { SkillLearningRows } from "./SkillLearning";
+
+const proposal = {
+  id: "1",
+  projectId: ProjectId.make("project"),
+  name: "check-fixtures",
+  evidence: [],
+  baseline: 0,
+  candidate: 0,
+  status: "waiting" as const,
+};
+
+it("hides work while off and offers the opt-in modes", async () => {
+  const onMode = vi.fn();
+  const onAction = vi.fn();
+  await using off = await render(
+    <SkillLearningRows
+      view={{ mode: "off", entries: [proposal] }}
+      onMode={onMode}
+      onAction={onAction}
+    />,
+  );
+  await expect.element(off.getByText("What Fox learned")).not.toBeInTheDocument();
+  await off.getByRole("combobox", { name: "Learn from my work" }).selectOptions("ask");
+  expect(onMode).toHaveBeenCalledWith("ask");
+});
+
+it("shows the empty learning list after opt-in", async () => {
+  await using screen = await render(
+    <SkillLearningRows
+      view={{ mode: "automatic", entries: [] }}
+      onMode={() => {}}
+      onAction={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("What Fox learned")).toBeVisible();
+  await expect.element(screen.getByText("Nothing yet")).toBeVisible();
+});
+
+it("offers trial and approval in order and shows measured checks for kept work", async () => {
+  const onAction = vi.fn();
+  await using screen = await render(
+    <SkillLearningRows
+      view={{
+        mode: "ask",
+        entries: [
+          proposal,
+          {
+            ...proposal,
+            id: "2",
+            status: "kept",
+            baseline: 4,
+            candidate: 8,
+            total: 8,
+            summary: "Fox added the fixture check.",
+          },
+        ],
+      }}
+      onAction={onAction}
+      onMode={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("What Fox learned")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
+  await screen.getByRole("button", { name: "Try it" }).click();
+  expect(onAction).toHaveBeenCalledWith({ id: "1", action: "try" });
+  await expect.element(screen.getByText("Fox added the fixture check.")).toBeVisible();
+  await expect.element(screen.getByText("4 of 8 checks before, 8 of 8 after")).toBeVisible();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  expect(onAction).toHaveBeenCalledWith({ id: "2", action: "undo" });
+});

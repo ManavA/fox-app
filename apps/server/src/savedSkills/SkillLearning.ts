@@ -1,0 +1,326 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CodexSettings } from "@t3tools/contracts/settings";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import type {
+  SavedSkillError,
+  SkillImprovementAction,
+  SkillImprovementEntry,
+  SkillImprovementMode,
+  SkillImprovementView,
+} from "@t3tools/contracts/savedSkills";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as FoxWorkspace from "../project/FoxWorkspace.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as Terminal from "../terminal/Manager.ts";
+import { makeCodexImprovement } from "./improvementCodex.ts";
+import { readImprovementSuggestion } from "./improvementSuggestion.ts";
+import { readSkillHistory } from "./improvementHistory.ts";
+import * as SavedSkills from "./SavedSkills.ts";
+import { makeStoredSkillImprovement } from "./storedSkillImprovement.ts";
+
+export class SkillLearning extends Context.Service<
+  SkillLearning,
+  {
+    readonly view: Effect.Effect<SkillImprovementView, SavedSkillError>;
+    readonly setMode: (mode: SkillImprovementMode) => Effect.Effect<void, SavedSkillError>;
+    readonly act: (action: SkillImprovementAction) => Effect.Effect<void, SavedSkillError>;
+    readonly stop: Effect.Effect<void>;
+    readonly suggestion: (projectId: ProjectId) => Effect.Effect<ModelSelection | null>;
+  }
+>()("t3/savedSkills/SkillLearning") {}
+
+const codexId = ProviderInstanceId.make("codex");
+const decodeCodex = Schema.decodeUnknownOption(CodexSettings);
+const busyStatuses = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+const make = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const skills = yield* SavedSkills.SavedSkills;
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectService.ProjectService;
+  const providers = yield* ProviderRegistry.ProviderInstanceRegistry;
+  const background = yield* BackgroundPolicy.BackgroundPolicy;
+  const host = yield* HostPowerMonitor.HostPowerMonitor;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const terminal = yield* Terminal.TerminalManager;
+  const fox = yield* FoxWorkspace.FoxWorkspace;
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const platform = yield* HostProcess.Platform;
+  const env = yield* HostProcess.Environment;
+  const codex =
+    platform === "linux"
+      ? Option.getOrUndefined(yield* makeCodexImprovement(stateDir).pipe(Effect.option))
+      : undefined;
+  let requested: string | undefined;
+
+  const idle = Effect.gen(function* () {
+    const policy = yield* background.snapshot;
+    if (
+      policy.hostPower.stale ||
+      policy.hostPower.idle !== "true" ||
+      policy.leases.some((lease) => lease.recentlyInteracted) ||
+      !(yield* background.shouldRunHostWork)
+    ) {
+      return false;
+    }
+    const live = yield* store.listActiveThreads(undefined, true);
+    for (const { id } of live) {
+      const shell = yield* store.getThreadShell(id);
+      if (shell && (shell.activeRunId !== null || busyStatuses.has(shell.status))) return false;
+    }
+    return !(yield* terminal.hasAnyActiveSubprocess);
+  }).pipe(Effect.orElseSucceed(() => false));
+
+  const history = (project: ProjectId) =>
+    readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
+  let activeCases: Effect.Success<ReturnType<typeof history>> = [];
+
+  const loop = yield* makeStoredSkillImprovement(stateDir, skills, {
+    readiness: Effect.fn("SkillImprovement.readiness")(function* (projectId) {
+      if (!codex || env.CODEX_HOME !== undefined || !(yield* idle)) return;
+      const project = Option.getOrUndefined(
+        yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none)),
+      );
+      if (
+        !project ||
+        (project.defaultModelSelection &&
+          (project.defaultModelSelection.instanceId !== codexId ||
+            project.defaultModelSelection.model !== DEFAULT_MODEL))
+      )
+        return;
+      const server = yield* settings.getSettings.pipe(Effect.option);
+      if (server._tag === "None") return;
+      const configured = server.value.providerInstances[codexId];
+      if ((configured?.environment?.length ?? 0) > 0) return;
+      const config = decodeCodex(configured?.config ?? {});
+      if (
+        config._tag === "None" ||
+        config.value.setupMode === "managed" ||
+        config.value.homePath ||
+        config.value.shadowHomePath ||
+        config.value.binaryPath !== "codex" ||
+        config.value.launchArgs.length > 0
+      )
+        return;
+      const instance = yield* providers.getInstance(codexId);
+      if (!instance || !instance.enabled || instance.driverKind !== "codex") return;
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      const { auth, usageLimits } = snapshot;
+      if (
+        auth.status !== "authenticated" ||
+        auth.type !== "chatgpt" ||
+        auth.endpoint ||
+        auth.endpointUnknown ||
+        !usageLimits ||
+        usageLimits.unavailable ||
+        usageLimits.needsUsageAccess ||
+        usageLimits.zeroSpendCap ||
+        (yield* Clock.currentTimeMillis) - Date.parse(usageLimits.checkedAt) > 15 * 60_000 ||
+        !snapshot.models.some(({ slug }) => slug === DEFAULT_MODEL)
+      )
+        return;
+      const windows = usageLimits.windows.filter(
+        ({ modelIds }) => !modelIds || modelIds.includes(DEFAULT_MODEL),
+      );
+      return {
+        idle: true,
+        billing: "subscription" as const,
+        usedPercent: windows.map(({ usedPercent }) => usedPercent),
+      };
+    }),
+    cases: (project) =>
+      history(project).pipe(
+        Effect.tap((cases) =>
+          Effect.sync(() => {
+            activeCases = cases;
+          }),
+        ),
+      ),
+    evidence: () =>
+      Effect.sync(() =>
+        activeCases.filter(({ hidden }) => !hidden).flatMap((task) => task.evidence),
+      ),
+    propose: ({ skill, evidence }) => codex?.propose(skill, evidence) ?? Effect.undefined,
+    replay: ({ task, skill }) => {
+      const recorded = activeCases.find(({ id }) => id === task.id);
+      return codex && recorded ? codex.replay(recorded, skill) : Effect.succeed({});
+    },
+  });
+
+  const remember = Effect.fn("SkillImprovement.remember")(
+    function* (entry: SkillImprovementEntry) {
+      if (entry.total === undefined) return;
+      const cwd = yield* fox.resolve({ projectId: entry.projectId });
+      const installation = yield* fox.inspect(cwd);
+      if (!installation.root) return;
+      yield* fox.run(installation.executable, cwd, [
+        "mem",
+        "post",
+        `Saved skill ${entry.name}: ${entry.status}. ${entry.baseline} of ${entry.total} checks before, ${entry.candidate} of ${entry.total} after.`,
+        "--kind",
+        "finding",
+        "--evidence",
+        `/settings/providers#skill-learning-${entry.id}`,
+      ]);
+    },
+    (effect) => Effect.ignore(effect),
+  );
+
+  const tick = Effect.fn("SkillImprovement.tick")(
+    function* () {
+      const view = yield* loop.view;
+      if (view.mode === "off" || !(yield* idle)) return;
+      const pending = view.entries.find(({ status }) => status === "waiting" || status === "ready");
+      if (pending) {
+        if (
+          view.mode === "automatic" &&
+          pending.status === "ready" &&
+          (yield* loop.keep(pending.id, true))
+        ) {
+          yield* remember({ ...pending, status: "kept" });
+          return;
+        }
+        if (
+          pending.status === "waiting" &&
+          (view.mode === "automatic" || pending.id === requested)
+        ) {
+          const result = yield* loop.tryProposal(pending.id);
+          if (result) {
+            requested = undefined;
+            if (result.status !== "ready") yield* remember(result);
+          }
+        }
+        return;
+      }
+      for (const skill of yield* skills.list) {
+        if (skill.projectId === null) continue;
+        if (yield* loop.monitor(skill.projectId, skill.name)) {
+          const reverted = (yield* loop.view).entries.find(
+            (entry) =>
+              entry.projectId === skill.projectId &&
+              entry.name === skill.name &&
+              entry.status === "reverted",
+          );
+          if (reverted) yield* remember(reverted);
+          return;
+        }
+        const result = yield* loop.round(skill.projectId, skill.name);
+        if (result) {
+          if (result.status === "dropped" || result.status === "kept") yield* remember(result);
+          return;
+        }
+      }
+    },
+    (effect) => Effect.ignore(effect),
+  );
+
+  yield* forkParked(Effect.forever(Effect.sleep("30 seconds").pipe(Effect.andThen(tick))));
+  yield* forkParked(
+    Effect.forever(
+      Effect.sleep("1 second").pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            if (loop.isRunning() && !(yield* idle)) yield* loop.stop;
+          }),
+        ),
+      ),
+    ),
+  );
+  yield* forkParked(
+    threads.streamReactorEvents("lifecycle").pipe(
+      Stream.runForEach((event) =>
+        (event.type === "run.updated" || event.type === "run.created") &&
+        busyStatuses.has(event.payload.status)
+          ? loop.stop
+          : Effect.void,
+      ),
+      Effect.ignore,
+    ),
+  );
+
+  yield* forkParked(
+    host.streamChanges.pipe(
+      Stream.runForEach((snapshot) =>
+        snapshot.stale || snapshot.idle !== "true" ? loop.stop : Effect.void,
+      ),
+    ),
+  );
+
+  const act = Effect.fn("SkillImprovement.act")(function* ({ id, action }: SkillImprovementAction) {
+    switch (action) {
+      case "try": {
+        const view = yield* loop.view;
+        if (
+          view.mode !== "off" &&
+          view.entries.some((entry) => entry.id === id && entry.status === "waiting")
+        ) {
+          requested = id;
+        }
+        return;
+      }
+      case "dismiss":
+        if (requested === id) requested = undefined;
+        yield* loop.drop(id);
+        return;
+      case "keep":
+      case "undo": {
+        const changed = yield* action === "keep" ? loop.keep(id) : loop.undo(id);
+        if (!changed) return;
+        const entry = (yield* loop.view).entries.find((item) => item.id === id);
+        if (entry) yield* remember(entry);
+      }
+    }
+  });
+
+  const suggestion = Effect.fn("SkillImprovement.suggestion")(function* (projectId: ProjectId) {
+    const view = yield* loop.view.pipe(Effect.option);
+    if (view._tag === "None" || view.value.mode === "off") return null;
+    const model = yield* readImprovementSuggestion(runner, yield* history(projectId));
+    if (!model) return null;
+    const instance = yield* providers.getInstance(model.instanceId);
+    if (!instance?.enabled) return null;
+    const snapshot = yield* instance.snapshot.getSnapshot;
+    return snapshot.status === "ready" && snapshot.models.some(({ slug }) => slug === model.model)
+      ? model
+      : null;
+  });
+
+  return SkillLearning.of({
+    view: loop.view.pipe(
+      Effect.map((view) => (requested === undefined ? view : { ...view, requestedId: requested })),
+    ),
+    stop: loop.stop,
+    suggestion,
+    setMode: Effect.fn("SkillImprovement.setMode")((mode) =>
+      loop.setMode(mode).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (mode === "off") requested = undefined;
+          }),
+        ),
+      ),
+    ),
+    act,
+  });
+});
+
+export const layer = Layer.effect(SkillLearning, make);

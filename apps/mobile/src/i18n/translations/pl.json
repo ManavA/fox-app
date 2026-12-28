@@ -8980,5 +8980,20 @@
   "92524aaa0dad4416": "Pobiera i uruchamia skrypt",
   "92c0b417e710b111": "Zapisuje poza projektem",
   "7a23f27a14868707": "Wymusza wysłanie zmian",
-  "a834b9c36f29aa87": "To polecenie może zostać ponowione raz bez piaskownicy."
+  "a834b9c36f29aa87": "To polecenie może zostać ponowione raz bez piaskownicy.",
+  "6068ee5d2e00f30a": "Ucz się na podstawie mojej pracy",
+  "91e61240f6f9b10e": "Fox sprawdza zmiany zapisanych umiejętności za pomocą kontroli z ukończonej pracy.",
+  "39c234ff80ba1a89": "Czego Fox się nauczył",
+  "0507c81acdd1d867": "Jeszcze nic",
+  "a471f547dc7e37c5": "Pytaj mnie",
+  "6f35ce6463235127": "Wypróbuj",
+  "a51e035ce74eef1f": "Zachowaj",
+  "de3669b1a8ac893f": ["Fox wypróbuje zmianę w ", ["name"], ", gdy nie będzie aktywności."],
+  "9f1590a080e58477": ["Fox zaproponował zmianę w ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["Brak poprawy dla ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox zaktualizował ", ["name"], "."],
+  "1a62e60df39cb96a": ["Zapisana umiejętność ", ["name"], " zmieniła się, zanim Fox mógł ją zaktualizować."],
+  "a4719df8ab6789f0": ["Fox przywrócił poprzednią wersję ", ["name"], "."],
+  "54ce85af7d615b45": ["Zaliczone kontrole: ", ["baseline"], " z ", ["total"], " przed zmianą, ", ["candidate"], " z ", ["total"], " po zmianie"],
+  "6965a1b5a9db097d": "Najlepsze wyniki w testach tego projektu"
 }

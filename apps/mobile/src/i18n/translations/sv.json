@@ -8111,5 +8111,20 @@
   "92524aaa0dad4416": "Hämtar och kör ett skript",
   "92c0b417e710b111": "Skriver utanför projektet",
   "7a23f27a14868707": "Tvingar push",
-  "a834b9c36f29aa87": "Kommandot kan köras igen en gång utan sandlådan."
+  "a834b9c36f29aa87": "Kommandot kan köras igen en gång utan sandlådan.",
+  "6068ee5d2e00f30a": "Lär av mitt arbete",
+  "91e61240f6f9b10e": "Fox testar ändringar i sparade färdigheter med kontroller från ditt avslutade arbete.",
+  "39c234ff80ba1a89": "Vad Fox lärde sig",
+  "0507c81acdd1d867": "Inget ännu",
+  "a471f547dc7e37c5": "Fråga mig",
+  "6f35ce6463235127": "Prova",
+  "a51e035ce74eef1f": "Behåll",
+  "de3669b1a8ac893f": ["Fox provar en ändring i ", ["name"], " när inget arbete pågår."],
+  "9f1590a080e58477": ["Fox föreslog en ändring i ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["Ingen förbättring för ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox uppdaterade ", ["name"], "."],
+  "1a62e60df39cb96a": ["Den sparade färdigheten ", ["name"], " ändrades innan Fox kunde uppdatera den."],
+  "a4719df8ab6789f0": ["Fox återställde den tidigare versionen av ", ["name"], "."],
+  "54ce85af7d615b45": [["baseline"], " av ", ["total"], " kontroller före, ", ["candidate"], " av ", ["total"], " efter"],
+  "6965a1b5a9db097d": "Bäst resultat på testerna i det här projektet"
 }

@@ -14274,5 +14274,20 @@
   "fff08167428f5fd4": ["Explicar ", ["term", "select", { "cr": "esta solicitação de alteração", "mr": "este MR", "other": "este PR" }]],
   "fff4e0dabbb7668d": "Nova thread no grupo",
   "fff9042daecc812e": "Este link aponta para um pull request que o Fox não consegue ler.",
-  "fffe0c4762768026": "Redefinir tudo"
+  "fffe0c4762768026": "Redefinir tudo",
+  "a471f547dc7e37c5": "Perguntar",
+  "6f35ce6463235127": "Testar",
+  "a51e035ce74eef1f": "Manter",
+  "6068ee5d2e00f30a": "Aprender com meu trabalho",
+  "91e61240f6f9b10e": "O Fox testa alterações nas habilidades salvas com verificações do seu trabalho concluído.",
+  "39c234ff80ba1a89": "O que o Fox aprendeu",
+  "0507c81acdd1d867": "Nada ainda",
+  "de3669b1a8ac893f": ["O Fox vai testar uma alteração em ", ["name"], " quando estiver ocioso."],
+  "9f1590a080e58477": ["O Fox propôs uma alteração em ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["Sem melhora em ", ["name"], "."],
+  "4185a5572d3a857f": ["O Fox atualizou ", ["name"], "."],
+  "1a62e60df39cb96a": ["A habilidade salva ", ["name"], " mudou antes que o Fox pudesse atualizá-la."],
+  "a4719df8ab6789f0": ["O Fox restaurou a versão anterior de ", ["name"], "."],
+  "54ce85af7d615b45": [["baseline"], " de ", ["total"], " verificações antes, ", ["candidate"], " de ", ["total"], " depois"],
+  "6965a1b5a9db097d": "Teve o melhor desempenho nos testes deste projeto"
 }

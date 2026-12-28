@@ -14371,5 +14371,20 @@
   "fff08167428f5fd4": ["Expliquer cette ", ["term", "select", { "cr": "demande de modification", "mr": "MR", "other": "PR" }]],
   "fff4e0dabbb7668d": "Nouveau fil dans le groupe",
   "fff9042daecc812e": "Ce lien désigne une pull request que Fox ne peut pas lire.",
-  "fffe0c4762768026": "Tout réinitialiser"
+  "fffe0c4762768026": "Tout réinitialiser",
+  "a471f547dc7e37c5": "Me demander",
+  "6f35ce6463235127": "Essayer",
+  "a51e035ce74eef1f": "Conserver",
+  "6068ee5d2e00f30a": "Apprendre de mon travail",
+  "91e61240f6f9b10e": "Fox teste les modifications des compétences enregistrées avec les vérifications de vos travaux terminés.",
+  "39c234ff80ba1a89": "Ce que Fox a appris",
+  "0507c81acdd1d867": "Rien pour le moment",
+  "de3669b1a8ac893f": ["Fox testera une modification de ", ["name"], " pendant une période d’inactivité."],
+  "9f1590a080e58477": ["Fox a proposé une modification de ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["Aucun gain pour ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox a mis à jour ", ["name"], "."],
+  "1a62e60df39cb96a": ["La compétence enregistrée ", ["name"], " a changé avant que Fox puisse la mettre à jour."],
+  "a4719df8ab6789f0": ["Fox a restauré la version précédente de ", ["name"], "."],
+  "54ce85af7d615b45": [["baseline"], " vérifications sur ", ["total"], " avant, ", ["candidate"], " sur ", ["total"], " après"],
+  "6965a1b5a9db097d": "Meilleurs résultats aux tests de ce projet"
 }

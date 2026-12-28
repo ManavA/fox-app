@@ -14052,5 +14052,20 @@
   "fff08167428f5fd4": ["Förklara den här ", ["term", "select", { "cr": "ändringsbegäran", "mr": "MR:en", "other": "PR:en" }]],
   "fff4e0dabbb7668d": "Ny tråd i gruppen",
   "fff9042daecc812e": "Den här länken pekar på en pull request som Fox inte kan läsa.",
-  "fffe0c4762768026": "Återställ alla"
+  "fffe0c4762768026": "Återställ alla",
+  "a471f547dc7e37c5": "Fråga mig",
+  "6f35ce6463235127": "Prova",
+  "a51e035ce74eef1f": "Behåll",
+  "6068ee5d2e00f30a": "Lär av mitt arbete",
+  "91e61240f6f9b10e": "Fox testar ändringar i sparade färdigheter med kontroller från ditt avslutade arbete.",
+  "39c234ff80ba1a89": "Vad Fox lärde sig",
+  "0507c81acdd1d867": "Inget ännu",
+  "de3669b1a8ac893f": ["Fox provar en ändring i ", ["name"], " när inget arbete pågår."],
+  "9f1590a080e58477": ["Fox föreslog en ändring i ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["Ingen förbättring för ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox uppdaterade ", ["name"], "."],
+  "1a62e60df39cb96a": ["Den sparade färdigheten ", ["name"], " ändrades innan Fox kunde uppdatera den."],
+  "a4719df8ab6789f0": ["Fox återställde den tidigare versionen av ", ["name"], "."],
+  "54ce85af7d615b45": [["baseline"], " av ", ["total"], " kontroller före, ", ["candidate"], " av ", ["total"], " efter"],
+  "6965a1b5a9db097d": "Bäst resultat på testerna i det här projektet"
 }

@@ -54,12 +54,7 @@ export const makeStoredSkillImprovement = Effect.fn("SkillImprovement.stored")(f
     load,
     store,
     now: Clock.currentTimeMillis,
-    readSkill: (projectId, name) =>
-      skills.list.pipe(
-        Effect.map((saved) =>
-          saved.find((skill) => skill.projectId === projectId && skill.name === name),
-        ),
-      ),
+    readSkill: skills.readSnapshot,
     replaceSkill: skills.replaceExisting,
   });
 });

@@ -251,6 +251,10 @@ it.live(
         const path = yield* Path.Path;
         const { skills, stateDir } = yield* setup();
         yield* skills.save({ projectId, skill, replaces: null });
+        const [folder] = yield* savedSkillFolders(stateDir, projectId);
+        const file = path.join(folder!, "skills", skill.name, "SKILL.md");
+        const original = (yield* fs.readFileString(file)).replaceAll("\n", "\r\n") + "\r\n";
+        yield* fs.writeFileString(file, original);
         const directories = new Set<string>();
         const runner = yield* ProcessRunner.ProcessRunner;
         const evaluator = {
@@ -264,6 +268,7 @@ it.live(
             Effect.succeed([
               { id: "public", hidden: false },
               { id: "holdout", hidden: true },
+              { id: "public-2", hidden: false },
             ]),
           propose: ({
             visibleCases,
@@ -271,7 +276,7 @@ it.live(
             readonly visibleCases: ReadonlyArray<{ readonly id: string }>;
           }) =>
             Effect.sync(() => {
-              expect(visibleCases.map(({ id }) => id)).toEqual(["public"]);
+              expect(visibleCases.map(({ id }) => id)).toEqual(["public", "public-2"]);
               return {
                 instructions: "Include the version and every fix.",
                 evidenceIds: ["failed-test"],
@@ -327,16 +332,16 @@ it.live(
         const loop = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         yield* loop.setMode("automatic");
         expect(yield* loop.round(projectId, skill.name)).toMatchObject({
-          baseline: 4,
-          candidate: 8,
+          baseline: 6,
+          candidate: 12,
           status: "kept",
         });
-        expect(directories.size).toBe(8);
+        expect(directories.size).toBe(12);
         expect((yield* skills.list)[0]?.instructions).toBe("Include the version and every fix.");
         const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         expect((yield* restarted.view).mode).toBe("automatic");
         expect(yield* restarted.undo("1")).toBe(true);
-        expect(yield* skills.list).toEqual([{ projectId, ...skill }]);
+        expect(yield* fs.readFileString(file)).toBe(original);
       }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)))),
     ),
 );

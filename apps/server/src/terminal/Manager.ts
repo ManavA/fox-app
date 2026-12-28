@@ -342,6 +342,7 @@ export class TerminalManager extends Context.Service<
       readonly expectedPid?: number;
     }) => Effect.Effect<void>;
 
+    readonly hasAnyActiveSubprocess: Effect.Effect<boolean>;
     readonly hasActiveSubprocess: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
 
     readonly subscribe: (
@@ -5959,6 +5960,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     closeIdle,
     handoffNative,
     closeOnSettle,
+    hasAnyActiveSubprocess: readManagerState.pipe(
+      Effect.map((state) =>
+        [...state.sessions.values()].some(
+          (session) =>
+            session.status === "running" &&
+            (session.command !== null || session.hasRunningSubprocess),
+        ),
+      ),
+    ),
     hasActiveSubprocess,
     subscribe,
     listMetadata,

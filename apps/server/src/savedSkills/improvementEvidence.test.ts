@@ -59,6 +59,7 @@ it("records facts from finished local work without copying messages or command a
   expect(observation?.evidence.map(({ kind }) => kind).sort()).toEqual([
     "correction",
     "failed-check",
+    "fixed-check",
     "repeated-command",
     "slow-step",
     "slow-step",
@@ -66,4 +67,44 @@ it("records facts from finished local work without copying messages or command a
   ]);
   expect(JSON.stringify(observation)).not.toContain("private");
   expect(noticeFinishedWork({ ...run, completedAt: null }, items, false)).toBeUndefined();
+});
+
+it("attributes a recorded steer in the next message to the finished work", () => {
+  const id = RunId.make("finished");
+  const completedAt = DateTime.makeUnsafe(1_000);
+  const run = {
+    id,
+    status: "completed" as const,
+    completedAt,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
+  };
+  const correction: OrchestrationV2TurnItem = {
+    id: TurnItemId.make("correction"),
+    threadId: ThreadId.make("thread"),
+    runId: RunId.make("next"),
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 2,
+    status: "completed",
+    title: null,
+    startedAt: DateTime.makeUnsafe(1_001),
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe(1_001),
+    type: "user_message",
+    createdBy: "user",
+    creationSource: "web",
+    messageId: MessageId.make("next-message"),
+    inputIntent: "steer",
+    text: "private correction",
+    attachments: [],
+  };
+  expect(noticeFinishedWork(run, [], false, correction)?.evidence).toEqual([
+    { id: "correction:correction", kind: "correction", detail: "1" },
+  ]);
+  expect(
+    noticeFinishedWork(run, [], false, { ...correction, inputIntent: "turn_start" })?.evidence,
+  ).toEqual([]);
 });

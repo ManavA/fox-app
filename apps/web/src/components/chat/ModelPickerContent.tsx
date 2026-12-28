@@ -1,6 +1,9 @@
+import { skillLearningNotice } from "@t3tools/client-runtime/state/saved-skills";
+import { skillLearningEnvironment } from "../../state/savedSkills";
+import { useEnvironmentQuery } from "../../state/query";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
@@ -354,6 +357,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   environmentId: EnvironmentId | null;
   /** Keeps the open provider tab's catalog fresh for this directory. */
   workspaceCwd?: string | null;
+  projectId?: ProjectId | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
@@ -380,6 +384,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const suggestion = useEnvironmentQuery(
+    props.environmentId && props.projectId
+      ? skillLearningEnvironment.suggestion({
+          environmentId: props.environmentId,
+          input: { projectId: props.projectId },
+        })
+      : null,
+  ).data;
   const locale = useLocale();
   const {
     searchInputRef,
@@ -1271,7 +1283,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
-                    notice={model.notice}
+                    notice={skillLearningNotice(
+                      suggestion,
+                      model.instanceId,
+                      model.slug,
+                      model.notice,
+                      messages,
+                    )}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}

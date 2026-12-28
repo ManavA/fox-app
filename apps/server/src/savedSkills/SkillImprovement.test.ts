@@ -16,24 +16,29 @@ const newSkill = { ...oldSkill, instructions: "Run the smoke and integration tes
 const cases: ReadonlyArray<ReplayCase> = [
   { id: "work-1", hidden: false },
   { id: "work-2", hidden: true },
+  { id: "work-3", hidden: false },
 ];
 
 const fixture = Effect.gen(function* () {
   let saved = oldSkill;
   let state: ImprovementState | undefined;
   let idle = true;
+  let now = 1_000;
   let readiness: { billing: "subscription" | "api"; usedPercent: readonly number[] } = {
     billing: "subscription",
     usedPercent: [30],
   };
   let evidenceId = 1;
+  let caseEpoch = 0;
   let reserve = Effect.void;
+  let runReplay = Effect.void;
   const visits: string[] = [];
   const proposals: string[][] = [];
   const regressions = new Set<string>();
   const gains = new Map([
     ["work-1", true],
     ["work-2", true],
+    ["work-3", true],
   ]);
   const loop = yield* makeSkillImprovement({
     load: Effect.sync(() => state),
@@ -54,7 +59,14 @@ const fixture = Effect.gen(function* () {
       Effect.sync(() => [
         { id: `proof-${evidenceId}`, kind: "failed-check", detail: "integration" },
       ]),
-    cases: () => Effect.succeed(cases),
+    cases: () =>
+      Effect.sync(() =>
+        cases.map((task) => ({
+          ...task,
+          finishedAt: now,
+          id: caseEpoch === 0 ? task.id : `${task.id}:${caseEpoch}`,
+        })),
+      ),
     propose: ({ skill, evidence, visibleCases }) =>
       Effect.sync(() => {
         proposals.push(visibleCases.map(({ id }) => id));
@@ -67,28 +79,36 @@ const fixture = Effect.gen(function* () {
         };
       }),
     replay: ({ task, skill, attempt }) =>
-      Effect.sync(() => {
-        visits.push(`${task.id}:${skill.instructions}:${attempt}`);
-        return {
-          smoke:
-            regressions.has(task.id) && skill.instructions === newSkill.instructions
-              ? "failed"
-              : "passed",
-          integration:
-            skill === oldSkill ||
-            skill.instructions === oldSkill.instructions ||
-            !gains.get(task.id)
-              ? "failed"
-              : "passed",
-        } as const;
-      }),
-    now: Effect.succeed(1_000),
+      runReplay.pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            visits.push(`${task.id}:${skill.instructions}:${attempt}`);
+            return {
+              smoke:
+                regressions.has(task.id.split(":")[0]!) &&
+                skill.instructions === newSkill.instructions
+                  ? "failed"
+                  : "passed",
+              integration:
+                skill === oldSkill ||
+                skill.instructions === oldSkill.instructions ||
+                !gains.get(task.id.split(":")[0]!)
+                  ? "failed"
+                  : "passed",
+            } as const;
+          }),
+        ),
+      ),
+    now: Effect.sync(() => now),
   });
   return {
     loop,
     read: () => saved,
     duringReservation(effect: Effect.Effect<void>) {
       reserve = effect;
+    },
+    duringReplay(effect: Effect.Effect<void>) {
+      runReplay = effect;
     },
     edit(instructions: string) {
       saved = { ...saved, instructions };
@@ -99,6 +119,10 @@ const fixture = Effect.gen(function* () {
     regressions,
     setReadiness(value: typeof readiness) {
       readiness = value;
+    },
+    nextWeek(newCases = true) {
+      now += 7 * 24 * 60 * 60 * 1000;
+      if (newCases) caseEpoch++;
     },
     addEvidence() {
       evidenceId++;
@@ -116,14 +140,18 @@ it.effect(
       const { loop, read, visits, proposals } = yield* fixture;
       expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
       yield* loop.setMode("ask");
-      expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
+      expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+      expect(visits).toEqual([]);
+      expect(yield* loop.keep("1")).toBe(false);
+      expect(yield* loop.tryProposal("1")).toMatchObject({
         status: "ready",
-        baseline: 4,
-        candidate: 8,
+        baseline: 6,
+        candidate: 12,
+        total: 12,
       });
       expect(read()).toEqual(oldSkill);
-      expect(proposals).toEqual([["work-1"]]);
-      expect(new Set(visits).size).toBe(8);
+      expect(proposals).toEqual([["work-1", "work-3"]]);
+      expect(new Set(visits).size).toBe(12);
       expect(yield* loop.keep("1")).toBe(true);
       expect(read()).toEqual(newSkill);
       expect(yield* loop.undo("1")).toBe(true);
@@ -149,11 +177,14 @@ it.effect("drops an inconclusive round and never launches while the workspace is
 
 it.effect("automatically reverts a kept change when later checks repeatedly regress", () =>
   Effect.gen(function* () {
-    const { loop, read, regressions } = yield* fixture;
+    const { loop, read, regressions, nextWeek } = yield* fixture;
     yield* loop.setMode("automatic");
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "kept" });
     expect(read()).toEqual(newSkill);
     regressions.add("work-2");
+    nextWeek(false);
+    expect(yield* loop.monitor(projectId, oldSkill.name)).toBe(false);
+    nextWeek();
     expect(yield* loop.monitor(projectId, oldSkill.name)).toBe(true);
     expect(read()).toEqual(oldSkill);
     expect((yield* loop.view).entries[0]?.status).toBe("reverted");
@@ -175,10 +206,8 @@ it.effect("requires subscription headroom and reserves every launch against the 
     gains.set("work-2", false);
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "dropped" });
     addEvidence();
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "dropped" });
-    addEvidence();
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
-    expect(visits).toHaveLength(16);
+    expect(visits).toHaveLength(12);
   }),
 );
 
@@ -186,7 +215,8 @@ it.effect("does not take credit for a matching edit the person made before appro
   Effect.gen(function* () {
     const { loop, read, edit } = yield* fixture;
     yield* loop.setMode("ask");
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "ready" });
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+    expect(yield* loop.tryProposal("1")).toMatchObject({ status: "ready" });
     edit(newSkill.instructions);
     expect(yield* loop.keep("1")).toBe(false);
     expect(yield* loop.undo("1")).toBe(false);
@@ -217,16 +247,39 @@ it.effect("turning off while a launch is reserved prevents that provider call", 
 
 it.effect("uses the kept version as the baseline for the next round", () =>
   Effect.gen(function* () {
-    const { loop, read, addEvidence } = yield* fixture;
+    const { loop, read, addEvidence, nextWeek } = yield* fixture;
     yield* loop.setMode("automatic");
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "kept" });
     expect(read()).toEqual(newSkill);
     addEvidence();
+    nextWeek();
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
       status: "dropped",
-      baseline: 8,
-      candidate: 8,
+      baseline: 12,
+      candidate: 12,
     });
     expect(read()).toEqual(newSkill);
+  }),
+);
+
+it.effect("interrupts a provider call when learning is turned off", () =>
+  Effect.gen(function* () {
+    const { loop, duringReplay, visits } = yield* fixture;
+    const started = yield* Deferred.make<void>();
+    const interrupted = yield* Deferred.make<void>();
+    duringReplay(
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+      ),
+    );
+    yield* loop.setMode("automatic");
+    const trial = yield* Effect.forkChild(loop.round(projectId, oldSkill.name));
+    yield* Deferred.await(started);
+    yield* loop.setMode("off");
+    yield* Deferred.await(interrupted);
+    expect(yield* Fiber.join(trial)).toMatchObject({ status: "waiting" });
+    expect(visits).toEqual([]);
+    expect((yield* loop.view).mode).toBe("off");
   }),
 );

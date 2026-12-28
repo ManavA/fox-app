@@ -78,7 +78,14 @@ export type SkillImprovementMode = typeof SkillImprovementMode.Type;
 
 export const SkillImprovementEvidence = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(["failed-check", "correction", "undo", "repeated-command", "slow-step"]),
+  kind: Schema.Literals([
+    "failed-check",
+    "fixed-check",
+    "correction",
+    "undo",
+    "repeated-command",
+    "slow-step",
+  ]),
   detail: Schema.String,
 });
 export type SkillImprovementEvidence = typeof SkillImprovementEvidence.Type;
@@ -90,11 +97,15 @@ export const SkillImprovementEntry = Schema.Struct({
   evidence: Schema.Array(SkillImprovementEvidence),
   baseline: Schema.Number,
   candidate: Schema.Number,
+  total: Schema.optionalKey(Schema.Number),
+  summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(180))),
   status: Schema.Literals([
+    "waiting",
     "ready",
     "applying",
     "kept",
     "dropped",
+    "dismissed",
     "reverting",
     "undone",
     "reverted",
@@ -106,4 +117,13 @@ export type SkillImprovementEntry = typeof SkillImprovementEntry.Type;
 export const SkillImprovementView = Schema.Struct({
   mode: SkillImprovementMode,
   entries: Schema.Array(SkillImprovementEntry),
+  requestedId: Schema.optionalKey(Schema.String),
 });
+
+export type SkillImprovementView = typeof SkillImprovementView.Type;
+
+export const SkillImprovementAction = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^\d+$/u)),
+  action: Schema.Literals(["try", "keep", "dismiss", "undo"]),
+});
+export type SkillImprovementAction = typeof SkillImprovementAction.Type;

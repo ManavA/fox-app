@@ -6,7 +6,6 @@ import {
   type SavedSkillRemoveInput,
   type SavedSkillSaveInput,
   type SavedSkillSaveResult,
-  type SavedSkillText,
   SAVED_SKILL_NAME_PATTERN,
 } from "@t3tools/contracts/savedSkills";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -27,11 +26,14 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { moveToTrash } from "./moveToTrash.ts";
 import {
   agentHasSkill,
+  fromSkillFile,
   listSavedSkills,
   readSavedSkill,
   savedSkillFolder,
+  toSkillFile,
   writeSavedSkill,
 } from "./savedSkillFiles.ts";
+import type { SkillSnapshot } from "./SkillImprovement.ts";
 import { skillConversation } from "./skillConversation.ts";
 
 export class SavedSkills extends Context.Service<
@@ -44,10 +46,14 @@ export class SavedSkills extends Context.Service<
       input: SavedSkillSaveInput,
     ) => Effect.Effect<SavedSkillSaveResult, SavedSkillError>;
     readonly remove: (input: SavedSkillRemoveInput) => Effect.Effect<void, SavedSkillError>;
+    readonly readSnapshot: (
+      projectId: ProjectId,
+      name: string,
+    ) => Effect.Effect<SkillSnapshot | undefined, SavedSkillError>;
     readonly replaceExisting: (
       projectId: ProjectId,
-      before: SavedSkillText,
-      after: SavedSkillText,
+      before: SkillSnapshot,
+      after: SkillSnapshot,
     ) => Effect.Effect<boolean, SavedSkillError>;
   }
 >()("t3/savedSkills/SavedSkills") {}
@@ -159,20 +165,52 @@ const make = Effect.gen(function* () {
     writing.withPermits(1),
   );
 
+  const fs = yield* FileSystem.FileSystem;
+  const skillFile = (projectId: ProjectId, name: string) =>
+    path.join(savedSkillFolder(path, stateDir, projectId), "skills", name, "SKILL.md");
+
+  const readSnapshot = Effect.fn("SavedSkills.readSnapshot")(function* (
+    projectId: ProjectId,
+    name: string,
+  ) {
+    if (!SAVED_SKILL_NAME_PATTERN.test(name)) return;
+    const file = skillFile(projectId, name);
+    if (!(yield* fs.exists(file))) return;
+    const canonicalState = yield* fs.realPath(stateDir);
+    const expected = path.join(canonicalState, path.relative(stateDir, file));
+    if ((yield* fs.realPath(file)) !== expected) return;
+    const bytes = yield* fs.readFile(file);
+    const decoded = yield* Effect.try({
+      try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+      catch: filesError,
+    }).pipe(Effect.option);
+    if (decoded._tag === "None") return;
+    const fileContents = decoded.value;
+    return { ...fromSkillFile(name, fileContents.replace(/^\uFEFF/u, "")), fileContents };
+  }, Effect.mapError(filesError));
+
   const replaceExisting = Effect.fn("SavedSkills.replaceExisting")(
-    function* (projectId: ProjectId, before: SavedSkillText, after: SavedSkillText) {
-      if (before.name !== after.name || !SAVED_SKILL_NAME_PATTERN.test(before.name)) return false;
-      const current = yield* readSavedSkill(stateDir, projectId, before.name);
-      if (current === undefined || !sameText(current, before)) return false;
-      yield* writeSavedSkill(stateDir, projectId, after);
+    function* (projectId: ProjectId, before: SkillSnapshot, after: SkillSnapshot) {
+      if (before.name !== after.name) return false;
+      const current = yield* readSnapshot(projectId, before.name);
+      if (
+        current === undefined ||
+        !sameText(current, before) ||
+        (before.fileContents !== undefined && current.fileContents !== before.fileContents)
+      )
+        return false;
+      const file = skillFile(projectId, before.name);
+      const temp = yield* fs.makeTempFileScoped({ directory: path.dirname(file) });
+      yield* fs.writeFileString(temp, after.fileContents ?? toSkillFile(after), { mode: 0o600 });
+      yield* fs.rename(temp, file);
       return true;
     },
-    Effect.provide(host),
+    Effect.scoped,
     Effect.mapError(filesError),
     writing.withPermits(1),
   );
 
-  return SavedSkills.of({ list, draft, save, remove, replaceExisting });
+  return SavedSkills.of({ list, draft, save, remove, readSnapshot, replaceExisting });
 });
 
 export const layer = Layer.effect(SavedSkills, make);

@@ -6,28 +6,42 @@ import type { SkillImprovementEvidence } from "@t3tools/contracts/savedSkills";
 import { commandLine, recordedCheckKinds } from "@t3tools/shared/recorded-checks";
 import * as DateTime from "effect/DateTime";
 
+function isCorrection(item: OrchestrationV2TurnItem) {
+  return (
+    item.type === "user_message" &&
+    item.createdBy === "user" &&
+    item.scheduledTaskId === undefined &&
+    item.senderThreadId === undefined &&
+    item.inputIntent === "steer"
+  );
+}
+
 const SLOW_STEP_MS = 120_000;
 
 export function noticeFinishedWork(
   run: Pick<OrchestrationV2Run, "id" | "status" | "completedAt" | "modelSelection">,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
   undone: boolean,
+  nextMessage?: OrchestrationV2TurnItem,
 ) {
-  if (run.status !== "completed" || run.completedAt === null) return undefined;
+  if (
+    (run.status !== "completed" && !(undone && run.status === "rolled_back")) ||
+    run.completedAt === null
+  )
+    return undefined;
   const finished = DateTime.toEpochMillis(run.completedAt);
   const evidence: SkillImprovementEvidence[] = [];
   const commands = new Map<string, { id: string; count: number }>();
+  const failed = new Set<string>();
+  const fixed = new Set<string>();
   let steers = 0;
-  for (const item of items) {
+  for (const item of items.toSorted(
+    (a, b) =>
+      (a.completedAt === null ? Infinity : DateTime.toEpochMillis(a.completedAt)) -
+      (b.completedAt === null ? Infinity : DateTime.toEpochMillis(b.completedAt)),
+  )) {
     if (item.runId !== run.id) continue;
-    if (
-      item.type === "user_message" &&
-      item.createdBy === "user" &&
-      item.scheduledTaskId === undefined &&
-      item.senderThreadId === undefined &&
-      item.inputIntent === "steer"
-    )
-      steers++;
+    if (isCorrection(item)) steers++;
     if (
       item.type !== "command_execution" ||
       item.toolNonExecutionKind !== undefined ||
@@ -42,8 +56,15 @@ export function noticeFinishedWork(
     if (repeated) repeated.count++;
     else commands.set(command, { id: item.id, count: 1 });
     const kinds = recordedCheckKinds(command);
-    if (item.exitCode !== undefined && item.exitCode !== 0 && kinds.length > 0) {
-      evidence.push({ id: `${item.id}:check`, kind: "failed-check", detail: kinds.join(", ") });
+    if (kinds.length > 0 && item.exitCode !== undefined) {
+      const invocation = JSON.stringify([item.cwd, command]);
+      if (item.exitCode !== 0) {
+        failed.add(invocation);
+        evidence.push({ id: `${item.id}:check`, kind: "failed-check", detail: kinds.join(", ") });
+      } else if (failed.has(invocation) && !fixed.has(invocation)) {
+        fixed.add(invocation);
+        evidence.push({ id: `${item.id}:fixed`, kind: "fixed-check", detail: kinds.join(", ") });
+      }
     }
     if (item.startedAt !== null) {
       const elapsed = completed - DateTime.toEpochMillis(item.startedAt);
@@ -60,8 +81,11 @@ export function noticeFinishedWork(
     if (count > 1)
       evidence.push({ id: `${id}:repeat`, kind: "repeated-command", detail: String(count) });
   }
-  if (steers > 1) {
+  if (steers > 0) {
     evidence.push({ id: `${run.id}:steer`, kind: "correction", detail: String(steers) });
+  }
+  if (nextMessage && nextMessage.runId !== run.id && isCorrection(nextMessage)) {
+    evidence.push({ id: `${nextMessage.id}:correction`, kind: "correction", detail: "1" });
   }
   if (undone) evidence.push({ id: `${run.id}:undo`, kind: "undo", detail: "" });
   const { instanceId, model } = run.modelSelection;

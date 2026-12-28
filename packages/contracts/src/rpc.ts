@@ -1,3 +1,4 @@
+import { ModelSelection } from "./modelSelection.ts";
 import {
   FoxAgent,
   FoxError,
@@ -430,6 +431,9 @@ import {
   SavedSkillRemoveInput,
   SavedSkillSaveInput,
   SavedSkillSaveResult,
+  SkillImprovementAction,
+  SkillImprovementMode,
+  SkillImprovementView,
 } from "./savedSkills.ts";
 import {
   ComputerControlError,
@@ -755,6 +759,10 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  skillLearningView: "skillLearning.view",
+  skillLearningSetMode: "skillLearning.setMode",
+  skillLearningAct: "skillLearning.act",
+  skillLearningSuggestion: "skillLearning.suggestion",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -2752,6 +2760,28 @@ const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
 });
 
+const WsSkillLearningViewRpc = Rpc.make(WS_METHODS.skillLearningView, {
+  payload: Schema.Struct({}),
+  success: SkillImprovementView,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillLearningSetModeRpc = Rpc.make(WS_METHODS.skillLearningSetMode, {
+  payload: Schema.Struct({ mode: SkillImprovementMode }),
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillLearningActRpc = Rpc.make(WS_METHODS.skillLearningAct, {
+  payload: SkillImprovementAction,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillLearningSuggestionRpc = Rpc.make(WS_METHODS.skillLearningSuggestion, {
+  payload: Schema.Struct({ projectId: ProjectId }),
+  success: Schema.NullOr(ModelSelection),
+  error: EnvironmentAuthorizationError,
+});
+
 /** Asks the person in the desktop app; refused for every client but that app itself. */
 const WsSuperAgentTurnOnRpc = Rpc.make(WS_METHODS.superAgentTurnOn, {
   payload: Schema.Struct({}),
@@ -3610,6 +3640,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsSkillLearningViewRpc,
+  WsSkillLearningSetModeRpc,
+  WsSkillLearningActRpc,
+  WsSkillLearningSuggestionRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,

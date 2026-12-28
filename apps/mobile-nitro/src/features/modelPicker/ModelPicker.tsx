@@ -1,3 +1,9 @@
+import {
+  createSkillLearningEnvironmentAtoms,
+  skillLearningNotice,
+} from "@t3tools/client-runtime/state/saved-skills";
+import { connectionAtomRuntime } from "../../connection/runtime.ts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   withRememberedModelOptions,
@@ -88,6 +94,9 @@ import {
   withOption,
 } from "./modelOptions.ts";
 import { ProviderIcon } from "./ProviderIcon.tsx";
+
+const skillLearning = createSkillLearningEnvironmentAtoms(connectionAtomRuntime);
+const noSkillSuggestion = Atom.make(AsyncResult.initial<never, never>(false));
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
@@ -708,7 +717,32 @@ function ModelPickerContent() {
     ? findModelOption(draftConfig, draftOptions, draftTarget.selection)
     : null;
   const config = draftTarget ? draftConfig : threadPicks.config;
-  const options = draftTarget ? draftOptions : threadPicks.options;
+  const projectId = draftTarget?.projectId ?? threadPicks.projectId;
+  const suggestion = AsyncResult.getOrElse(
+    useAtomValue(
+      target && projectId
+        ? skillLearning.suggestion({ environmentId: target.environmentId, input: { projectId } })
+        : noSkillSuggestion,
+    ),
+    () => null,
+  );
+  const catalog = draftTarget ? draftOptions : threadPicks.options;
+  const options =
+    suggestion === null
+      ? catalog
+      : catalog.map((option) => {
+          const { selection, notice } = option;
+          const suggestedNotice = skillLearningNotice(
+            suggestion,
+            selection.instanceId,
+            selection.model,
+            notice,
+            m,
+          );
+          return suggestedNotice === undefined || suggestedNotice === notice
+            ? option
+            : { ...option, notice: suggestedNotice };
+        });
   const selection = draftTarget ? draftTarget.selection : threadPicks.selection;
   const current = draftTarget ? draftCurrent : threadPicks.current;
   const runtimeMode = draftTarget ? draftTarget.runtimeMode : threadPicks.runtimeMode;

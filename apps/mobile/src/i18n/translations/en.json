@@ -7859,5 +7859,20 @@
   "92524aaa0dad4416": "Downloads and runs a script",
   "92c0b417e710b111": "Writes outside the project",
   "7a23f27a14868707": "Force pushes",
-  "a834b9c36f29aa87": "This command may retry once without the sandbox."
+  "a834b9c36f29aa87": "This command may retry once without the sandbox.",
+  "6068ee5d2e00f30a": "Learn from my work",
+  "91e61240f6f9b10e": "Fox tests changes to saved skills using checks from your finished work.",
+  "39c234ff80ba1a89": "What Fox learned",
+  "0507c81acdd1d867": "Nothing yet",
+  "a471f547dc7e37c5": "Ask me",
+  "6f35ce6463235127": "Try it",
+  "a51e035ce74eef1f": "Keep",
+  "de3669b1a8ac893f": ["Fox will try a change to ", ["name"], " when idle."],
+  "9f1590a080e58477": ["Fox proposed a change to ", ["name"], "."],
+  "d1ccf9d2ee40a659": ["No gain for ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox updated ", ["name"], "."],
+  "1a62e60df39cb96a": ["The saved skill ", ["name"], " changed before Fox could update it."],
+  "a4719df8ab6789f0": ["Fox restored the earlier version of ", ["name"], "."],
+  "54ce85af7d615b45": [["baseline"], " of ", ["total"], " checks before, ", ["candidate"], " of ", ["total"], " after"],
+  "6965a1b5a9db097d": "Did best on tests in this project"
 }

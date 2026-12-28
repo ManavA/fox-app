@@ -14574,5 +14574,20 @@
   "fff08167428f5fd4": [["term", "select", { "cr": "Diese Änderungsanfrage erklären", "mr": "Diesen MR erklären", "other": "Diesen PR erklären" }]],
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "fff9042daecc812e": "Dieser Link verweist auf einen Pull Request, den Fox nicht lesen kann.",
-  "fffe0c4762768026": "Alle zurücksetzen"
+  "fffe0c4762768026": "Alle zurücksetzen",
+  "a471f547dc7e37c5": "Nachfragen",
+  "6f35ce6463235127": "Ausprobieren",
+  "a51e035ce74eef1f": "Behalten",
+  "6068ee5d2e00f30a": "Aus meiner Arbeit lernen",
+  "91e61240f6f9b10e": "Fox testet Änderungen an gespeicherten Skills mit Prüfungen aus deiner abgeschlossenen Arbeit.",
+  "39c234ff80ba1a89": "Was Fox gelernt hat",
+  "0507c81acdd1d867": "Noch nichts",
+  "de3669b1a8ac893f": ["Fox testet eine Änderung an ", ["name"], ", wenn nichts läuft."],
+  "9f1590a080e58477": ["Fox hat eine Änderung an ", ["name"], " vorgeschlagen."],
+  "d1ccf9d2ee40a659": ["Keine Verbesserung bei ", ["name"], "."],
+  "4185a5572d3a857f": ["Fox hat ", ["name"], " aktualisiert."],
+  "1a62e60df39cb96a": ["Der gespeicherte Skill ", ["name"], " wurde geändert, bevor Fox ihn aktualisieren konnte."],
+  "a4719df8ab6789f0": ["Fox hat die frühere Version von ", ["name"], " wiederhergestellt."],
+  "54ce85af7d615b45": [["baseline"], " von ", ["total"], " Prüfungen vorher, ", ["candidate"], " von ", ["total"], " nachher"],
+  "6965a1b5a9db097d": "Bei den Tests in diesem Projekt am besten abgeschnitten"
 }
