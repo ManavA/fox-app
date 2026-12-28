@@ -11,6 +11,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
@@ -196,6 +197,91 @@ const seedCaptureContext = (input: {
   });
 
 it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
+  it.effect("finds peer checkout edits recorded as file items or checkpoints", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = DateTime.makeUnsafe("2026-01-01T12:00:00.000Z");
+      const changedAt = DateTime.add(now, { seconds: 2 });
+      const capturedAt = DateTime.add(changedAt, { seconds: 1 });
+      const threadId = ThreadId.make("thread:shared-worker");
+      const runId = RunId.make("run:shared-worker");
+      const rootNodeId = NodeId.make("node:shared-worker");
+      const scopeId = CheckpointScopeId.make("scope:shared-worker");
+      const providerThreadId = ProviderThreadId.make("provider-thread:shared-worker");
+      yield* seedCaptureContext({
+        key: "shared-worker",
+        threadId,
+        run: makeRun(threadId, runId, now, {
+          providerThreadId,
+          rootNodeId,
+          status: "running",
+          startedAt: now,
+        }),
+        rootNodeId,
+        scopeId,
+        providerThreadId,
+        now,
+        nodeStatus: "running",
+        nodeCompletedAt: null,
+      });
+      yield* store.apply(
+        turnItemUpdatedEvent("event:shared-worker:edit", {
+          type: "file_change",
+          id: TurnItemId.make("item:shared-worker:edit"),
+          threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          fileName: "file.ts",
+          startedAt: now,
+          completedAt: changedAt,
+          updatedAt: changedAt,
+        }),
+      );
+      const window = { from: DateTime.formatIso(now), through: DateTime.formatIso(changedAt) };
+      const lead = ThreadId.make("thread:shared-lead");
+      assert.strictEqual(yield* store.getRunCheckout(threadId, runId), "/repo");
+      assert.strictEqual(
+        yield* store.getSharedCheckoutChange({ threadId: lead, cwd: "/repo", ...window }),
+        DateTime.formatIso(changedAt),
+      );
+      assert.isUndefined(
+        yield* store.getSharedCheckoutChange({ threadId: lead, cwd: "/repo-other", ...window }),
+      );
+      assert.isUndefined(
+        yield* store.getSharedCheckoutChange({ threadId, cwd: "/repo", ...window }),
+      );
+
+      yield* store.apply(
+        checkpointCapturedEvent(
+          "event:shared-worker:checkpoint",
+          makeCheckpoint(threadId, scopeId, 1, capturedAt, {
+            runId,
+            nodeId: rootNodeId,
+            files: [{ path: "file.ts", kind: "modified", additions: 1, deletions: 0 }],
+          }),
+          capturedAt,
+        ),
+      );
+      const through = DateTime.formatIso(capturedAt);
+      assert.strictEqual(
+        yield* store.getSharedCheckoutChange({
+          threadId: lead,
+          cwd: "/repo",
+          from: through,
+          through,
+        }),
+        through,
+      );
+    }),
+  );
+
   it.effect.each([{ ordinal: 1 }, { ordinal: 128 }])(
     "captures without decoding history or losing newer delegated completion, ordinal=$ordinal",
     ({ ordinal }) =>

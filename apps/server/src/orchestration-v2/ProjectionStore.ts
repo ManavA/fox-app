@@ -132,7 +132,7 @@ import {
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
@@ -1311,6 +1311,16 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<ProjectionCheckpointRefresh, ProjectionStoreV2Error>;
+  readonly getRunCheckout: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<string | undefined, ProjectionStoreV2Error>;
+  readonly getSharedCheckoutChange: (input: {
+    readonly threadId: ThreadId;
+    readonly cwd: string;
+    readonly from: string;
+    readonly through: string;
+  }) => Effect.Effect<string | undefined, ProjectionStoreV2Error>;
   readonly getCheckpointCaptureContext: (
     threadId: ThreadId,
     target: { readonly runId: RunId; readonly scopeId: CheckpointScopeId },
@@ -9788,6 +9798,79 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
+    const runRootScope = sql`
+      JOIN orchestration_v2_projection_nodes AS node
+        ON node.node_id = json_extract(run.payload_json, '$.rootNodeId')
+      JOIN orchestration_v2_projection_checkpoint_scopes AS scope
+        ON scope.scope_id = json_extract(node.payload_json, '$.checkpointScopeId')
+    `;
+    const getRunCheckout: ProjectionStoreV2Shape["getRunCheckout"] = (threadId, runId) =>
+      sql<{ readonly cwd: string }>`
+        SELECT json_extract(scope.payload_json, '$.cwd') AS cwd
+        FROM orchestration_v2_projection_runs AS run
+        ${runRootScope}
+        WHERE run.run_id = ${runId} AND run.thread_id = ${threadId}
+      `.pipe(
+        Effect.map((rows) => rows[0]?.cwd),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+      );
+
+    const getSharedCheckoutChange: ProjectionStoreV2Shape["getSharedCheckoutChange"] = ({
+      threadId,
+      cwd,
+      from,
+      through,
+    }) =>
+      sql<{ readonly cwd: string; readonly changed_at: string }>`
+        WITH peer_runs AS MATERIALIZED (
+          SELECT run.run_id, json_extract(scope.payload_json, '$.cwd') AS cwd
+          FROM orchestration_v2_projection_checkpoint_scopes AS scope
+          JOIN orchestration_v2_projection_runs AS run ON run.thread_id = scope.thread_id
+          JOIN orchestration_v2_projection_nodes AS node
+            ON node.node_id = json_extract(run.payload_json, '$.rootNodeId')
+            AND json_extract(node.payload_json, '$.checkpointScopeId') = scope.scope_id
+          WHERE scope.thread_id <> ${threadId} AND scope.kind = 'root_run'
+            AND run.requested_at <= ${through}
+            AND (run.completed_at IS NULL OR run.completed_at >= ${from})
+            ${
+              isWindowsAbsolutePath(cwd)
+                ? sql``
+                : sql`
+              AND rtrim(json_extract(scope.payload_json, '$.cwd'), '/') = rtrim(${cwd}, '/')
+            `
+            }
+        ),
+        changes AS (
+          SELECT peer.cwd, item.updated_at AS changed_at
+          FROM peer_runs AS peer
+          JOIN orchestration_v2_projection_turn_items AS item ON item.run_id = peer.run_id
+          WHERE item.type = 'file_change'
+            AND item.status IN ('completed', 'failed')
+            AND item.updated_at BETWEEN ${from} AND ${through}
+            AND json_extract(item.payload_json, '$.toolNonExecutionKind') IS NULL
+          UNION ALL
+          SELECT peer.cwd, checkpoint.captured_at AS changed_at
+          FROM peer_runs AS peer
+          JOIN orchestration_v2_projection_checkpoints AS checkpoint
+            ON checkpoint.run_id = peer.run_id
+          WHERE checkpoint.status = 'ready'
+            AND checkpoint.captured_at BETWEEN ${from} AND ${through}
+            AND json_array_length(checkpoint.payload_json, '$.files') > 0
+        )
+        SELECT cwd, MAX(changed_at) AS changed_at
+        FROM changes GROUP BY cwd ORDER BY changed_at DESC
+      `.pipe(
+        Effect.map(
+          (rows) =>
+            rows.find(
+              (row) =>
+                normalizeProjectPathForComparison(row.cwd) ===
+                normalizeProjectPathForComparison(cwd),
+            )?.changed_at,
+        ),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+      );
+
     const getCheckpointCaptureContext: ProjectionStoreV2Shape["getCheckpointCaptureContext"] = (
       threadId,
       target,
@@ -15241,6 +15324,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getCheckpointScopeCwds: readOnReader(getCheckpointScopeCwds),
       getRestoreIsolationThreads: readOnReader(getRestoreIsolationThreads),
       getCheckpointRefresh: readOnReader(getCheckpointRefresh),
+      getRunCheckout: readOnReader(getRunCheckout),
+      getSharedCheckoutChange: readOnReader(getSharedCheckoutChange),
       getCheckpointCaptureContext: readOnReader(getCheckpointCaptureContext),
       getCheckpointRollbackContext: readOnReader(getCheckpointRollbackContext),
       getRunMessage: readOnReader(getRunMessage),

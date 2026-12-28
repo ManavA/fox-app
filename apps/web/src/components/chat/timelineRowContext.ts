@@ -1,3 +1,4 @@
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
@@ -47,6 +48,7 @@ export interface TurnItemSource {
 }
 
 export interface TimelineRowSharedState {
+  clashesByRow?: ReadonlyMap<string | null, ReadonlyArray<CollisionClash>>;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;

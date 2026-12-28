@@ -1,3 +1,6 @@
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
+import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
+import { ClashButtons } from "./CollisionRows.tsx";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -276,6 +279,11 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
   worktreeSetup: { readonly setup: WorktreeSetupCardProps | null; readonly chipCarried: boolean };
   pendingGuest: { readonly guestName: string; readonly message: ThreadGuestMessage };
   mergeBack: null;
+  clashes: {
+    readonly ref: ScopedThreadRef;
+    readonly clashes: ReadonlyArray<CollisionClash>;
+    readonly pending: boolean;
+  };
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
@@ -294,7 +302,11 @@ const sameEntryRow = (
   left.data.worktreeSetupFold?.snapshot === right.data.worktreeSetupFold?.snapshot &&
   left.data.worktreeSetupFold?.turnStarted === right.data.worktreeSetupFold?.turnStarted &&
   left.data.dimmed === right.data.dimmed &&
-  sameIds(left.data.expandedRowIds, right.data.expandedRowIds);
+  sameIds(left.data.expandedRowIds, right.data.expandedRowIds) &&
+  sameIds(
+    left.data.clashes?.map(({ id }) => id) ?? [],
+    right.data.clashes?.map(({ id }) => id) ?? [],
+  );
 
 const sameHistoryRow = (
   left: { readonly data: Rows["history"] },
@@ -335,6 +347,14 @@ const renderers = {
     <PendingGuestMessageRow guestName={item.data.guestName} message={item.data.message} />
   ),
   mergeBack: () => <PendingMergeBackRow />,
+  clashes: ({ item }: { readonly item: { readonly data: Rows["clashes"] } }) => (
+    <ClashButtons
+      {...item.data.ref}
+      clashes={item.data.clashes}
+      pending={item.data.pending}
+      group
+    />
+  ),
 } satisfies ListRenderers<Rows>;
 
 const MAX_RETAINED_FEED_CACHES = 8;
@@ -1653,6 +1673,15 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const [openAnchorKey, setOpenAnchorKey] = useState<string | null | undefined>(() =>
     openAtLastUserMessage ? undefined : null,
   );
+  const swarm = useAtomValue(
+    orchestrationEnvironment.swarm.subscribe({
+      environmentId,
+      input: { threadId },
+    }),
+  );
+  const swarmData = AsyncResult.getOrElse(swarm, () => null);
+  const clashScanPending = swarmData?.clashScanPendingThreadIds?.includes(threadId) === true;
+  const groupClashes = clashesForThread(swarmData, threadId, true);
   const [rows] = useState(
     () =>
       new ListDataSource<Rows>({
@@ -1665,6 +1694,12 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           worktreeSetup: sameWorktreeSetupRow,
           pendingGuest: samePendingGuestRow,
           mergeBack: () => true,
+          clashes: (left, right) =>
+            left.data.pending === right.data.pending &&
+            sameIds(
+              left.data.clashes.map(({ id }) => id),
+              right.data.clashes.map(({ id }) => id),
+            ),
         },
       }),
   );
@@ -1794,6 +1829,23 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         : null,
     );
 
+    const clashAnchors =
+      groupClashes.length === 0
+        ? null
+        : clashRowsByAnchor(
+            groupClashes,
+            presented.flatMap((entry) =>
+              entry.type === "activity-group" &&
+              entry.activities[0]?.projectedItem.item.type === "subagent"
+                ? [
+                    {
+                      id: entry.id,
+                      items: entry.activities.map(({ projectedItem }) => projectedItem),
+                    },
+                  ]
+                : [],
+            ),
+          );
     const toRow = (
       entry: ThreadFeedEntry,
       previous: ThreadFeedEntry | undefined,
@@ -1821,6 +1873,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         key: entry.id,
         data: {
           entry,
+          ...(clashAnchors?.has(entry.id) ? { clashes: clashAnchors.get(entry.id)! } : {}),
           expandedRowIds: expandedIdsForEntry(entry, expandedRows),
           showAssistantMeta,
           ...(continuesSteer ? { continuesSteer } : {}),
@@ -1897,6 +1950,19 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         data: {
           guestName: guestShare?.guestName ?? m(msg("Guest")),
           message: pending,
+        },
+      });
+    }
+
+    const fallbackClashes = clashAnchors?.get(null);
+    if (fallbackClashes !== undefined || clashScanPending) {
+      listed.push({
+        type: "clashes",
+        key: "clashes",
+        data: {
+          ref: { environmentId, threadId },
+          clashes: fallbackClashes ?? [],
+          pending: clashScanPending,
         },
       });
     }
@@ -2034,6 +2100,16 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
             !samePendingGuestRow(previous, item)
           );
         }
+        if (previous.type === "clashes" || item.type === "clashes") {
+          return (
+            previous.type !== "clashes" ||
+            item.type !== "clashes" ||
+            !sameIds(
+              previous.data.clashes.map(({ id }) => id),
+              item.data.clashes.map(({ id }) => id),
+            )
+          );
+        }
         if (previous.type === "mergeBack" || item.type === "mergeBack") return false;
         return !sameEntryRow(previous, item);
       })
@@ -2091,6 +2167,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     rows,
     runlessWorkStartedAt,
     setupTurnStarted,
+    groupClashes,
+    clashScanPending,
     syncingMessages,
     theme,
     threadId,
@@ -2187,6 +2265,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const showEmptyPlaceholder =
     projection !== null &&
     items.length === 0 &&
+    groupClashes.length === 0 &&
+    !clashScanPending &&
     !preparingWorktree &&
     worktreeSetupProps === null &&
     activeWorkStartedAt === null &&

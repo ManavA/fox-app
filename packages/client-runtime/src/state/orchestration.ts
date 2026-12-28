@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ActivityLine,
   type OrchestrationV2ThreadLinkMetadata,
   type OrchestrationV2GetTurnItemInput,
+  type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -379,27 +380,54 @@ export function clashesForThread(
   data: typeof SwarmListResult.Type | null | undefined,
   threadId: ThreadId,
   group: boolean,
-  anchorWorkerThreadIds?: ReadonlyArray<ThreadId>,
 ): ReadonlyArray<CollisionClash> {
-  if (group) {
-    const clashes = [
-      ...new Map(
-        data?.swarms?.flatMap(({ clashes }) =>
-          (clashes ?? []).map((clash) => [clash.id, clash] as const),
-        ),
-      ).values(),
-    ];
-    return anchorWorkerThreadIds === undefined
-      ? clashes
-      : clashes.filter(({ right }) =>
-          anchorWorkerThreadIds.some((id) => id === right.threadIds[0]),
-        );
-  }
-  return (
+  const direct =
     data?.clashes?.filter(
       ({ left, right }) => left.threadIds.includes(threadId) || right.threadIds.includes(threadId),
-    ) ?? []
-  );
+    ) ?? [];
+  if (!group) return direct;
+  return [
+    ...new Map(
+      [...direct, ...(data?.swarms.flatMap(({ clashes }) => clashes ?? []) ?? [])].map(
+        (clash) => [clash.id, clash] as const,
+      ),
+    ).values(),
+  ];
+}
+
+export function clashRowsByAnchor(
+  clashes: ReadonlyArray<CollisionClash>,
+  rows: ReadonlyArray<{
+    readonly id: string;
+    readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  }>,
+): ReadonlyMap<string | null, ReadonlyArray<CollisionClash>> {
+  const anchors = new Map<string | null, CollisionClash[]>();
+  if (clashes.length === 0) return anchors;
+  const workerRows = new Map<ThreadId, { id: string; index: number }>();
+  for (const [index, row] of rows.entries()) {
+    for (const { item } of row.items) {
+      if (
+        item.type === "subagent" &&
+        item.remoteChild === undefined &&
+        item.childThreadId !== null
+      ) {
+        workerRows.set(item.childThreadId, { id: row.id, index });
+      }
+    }
+  }
+  for (const clash of clashes) {
+    let anchor: { id: string; index: number } | undefined;
+    for (const worker of [...clash.left.threadIds, ...clash.right.threadIds]) {
+      const row = workerRows.get(worker);
+      if (row !== undefined && (anchor === undefined || row.index > anchor.index)) anchor = row;
+    }
+    const key = anchor?.id ?? null;
+    const existing = anchors.get(key);
+    if (existing === undefined) anchors.set(key, [clash]);
+    else existing.push(clash);
+  }
+  return anchors;
 }
 
 export function swarmWorkingChild(

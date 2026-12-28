@@ -1,3 +1,7 @@
+import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { CollisionRow } from "./CollisionRows";
+import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { COMPUTER_SETUP_LINK } from "@t3tools/contracts/computerControl";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
@@ -2363,6 +2367,7 @@ function renderFeedEntry(
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly expandedWorkRowHeights: Map<string, number>;
+    readonly clashes: ReadonlyArray<CollisionClash> | undefined;
     readonly onWorkGroupResize: (key: string, height: number) => void;
     readonly unsettledTurnId: RunId | null;
     readonly runlessWorkActive: boolean;
@@ -3218,6 +3223,7 @@ function renderFeedEntry(
     return (
       <ThreadSubagentGroup
         entry={entry}
+        clashes={props.clashes}
         environmentId={props.environmentId}
         onToggle={props.onToggleWorkGroup}
       />
@@ -4762,6 +4768,26 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       failedRunIds,
     ],
   );
+  const { data: swarm } = useEnvironmentQuery(
+    orchestrationEnvironment.swarm.subscribe({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId },
+    }),
+  );
+  const clashScanPending = swarm?.clashScanPendingThreadIds?.includes(props.threadId) === true;
+  const clashes = clashesForThread(swarm, props.threadId, true);
+  const clashAnchors =
+    clashes.length === 0
+      ? null
+      : clashRowsByAnchor(
+          clashes,
+          groupedFeed.flatMap((row) =>
+            row.type === "activity-group" &&
+            row.activities[0]?.projectedItem.item.type === "subagent"
+              ? [{ id: row.id, items: row.activities.map(({ projectedItem }) => projectedItem) }]
+              : [],
+          ),
+        );
   const gapSeamsByRow = useMemo(
     () =>
       historyGapSeamsByRow(
@@ -4778,6 +4804,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
   const historyLoading = props.historyControls?.loading ?? false;
   const listExtraData = {
+    clashAnchors,
     appearance: listAppearanceData,
     pendingFoldMessageId,
     setupAnchorId: presentedFeed[setupAnchorIndex]?.id,
@@ -5468,6 +5495,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ) : null}
           {renderFeedEntry(info, {
             m,
+            clashes: clashAnchors?.get(info.item.id),
             onWorkGroupResize: (key, height) => {
               if (gapSeamsByRow.has(key) || info.index === setupAnchorIndex) return;
               listRef.current?.setItemSize(key, { width: 0, height });
@@ -5684,6 +5712,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               props.mergeBackPending ||
               props.statusLines?.length ||
               gapSeamsByRow.has(null) ||
+              clashScanPending ||
+              clashAnchors?.has(null) ||
               props.footer ? (
                 <>
                   {gapControls(null)}
@@ -5706,6 +5736,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                   {props.statusLines?.map((line) => (
                     <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
                   ))}
+                  {clashScanPending ? (
+                    <Text className="px-5 text-xs text-foreground-muted">
+                      <T>Clash scan incomplete</T>
+                    </Text>
+                  ) : null}
+                  {clashAnchors?.get(null)?.map((clash) => (
+                    <CollisionRow
+                      key={clash.id}
+                      clash={clash}
+                      environmentId={props.environmentId}
+                      threadId={props.threadId}
+                    />
+                  ))}
                   {props.footer}
                 </>
               ) : null
@@ -5719,6 +5762,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           />
         </View>
         {presentedFeed.length === 0 &&
+        !clashScanPending &&
+        !clashAnchors?.has(null) &&
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&
         props.contentPresentation.kind === "ready" ? (

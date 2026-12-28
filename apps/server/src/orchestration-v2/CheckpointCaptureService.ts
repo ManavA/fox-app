@@ -208,6 +208,17 @@ export const layer: Layer.Layer<
           ],
           { concurrency: 2 },
         );
+      const sharedCheckoutChangedAt =
+        run.startedAt === null ||
+        (checkpoint.files.length === 0 &&
+          repositoryCaptures.every((captures) => captures.length === 0))
+          ? undefined
+          : yield* projections.getSharedCheckoutChange({
+              threadId: input.threadId,
+              cwd: scope.cwd,
+              from: DateTime.formatIso(run.startedAt),
+              through: DateTime.formatIso(capturedAt),
+            });
       const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
       const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
         Effect.map(ids.allocate.event({ threadId: input.threadId, commandId }), (id) => ({
@@ -329,7 +340,10 @@ export const layer: Layer.Layer<
                 driver: providerThread.driver,
                 providerInstanceId: run.providerInstanceId,
                 occurredAt: capturedAt,
-                payload: checkpoint,
+                payload:
+                  sharedCheckoutChangedAt === undefined
+                    ? checkpoint
+                    : { ...checkpoint, sharedCheckoutChangedAt },
               },
               {
                 id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),

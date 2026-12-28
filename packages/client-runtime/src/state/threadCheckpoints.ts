@@ -62,6 +62,8 @@ export interface ThreadCheckpointSummary {
   readonly repositories?: ReadonlyArray<TurnRepositoryChanges>;
   readonly assistantMessageId: MessageId | null;
   readonly completedAt: string;
+  readonly checkout?: string;
+  readonly sharedCheckoutChangedAt?: string;
 }
 
 export function deriveThreadCheckpointSummaries(
@@ -75,6 +77,7 @@ export function deriveThreadCheckpointSummaries(
           checkpoints: projection.checkpoints,
           checkpointScopes: projection.checkpointScopes,
         });
+  const checkoutByScope = new Map(projection.checkpointScopes?.map(({ id, cwd }) => [id, cwd]));
   let assistantMessageIdsByRun: Map<RunId, MessageId | null | undefined> | undefined;
   let nextMessageIndex = -1;
   return projection.checkpoints.flatMap((checkpoint) => {
@@ -111,6 +114,7 @@ export function deriveThreadCheckpointSummaries(
     }
     const assistantMessageId = assistantMessageIdsByRun.get(checkpoint.runId) ?? null;
     const repositories = repositoriesByRun?.get(checkpoint.runId);
+    const checkout = checkoutByScope.get(checkpoint.scopeId);
     return [
       {
         checkpointId: checkpoint.id,
@@ -124,6 +128,10 @@ export function deriveThreadCheckpointSummaries(
         ...(repositories === undefined ? {} : { repositories }),
         assistantMessageId,
         completedAt: DateTime.formatIso(checkpoint.capturedAt),
+        ...(checkout === undefined ? {} : { checkout }),
+        ...(checkpoint.sharedCheckoutChangedAt === undefined
+          ? {}
+          : { sharedCheckoutChangedAt: checkpoint.sharedCheckoutChangedAt }),
       },
     ];
   });
