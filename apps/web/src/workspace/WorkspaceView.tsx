@@ -100,7 +100,11 @@ import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext
 import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
 import { readThreadShell } from "../state/entities";
 import { useThreadPopoutStore } from "../threadPopoutStore";
-import { restoreRequestedWorkspacePanel, workspaceLayoutStore } from "../workspaceLayoutStore";
+import {
+  reopenLastWorkspaceTab,
+  restoreRequestedWorkspacePanel,
+  workspaceLayoutStore,
+} from "../workspaceLayoutStore";
 import {
   isOpeningPanelInPlace,
   selectActiveRightPanelSurface,
@@ -112,7 +116,6 @@ import {
   moveWorkspaceTab,
   openWorkspaceTab,
   retargetWorkspaceDraft,
-  reopenWorkspaceTab,
   setWorkspaceSecondPane,
   updateWorkspaceTab,
   workspacePaneForSurface,
@@ -120,7 +123,12 @@ import {
   type WorkspaceLayout,
   type WorkspaceTab,
 } from "./workspaceLayout";
-import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./WorkspaceTabs";
+import {
+  CompactWorkspaceTabs,
+  WorkspaceChatPane,
+  WorkspaceTabPanel,
+  WorkspaceTabs,
+} from "./WorkspaceTabs";
 
 import { useWorkspaceTabLaunch } from "./useWorkspaceTabLaunch";
 import { terminalEnvironment } from "../state/terminal";
@@ -695,52 +703,80 @@ export function WorkspaceView({
     });
   }, [environmentId, projectId, threadId, draftId, preservePaneFocus]);
 
-  const select = (nextTab: WorkspaceTab) => {
-    if (nextTab.id === active) {
-      focusPane(workspaceTabFocus(nextTab).paneId);
+  const select = ({ id }: WorkspaceTab) => {
+    if (id === active) {
+      const current = findWorkspaceTab(workspaceLayoutStore.getState().layout, project, id);
+      if (current) focusPane(workspaceTabFocus(current).paneId);
       return;
     }
+    workspaceLayoutStore.getState().updateLayout((layout) => {
+      const target = layout.spaces.find((space) => space.tabs.some((tab) => tab.id === id));
+      const tab = target?.tabs.find((candidate) => candidate.id === id);
+      return target && tab
+        ? openWorkspaceTab(layout, target.project, tab.thread, tab.draftId)
+        : layout;
+    });
+    const current = workspaceLayoutStore.getState().layout;
+    const nextTab = current.spaces
+      .find((space) => scopedProjectKey(space.project) === current.activeSpace)
+      ?.tabs.find((tab) => tab.id === id);
+    if (!nextTab) return;
     const pane = nextTab.panes[workspaceTabFocus(nextTab).paneId];
     if (nextTab.terminalTabId === AGENT_TERMINAL_ID) {
       focusTerminalOnNavigation(nextTab.thread, AGENT_TERMINAL_ID);
     } else if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
       focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
     }
-    workspaceLayoutStore.getState().updateLayout((layout) => {
-      const target = layout.spaces.find((space) => space.tabs.some((tab) => tab.id === nextTab.id));
-      return target
-        ? openWorkspaceTab(layout, target.project, nextTab.thread, nextTab.draftId)
-        : layout;
-    });
     navigateToTab(nextTab);
   };
-  const closeTabs = (tabIds: readonly string[], inspectedLayout?: WorkspaceLayout) => {
+  const navigateAfterClose = (current: WorkspaceLayout, replace = false) => {
+    const remaining =
+      current.spaces.find(
+        (candidate) => scopedProjectKey(candidate.project) === key && candidate.activeTab !== null,
+      ) ?? current.spaces.findLast((candidate) => candidate.activeTab !== null);
+    const nextTab = remaining?.tabs.find((candidate) => candidate.id === remaining.activeTab);
+    if (nextTab) {
+      if (replace) navigateToTab(nextTab, true);
+      else select(nextTab);
+    } else {
+      void navigate({ to: "/", state: { workspaceEmpty: true }, replace });
+    }
+  };
+  const reconcileRemoteClose = useStableCallback(
+    (current: WorkspaceLayout, previous: WorkspaceLayout) => {
+      if (
+        !background &&
+        findWorkspaceTab(previous, project, active) &&
+        !findWorkspaceTab(current, project, active)
+      ) {
+        navigateAfterClose(current, true);
+      }
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a separate window can remove the tab backing this route
+  useLayoutEffect(
+    () =>
+      workspaceLayoutStore.subscribe((current, previous) => {
+        if (current.storageRevision !== previous.storageRevision) {
+          reconcileRemoteClose(current.layout, previous.layout);
+        }
+      }),
+    [reconcileRemoteClose],
+  );
+
+  const closeTabs = (tabIds: readonly string[], eligible?: (tab: WorkspaceTab) => boolean) => {
     if (tabIds.length === 0) return;
     const store = workspaceLayoutStore.getState();
     let closedActiveTab = false;
     store.updateLayout((current) => {
-      if (inspectedLayout && current !== inspectedLayout) return current;
-      const selected = current.spaces.find(
-        (space) => scopedProjectKey(space.project) === key,
-      )?.activeTab;
-      closedActiveTab =
-        current.activeSpace === key && selected != null && tabIds.includes(selected);
-      return tabIds.reduce((layout, id) => closeWorkspaceTab(layout, project, id), current);
+      const closing = tabIds.filter((id) => {
+        const tab = findWorkspaceTab(current, project, id);
+        return tab !== undefined && (eligible === undefined || eligible(tab));
+      });
+      closedActiveTab = closing.includes(active);
+      return closing.reduce((layout, id) => closeWorkspaceTab(layout, project, id), current);
     });
-    if (!closedActiveTab) return;
-    const nextSpace = workspaceLayoutStore
-      .getState()
-      .layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
-    const nextTab = nextSpace?.tabs.find((candidate) => candidate.id === nextSpace.activeTab);
-    if (nextTab) select(nextTab);
-    else {
-      const next = workspaceLayoutStore
-        .getState()
-        .layout.spaces.flatMap((space) => space.tabs.filter((tab) => tab.id === space.activeTab))
-        .at(-1);
-      if (next) select(next);
-      else void navigate({ to: "/", state: { workspaceEmpty: true } });
-    }
+    if (closedActiveTab) navigateAfterClose(workspaceLayoutStore.getState().layout);
   };
   const close = (tab: WorkspaceTab) => closeTabs([tab.id]);
   const unusedTabTarget = (tab: WorkspaceTab) => {
@@ -777,21 +813,15 @@ export function WorkspaceView({
         return result._tag === "Success" && result.value.unused ? tab : null;
       }),
     );
-    const { layout } = workspaceLayoutStore.getState();
+    const unused = new Set(checked.filter((tab) => tab !== null));
     closeTabs(
-      checked.flatMap((tab) =>
-        tab && findWorkspaceTab(layout, project, tab.id) === tab && unusedTabTarget(tab)
-          ? [tab.id]
-          : [],
-      ),
+      Array.from(unused, (tab) => tab.id),
+      (tab) => unused.has(tab) && unusedTabTarget(tab) !== null,
     );
   };
   const reopen = () => {
-    const store = workspaceLayoutStore.getState();
-    const closed = store.layout.closedTab;
-    if (!closed) return;
-    store.updateLayout(reopenWorkspaceTab);
-    select(closed.tab);
+    const tab = reopenLastWorkspaceTab();
+    if (tab) select(tab);
   };
   const launchTerminalInPane = (split: boolean) => {
     const panels = useRightPanelStore.getState();
@@ -975,6 +1005,32 @@ export function WorkspaceView({
     });
   };
 
+  const launchItems = (
+    <>
+      {tabLaunch.choices.map(({ kind, title }) => (
+        <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
+          {title}
+        </MenuItem>
+      ))}
+      {tabLaunch.deepSeekChat ? (
+        <MenuItem onClick={() => void tabLaunch.openDeepSeekChat()}>{gt`DeepSeek`}</MenuItem>
+      ) : null}
+      {tabLaunch.hasWorktree ? (
+        <MenuSub>
+          <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+          <MenuSubPopup>
+            {tabLaunch.choices
+              .filter(({ kind }) => kind !== "chat")
+              .map(({ kind, title }) => (
+                <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
+                  {title}
+                </MenuItem>
+              ))}
+          </MenuSubPopup>
+        </MenuSub>
+      ) : null}
+    </>
+  );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
@@ -984,7 +1040,16 @@ export function WorkspaceView({
         )}
       >
         {phone ? (
-          <div className="flex-1" />
+          <CompactWorkspaceTabs
+            tabs={space?.tabs ?? []}
+            tab={savedTab}
+            triggerRef={newTabButton}
+            canReopen={layout.closedTab !== null}
+            onSelect={select}
+            onClose={close}
+            onReopen={reopen}
+            launchItems={launchItems}
+          />
         ) : (
           <WorkspaceTabs
             workspaceId={workspaceId}
@@ -1014,32 +1079,7 @@ export function WorkspaceView({
                 >
                   <PlusIcon aria-hidden />
                 </MenuTrigger>
-                <MenuPopup align="start">
-                  {tabLaunch.choices.map(({ kind, title }) => (
-                    <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
-                      {title}
-                    </MenuItem>
-                  ))}
-                  {tabLaunch.deepSeekChat ? (
-                    <MenuItem onClick={() => void tabLaunch.openDeepSeekChat()}>
-                      {gt`DeepSeek`}
-                    </MenuItem>
-                  ) : null}
-                  {tabLaunch.hasWorktree ? (
-                    <MenuSub>
-                      <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
-                      <MenuSubPopup>
-                        {tabLaunch.choices
-                          .filter(({ kind }) => kind !== "chat")
-                          .map(({ kind, title }) => (
-                            <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
-                              {title}
-                            </MenuItem>
-                          ))}
-                      </MenuSubPopup>
-                    </MenuSub>
-                  ) : null}
-                </MenuPopup>
+                <MenuPopup align="start">{launchItems}</MenuPopup>
               </Menu>
             }
           />

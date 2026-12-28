@@ -13,6 +13,9 @@ import { terminalProgramStatusLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { msg, useMessages } from "gt-react";
 import { CircleAlertIcon, CircleDotIcon, CircleIcon } from "lucide-react";
 import { TERMINAL_PROGRAM_COLOR_CLASS } from "../components/terminal/TerminalProgramIcon";
+import { useState } from "react";
+import { useStableCallback } from "../hooks/useStableCallback";
+import { observeIntersection } from "../lib/observeIntersection";
 import { cn } from "../lib/utils";
 import { useEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
@@ -20,20 +23,31 @@ import { useKnownTerminalSessions } from "../state/terminalSessions";
 
 const NO_SAVED_TITLE = Atom.make(AsyncResult.initial<TerminalTabInfo, never>());
 
-export function useWorkspaceTerminal(thread: ScopedThreadRef, terminalId: string | undefined) {
+export function useWorkspaceTerminal(
+  thread: ScopedThreadRef | null,
+  terminalId: string | undefined,
+  selected = false,
+) {
   const m = useMessages();
   const sessions = useKnownTerminalSessions({
-    environmentId: terminalId ? thread.environmentId : null,
-    threadId: terminalId ? thread.threadId : null,
+    environmentId: terminalId ? (thread?.environmentId ?? null) : null,
+    threadId: terminalId ? (thread?.threadId ?? null) : null,
   });
   const session = sessions?.find(({ target }) => target.terminalId === terminalId);
   const native = terminalId === undefined ? null : readNativeTerminalId(terminalId);
+  const hasSavedTitle = native !== null && session?.state.summary?.label == null;
+  const [visible, setVisible] = useState(false);
+  const observeTitle = useStableCallback((element: HTMLElement | null) => {
+    if (element) {
+      return observeIntersection(element, (entry) => setVisible(entry.isIntersecting));
+    }
+  });
   const canRead = useEnvironmentScope(
-    native === null ? null : thread.environmentId,
+    native === null ? null : (thread?.environmentId ?? null),
     AuthTerminalReadScope,
   );
   const saved = useAtomValue(
-    canRead && session === undefined && terminalId !== undefined
+    canRead && hasSavedTitle && (selected || visible) && thread !== null && terminalId !== undefined
       ? terminalEnvironment.inspectTab({
           environmentId: thread.environmentId,
           input: { threadId: thread.threadId, terminalId },
@@ -42,6 +56,7 @@ export function useWorkspaceTerminal(thread: ScopedThreadRef, terminalId: string
   );
   if (terminalId === undefined) return null;
   return {
+    observeTitle: hasSavedTitle ? observeTitle : undefined,
     title:
       session?.state.summary?.label ??
       (saved._tag === "Success" ? saved.value.title : null) ??

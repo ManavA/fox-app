@@ -6,15 +6,23 @@ import {
   type HostPlatform,
   type PendingModifier,
 } from "@t3tools/client-runtime/mobile-terminal-input";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  mobileTerminalPrimaryAction,
+  type KnownTerminalSession,
+} from "@t3tools/client-runtime/state/terminal";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_TERMINAL_ID, type TerminalWriteInput } from "@t3tools/contracts/terminal";
+import {
+  AGENT_TERMINAL_ID,
+  DEFAULT_TERMINAL_ID,
+  type TerminalWriteInput,
+} from "@t3tools/contracts/terminal";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useMemo, useRef, useState } from "react";
@@ -275,14 +283,21 @@ function ThreadTerminal(props: {
       },
   );
   const [pasteSession] = useState(createTerminalPasteSession);
+  const isAgentTerminal = terminalId === AGENT_TERMINAL_ID;
+  const canReturnToFox = useAtomValue(
+    terminalEnvironment.returnThread.permissionAtom(isAgentTerminal ? environmentId : null),
+  );
+  const [returningToFox, setReturningToFox] = useState(false);
   const exitNavigation = useTerminalExitNavigation({
     environmentId,
     threadId,
     readFallbackTerminalId: () =>
-      previousLiveTerminalId({
-        sessions: readLiveTerminalSessions(environmentId, threadId, m),
-        exitedTerminalId: terminalId,
-      }),
+      isAgentTerminal
+        ? null
+        : previousLiveTerminalId({
+            sessions: readLiveTerminalSessions(environmentId, threadId, m),
+            exitedTerminalId: terminalId,
+          }),
     onSwitchTerminal: props.inspector?.onSelectTerminalId,
     onClose: props.inspector?.onClose,
   });
@@ -292,7 +307,9 @@ function ThreadTerminal(props: {
       gridSize: initialAttachGridSize,
       initialInput: pendingLaunch?.initialInput,
       canOperate: () => readEnvironmentScope(environmentId, AuthTerminalOperateScope),
-      onExit: exitNavigation.exited,
+      onExit: () => {
+        if (!isAgentTerminal) exitNavigation.exited();
+      },
       onLiveChange: (live) => {
         if (live) exitNavigation.restarted();
         pasteSession.reset(live);
@@ -498,7 +515,39 @@ function ThreadTerminal(props: {
     );
   };
 
+  const returnToFox = async () => {
+    if (
+      returningToFox ||
+      !isAgentTerminal ||
+      !appAtomRegistry.get(terminalEnvironment.returnThread.permissionAtom(environmentId))
+    )
+      return;
+
+    setReturningToFox(true);
+    try {
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        terminalEnvironment.returnThread,
+        {
+          environmentId,
+          input: { threadId },
+        },
+        { reportFailure: false },
+      );
+      if (result._tag === "Success") exitNavigation.exited();
+      else if (result._tag === "Failure") {
+        alert(
+          m(msg("Could not return to Fox")),
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? "",
+        );
+      }
+    } finally {
+      setReturningToFox(false);
+    }
+  };
+
   const closeTerminal = async () => {
+    if (isAgentTerminal) return;
     const confirmed = await confirm({
       title: m(msg`Close terminal "${{ label: terminalLabel }}"?`),
       message: m(msg("This stops the running process and clears its history.")),
@@ -559,6 +608,17 @@ function ThreadTerminal(props: {
 
   const menuItems: ReadonlyArray<MenuItem> = isEnvironmentReady
     ? [
+        ...(mobileTerminalPrimaryAction(terminalId, canReturnToFox) === "return"
+          ? [
+              {
+                id: "terminal-return",
+                title: m(msg("Continue in Fox view")),
+                icon: "bubble.left",
+                disabled: returningToFox,
+                onPress: () => void returnToFox(),
+              },
+            ]
+          : []),
         ...(showsSurface
           ? [
               {
@@ -613,14 +673,18 @@ function ThreadTerminal(props: {
           disabled: !canOperate,
           onPress: openNewTerminal,
         },
-        {
-          id: "terminal-close",
-          title: m(msg("Close terminal")),
-          icon: "trash",
-          destructive: true,
-          disabled: !canOperate,
-          onPress: () => void closeTerminal(),
-        },
+        ...(!isAgentTerminal
+          ? [
+              {
+                id: "terminal-close",
+                title: m(msg("Close terminal")),
+                icon: "trash",
+                destructive: true,
+                disabled: !canOperate,
+                onPress: () => void closeTerminal(),
+              },
+            ]
+          : []),
       ]
     : [];
 

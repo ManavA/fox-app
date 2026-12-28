@@ -6,7 +6,11 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { type TerminalWriteInput, DEFAULT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import {
+  AGENT_TERMINAL_ID,
+  type TerminalWriteInput,
+  DEFAULT_TERMINAL_ID,
+} from "@t3tools/contracts/terminal";
 import {
   createTerminalPasteSession,
   hostPlatformFromOs,
@@ -14,13 +18,18 @@ import {
   type HostPlatform,
   type PendingModifier,
 } from "@t3tools/client-runtime/mobile-terminal-input";
-import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
+import {
+  mobileTerminalPrimaryAction,
+  type KnownTerminalSession,
+} from "@t3tools/client-runtime/state/terminal";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useAtomMount } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { type M, msg, T, useGT, useMessages } from "gt-react-native";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -103,6 +112,8 @@ function TerminalHeader(props: {
   readonly workspaceRoot: string;
   readonly onBack: () => void;
   readonly onCloseTerminal: () => void;
+  readonly onReturnToFox: (() => void) | undefined;
+  readonly returningToFox: boolean;
   readonly onDecreaseFontSize: () => void;
   readonly onIncreaseFontSize: () => void;
   readonly onOpenNewTerminal: () => void;
@@ -125,7 +136,9 @@ function TerminalHeader(props: {
         icon: "chevron.left",
       }}
       actions={
-        Platform.OS === "android" && props.isEnvironmentReady
+        Platform.OS === "android" &&
+        props.isEnvironmentReady &&
+        props.terminalId !== AGENT_TERMINAL_ID
           ? [
               {
                 accessibilityLabel: gt`Close terminal`,
@@ -147,6 +160,17 @@ function TerminalHeader(props: {
                 icon: "terminal",
                 status: getTerminalStatusLabel(props.status, resolveMessage),
                 items: [
+                  ...(props.onReturnToFox
+                    ? [
+                        {
+                          id: "terminal-return",
+                          title: gt`Continue in Fox view`,
+                          icon: "bubble.left" as const,
+                          disabled: props.returningToFox,
+                          onPress: props.onReturnToFox,
+                        },
+                      ]
+                    : []),
                   {
                     id: "text-size",
                     title: gt`Text size`,
@@ -434,6 +458,8 @@ function ThreadTerminal(props: {
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const returnThread = useAtomCommand(terminalEnvironment.returnThread, { reportFailure: false });
+  const [returningToFox, setReturningToFox] = useState(false);
   const retryEnvironment = useRetryEnvironment();
   const selectedThreadDetail = useSelectedThreadProjection();
   const selectedThreadDetailWorktreePath =
@@ -481,18 +507,26 @@ function ThreadTerminal(props: {
         : null) ?? { cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS },
   );
   const [pasteSession] = useState(createTerminalPasteSession);
+  const isAgentTerminal = terminalId === AGENT_TERMINAL_ID;
+  const canReturnToFox = useAtomValue(
+    terminalEnvironment.returnThread.permissionAtom(
+      isAgentTerminal ? selectedThread.environmentId : null,
+    ),
+  );
   const exitNavigation = useTerminalExitNavigation({
     environmentId: String(selectedThread.environmentId),
     threadId: String(selectedThread.id),
     readFallbackTerminalId: () =>
-      previousLiveTerminalId({
-        sessions: readLiveTerminalSessions(
-          selectedThread.environmentId,
-          selectedThread.id,
-          messages,
-        ),
-        exitedTerminalId: terminalId,
-      }),
+      isAgentTerminal
+        ? null
+        : previousLiveTerminalId({
+            sessions: readLiveTerminalSessions(
+              selectedThread.environmentId,
+              selectedThread.id,
+              messages,
+            ),
+            exitedTerminalId: terminalId,
+          }),
   });
   const [terminalSessionDriver] = useState(() =>
     terminalEnvironment.createSession({
@@ -505,7 +539,9 @@ function ThreadTerminal(props: {
       initialInput: pendingLaunch?.initialInput,
       canOperate: () =>
         readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope),
-      onExit: exitNavigation.exited,
+      onExit: () => {
+        if (!isAgentTerminal) exitNavigation.exited();
+      },
       onLiveChange: (live) => {
         if (live) exitNavigation.restarted();
         pasteSession.reset(live);
@@ -760,7 +796,32 @@ function ThreadTerminal(props: {
     );
   };
 
+  const handleReturnToFox = async () => {
+    const { environmentId, id: threadId } = selectedThread;
+    if (
+      returningToFox ||
+      !isAgentTerminal ||
+      !appAtomRegistry.get(terminalEnvironment.returnThread.permissionAtom(environmentId))
+    )
+      return;
+
+    setReturningToFox(true);
+    try {
+      const result = await returnThread({ environmentId, input: { threadId } });
+      if (result._tag === "Success") exitNavigation.exited();
+      else if (result._tag === "Failure") {
+        Dialog.alert(
+          gt`Could not return to Fox`,
+          errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+        );
+      }
+    } finally {
+      setReturningToFox(false);
+    }
+  };
+
   const handleCloseTerminal = () => {
+    if (isAgentTerminal) return;
     Dialog.confirm({
       title: gt`Close terminal "${{ label: resolveTerminalSessionLabel(terminalId, terminal.summary, messages) }}"?`,
       message: gt`This stops the running process and clears its history.`,
@@ -908,6 +969,12 @@ function ThreadTerminal(props: {
         workspaceRoot={selectedThreadProject.workspaceRoot}
         onBack={handleBack}
         onCloseTerminal={handleCloseTerminal}
+        onReturnToFox={
+          mobileTerminalPrimaryAction(terminalId, canReturnToFox) === "return"
+            ? handleReturnToFox
+            : undefined
+        }
+        returningToFox={returningToFox}
         onDecreaseFontSize={handleDecreaseFontSize}
         onIncreaseFontSize={handleIncreaseFontSize}
         onOpenNewTerminal={handleOpenNewTerminal}
