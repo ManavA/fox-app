@@ -68,6 +68,7 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly nonMacOnly?: boolean;
   readonly windowsOnly?: boolean;
+  readonly nonWindowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly cloudOnly?: boolean;
@@ -1212,6 +1213,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Confirmations"), "ask before delete stop process shell console history"],
   },
   {
+    id: "quit-action",
+    title: msg("When you quit Fox"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("Confirmations"),
+      msg("background service keep agents terminals working running after close exit stop"),
+    ],
+    desktopOnly: true,
+    nonWindowsOnly: true,
+  },
+  {
     id: "quit-confirmation",
     title: msg("Quit shortcut"),
     to: "/settings/general",
@@ -2112,7 +2124,8 @@ export function settingsForThisPlatform(
         (FOX_RELEASES_PUBLISHED && (isElectron || HOSTED_APP_CHANNEL !== null))) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.nonMacOnly || !isMacPlatform(platform)) &&
-      (!item.windowsOnly || isWindowsPlatform(platform)),
+      (!item.windowsOnly || isWindowsPlatform(platform)) &&
+      (!item.nonWindowsOnly || !isWindowsPlatform(platform)),
   );
 }
 

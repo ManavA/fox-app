@@ -542,6 +542,19 @@ export type PersistedSavedEnvironmentRecord = typeof PersistedSavedEnvironmentRe
 
 export type DesktopServerExposureMode = "local-only" | "network-accessible";
 
+/** What happens to agents and terminals when the person quits the desktop app. */
+export const DesktopQuitActionSchema = Schema.Literals(["ask", "keep", "stop"]);
+export type DesktopQuitAction = typeof DesktopQuitActionSchema.Type;
+
+/** `supported` is false where the app cannot run its server as a background service. */
+export const DesktopQuitSettingSchema = Schema.Struct({
+  supported: Schema.Boolean,
+  action: DesktopQuitActionSchema,
+  /** The service runs now, and not a server of the app's own. */
+  background: Schema.Boolean,
+});
+export type DesktopQuitSetting = typeof DesktopQuitSettingSchema.Type;
+
 export const DesktopServerExposureModeSchema = Schema.Literals([
   "local-only",
   "network-accessible",
@@ -1228,6 +1241,8 @@ export interface DesktopBridge {
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
+  getQuitSetting?: () => Promise<DesktopQuitSetting>;
+  setQuitAction?: (action: DesktopQuitAction) => Promise<void>;
   /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   /** `rejectedToken` is one the local server refused: it is replaced, never returned again. */

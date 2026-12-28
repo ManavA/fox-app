@@ -31,6 +31,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
+import * as DesktopBackgroundService from "./DesktopBackgroundService.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
 import type { DesktopBackendStartConfig } from "./DesktopBackendManager.ts";
 
@@ -134,6 +135,7 @@ function layerPool(
     readonly onReady?: Effect.Effect<void>;
     readonly backend?: Effect.Success<ReturnType<typeof makeFakeBackendProcess>>;
     readonly onErrorBox?: (title: string, content: string) => Effect.Effect<void>;
+    readonly service?: Partial<DesktopBackgroundService.DesktopBackgroundService["Service"]>;
   } = {},
 ): Layer.Layer<DesktopBackendPool.DesktopBackendPool> {
   return DesktopBackendPool.layer.pipe(
@@ -210,8 +212,16 @@ function layerPool(
           resolvePrimaryLabel: Ref.get(labelRef),
           resolveWsl: () => Effect.die("unexpected WSL config resolve"),
           currentBootstrapToken: Effect.die("unexpected bootstrap token read"),
+          useBootstrapSecret: () => Effect.void,
+          hostScope: Effect.succeed("scope"),
         } satisfies DesktopBackendConfiguration.DesktopBackendConfiguration["Service"]),
         DesktopAppSettings.layerTest(),
+        Layer.mock(DesktopBackgroundService.DesktopBackgroundService, {
+          supported: true,
+          joined: Ref.makeUnsafe(false),
+          wanted: Effect.succeed(false),
+          ...options.service,
+        }),
         DesktopState.layer,
         DesktopWslEnvironment.layerTest(),
         Layer.succeed(ElectronDialog.ElectronDialog, {
@@ -463,5 +473,56 @@ describe("DesktopBackendPool", () => {
       assert.equal(stopped.restartScheduled, false);
       assert.equal(Option.isNone(yield* pool.get(id)), true);
     }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("Windows")))),
+  );
+});
+
+describe("background service", () => {
+  it.effect("joins a running service, and quitting only disconnects from it", () =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<void>();
+      const commands: string[] = [];
+      const joined = yield* Ref.make(false);
+      const layer = layerPool(yield* Ref.make("Local"), {
+        config: runningConfig,
+        // The spawner of this harness dies, so starting a server of the app's own fails the test.
+        httpClient: HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                environmentId: "service",
+                label: "Service",
+                platform: { os: "linux", arch: "x64" },
+                serverVersion: "1.2.3",
+                capabilities: { repositoryIdentity: true },
+              }),
+            ),
+          ),
+        ),
+        onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+        service: {
+          joined,
+          wanted: Effect.succeed(true),
+          running: Effect.succeedSome({ pid: 99, port: 45_123 }),
+          awaitRunning: Effect.succeed({ pid: 99, port: 45_123 }),
+          secret: Effect.succeed("service-secret"),
+          reconcile: () => Effect.sync(() => commands.push("reconcile")).pipe(Effect.as("current")),
+          remove: Effect.sync(() => {
+            commands.push("remove");
+          }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
+        yield* primary.start;
+        yield* Deferred.await(ready);
+        const config = Option.getOrThrow(yield* primary.currentConfig);
+        assert.equal(config.httpBaseUrl.port, "45123");
+        assert.isTrue(yield* Ref.get(joined));
+        yield* primary.stop();
+        assert.isFalse((yield* primary.snapshot).ready);
+      }).pipe(Effect.provide(layer));
+      assert.deepEqual(commands, []);
+    }),
   );
 });

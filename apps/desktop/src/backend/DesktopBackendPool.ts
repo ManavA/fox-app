@@ -27,7 +27,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopBackendRecoveryProcess from "./DesktopBackendRecoveryProcess.ts";
+import * as DesktopBackgroundService from "./DesktopBackgroundService.ts";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
+import { makeServiceInstance } from "./DesktopServiceInstance.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -155,7 +157,8 @@ export const layer = Layer.effect(
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
     const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-    const { primaryBackendStartup, databaseMigrationProgress } = yield* DesktopState.DesktopState;
+    const { backendReady, primaryBackendStartup, databaseMigrationProgress } =
+      yield* DesktopState.DesktopState;
     const recovery = yield* makeRecovery;
     // Parent instance scopes to the pool so shutdown runs stop finalizers before the OS kills backends.
     const layerScope = yield* Scope.Scope;
@@ -251,7 +254,27 @@ export const layer = Layer.effect(
       },
     );
 
-    const primary = yield* DesktopBackendManager.makeBackendInstance({
+    // Absorb window errors so readiness can reset restartAttempt.
+    const handlePrimaryReady = (httpBaseUrl: URL, pid: number) =>
+      FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
+        Effect.andThen(Ref.set(backendReady, true)),
+        Effect.andThen(reloadStaleMain),
+        Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
+        // Only once the main window exists, so the recovery window never closes into nothing.
+        Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),
+        Effect.catch((error) =>
+          logBackendPoolWarning("failed to open main window after backend readiness", {
+            error: error.message,
+          }),
+        ),
+      );
+    const handlePrimaryShutdown = () =>
+      FiberHandle.clear(updateMarkerWait).pipe(
+        Effect.andThen(Ref.set(backendReady, false)),
+        Effect.andThen(desktopWindow.handleBackendNotReady),
+      );
+
+    const ownServer = yield* DesktopBackendManager.makeBackendInstance({
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
       // Resolve lazily: startup loads persisted settings after pool initialization.
       label: configuration.resolvePrimaryLabel,
@@ -266,26 +289,11 @@ export const layer = Layer.effect(
                 ),
               ),
           }),
-      // Absorb window errors so readiness can reset restartAttempt.
-      onReady: (httpBaseUrl, pid) =>
-        FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
-          Effect.andThen(reloadStaleMain),
-          Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
-          // Only once the main window exists, so the recovery window never closes into nothing.
-          Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),
-          Effect.catch((error) =>
-            logBackendPoolWarning("failed to open main window after backend readiness", {
-              error: error.message,
-            }),
-          ),
-        ),
+      onReady: handlePrimaryReady,
       onStartupFailure: (failure) =>
         SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", ...failure }),
       onMigrationProgress: (progress) => Ref.set(databaseMigrationProgress, progress),
-      onShutdown: () =>
-        FiberHandle.clear(updateMarkerWait).pipe(
-          Effect.andThen(desktopWindow.handleBackendNotReady),
-        ),
+      onShutdown: handlePrimaryShutdown,
       onPreflightFailed: handlePrimaryPreflightFailure,
       onStateDirOwned: (run) =>
         // A WSL primary owns the distro's home, so the desktop home's owner record says nothing about it.
@@ -302,6 +310,50 @@ export const layer = Layer.effect(
           Effect.andThen(electronApp.quit),
         ),
     });
+
+    const backgroundService = yield* DesktopBackgroundService.DesktopBackgroundService;
+    const service = yield* makeServiceInstance({
+      id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
+      label: configuration.resolvePrimaryLabel,
+      onPreparing: desktopWindow.showConnectingSplash,
+      onReady: handlePrimaryReady,
+      onShutdown: handlePrimaryShutdown,
+      onFailed: Effect.fn("desktop.backendPool.serviceFailed")(function* (error) {
+        yield* electronDialog.showErrorBox(
+          m(msg("Fox could not start its background service")),
+          `${error.message}\n\n${m(msg("Fox runs agents itself this time, so they stop when you quit. It asks again when you quit."))}`,
+        );
+        yield* appSettings.setQuitAction("ask").pipe(Effect.ignore);
+        yield* backgroundService.remove.pipe(Effect.ignore);
+        yield* DesktopHomeOwner.awaitHomeOwnershipRelease().pipe(
+          Effect.provideContext(homeOwnerContext),
+        );
+        yield* Ref.set(primaryRef, Option.some(ownServer));
+        yield* ownServer.start;
+      }),
+    });
+    // Chosen at the first start: settings load after this layer.
+    const primaryRef = yield* Ref.make(Option.none<DesktopBackendInstance>());
+    const chosen = Effect.map(
+      Ref.get(primaryRef),
+      Option.getOrElse(() => ownServer),
+    );
+    const primary: DesktopBackendInstance = {
+      id: ownServer.id,
+      label: ownServer.label,
+      start: Effect.gen(function* () {
+        if (Option.isNone(yield* Ref.get(primaryRef))) {
+          const instance = (yield* backgroundService.wanted) ? service : ownServer;
+          yield* Ref.set(primaryRef, Option.some(instance));
+        }
+        yield* (yield* chosen).start;
+      }),
+      stop: (options) => Effect.flatMap(chosen, (instance) => instance.stop(options)),
+      currentConfig: Effect.flatMap(chosen, (instance) => instance.currentConfig),
+      snapshot: Effect.flatMap(chosen, (instance) => instance.snapshot),
+      waitForReady: (timeout) =>
+        Effect.flatMap(chosen, (instance) => instance.waitForReady(timeout)),
+    };
 
     const instancesRef = yield* SynchronizedRef.make<
       ReadonlyMap<BackendInstanceId, RegisteredInstance>

@@ -27,6 +27,7 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopBackgroundService from "../backend/DesktopBackgroundService.ts";
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -35,6 +36,7 @@ import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
+import { replaceOutdatedService } from "../backend/DesktopServiceReplacement.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -243,8 +245,14 @@ const startLocalBackend = Effect.gen(function* () {
     settings.wslOnly &&
     settings.wslBackendEnabled &&
     (yield* (yield* DesktopWslEnvironment.DesktopWslEnvironment).isAvailable);
+  const backgroundService = yield* DesktopBackgroundService.DesktopBackgroundService;
+  const runningService = yield* backgroundService.running;
   // A backend started while another server holds this home's lock can only exit with code 78.
-  if (!wslOwnsHome && !(yield* DesktopHomeOwner.awaitHomeAvailable())) {
+  if (
+    !wslOwnsHome &&
+    Option.isNone(runningService) &&
+    !(yield* DesktopHomeOwner.awaitHomeAvailable())
+  ) {
     const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
     yield* logBootstrapWarning("bootstrap found another server owning the T3 home", {
       owner: Option.getOrNull(owner),
@@ -269,7 +277,9 @@ const startLocalBackend = Effect.gen(function* () {
     return false;
   }
 
-  const backendPortSelection = yield* resolveDesktopBackendPort(environment.configuredBackendPort);
+  const backendPortSelection = Option.isSome(runningService)
+    ? { port: runningService.value.port, selectedByScan: false }
+    : yield* resolveDesktopBackendPort(environment.configuredBackendPort);
   const backendPort = backendPortSelection.port;
   yield* logBootstrapInfo(
     backendPortSelection.selectedByScan
@@ -305,7 +315,11 @@ const startLocalBackend = Effect.gen(function* () {
   }
   yield* primaryBackend.start;
   yield* logBootstrapInfo("bootstrap backend start requested");
-  yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));
+  yield* Effect.forkScoped(
+    (yield* Ref.get(backgroundService.joined))
+      ? replaceOutdatedService
+      : restartOnFeatureFlagChange(primaryBackend),
+  );
   // The renderer asks for this token first; minting it at readiness saves a round trip.
   yield* Effect.forkScoped(
     (yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth).getBearerToken.pipe(
@@ -436,7 +450,10 @@ const startup = Effect.gen(function* () {
   }
 
   yield* appIdentity.configure;
-  yield* lifecycle.register(updates.isInstallActive);
+  yield* lifecycle.register(
+    updates.isInstallActive,
+    (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit,
+  );
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =
     yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
@@ -495,11 +512,13 @@ const scopedProgram = Effect.scoped(
     yield* Effect.annotateCurrentSpan({ scope: "desktop", runId });
 
     const shutdown = yield* DesktopShutdown.DesktopShutdown;
+    const backgroundService = yield* DesktopBackgroundService.DesktopBackgroundService;
     const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
 
     yield* Effect.addFinalizer(() =>
       // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
       stopAllPoolInstances().pipe(
+        Effect.andThen(backgroundService.finishQuit),
         Effect.ensuring(rendererHistory.shutdown),
         Effect.ensuring(shutdown.markComplete),
         Effect.withSpan("desktop.app.shutdown"),

@@ -72,6 +72,8 @@ const layerBackendConfiguration = Layer.succeed(
     resolvePrimaryLabel: Effect.succeed("Windows"),
     resolveWsl: () => Effect.die("unexpected resolveWsl"),
     currentBootstrapToken: Effect.die("unexpected currentBootstrapToken"),
+    useBootstrapSecret: () => Effect.void,
+    hostScope: Effect.succeed("scope"),
   } satisfies DesktopBackendConfiguration.DesktopBackendConfiguration["Service"],
 );
 

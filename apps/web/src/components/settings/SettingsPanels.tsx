@@ -139,6 +139,7 @@ import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/loc
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { QuickTerminalRow } from "./QuickTerminalRow";
+import { QuitActionSetting } from "./QuitActionSetting";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -1174,6 +1175,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <QuitActionSetting />
         {isElectron ? (
           <SettingsRow
             {...setting("quit-confirmation")}
