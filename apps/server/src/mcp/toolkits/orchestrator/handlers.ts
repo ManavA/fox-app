@@ -1,3 +1,4 @@
+import { PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
@@ -229,7 +230,8 @@ const handlers = {
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.sendToThread(scope, input);
+          const admission = yield* PeerSwarmAdmission;
+          return yield* admission.resumePeer(input.threadId, service.sendToThread(scope, input));
         }),
     ),
     // There the thread's parent is here, so only this side can make a follow-up a task.

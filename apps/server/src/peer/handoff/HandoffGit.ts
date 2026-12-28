@@ -175,6 +175,7 @@ export class HandoffGit extends Context.Service<
       readonly commit: string;
       readonly bundlePath?: string;
       readonly branch?: string;
+      readonly allowFastForward?: boolean;
     }) => Effect.Effect<void, HandoffGitError>;
     /**
      * Packages `cwd`'s branch and working tree into a bundle in `outDir`. Refuses when a
@@ -1469,8 +1470,19 @@ const make = Effect.gen(function* () {
     }
     return bundleBytes;
   });
+  const branchAvailable = Effect.fn("HandoffGit.branchAvailable")(function* (
+    cwd: string,
+    ref: string,
+  ) {
+    let available = true;
+    yield* streamNullRecords(cwd, ["worktree", "list", "--porcelain", "-z"], (field) => {
+      if (field === `branch ${ref}`) available = false;
+    });
+    return available;
+  });
+
   const importCommit: HandoffGit["Service"]["importCommit"] = Effect.fn("HandoffGit.importCommit")(
-    function* ({ cwd, commit, bundlePath, branch }) {
+    function* ({ cwd, commit, bundlePath, branch, allowFastForward }) {
       const env = yield* noHooksEnvFor(cwd);
       if (bundlePath !== undefined) {
         yield* commitBundleBytes(bundlePath);
@@ -1508,11 +1520,20 @@ const make = Effect.gen(function* () {
         const previous = yield* git(cwd, ["rev-parse", "--verify", "--quiet", ref], {
           allowNonZeroExit: true,
         });
-        if (previous.exitCode === 0) {
-          if (previous.stdout.trim() === commit) return;
-          return yield* new HandoffBranchDivergedError({ branch });
+        const current = previous.exitCode === 0 ? previous.stdout.trim() : "";
+        if (current === commit) return;
+        if (current !== "") {
+          if (
+            !allowFastForward ||
+            !(yield* ok(cwd, ["merge-base", "--is-ancestor", current, commit]))
+          ) {
+            return yield* new HandoffBranchDivergedError({ branch });
+          }
+          if (!(yield* branchAvailable(cwd, ref))) {
+            return yield* new HandoffBranchCheckedOutError({ branch });
+          }
         }
-        yield* git(cwd, [...NO_HOOKS_ARGS, "update-ref", ref, commit, ""], { env });
+        yield* git(cwd, [...NO_HOOKS_ARGS, "update-ref", ref, commit, current], { env });
       }
     },
   );
@@ -2340,22 +2361,12 @@ const make = Effect.gen(function* () {
           for (const { branch: name, commit } of branches) {
             const ref = `refs/heads/${name}`;
             // A checkout can claim the branch without moving its tip. Check again on undo.
-            const branchAvailable = Effect.gen(function* () {
-              let available = true;
-              yield* streamNullRecords(
-                repoRoot,
-                ["worktree", "list", "--porcelain", "-z"],
-                (field) => {
-                  if (field === `branch ${ref}`) available = false;
-                },
-              );
-              return available;
-            });
+            const available = branchAvailable(repoRoot, ref);
             const existing = yield* git(repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
               allowNonZeroExit: true,
             });
             const previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
-            if (!(yield* branchAvailable)) {
+            if (!(yield* available)) {
               if (name === targetBranch) {
                 targetBranch = null;
                 continue;
@@ -2381,7 +2392,7 @@ const make = Effect.gen(function* () {
                     undo.push(
                       git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", ...restore], {
                         env: noHooksEnv,
-                      }).pipe(Effect.when(branchAvailable), Effect.ignore),
+                      }).pipe(Effect.when(available), Effect.ignore),
                     );
                   }),
                 ),

@@ -120,6 +120,7 @@ export class RemoteDelegation extends Context.Service<
         };
         readonly afterParentRun?: true;
         readonly swarmWorker?: true;
+        readonly swarmDepth?: number;
         readonly swarmBase?: { readonly cwd: string; readonly commit: string };
         readonly swarmSystem?: SwarmTask["system"];
       },
@@ -450,6 +451,7 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
             ...(input.swarmWorker === true ? { swarmWorker: true as const } : {}),
+            ...(input.swarmDepth === undefined ? {} : { swarmDepth: input.swarmDepth }),
           },
         }),
       );

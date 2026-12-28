@@ -3310,6 +3310,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | DocumentText.DocumentText
       >();
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+      const peerSwarmAdmission = yield* Swarms.PeerSwarmAdmission;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -3367,6 +3368,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                       )
                   ).pipe(
                     Effect.provide(intakeContext),
+                    Effect.provideService(Swarms.PeerSwarmAdmission, peerSwarmAdmission),
                     Effect.provideService(
                       CanRememberProjectApproval,
                       currentSession.scopes.includes(AuthSettingsWriteScope),
@@ -3588,7 +3590,7 @@ const layerWsRpc = (
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,
-    }),
+    }).pipe(Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms))),
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
     Layer.effectContext(

@@ -12,6 +12,7 @@ import { extractedTextPath } from "../attachmentPaths.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
+import { PeerSwarmAdmission } from "../swarm/Swarms.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
@@ -274,35 +275,39 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     return yield* claim.failure;
   }
   const claimed = claim.success;
-  return yield* threads
-    .dispatch({
-      ...command,
-      attachments: claimed.attachments,
-      ...(command.context
-        ? {
-            context: remapComposerContextAttachments(
-              command.context,
-              command.attachments ?? [],
-              claimed.attachments,
-            ),
-          }
-        : {}),
-    })
-    .pipe(
-      Effect.tap((result) =>
-        releaseUnusedClaims(
-          claimed.claimedPaths,
-          result.storedEvents.flatMap(({ event }) =>
-            event.type === "message.updated" ? event.payload.attachments : [],
+  const dispatch = threads.dispatch({
+    ...command,
+    attachments: claimed.attachments,
+    ...(command.context
+      ? {
+          context: remapComposerContextAttachments(
+            command.context,
+            command.attachments ?? [],
+            claimed.attachments,
           ),
+        }
+      : {}),
+  });
+  const admission = yield* PeerSwarmAdmission;
+  const accepted =
+    command.type === "message.dispatch"
+      ? admission.resumePeer(command.threadId, dispatch, threads.hasReceipt(command.commandId))
+      : dispatch;
+  return yield* accepted.pipe(
+    Effect.tap((result) =>
+      releaseUnusedClaims(
+        claimed.claimedPaths,
+        result.storedEvents.flatMap(({ event }) =>
+          event.type === "message.updated" ? event.payload.attachments : [],
         ),
       ),
-      Effect.tapError((error) =>
-        dispatchWasNotAccepted(error)
-          ? AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths)
-          : Effect.void,
-      ),
-    );
+    ),
+    Effect.tapError((error) =>
+      error._tag === "OrchestratorMcpFailure" || dispatchWasNotAccepted(error)
+        ? AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths)
+        : Effect.void,
+    ),
+  );
 });
 
 class AttachmentSendConflictError extends Schema.TaggedError<AttachmentSendConflictError>()(
