@@ -694,6 +694,54 @@ it("a draft opened with a pull request chip starts with the caret after the chip
   await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
 });
 
+it("keeps the first message below a thread error banner", async () => {
+  const history = threadWithHistory("error-banner-layout", 1);
+  const run = { ...history.runs[0]!, status: "failed" as const };
+  const at = run.completedAt ?? DateTime.nowUnsafe();
+  const thread = {
+    ...history,
+    runs: [run],
+    items: [
+      ...history.items,
+      {
+        id: TurnItemId.make("thread-error"),
+        threadId: history.id,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        type: "error" as const,
+        status: "failed" as const,
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        failure: {
+          class: "provider_error" as const,
+          message: "The provider stopped.",
+          code: null,
+          retryable: null,
+        },
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const error = page.getByText("The provider stopped.", { exact: true }).first();
+  await expect.element(error).toBeVisible();
+  await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
+  const lane = document.querySelector(".chat-banner-lane");
+  const timeline = document.querySelector(".messages-timeline-scroll");
+  expect(lane).not.toBeNull();
+  expect(timeline).not.toBeNull();
+  expect(timeline!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    lane!.getBoundingClientRect().bottom,
+  );
+});
+
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);
   using _environment = installFakeEnvironment([thread], {

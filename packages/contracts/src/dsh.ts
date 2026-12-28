@@ -17,8 +17,8 @@ export const CheckDshResult = Schema.Struct({
   version: Schema.optionalKey(TrimmedNonEmptyString),
   /** The dsh already in the settings, however it was added. */
   instanceId: Schema.optionalKey(ProviderInstanceId),
-  /** Fox or dsh itself already has a DeepSeek key. */
   hasKey: Schema.Boolean,
+  hasAccount: Schema.optionalKey(Schema.Boolean),
 });
 export type CheckDshResult = typeof CheckDshResult.Type;
 

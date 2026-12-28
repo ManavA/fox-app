@@ -1,6 +1,6 @@
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { toolGroupAction, workEntryFileLabel } from "@t3tools/client-runtime/work-log/presentation";
-import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { claudeSkillInvocation, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentation";
 import { mSource, msg } from "gt-react";
 
@@ -59,11 +59,8 @@ export function stepTarget(
   if (command) return command;
   const item = entry.structuredPayload;
   if (item?.type === "file_change") {
-    return formatWorkspaceRelativePath(
-      item.changes?.[0]?.path ?? item.fileName,
-      workspaceRoot,
-      showWorkspaceName,
-    );
+    const path = item.changes?.[0]?.path ?? item.fileName;
+    return path ? formatWorkspaceRelativePath(path, workspaceRoot, showWorkspaceName) : null;
   }
   if (toolGroupAction(entry) === "read" && item?.type === "dynamic_tool") {
     const [path] = collectToolFilePaths({ input: item.input });
@@ -83,7 +80,7 @@ export function stepLabel(
   const program = shownCommand(entry);
   if (program === null) {
     const target = stepTarget(entry, workspaceRoot, showWorkspaceName);
-    const fileLabel = target ? workEntryFileLabel(entry, resolve, target) : undefined;
+    const fileLabel = workEntryFileLabel(entry, resolve, target ?? undefined);
     if (fileLabel) return fileLabel;
     const label = workEntryDisplayLabel(entry, workspaceRoot, resolve);
     // Some agents only send a tool's wire name, mcp__server__tool.
@@ -110,6 +107,8 @@ const INPUT_LENGTH = 100;
 export function stepInput(entry: TimelineWorkEntry): string | null {
   const item = entry.structuredPayload;
   if (item?.type !== "dynamic_tool" || toolGroupAction(entry) === "read") return null;
+  const skill = claudeSkillInvocation(item.toolName, item.input);
+  if (skill !== undefined) return skill.args ?? null;
   if (item.toolName && resolveT3McpToolPresentation(item.toolName)) return null;
   if (typeof item.input !== "object" || item.input === null || Array.isArray(item.input)) {
     return null;

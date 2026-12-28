@@ -617,7 +617,10 @@ export function workEntryFileLabel(
   label = entry.changedFiles?.[0],
 ): string | undefined {
   const action = workEntryFileAction(entry);
-  if (!action || !label) return undefined;
+  if (!action) return undefined;
+  if (!label && entry.toolLifecycleStatus === "inProgress")
+    return action === "create" ? resolve(msg("Creating")) : resolve(msg("Editing"));
+  if (!label) return undefined;
   const status = entry.toolLifecycleStatus;
   if (status === "declined") return resolve(msg`Declined · ${{ path: label }}`);
   if (status === "stopped") return resolve(msg`Stopped · ${{ path: label }}`);

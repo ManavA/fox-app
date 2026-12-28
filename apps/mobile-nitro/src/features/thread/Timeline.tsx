@@ -1311,7 +1311,7 @@ const WorkToggle = memo(function WorkToggle(props: {
           <View layout={ICON_SLOT_TOP}>
             <Icon name="brain" size={14} color={theme.iconSubtle} />
           </View>
-          <Text fontSize={14} color={theme.muted} numberOfLines={4} layout={FLEX_ONE}>
+          <Text fontSize={14} color={theme.muted} numberOfLines={2} layout={FLEX_ONE}>
             {thought}
           </Text>
         </Pressable>

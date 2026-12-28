@@ -73,12 +73,28 @@ describe("stepInput", () => {
     expect(stepInput(tool("mcp__tracker__list", {}))).toBeNull();
   });
 
+  it("shows only the arguments for a skill already named in the label", () => {
+    expect(stepInput(tool("Skill", { skill: "review" }))).toBeNull();
+    expect(stepInput(tool("Skill", { skill: "review", args: "the changes" }))).toBe("the changes");
+  });
+
   it("leaves Fox's own tools to their labels", () => {
     expect(stepInput(tool("mcp__t3-code__t3_thread_read", { threadId: "a" }))).toBeNull();
   });
 });
 
 describe("stepLabel", () => {
+  it("shows Editing while the tool is still sending its path", () => {
+    const entry = command({
+      itemType: "file_change",
+      label: "Edit",
+      toolLifecycleStatus: "inProgress",
+      structuredPayload: { type: "file_change", operation: "edit", fileName: "" },
+    } as Partial<TimelineWorkEntry>);
+    expect(stepTarget(entry, "/repo")).toBeNull();
+    expect(stepLabel(entry, "/repo")).toBe("Editing");
+  });
+
   it.each([
     ["completed", "Ran pnpm test --filter auth"],
     ["inProgress", "Running pnpm test --filter auth"],

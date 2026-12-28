@@ -1,3 +1,4 @@
+import { DEFAULT_CODEX_SERVICE_TIER } from "../codexModelOptions.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as Function from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -168,7 +169,6 @@ export interface CodexAppServerProviderSnapshot {
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
   readonly models: ReadonlyArray<ServerProviderModel> | undefined;
-  readonly serviceTier?: string | undefined;
   /** Undefined when `config/read` failed, so T3 cannot know Codex's default program. */
   readonly daybreakEnabled?: boolean | undefined;
   readonly cyberAccessProgramsUnavailable?: boolean | undefined;
@@ -206,8 +206,6 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
   ultra: "Ultra",
   persistent: "Persistent",
 };
-
-const DEFAULT_SERVICE_TIER_ID = "default";
 
 const SERVICE_TIER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   ultrafast: "Even faster, more expensive",
@@ -305,12 +303,6 @@ export function mapCodexModelCapabilities(model: CodexSchema.V2Model): ModelCapa
           name: id === "fast" ? "Fast" : id,
           description: "",
         }));
-  const catalogDefaultServiceTier = serviceTiers.some(
-    (tier) => tier.id === model.defaultServiceTier,
-  )
-    ? model.defaultServiceTier
-    : null;
-  const defaultServiceTier = catalogDefaultServiceTier ?? DEFAULT_SERVICE_TIER_ID;
   const optionDescriptors: ProviderOptionDescriptor[] = [];
 
   if (reasoningOptions.length > 0) {
@@ -329,9 +321,9 @@ export function mapCodexModelCapabilities(model: CodexSchema.V2Model): ModelCapa
       type: "select",
       options: [
         {
-          id: DEFAULT_SERVICE_TIER_ID,
+          id: DEFAULT_CODEX_SERVICE_TIER,
           label: "Standard",
-          ...(defaultServiceTier === DEFAULT_SERVICE_TIER_ID ? { isDefault: true } : {}),
+          isDefault: true,
         },
         ...serviceTiers.map((tier) => {
           const description = SERVICE_TIER_DESCRIPTIONS[tier.id] ?? tier.description;
@@ -339,11 +331,10 @@ export function mapCodexModelCapabilities(model: CodexSchema.V2Model): ModelCapa
             id: tier.id,
             label: tier.name,
             ...(description ? { description } : {}),
-            ...(defaultServiceTier === tier.id ? { isDefault: true } : {}),
           };
         }),
       ],
-      currentValue: defaultServiceTier,
+      currentValue: DEFAULT_CODEX_SERVICE_TIER,
     });
   }
   const cyberAccessPrograms = model.availableAccessPrograms?.cyber ?? [];
@@ -442,22 +433,6 @@ function withConfiguredSelectDefault(
         ),
       };
     }),
-  );
-}
-
-function applyConfiguredCodexServiceTier(
-  models: ReadonlyArray<ServerProviderModel>,
-  serviceTier: string | undefined,
-): ReadonlyArray<ServerProviderModel> {
-  if (!serviceTier) return models;
-  return withConfiguredSelectDefault(
-    models,
-    "serviceTier",
-    (options) =>
-      options.find(
-        (option) =>
-          option.id === serviceTier || (serviceTier === "fast" && option.id === "priority"),
-      )?.id,
   );
 }
 
@@ -904,7 +879,6 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     ...(rateLimits ? { rateLimits } : {}),
     version,
     models,
-    serviceTier: config?.service_tier ?? undefined,
     daybreakEnabled: config === undefined ? undefined : cyberAccess?.daybreak === true,
     // An unread config cannot rule out an API key with the programs turned off.
     cyberAccessProgramsUnavailable:
@@ -1408,7 +1382,6 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     models: Function.pipe(
       appendCustomCodexModels(snapshot.models ?? [], codexSettings.customModels),
       applyPreferredCodexDefaultModel,
-      (models) => applyConfiguredCodexServiceTier(models, snapshot.serviceTier),
       (models) => applyConfiguredCodexCyberAccess(models, snapshot),
     ),
     skills: snapshot.skills,

@@ -564,6 +564,55 @@ describe("resolveAppModelSelectionState in a project scope", () => {
 });
 
 describe("default model settings and new-thread composer parity", () => {
+  it("keeps a saved DeepSeek account model, effort and Ultracode for the next draft", () => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const instanceId = ProviderInstanceId.make("dsh");
+    const flash = '["deepseek-account","deepseek-flash"]';
+    const pro = '["deepseek-account","deepseek-pro"]';
+    const snapshot = provider({ provider: driver, instanceId });
+    const models: ServerProvider["models"] = [pro, flash].map((slug) => ({
+      slug,
+      name: slug === flash ? "DeepSeek-V4.1-Flash" : "DeepSeek-V4.1-Pro",
+      isCustom: false,
+      isDefault: slug === pro,
+      subProvider: "DeepSeek account",
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "reasoning_effort",
+            label: "Effort",
+            type: "select",
+            role: "reasoning",
+            options: [
+              { id: "high", label: "High" },
+              { id: "max", label: "Max" },
+            ],
+          },
+          { id: "ultracode", label: "Ultracode", type: "boolean" },
+        ],
+      },
+    }));
+    const providers = [{ ...snapshot, models }];
+    const stored = createModelSelection(instanceId, flash, [
+      { id: "reasoning_effort", value: "high" },
+      { id: "ultracode", value: true },
+    ]);
+    const settings = settingsWithProviderInstances();
+    const composer = deriveEffectiveComposerModelState({
+      threadStarted: false,
+      draft: null,
+      providers,
+      selectedProvider: driver,
+      selectedInstanceId: instanceId,
+      threadModelSelection: stored,
+      projectModelSelection: stored,
+      settings,
+    });
+    expect(composer.selectedModel).toBe(flash);
+    expect(composer.modelOptions?.[instanceId]).toEqual(stored.options);
+    expect(resolveEffectiveDefaultModelSelection(settings, providers, stored)).toEqual(stored);
+  });
+
   it.each([
     ["hidden", "claudeAgent", "claude-opus-5", "claude-opus-5-5", "medium"],
     ["visible", "claudeAgent", "claude-opus-5", "claude-opus-5", "max"],

@@ -156,7 +156,10 @@ import {
 } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
-import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
+import {
+  DEFAULT_CODEX_SERVICE_TIER,
+  getCodexServiceTierOptionValue,
+} from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -1035,7 +1038,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     const serviceTier =
       input.subscriptionSharing === true
         ? undefined
-        : getCodexServiceTierOptionValue(input.modelSelection);
+        : (getCodexServiceTierOptionValue(input.modelSelection) ?? DEFAULT_CODEX_SERVICE_TIER);
     // A chosen program goes as is, even one the model lacks, so Codex rejects it visibly.
     const cyberAccessProgram =
       input.cyberAccess === undefined
@@ -10268,7 +10271,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           const serviceTier =
             adapterOptions.resolveRuntime === undefined
-              ? getCodexServiceTierOptionValue(modelSelection)
+              ? (getCodexServiceTierOptionValue(modelSelection) ?? DEFAULT_CODEX_SERVICE_TIER)
               : undefined;
           if (serviceTier === undefined) return;
           const applied = yield* client
@@ -10377,6 +10380,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       runtimePolicy: threadInput.runtimePolicy,
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                     }),
+                    ...(adapterOptions.resolveRuntime === undefined
+                      ? {
+                          serviceTier:
+                            getCodexServiceTierOptionValue(threadInput.modelSelection) ??
+                            DEFAULT_CODEX_SERVICE_TIER,
+                        }
+                      : {}),
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
                       : "user",

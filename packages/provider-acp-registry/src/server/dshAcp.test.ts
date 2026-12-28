@@ -24,6 +24,14 @@ describe("normalizeDshToolCall", () => {
     expect(normalizeDshToolCall(fine)).toBe(fine);
   });
 
+  it("normalizes the exit marker on a failed Bash update", () => {
+    const update: AcpToolCallState = {
+      ...done("bash", "execute", { command: "npm test" }, "failed\n[exit code: 1]"),
+      status: "failed",
+    };
+    expect(normalizeDshToolCall(update).data.rawOutput).toEqual({ exitCode: 1, output: "failed" });
+  });
+
   it("unwraps a file it read, so its lines can be counted and coloured", () => {
     const lines = "1: const a = 1;\n\n(End of file - total 1 lines)";
     const text = `<path>/w/a.ts</path>\n<type>file</type>\n<content>\n${lines}\n</content>`;

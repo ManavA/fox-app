@@ -46,6 +46,22 @@ describe("buildModelOptions", () => {
     expect(keys(buildModelOptions(config, select("b"), null))).toEqual(["codex:a", "codex:b"]);
   });
 
+  it("carries sub-provider names for identical model labels", () => {
+    const config = makeConfig([]);
+    const provider = config.providers[0]!;
+    const models = provider.models.slice(0, 2).map((model, index) => ({
+      ...model,
+      name: "DeepSeek-V4.1-Flash",
+      subProvider: index === 0 ? "DeepSeek account" : "API key",
+    }));
+    const options = buildModelOptions(
+      { ...config, providers: [{ ...provider, models }] },
+      null,
+      null,
+    );
+    expect(options.map(({ subProvider }) => subProvider)).toEqual(["DeepSeek account", "API key"]);
+  });
+
   it("preserves official ACP provider icon URLs on options and groups", () => {
     const iconUrl = "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg";
     const config = {

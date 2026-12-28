@@ -16,6 +16,7 @@ export type ModelOption = {
   readonly shortName: string;
   readonly providerKey: string;
   readonly providerLabel: string;
+  readonly subProvider?: string;
   readonly providerIconUrl: string | null;
   readonly driver: string;
   readonly isDefault: boolean;
@@ -160,6 +161,7 @@ function computeModelOptions(
           ) ?? model.name,
         providerKey: provider.instanceId,
         providerLabel,
+        ...(model.subProvider ? { subProvider: model.subProvider } : {}),
         providerIconUrl: provider.iconUrl ?? null,
         driver: provider.driver,
         isDefault: model.isDefault === true,

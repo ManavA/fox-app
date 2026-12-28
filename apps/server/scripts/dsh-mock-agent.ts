@@ -89,6 +89,24 @@ const configOptions = (session: Session) => [
           { value: model("deepseek-v4-flash"), name: "DeepSeek V4 Flash" },
         ],
       },
+      ...(process.env.DSH_MOCK_ACCOUNT === "1"
+        ? [
+            {
+              group: "deepseek-account",
+              name: "DeepSeek account",
+              options: [
+                {
+                  value: JSON.stringify(["deepseek-account", "deepseek-pro"]),
+                  name: "DeepSeek-V4.1-Pro",
+                },
+                {
+                  value: JSON.stringify(["deepseek-account", "deepseek-flash"]),
+                  name: "DeepSeek-V4.1-Flash",
+                },
+              ],
+            },
+          ]
+        : []),
     ],
   },
   {
@@ -229,12 +247,14 @@ async function tool(
 }
 
 async function answer(session: Session, text: string): Promise<void> {
-  if (key === undefined) {
+  const accountRoute =
+    process.env.DSH_MOCK_ACCOUNT === "1" && session.model.startsWith('["deepseek-account",');
+  if (!accountRoute && key === undefined) {
     throw internal(
       'turn failed: llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY',
     );
   }
-  if (key === "wrong") {
+  if (!accountRoute && key === "wrong") {
     throw internal("turn failed: Authentication Fails, Your api key: ****rong is invalid");
   }
   const [, command, target] = /\b(write|patch|run|title)\b ?(\S*)/u.exec(text) ?? [];

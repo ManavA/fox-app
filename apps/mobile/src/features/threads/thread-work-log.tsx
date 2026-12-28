@@ -1911,7 +1911,7 @@ export function ThreadWorkGroupToggle(props: {
           </WorkLogIconSlot>
           <Text
             selectable={false}
-            numberOfLines={4}
+            numberOfLines={2}
             ellipsizeMode="tail"
             className="min-w-0 flex-1 py-0.5 text-sm text-foreground-muted"
           >

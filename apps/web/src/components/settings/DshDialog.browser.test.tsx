@@ -96,6 +96,17 @@ it("needs no key when dsh already has one", async () => {
   expect(saves).toEqual([{}]);
 });
 
+it("adds dsh with the account advertised by its ACP model list", async () => {
+  const { saves, events, element } = setup([{ ...installed, hasAccount: true }]);
+  await using _screen = await render(element);
+  await expect
+    .element(page.getByText("Signed in with your DeepSeek account. No key is needed."))
+    .toBeVisible();
+  await button("Add").click();
+  await vi.waitFor(() => expect(events).toEqual(["dsh", "closed"]));
+  expect(saves).toEqual([{}]);
+});
+
 it("says that an old dsh must be updated", async () => {
   const { element } = setup([{ status: "tooOld", version: "0.1.1", hasKey: true }]);
   await using _screen = await render(element);

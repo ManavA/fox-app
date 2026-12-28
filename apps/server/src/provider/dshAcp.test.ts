@@ -384,6 +384,37 @@ describe("DeepSeek Harness (dsh)", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.live("uses the DeepSeek account for a default-model chat", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DSH_MOCK_ACCOUNT: "1", DEEPSEEK_API_KEY: undefined });
+      const thread = yield* (yield* openThread(dsh, "full-access")).ensureThread();
+      assert.equal((yield* thread.turn("hello")).terminal.status, "completed");
+      assert.deepInclude((yield* dsh.logged("config"))[0], {
+        value: '["deepseek-account","deepseek-flash"]',
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("writes titles using the account route when the ACP default is the API key route", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DSH_MOCK_ACCOUNT: "1", DEEPSEEK_API_KEY: undefined });
+      const writer = yield* makeAcpRegistryTextGeneration({
+        instanceId,
+        settings,
+        environment: dsh.environment,
+      });
+      const request = {
+        cwd: dsh.cwd,
+        message: "Write a title",
+        modelSelection: { instanceId, model: "default" },
+      };
+      assert.equal((yield* writer.generateThreadTitle(request)).title, "A short title");
+      assert.deepInclude((yield* dsh.logged("config"))[0], {
+        value: '["deepseek-account","deepseek-flash"]',
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.live("says when dsh is too old or has no key before a chat starts", () =>
     Effect.gen(function* () {
       const old = yield* installDsh({ DSH_MOCK_VERSION: "0.1.1-rc.2" });

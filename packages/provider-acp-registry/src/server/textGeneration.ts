@@ -1,3 +1,4 @@
+import { isDshConfig } from "@t3tools/shared/dsh";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as FileSystem from "effect/FileSystem";
@@ -12,6 +13,7 @@ import * as TextGenerationOperations from "@t3tools/provider-core/server/textGen
 import { findModelConfigOption } from "@t3tools/provider-acp/server/runtimeModel";
 import { flattenSelectChoices } from "@t3tools/provider-acp/server/sessionConfig";
 
+import { dshModelRoute, preferredDshAccountModel } from "./dshAcp.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import {
   makeAcpRegistryManagementRuntime,
@@ -64,10 +66,32 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
           .deleteSession(started.sessionId)
           .pipe(Effect.interruptible, Effect.timeout("5 seconds"), Effect.ignore),
       );
-      const model = request.modelSelection.model;
+      const requestedModel = request.modelSelection.model;
       const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
+      const modelState = started.sessionSetupResult.models;
+      const offered =
+        modelOption !== undefined
+          ? flattenSelectChoices(modelOption.options).map(({ value, name }) => ({
+              id: value,
+              name,
+            }))
+          : (modelState?.availableModels ?? []).map(({ modelId, name }) => ({ id: modelId, name }));
+      const model =
+        isDshConfig(input.settings) && (requestedModel === "" || requestedModel === "default")
+          ? (preferredDshAccountModel(offered)?.id ?? requestedModel)
+          : requestedModel;
+      if (
+        isDshConfig(input.settings) &&
+        dshModelRoute(model) === "account" &&
+        model !== (modelOption?.currentValue ?? modelState?.currentModelId) &&
+        !offered.some(({ id }) => id === model)
+      ) {
+        return yield* new TextGenerationError({
+          operation: request.operation,
+          detail: "The DeepSeek account model is unavailable. Run dsh web to sign in again.",
+        });
+      }
       if (model.length > 0 && model !== "default" && modelOption?.currentValue !== model) {
-        const modelState = started.sessionSetupResult.models;
         const isCustomModel = readCustomModelEntries(input.settings.customModels).some(
           (entry) => entry.slug === model,
         );

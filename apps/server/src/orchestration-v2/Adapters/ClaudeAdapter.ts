@@ -5052,9 +5052,7 @@ function fileNameFromClaudeTool(
 ): string {
   return (
     firstStringInputField(input, ["file_path", "notebook_path", "path", "filename", "fileName"]) ??
-    (status === "running" && input.type === "record" && Object.keys(input.value).length === 0
-      ? "file"
-      : `${toolName} result`)
+    (status === "running" ? "" : `${toolName} result`)
   );
 }
 
@@ -5215,7 +5213,7 @@ function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
 }
 
 // Claude Code reports a failed command's exit code only as the first line of its error text.
-const CLAUDE_COMMAND_EXIT_CODE = /^(?:Error: )?Exit code (\d{1,9})(?:\n|$)/;
+const CLAUDE_COMMAND_EXIT_CODE = /^(?:Error: )?Exit code (\d{1,9})(?:\r?\n|$)/;
 
 function claudeCommandExitCode(outputText: string): number | undefined {
   const match = CLAUDE_COMMAND_EXIT_CODE.exec(outputText);
@@ -9430,10 +9428,27 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : input.classification.normalizedName === "webfetch"
                   ? claudeWebFetchOutputText(input.output)
                   : claudeNativeToolOutputText(input.output);
-          const exitCode =
+          const failedExitCode =
             itemType === "command_execution" && input.status === "failed"
               ? claudeCommandExitCode(outputText)
               : undefined;
+          const exitCode =
+            failedExitCode ??
+            (itemType === "command_execution" &&
+            input.status === "completed" &&
+            input.output.type !== "none" &&
+            inputRecordValue(input.toolInput, "run_in_background") !== true &&
+            field(outputValue, "interrupted") !== true &&
+            !field(outputValue, "backgroundTaskId") &&
+            !field(outputValue, "backgroundedByUser") &&
+            field(outputValue, "timedOutAfterMs") === undefined
+              ? 0
+              : undefined);
+          const commandOutput =
+            failedExitCode === undefined
+              ? outputText
+              : outputText.replace(CLAUDE_COMMAND_EXIT_CODE, "");
+          const cwd = input.context?.input.runtimePolicy.cwd;
           const turnItem: OrchestrationV2TurnItem =
             itemType === "command_execution"
               ? {
@@ -9441,8 +9456,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   type: "command_execution",
                   input: commandInputFromClaudeTool(input.toolName, input.toolInput, input.status),
                   ...commandDescription(nativeToolInput),
+                  ...(cwd == null ? {} : { cwd }),
                   ...claudeSavedOutput(input.output),
-                  ...(outputText.length === 0 ? {} : { output: outputText }),
+                  ...(commandOutput.length === 0 ? {} : { output: commandOutput }),
                   ...(exitCode === undefined ? {} : { exitCode }),
                 }
               : itemType === "file_change"

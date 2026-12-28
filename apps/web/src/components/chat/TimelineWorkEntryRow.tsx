@@ -548,7 +548,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? splitThreadNames(previewText, relatedThreads)
       : { parts: [previewText], unnamed: relatedThreads };
   // Every name in the label is a link, so none may be cut off.
-  const wrapLabel = labelUncut || threadNames.parts.length > 1;
+  const wrapLabel = thoughtPreview !== null || labelUncut || threadNames.parts.length > 1;
   const selectableLabel = labelUncut || opensFileName;
   const commandNotice =
     !wrapLabel && item?.type === "notification" && item.summary === previewText
@@ -885,11 +885,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               ref={commandNotice ? undefined : labelRef}
               className={cn(
                 answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
-                wrapLabel
-                  ? "whitespace-pre-wrap wrap-anywhere"
-                  : commandNotice
-                    ? "flex"
-                    : "truncate",
+                thoughtPreview !== null
+                  ? "line-clamp-2 whitespace-normal wrap-anywhere"
+                  : wrapLabel
+                    ? "whitespace-pre-wrap wrap-anywhere"
+                    : commandNotice
+                      ? "flex"
+                      : "truncate",
                 selectableLabel && "select-text!",
                 headingClass,
               )}

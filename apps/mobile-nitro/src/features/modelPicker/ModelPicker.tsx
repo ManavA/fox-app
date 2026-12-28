@@ -3,6 +3,7 @@ import {
   withRememberedModelOptions,
   withStoredModelOptions,
 } from "@t3tools/client-runtime/model-option-memory";
+import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   isReasoningSelect,
@@ -393,6 +394,11 @@ function ModelRowView(props: MainRowMap["model"]) {
                 </View>
               ) : null}
             </View>
+            {props.showProvider && props.option.subProvider ? (
+              <Text fontSize={13} color={theme.muted}>
+                {props.option.subProvider}
+              </Text>
+            ) : null}
             {props.option.notice ? (
               <Text fontSize={13} color={theme.muted}>
                 {props.option.notice}
@@ -867,6 +873,7 @@ function ModelPickerContent() {
             left.data.option.key === right.data.option.key &&
             left.data.option.label === right.data.option.label &&
             left.data.option.providerLabel === right.data.option.providerLabel &&
+            left.data.option.subProvider === right.data.option.subProvider &&
             left.data.option.providerIconUrl === right.data.option.providerIconUrl &&
             left.data.option.isDefault === right.data.option.isDefault &&
             left.data.option.isLegacy === right.data.option.isLegacy &&
@@ -992,17 +999,37 @@ function ModelPickerContent() {
       },
     });
   } else {
-    for (const option of visible) {
+    const addModels = (models: ReadonlyArray<ModelOption>) => {
+      for (const option of models) {
+        mainItems.push({
+          type: "model",
+          key: `model:${option.key}`,
+          data: {
+            option,
+            selected: option.key === current?.key,
+            favorite: favoriteKeys.has(option.key),
+            showProvider: showProviderOnRow,
+          },
+        });
+      }
+    };
+    const subProviders = showProviderOnRow
+      ? []
+      : (providers.find(({ instanceId }) => instanceId === rail)?.subProviders ?? []);
+    const sections = groupModelsBySubProvider(
+      visible,
+      subProviders,
+      ({ subProvider }) => subProvider,
+    );
+    addModels(sections.ungrouped);
+    for (const { subProvider, models } of sections.groups) {
+      if (models.length === 0) continue;
       mainItems.push({
-        type: "model",
-        key: `model:${option.key}`,
-        data: {
-          option,
-          selected: option.key === current?.key,
-          favorite: favoriteKeys.has(option.key),
-          showProvider: showProviderOnRow,
-        },
+        type: "header",
+        key: `header:${rail}:${subProvider.name}`,
+        data: { title: subProvider.name, driver: null, iconUrl: null, icon: null },
       });
+      addModels(models);
     }
     if (hasFoldedModels) {
       mainItems.push({

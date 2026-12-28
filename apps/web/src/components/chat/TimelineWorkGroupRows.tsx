@@ -539,6 +539,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   const activity = (
     <LiveActivityRow
       label={label}
+      wrapLabel={row.label !== undefined}
       dir={typeof label === "string" ? textDirection(label) : undefined}
       iconName={row.label === undefined ? "brain" : "bot"}
       iconNode={
@@ -577,6 +578,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
 
 function LiveActivityRow({
   label,
+  wrapLabel = false,
   dir,
   iconName,
   iconNode,
@@ -586,6 +588,7 @@ function LiveActivityRow({
   shimmer = false,
 }: {
   label: ReactNode;
+  wrapLabel?: boolean;
   /** The direction of a label the agent wrote. */
   dir?: TextDirection | undefined;
   iconName?: WorkEntryIconName;
@@ -604,6 +607,7 @@ function LiveActivityRow({
       className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed"
     >
       <LiveActivityContent
+        wrapLabel={wrapLabel}
         label={label}
         dir={dir}
         iconName={iconName}
@@ -616,6 +620,7 @@ function LiveActivityRow({
       {showShimmer ? (
         <ActivityShimmerOverlay>
           <LiveActivityContent
+            wrapLabel={wrapLabel}
             label={label}
             dir={dir}
             iconName={iconName}
@@ -631,6 +636,7 @@ function LiveActivityRow({
 
 function LiveActivityContent({
   label,
+  wrapLabel,
   dir,
   iconName,
   iconNode,
@@ -642,6 +648,7 @@ function LiveActivityContent({
 }: {
   label: ReactNode;
   dir?: TextDirection | undefined;
+  wrapLabel: boolean;
   iconName: WorkEntryIconName | undefined;
   iconNode?: ReactNode;
   toolIcon?: ToolActivityIcon | undefined;
@@ -656,6 +663,7 @@ function LiveActivityContent({
 
   return (
     <WorkLogRow
+      wrapLabel={wrapLabel}
       icon={
         iconName ? (
           <span
@@ -686,7 +694,7 @@ function LiveActivityContent({
       label={
         <span
           className={cn(
-            "block truncate",
+            wrapLabel ? "line-clamp-2 whitespace-normal wrap-anywhere" : "block truncate",
             highlighted && "text-foreground",
             active && "live-tool-shine relative",
           )}
@@ -694,7 +702,9 @@ function LiveActivityContent({
         >
           {label}
           {active ? (
-            <ActivityShimmerOverlay className="truncate">{label}</ActivityShimmerOverlay>
+            <ActivityShimmerOverlay className={wrapLabel ? "line-clamp-2" : "truncate"}>
+              {label}
+            </ActivityShimmerOverlay>
           ) : null}
         </span>
       }
@@ -770,7 +780,10 @@ export function LiveWorkEntryTimelineRow({
               </span>
             }
             label={
-              <span className="line-clamp-1 w-fit text-start" dir={textDirection(thoughtLine)}>
+              <span
+                className="line-clamp-2 w-fit whitespace-normal wrap-anywhere text-start"
+                dir={textDirection(thoughtLine)}
+              >
                 <ChatMarkdown
                   inline
                   text={escapeAsterisksOutsideMath(thoughtLine)}
@@ -784,6 +797,7 @@ export function LiveWorkEntryTimelineRow({
           />
         ) : null}
         <LiveActivityRow
+          wrapLabel={thoughtPreview !== null}
           label={
             thoughtIsStatus ? (
               row.active ? (
@@ -835,6 +849,7 @@ export function WorkGroupToggleTimelineRow({
   return (
     <WorkGroupHeader
       label={row.summary}
+      wrapLabel={row.summaryKind === "reasoning"}
       iconName={row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind)}
       toolIcon={row.toolIcon ?? serverIcon}
       failed={row.hasFailure}
@@ -848,6 +863,7 @@ export function WorkGroupToggleTimelineRow({
 
 function WorkGroupHeader(props: {
   label: string;
+  wrapLabel?: boolean;
   iconName: WorkEntryIconName;
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean | undefined;
@@ -859,6 +875,7 @@ function WorkGroupHeader(props: {
   const gt = useGT();
   return (
     <WorkLogButton
+      wrapLabel={props.wrapLabel === true}
       aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
       aria-expanded={props.expanded}
       onClick={props.onToggle}
@@ -870,7 +887,15 @@ function WorkGroupHeader(props: {
           muted
         />
       }
-      label={<span className="block truncate">{props.label}</span>}
+      label={
+        <span
+          className={
+            props.wrapLabel ? "line-clamp-2 whitespace-normal wrap-anywhere" : "block truncate"
+          }
+        >
+          {props.label}
+        </span>
+      }
       trailing={
         <TimelineRowTimestamp createdAt={props.createdAt} timestampFormat={props.timestampFormat} />
       }
