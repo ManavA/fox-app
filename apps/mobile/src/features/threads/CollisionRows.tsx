@@ -109,12 +109,11 @@ export function CollisionRow({
               disabled={!canTell || telling || told}
               onPress={async () => {
                 setTelling(true);
-                try {
-                  if ((await tell({ environmentId, input: { id: clash.id } }))._tag === "Success")
-                    setTold(true);
-                } finally {
-                  setTelling(false);
-                }
+                await tell({ environmentId, input: { id: clash.id } })
+                  .then((result) => {
+                    if (result._tag === "Success") setTold(true);
+                  })
+                  .finally(() => setTelling(false));
               }}
             >
               <Text className="text-base text-foreground">

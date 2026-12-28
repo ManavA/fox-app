@@ -63,47 +63,45 @@ export function UsageLimitRecoveryCard({
     if (!runId || (selection === null && waitAt === null)) return;
     setPending(true);
     setError(null);
-    try {
-      await Promise.all(
-        (workers ?? [thread]).map(async (worker) => {
-          const runId = worker.latestRun?.runId;
-          const workerWaitAt = threadLimitWaitAt(worker, now);
-          if (!runId || (selection === null && workerWaitAt === null)) return;
-          const result =
-            selection === null
-              ? await updateMetadata({
-                  environmentId: worker.environmentId ?? environmentId,
-                  input: {
-                    threadId: worker.id,
-                    limitRecovery: { runId, resetAt: workerWaitAt!, autoResume: !waiting },
+    await Promise.all(
+      (workers ?? [thread]).map(async (worker) => {
+        const runId = worker.latestRun?.runId;
+        const workerWaitAt = threadLimitWaitAt(worker, now);
+        if (!runId || (selection === null && workerWaitAt === null)) return;
+        const result =
+          selection === null
+            ? await updateMetadata({
+                environmentId: worker.environmentId ?? environmentId,
+                input: {
+                  threadId: worker.id,
+                  limitRecovery: { runId, resetAt: workerWaitAt!, autoResume: !waiting },
+                },
+              })
+            : await startTurn({
+                environmentId: worker.environmentId ?? environmentId,
+                input: {
+                  threadId: worker.id,
+                  creationSource: "mobile",
+                  manualContinuationOfRunId: runId,
+                  modelSelection: selection,
+                  message: {
+                    messageId: MessageId.make(uuidv4()),
+                    role: "user",
+                    text: LIMIT_CONTINUATION_PROMPT,
+                    attachments: [],
                   },
-                })
-              : await startTurn({
-                  environmentId: worker.environmentId ?? environmentId,
-                  input: {
-                    threadId: worker.id,
-                    creationSource: "mobile",
-                    manualContinuationOfRunId: runId,
-                    modelSelection: selection,
-                    message: {
-                      messageId: MessageId.make(uuidv4()),
-                      role: "user",
-                      text: LIMIT_CONTINUATION_PROMPT,
-                      attachments: [],
-                    },
-                    runtimeMode: worker.runtimeMode,
-                    interactionMode: worker.interactionMode,
-                    dispatchMode: "start",
-                  },
-                });
-          if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-        }),
-      );
-    } catch (cause) {
-      setError(errorDisplayMessage(cause, m) ?? gt`Could not continue the thread`);
-    } finally {
-      setPending(false);
-    }
+                  runtimeMode: worker.runtimeMode,
+                  interactionMode: worker.interactionMode,
+                  dispatchMode: "start",
+                },
+              });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }),
+    )
+      .catch((cause: unknown) => {
+        setError(errorDisplayMessage(cause, m) ?? gt`Could not continue the thread`);
+      })
+      .finally(() => setPending(false));
   }
 
   return (
