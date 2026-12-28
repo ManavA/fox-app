@@ -227,6 +227,9 @@ impl Card {
                 end("end", true);
             }
         };
+        if let Event::Grant(id) = event {
+            emit(&json!({ "event": "focus", "id": id }));
+        }
         self.signals.soon.store(true, Ordering::Relaxed);
         match action {
             (id, true) => {
@@ -250,6 +253,7 @@ impl Card {
             match message {
                 In::Gone => std::process::exit(0),
                 In::Message(Message::Start { id }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Focus { id }) => self.flow.focus(Some(id)),
                 In::Message(Message::State {
                     id,
                     granted,

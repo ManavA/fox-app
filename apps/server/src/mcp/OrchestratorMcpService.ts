@@ -126,6 +126,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { RaceWorkerPrompt } from "../orchestration-v2/Orchestrator.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
@@ -253,6 +254,7 @@ export interface OrchestratorMcpServiceShape {
       /** The task waited in a queue, so the run that asked for it may have ended. */
       readonly afterParentRun?: true;
       readonly quiet?: true;
+      readonly raceMessageId?: MessageId | undefined;
       readonly worktreeBase?: string;
       readonly swarmWorker?: true;
       readonly swarmDepth?: number;
@@ -3827,6 +3829,12 @@ const make = Effect.gen(function* () {
               ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
             })
             .pipe(
+              Effect.provideService(
+                RaceWorkerPrompt,
+                input.raceMessageId === undefined
+                  ? undefined
+                  : { messageId: input.raceMessageId, attachmentsDir },
+              ),
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)

@@ -270,7 +270,7 @@ export function FirstRunGate({
   if (decision !== "app") {
     return stalled ? <FirstRunRecovery reason="connection" /> : null;
   }
-  if (checkingMacPermissions) return null;
+  if (checkingMacPermissions) return <span hidden data-mac-permission-offer />;
   return children;
 }
 

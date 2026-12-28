@@ -1,4 +1,4 @@
-import type { MacPermissionId, MacPermissionStatus } from "@t3tools/contracts/computerControl";
+import { MacPermissionId, type MacPermissionStatus } from "@t3tools/contracts/computerControl";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -60,6 +60,7 @@ const CardEvent = Schema.Union([
     id: Schema.Literals(["notifications", "microphone"]),
   }),
   Schema.Struct({ event: Schema.Literal("restart") }),
+  Schema.Struct({ event: Schema.Literal("focus"), id: MacPermissionId }),
   Schema.Struct({ event: Schema.Literal("end"), done: Schema.Boolean }),
 ]);
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(CardEvent));
@@ -106,10 +107,13 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
   const opening = yield* Semaphore.make(1);
   const notificationsFile = path.join(mac.stateDir, NOTIFICATIONS_FILE);
   const openFile = path.join(mac.stateDir, PERMISSION_CARD_OPEN_FILE);
-  const markOpen = Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) => fileSystem.writeFileString(openFile, String(now))),
-    Effect.ignore,
-  );
+  const markOpen = (focus: MacPermissionId | null) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        fileSystem.writeFileString(openFile, focus === null ? String(now) : `${now} ${focus}`),
+      ),
+      Effect.ignore,
+    );
   const unmarkOpen = fileSystem.remove(openFile, { force: true }).pipe(Effect.ignore);
   const { bundle, helper } = mac;
   let card: Card | undefined;
@@ -157,8 +161,10 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
     helperPath: string,
     app: string,
     start: MacPermissionId | null,
+    focus?: MacPermissionId,
   ) {
     const comeBack = mac.returnTo();
+    let selected = focus ?? start;
     let states: MacPermissionStates = yield* readStates(helperPath, app);
     const scope = yield* Scope.fork(owner);
     const input = yield* Queue.unbounded<string>();
@@ -171,6 +177,7 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
         systemVersion: mac.systemVersion(),
         states,
         start,
+        focus,
       }),
     );
     const child = yield* spawner
@@ -187,13 +194,13 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
       );
     const opened: Card = { send };
     card = opened;
-    yield* markOpen;
+    yield* markOpen(selected);
 
     const learn = Effect.fnUntraced(function* (id: MacPermissionId, state: MacPermissionState) {
       if (states[id] === state) return;
       states = { ...states, [id]: state };
       yield* announce(states);
-      yield* markOpen;
+      yield* markOpen(selected);
     });
     const tell = (id: MacPermissionId, state: MacPermissionState) => {
       send({
@@ -246,7 +253,11 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
                 Effect.forkIn(scope),
               );
               return;
+            case "focus":
+              selected = event.id;
+              return yield* markOpen(selected);
             case "restart":
+              yield* markOpen(selected);
               return mac.restart();
             case "end":
               yield* unmarkOpen;
@@ -265,39 +276,45 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
     );
   });
 
-  const openCard = Effect.fn("MacPermissions.openCard")((start: MacPermissionId | null) =>
-    opening.withPermits(1)(
-      Effect.gen(function* () {
-        const helperPath = yield* helper;
-        if (bundle === undefined || helperPath === undefined) return false;
-        if (card !== undefined) {
-          if (start !== null) card.send({ type: "start", id: start });
+  const openCard = Effect.fn("MacPermissions.openCard")(
+    (start: MacPermissionId | null, focus?: MacPermissionId) =>
+      opening.withPermits(1)(
+        Effect.gen(function* () {
+          const helperPath = yield* helper;
+          if (bundle === undefined || helperPath === undefined) return false;
+          if (card !== undefined) {
+            if (start !== null) card.send({ type: "start", id: start });
+            else if (focus !== undefined) card.send({ type: "focus", id: focus });
+            return true;
+          }
+          yield* showCard(helperPath, bundle, start, focus);
           return true;
-        }
-        yield* showCard(helperPath, bundle, start);
-        return true;
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not show the permission card", cause).pipe(Effect.as(false)),
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not show the permission card", cause).pipe(Effect.as(false)),
+          ),
         ),
       ),
-    ),
   );
 
   return MacPermissions.of({
     openCard,
     resumeCard: Effect.gen(function* () {
-      const openedAt = Number(
-        yield* fileSystem.readFileString(openFile).pipe(Effect.orElseSucceed(() => "0")),
-      );
+      const [time, focus] = (yield* fileSystem
+        .readFileString(openFile)
+        .pipe(Effect.orElseSucceed(() => "0"))).split(" ");
       yield* unmarkOpen;
       const helperPath = yield* helper;
       if (bundle === undefined || helperPath === undefined) return;
-      if ((yield* Clock.currentTimeMillis) - openedAt > RESUME_MS) return;
-      const next = statusOf(yield* readStates(helperPath, bundle)).permissions.find(
-        ({ granted, optional }) => !granted && !optional,
+      const openedAt = Number(time);
+      if (!Number.isFinite(openedAt) || (yield* Clock.currentTimeMillis) - openedAt > RESUME_MS)
+        return;
+      const missing = statusOf(yield* readStates(helperPath, bundle)).permissions.filter(
+        ({ granted }) => !granted,
       );
-      if (next !== undefined) yield* openCard(next.id);
+      const next =
+        missing.find(({ id }) => id === focus) ?? missing.find(({ optional }) => !optional);
+      if (next !== undefined) yield* openCard(null, next.id);
     }),
     read: Effect.gen(function* () {
       const helperPath = yield* helper;

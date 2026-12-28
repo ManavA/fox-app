@@ -1,5 +1,5 @@
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
-import { RunId } from "@t3tools/contracts/baseSchemas";
+import { RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import { deriveRecordedTurnProofs, deriveTurnProofs, recordedCheckKind } from "./turnProof.ts";
@@ -83,6 +83,66 @@ describe("turn proof", () => {
   ])("does not verify an ambiguous command %j", (patch) => {
     expect(deriveRecordedTurnProofs([summary], [recorded(patch)]).get(runId)?.result).toBe(
       "incomplete",
+    );
+  });
+
+  it.each(["touch src/view.tsx", "python edit.py", "npm run generate"])(
+    "invalidates passing checks before a later shell command: %s",
+    (input) => {
+      const after = recorded({
+        id: TurnItemId.make("later"),
+        input,
+        startedAt: at("02"),
+        completedAt: at("03"),
+      });
+      expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
+        "beforeChange",
+      );
+    },
+  );
+
+  it("does not verify a checkout while a later shell edit is still running", () => {
+    const writer = recorded({
+      id: TurnItemId.make("writer"),
+      input: "python edit.py",
+      startedAt: at("02"),
+      completedAt: at("04"),
+    });
+    expect(deriveRecordedTurnProofs([summary], [recorded(), writer]).get(runId)?.result).toBe(
+      "beforeChange",
+    );
+  });
+
+  it.each(["touch src/view.tsx", "ls", "cargo test --no-run"])(
+    "reports no checks for %s",
+    (input) => {
+      expect(deriveRecordedTurnProofs([summary], [recorded({ input })]).get(runId)?.result).toBe(
+        "none",
+      );
+    },
+  );
+
+  it.each([
+    ["npm test && git diff --check", 0, "passed"],
+    ["npm test && git diff --check", 1, "incomplete"],
+    ["cat x; npm test", 0, "incomplete"],
+    ["npm test | cat", 0, "incomplete"],
+    ["npm test && touch x", 0, "incomplete"],
+  ] as const)("uses only certain compound outcomes for %s (%i)", (input, exitCode, result) => {
+    expect(
+      deriveRecordedTurnProofs([summary], [recorded({ input, exitCode })]).get(runId)?.result,
+    ).toBe(result);
+  });
+
+  it("keeps valid evidence after a read-only command", () => {
+    const after = recorded({
+      id: TurnItemId.make("later"),
+      input: "git diff --check",
+      startedAt: at("02"),
+      completedAt: at("03"),
+    });
+    expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
+      "passed",
     );
   });
 
@@ -204,7 +264,8 @@ describe("turn proof", () => {
     expect(recordedCheckKind("echo 'npm test'")).toBeNull();
     expect(recordedCheckKind("rg test package.json")).toBeNull();
     expect(recordedCheckKind("npm test || true")).toBeNull();
-    expect(recordedCheckKind("cat test && npm test")).toBeNull();
+    expect(recordedCheckKind("cat test && npm test")).toBe("tests");
+    expect(recordedCheckKind("cargo test --no-run")).toBeNull();
     expect(recordedCheckKind("vitest list")).toBeNull();
     expect(recordedCheckKind("jest --listTests")).toBeNull();
     expect(recordedCheckKind("pytest --collectonly")).toBeNull();

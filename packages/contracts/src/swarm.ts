@@ -1,3 +1,5 @@
+import { ChatAttachment } from "./chatAttachment.ts";
+import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import * as Schema from "effect/Schema";
 import { CollisionClashes } from "./collisionGuard.ts";
@@ -185,6 +187,8 @@ export const SwarmSendResult = Schema.Struct({
 export const RaceStart = Schema.Struct({
   leadThreadId: ThreadId,
   task: SwarmTask.fields.task,
+  attachments: Schema.optional(Schema.Array(ChatAttachment)),
+  context: Schema.optional(OrchestrationMessageContext),
   messageId: Schema.optional(MessageId),
   createThread: Schema.optional(
     OrchestrationV2ThreadLaunchInput.mapFields(

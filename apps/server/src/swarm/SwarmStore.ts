@@ -1,4 +1,4 @@
-import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
 import { RaceEvidence, SwarmTask } from "@t3tools/contracts/swarm";
 import * as Context from "effect/Context";
@@ -14,6 +14,7 @@ export type WorkerRowState = "queued" | "starting" | "running" | "done" | "faile
 export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
 
 const RaceState = Schema.Struct({
+  messageId: Schema.optionalKey(MessageId),
   base: Schema.String,
   kept: Schema.NullOr(
     Schema.Struct({

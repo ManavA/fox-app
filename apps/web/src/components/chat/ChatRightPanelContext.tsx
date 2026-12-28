@@ -29,8 +29,9 @@ interface WorkspacePanel {
 interface PanelContext {
   readonly store: ChatRightPanelStore;
   readonly workspace: WorkspacePanel | null;
+  readonly titlebar: HTMLElement | null;
 }
-const classicContext: PanelContext = { store: classicPanels, workspace: null };
+const classicContext: PanelContext = { store: classicPanels, workspace: null, titlebar: null };
 const RightPanelContext = createContext(classicContext);
 
 export function ClassicRightPanelProvider({ children }: { readonly children: ReactNode }) {
@@ -40,13 +41,17 @@ export function ClassicRightPanelProvider({ children }: { readonly children: Rea
 export function TabsRightPanelProvider({
   children,
   workspace,
+  titlebar,
 }: {
   readonly children: ReactNode;
   readonly workspace: WorkspacePanel | null;
+  readonly titlebar: HTMLElement | null;
 }) {
   const [store] = useState(createWorkspaceRightPanelStore);
   return (
-    <RightPanelContext value={workspace === null ? classicContext : { store, workspace }}>
+    <RightPanelContext
+      value={{ store: workspace === null ? classicPanels : store, workspace, titlebar }}
+    >
       {children}
     </RightPanelContext>
   );
@@ -64,7 +69,15 @@ export function useWorkspaceRightPanel(): WorkspacePanel | null {
   return use(RightPanelContext).workspace;
 }
 
+export function useWorkspaceTitlebar(): HTMLElement | null {
+  return use(RightPanelContext).titlebar;
+}
+
 export function WorkspaceSideChatPanelProvider({ children }: { readonly children: ReactNode }) {
   const store = useChatRightPanelStore();
-  return <RightPanelContext value={{ store, workspace: null }}>{children}</RightPanelContext>;
+  return (
+    <RightPanelContext value={{ store, workspace: null, titlebar: null }}>
+      {children}
+    </RightPanelContext>
+  );
 }

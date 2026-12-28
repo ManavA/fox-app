@@ -100,6 +100,7 @@ export function WorkspaceView({
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
   const gt = useGT();
+  const [titlebar, setTitlebar] = useState<HTMLDivElement | null>(null);
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [compact, setCompact] = useState(false);
   const splitButton = useRef<HTMLButtonElement>(null);
@@ -426,7 +427,7 @@ export function WorkspaceView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background">
+      <div className="relative z-10 flex min-h-9 shrink-0 items-center border-b border-border bg-background whitespace-nowrap">
         <WorkspaceTabs
           workspaceId={workspaceId}
           tabs={space?.tabs ?? []}
@@ -505,6 +506,12 @@ export function WorkspaceView({
         {available.length > 0 ? (
           <SplitMenu available={available} onSelect={openSplit} triggerRef={splitButton} />
         ) : null}
+        {draftId !== undefined ? (
+          <div
+            ref={setTitlebar}
+            className="shrink-0 pe-2 wco:pe-(--workspace-native-controls-inset)"
+          />
+        ) : null}
       </div>
       {space?.tabs
         .filter((other) => other.id !== active)
@@ -512,6 +519,7 @@ export function WorkspaceView({
           <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
         ))}
       <TabsRightPanelProvider
+        titlebar={titlebar}
         workspace={
           draftId !== undefined
             ? null

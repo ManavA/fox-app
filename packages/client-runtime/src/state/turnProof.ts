@@ -1,5 +1,8 @@
 import {
   commandRunsInsideCheckout,
+  isCompoundCheck,
+  isKnownNonCheck,
+  isReadOnlyCommand,
   recordedCheckKind,
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
@@ -55,15 +58,18 @@ function recordedTurnCommands(
     visibility === "local" &&
     item.type === "command_execution" &&
     item.toolNonExecutionKind === undefined &&
-    item.runId !== null &&
-    item.completedAt !== null
+    item.runId !== null
       ? [
           {
             id: item.id,
             runId: item.runId,
             command: item.input,
-            ...(item.exitCode === undefined ? {} : { exitCode: item.exitCode }),
-            completedAt: DateTime.formatIso(item.completedAt),
+            ...(item.completedAt === null
+              ? {}
+              : {
+                  completedAt: DateTime.formatIso(item.completedAt),
+                  ...(item.exitCode === undefined ? {} : { exitCode: item.exitCode }),
+                }),
             ...(item.startedAt === null ? {} : { startedAt: DateTime.formatIso(item.startedAt) }),
             ...(item.cwd === undefined ? {} : { cwd: item.cwd }),
           },
@@ -187,6 +193,21 @@ export function deriveTurnProofs(
   const summariesByRun = new Map(summaries.map((summary) => [summary.runId, summary]));
   const commandsByRun = new Map<RunId, RecordedCheck[]>();
   const unreportedExits = new Set<RunId>();
+  const uncertainRuns = new Set<RunId>();
+  const latestWrites = new Map<RunId, { id: string; at: number; previous: number }>();
+  for (const { id, runId, command, startedAt, completedAt } of commands) {
+    const summary = summariesByRun.get(runId);
+    if (summary === undefined || isReadOnlyCommand(command)) continue;
+    const at = completedAt === undefined ? Infinity : Date.parse(completedAt);
+    if (startedAt !== undefined && Date.parse(startedAt) > Date.parse(summary.completedAt))
+      continue;
+    const latest = latestWrites.get(runId);
+    if (latest === undefined || at >= latest.at) {
+      latestWrites.set(runId, { id, at, previous: latest?.at ?? -Infinity });
+    } else if (at > latest.previous) {
+      latest.previous = at;
+    }
+  }
   for (const { id, runId, command, exitCode, startedAt, completedAt, cwd } of commands) {
     if (onlyRunId !== undefined && runId !== onlyRunId) continue;
     const summary = summariesByRun.get(runId);
@@ -196,23 +217,27 @@ export function deriveTurnProofs(
     )
       continue;
     if (exitCode === undefined) {
-      unreportedExits.add(runId);
+      if (!isKnownNonCheck(command)) unreportedExits.add(runId);
       continue;
     }
     const kind = recordedCheckKind(command);
+    if (kind === null && !isKnownNonCheck(command)) uncertainRuns.add(runId);
     const started = startedAt === undefined ? NaN : Date.parse(startedAt);
     const sharedChange = summary.sharedCheckoutChangedAt;
     const verified =
       kind !== null &&
+      (exitCode === 0 || !isCompoundCheck(command)) &&
       cwd !== undefined &&
       summary.checkout !== undefined &&
       commandRunsInsideCheckout(command, cwd, summary.checkout) &&
       Number.isFinite(started) &&
       partialRuns?.has(runId) !== true &&
       (sharedChange === undefined || started > Date.parse(sharedChange));
+    const latest = latestWrites.get(runId);
+    const lastWrite = latest?.id === id ? latest.previous : (latest?.at ?? -Infinity);
     const result = !verified
       ? "incomplete"
-      : started <= lastChange
+      : started <= Math.max(lastChange, lastWrite)
         ? "beforeChange"
         : exitCode === 0
           ? "passed"
@@ -248,7 +273,8 @@ export function deriveTurnProofs(
         ? "passed"
         : checks.some((check) => check.result === "beforeChange")
           ? "beforeChange"
-          : checks.length > 0 ||
+          : checks.some(({ kind }) => kind !== null) ||
+              uncertainRuns.has(summary.runId) ||
               unreportedExits.has(summary.runId) ||
               partialRuns?.has(summary.runId) === true
             ? "incomplete"

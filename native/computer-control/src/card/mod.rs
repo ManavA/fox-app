@@ -59,6 +59,7 @@ pub struct Setup {
     pub text: Text,
     /// The permission to start with.
     pub start: Option<String>,
+    pub focus: Option<String>,
 }
 
 /// The desktop app has a test with the same file.
@@ -71,6 +72,21 @@ fn reads_what_the_desktop_app_writes() {
     assert_eq!(setup.flow().next().unwrap().id, "accessibility");
 }
 
+#[cfg(test)]
+#[test]
+fn a_resumed_card_waits_for_grant_on_the_same_row() {
+    let mut setup: Setup = serde_json::from_str(include_str!("setup.json")).unwrap();
+    setup.start = None;
+    setup.focus = Some("full-disk-access".into());
+    let mut flow = setup.flow();
+    let now = std::time::Duration::ZERO;
+    assert_eq!(flow.next().unwrap().id, "full-disk-access");
+    assert_eq!(flow.on(now, flow::Event::Tick), None);
+    assert_eq!(
+        flow.on(now, flow::Event::Grant("full-disk-access")),
+        Some(flow::Do::OpenPage("full-disk-access"))
+    );
+}
 /// What the desktop app says after `Setup`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -82,12 +98,17 @@ pub enum Message {
         refused: bool,
     },
     /// The person asked for a permission again while the card is open.
-    Start { id: String },
+    Start {
+        id: String,
+    },
+    Focus {
+        id: String,
+    },
 }
 
 impl Setup {
     pub fn flow(&self) -> flow::Flow {
-        flow::Flow::new(
+        let mut flow = flow::Flow::new(
             self.rows
                 .iter()
                 .map(|row| flow::Row {
@@ -103,6 +124,8 @@ impl Setup {
                     tried: false,
                 })
                 .collect(),
-        )
+        );
+        flow.focus(self.focus.clone());
+        flow
     }
 }

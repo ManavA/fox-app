@@ -10,7 +10,7 @@ export function useProofLabels() {
   const results = {
     none: gt`No checks ran`,
     incomplete: gt`Result not known`,
-    beforeChange: gt`Tests ran before last change`,
+    beforeChange: gt`Tests ran before the last change`,
     passed: gt`Checks passed`,
     failed: gt`Checks failed`,
   } satisfies Record<ProofResult, string>;

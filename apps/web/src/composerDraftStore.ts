@@ -700,6 +700,8 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
+      /** A tab still points to the previously mapped draft. */
+      preservePreviousDraft?: boolean;
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
     },
@@ -3227,6 +3229,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             // Keep populated drafts unmapped: sidebar rows still expose them when a new draft is opened.
             if (
               previousThreadKeyForLogicalProject &&
+              !options?.preservePreviousDraft &&
               previousThreadKeyForLogicalProject !== draftId &&
               !isComposerThreadKeyInUse(
                 nextLogicalProjectDraftThreadKeyByLogicalProjectKey,

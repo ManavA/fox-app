@@ -137,5 +137,5 @@ export const makeRaceGit = Effect.gen(function* () {
     }
     yield* apply(cwd, base, tree, true);
   });
-  return { cleanBase, snapshot, hasDiscardableWork, keep, undo };
+  return { cleanBase, treeOf, snapshot, hasDiscardableWork, keep, undo };
 });

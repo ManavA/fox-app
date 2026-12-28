@@ -45,12 +45,17 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { reviewEnvironment } from "../state/review";
+import { vcsEnvironment } from "../state/vcs";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
+import "~/index.css";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
@@ -1825,6 +1830,100 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   await page.viewport(390, 800);
   await expect.element(strip).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Keep this draft");
+});
+
+it("scrolls the active workspace tab into view without a scrollbar", async () => {
+  await page.viewport(800, 850);
+  const threads = Array.from({ length: 8 }, (_, index) =>
+    threadWithHistory(`workspace-tab-with-a-long-name-${index}`, 1),
+  );
+  using _environment = installFakeEnvironment(threads, { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${threads[0]!.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  const tabs = strip.getByRole("tab");
+  await expect.element(tabs.first()).toHaveAttribute("aria-selected", "true");
+  const selectTab = (threadId: ThreadId) =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId },
+    });
+  for (const thread of threads.slice(1)) await selectTab(thread.id);
+  await selectTab(threads[0]!.id);
+  await expect.element(tabs.first()).toHaveAttribute("aria-selected", "true");
+  expect(tabs.all()).toHaveLength(threads.length);
+  const list = strip.element();
+  expect(getComputedStyle(list).scrollbarWidth).toBe("none");
+  expect(list.scrollWidth).toBeGreaterThan(list.clientWidth);
+  list.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, cancelable: true }));
+  expect(list.scrollLeft).toBeGreaterThan(0);
+  await selectTab(threads.at(-1)!.id);
+  await expect.element(tabs.last()).toHaveAttribute("aria-selected", "true");
+  await vi.waitFor(() => {
+    expect(tabs.last().element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      list.getBoundingClientRect().right + 1,
+    );
+  });
+  (tabs.last().element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(tabs.first()).toHaveAttribute("aria-selected", "true");
+  expect(list.scrollLeft).toBe(0);
+});
+
+it.each([1100, 800])(
+  "keeps Changes and draft panel controls on one row at %i px",
+  async (width) => {
+    await page.viewport(width, 850);
+    const first = threadWithHistory(`workspace-draft-controls-${width}`, 1);
+    using _environment = installFakeEnvironment([first], { acceptCommands: true });
+    using _status = vi
+      .spyOn(vcsEnvironment, "status")
+      .mockReturnValue(
+        Atom.make(
+          AsyncResult.success({ isRepo: true, refName: "main", workingTree: { files: [] } }),
+        ) as never,
+      );
+    using _preview = vi
+      .spyOn(reviewEnvironment, "diffPreview")
+      .mockReturnValue(
+        Atom.make(
+          AsyncResult.success({ sources: [{ kind: "branch-range", files: [{ path: "a.ts" }] }] }),
+        ) as never,
+      );
+    await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+    await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+    const changes = page.getByRole("button", { name: "Changes 1", exact: true });
+    const controls = page.getByRole("button", { name: "Toggle thread details panel" });
+    await expect.element(changes).toBeVisible();
+    await expect.element(controls).toBeVisible();
+    const change = changes.element().getBoundingClientRect();
+    const panel = controls.element().getBoundingClientRect();
+    expect(change.right).toBeLessThanOrEqual(panel.left);
+    expect(Math.abs(change.top + change.height / 2 - panel.top - panel.height / 2)).toBeLessThan(2);
+  },
+);
+
+it("keeps both draft sessions when New Thread reuses an earlier empty tab", async () => {
+  await page.viewport(1100, 850);
+  const first = threadWithHistory("workspace-reuse-draft", 1);
+  using _environment = installFakeEnvironment([first], { acceptCommands: true });
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  const drafts = strip.getByRole("tab", { name: "New thread", exact: true });
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await expect.element(drafts).toBeVisible();
+  const firstRoute = app.router.state.location.pathname;
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await insertText("Draft A");
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  await vi.waitFor(() => expect(drafts.all()).toHaveLength(2));
+  const secondId = DraftId.make(app.router.state.location.pathname.split("/").at(-1)!);
+  await drafts.nth(0).click();
+  await editor.click();
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+  await userEvent.keyboard("{ControlOrMeta>}t{/ControlOrMeta}");
+  expect(app.router.state.location.pathname).toBe(firstRoute);
+  expect(useComposerDraftStore.getState().getDraftSession(secondId)).not.toBeNull();
 });
 
 it("turns a sent draft into a chat in the same tab", async () => {

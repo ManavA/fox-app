@@ -30,6 +30,7 @@ export function macPermissionCardSetup(input: {
   readonly systemVersion: string;
   readonly states: MacPermissionStates;
   readonly start: MacPermissionId | null;
+  readonly focus?: MacPermissionId | undefined;
 }) {
   const { appName } = input;
   const [major = 0, minor = 0] = input.systemVersion.split(".").map(Number);
@@ -87,6 +88,7 @@ export function macPermissionCardSetup(input: {
     subject: input.subject,
     icon: input.icon,
     start: input.start,
+    ...(input.focus === undefined ? {} : { focus: input.focus }),
     rows: (Object.keys(rows) as MacPermissionId[]).map((id) => ({
       id,
       ...rows[id],

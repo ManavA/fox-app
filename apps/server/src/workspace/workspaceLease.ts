@@ -107,6 +107,22 @@ export const withWorkspaceLease = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => withCanonicalKey(cwd, (key) => workspaceLease(key, EXCLUSIVE, effect));
 
+/** Acquires unique checkout leases in one order, including when paths are aliases. */
+export const withWorkspaceLeases = <A, E, R>(
+  roots: ReadonlyArray<string>,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.forEach(roots, (root) => withCanonicalKey(root, Effect.succeed), { concurrency: 8 }).pipe(
+    Effect.flatMap((keys) =>
+      [...new Set(keys)]
+        .sort()
+        .reduceRight((next, key) => workspaceLease(key, EXCLUSIVE, next), effect),
+    ),
+  );
+
+export const workspaceLeaseKey = (cwd: string): Effect.Effect<string> =>
+  withCanonicalKey(cwd, Effect.succeed);
+
 /** Waits out exclusive holders of the folder; shared holders never wait on each other. */
 const withSharedWorkspaceLease = <A, E, R>(
   cwd: string,

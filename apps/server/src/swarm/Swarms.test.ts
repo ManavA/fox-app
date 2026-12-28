@@ -1,3 +1,7 @@
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -162,6 +166,7 @@ const personScope = (access: "full-access" | "approval-required"): McpInvocation
 /** Agents that only do what the test says, on a database that outlives one server. */
 const makeMachine = Effect.fnUntraced(function* (
   settings: {
+    readonly swarmTellClashes?: boolean;
     readonly swarmWorkerLimit?: number;
     readonly swarmDepthLimit?: number;
     readonly acceptRemoteSwarmWorkers?: boolean;
@@ -169,6 +174,7 @@ const makeMachine = Effect.fnUntraced(function* (
   providerSnapshots = [provider(claude), provider(codex)],
   descriptor = descriptorOf(environmentId, "Swarm"),
   checkout?: string,
+  beforeRaceResolve: Effect.Effect<void> = Effect.void,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -186,6 +192,7 @@ const makeMachine = Effect.fnUntraced(function* (
     status: "completed" | "interrupted",
     text?: string,
     checkedCheckout?: string,
+    checkCommand = "npm test",
   ) {
     const { turn, events } = turns.findLast((entry) => entry.turn.threadId === threadId)!;
     const now = yield* DateTime.now;
@@ -272,7 +279,7 @@ const makeMachine = Effect.fnUntraced(function* (
                 completedAt: now,
                 updatedAt: now,
                 type: "command_execution" as const,
-                input: "/bin/zsh -lc 'npm test'",
+                input: `/bin/zsh -lc "${checkCommand}"`,
                 cwd: checkedCheckout,
                 exitCode: 0,
               },
@@ -307,7 +314,10 @@ const makeMachine = Effect.fnUntraced(function* (
 
   const noChecks = Layer.effect(
     FoxWorkspace,
-    Effect.map(FoxWorkspace, (fox) => ({ ...fox, resolve: () => Effect.succeed(cwd) })),
+    Effect.map(FoxWorkspace, (fox) => ({
+      ...fox,
+      resolve: () => beforeRaceResolve.pipe(Effect.as(cwd)),
+    })),
   ).pipe(
     Layer.provide(
       layerFoxWorkspace(
@@ -321,6 +331,7 @@ const makeMachine = Effect.fnUntraced(function* (
   const runtimeLayer = () =>
     Swarms.layer.pipe(
       Layer.provide(noChecks),
+      Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
@@ -461,17 +472,22 @@ const everything = Effect.all([
   GitVcsDriver.GitVcsDriver,
   FileSystem.FileSystem,
   Path.Path,
+  ServerConfig.ServerConfig,
 ]);
 const onMachine = <E, R>(
   test: (machine: Machine) => Effect.Effect<void, E, Effect.Services<typeof everything> | R>,
   settings?: Parameters<typeof makeMachine>[0],
   providerSnapshots?: ReadonlyArray<ServerProvider>,
   guard?: CollisionGuard.CollisionGuardService["Service"],
+  beforeRaceResolve?: Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const machine = yield* makeMachine(
       settings,
       providerSnapshots === undefined ? undefined : [...providerSnapshots],
+      undefined,
+      undefined,
+      beforeRaceResolve,
     );
     const server = machine.serverLayer();
     yield* test(machine).pipe(
@@ -1468,10 +1484,11 @@ it.live("the tool gives agents short rows, and only a full-access client directs
   ),
 );
 
-it.live("delivers each current clash episode once when the lead can receive it", () =>
+it.live.each([true, false])("delivers current clash episodes only when enabled (%s)", (enabled) =>
   Effect.gen(function* () {
     const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
     const observed = yield* Queue.unbounded<void>();
+    const scanned = yield* Queue.unbounded<ReadonlyArray<CollisionClash>>();
     yield* onMachine(
       (machine) =>
         Effect.gen(function* () {
@@ -1510,9 +1527,22 @@ it.live("delivers each current clash episode once when the lead can receive it",
           yield* machine.end(lead, "completed");
 
           const orch = yield* Orchestrator.OrchestratorV2;
+          yield* eventually(orch.getThreadShell(lead), (shell) => shell?.activeRunId === null);
           const readNotices = orch.getThreadRecords(lead, ["messages"]);
           const notice = "Worker A and Worker B both changed greet in greet.ts.";
           yield* SubscriptionRef.set(detected, [clash]);
+          if (!enabled) {
+            const saw = (id: string) =>
+              Stream.fromQueue(scanned).pipe(
+                Stream.filter((clashes) => clashes.some((entry) => entry.id === id)),
+                Stream.runHead,
+              );
+            yield* saw(clash.id);
+            yield* SubscriptionRef.set(detected, [edited]);
+            yield* saw(edited.id);
+            expect((yield* readNotices).messages.some(({ text }) => text === notice)).toBe(false);
+            return;
+          }
           yield* eventually(readNotices, ({ messages }) =>
             messages.some(({ text }) => text === notice),
           );
@@ -1532,10 +1562,11 @@ it.live("delivers each current clash episode once when the lead can receive it",
           yield* SubscriptionRef.set(detected, []);
           expect((yield* groupOf(lead)).clashes).toBeUndefined();
         }),
-      undefined,
+      { swarmTellClashes: enabled },
       undefined,
       {
         snapshot: SubscriptionRef.get(detected).pipe(
+          Effect.tap((clashes) => Queue.offer(scanned, clashes)),
           Effect.map((clashes) => ({ clashes, pendingThreadIds: [] })),
         ),
         refresh: Effect.succeed(true),
@@ -1787,11 +1818,14 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
   ),
 );
 
-it.live.each(["working", "locked"] as const)(
+it.live.each(["working", "locked", "shared", "nested", "lead-changed"] as const)(
   "keeps a race result with a %s alternative",
   (alternative) =>
     Effect.gen(function* () {
       const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+      const aboutToResolve = yield* Deferred.make<void>();
+      const keepMayResume = yield* Deferred.make<void>();
+      let pauseResolve = false;
       yield* onMachine(
         (machine) =>
           Effect.gen(function* () {
@@ -1804,9 +1838,42 @@ it.live.each(["working", "locked"] as const)(
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             const service = yield* swarms;
             const scope = personScope("full-access");
+            const raceContext = {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  contextId: ComposerContextId.make("terminal-context"),
+                  label: "Build output",
+                  kind: "terminal",
+                  terminalId: "terminal",
+                  terminalLabel: "Build",
+                  lineStart: 1,
+                  lineEnd: 1,
+                  text: "The test failed",
+                },
+              ],
+            } as const;
+            const raceAttachment = {
+              id: ChatAttachmentId.make(createPendingAttachmentId("txt")),
+              type: "file",
+              name: "evidence.txt",
+              mimeType: "text/plain",
+              sizeBytes: 1,
+            } as const;
+            const attachmentFs = yield* FileSystem.FileSystem;
+            const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+            yield* attachmentFs.makeDirectory(attachmentsDir, { recursive: true });
+            yield* attachmentFs.writeFileString(
+              resolveAttachmentPath({ attachmentsDir, attachment: raceAttachment })!,
+              "a",
+            );
             const request = {
               leadThreadId: lead,
               task: "Fix the test",
+              ...(alternative === "working"
+                ? { attachments: [raceAttachment], context: raceContext }
+                : {}),
               createThread: {
                 projectId: ProjectId.make("project:swarm"),
                 title: "Fix the test",
@@ -1828,6 +1895,31 @@ it.live.each(["working", "locked"] as const)(
             expect(loser?.threadId).not.toBeNull();
             yield* working(machine, winner!.threadId!);
             yield* working(machine, loser!.threadId!);
+            if (alternative === "working") {
+              const attachmentPaths: string[] = [];
+              const attachmentIds = new Set<string>();
+              for (const threadId of [lead, winner!.threadId!, loser!.threadId!]) {
+                const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+                const prompt = messages.find(({ role }) => role === "user");
+                expect(prompt).toMatchObject({
+                  attachments: [{ name: raceAttachment.name, sizeBytes: 1 }],
+                  context: raceContext,
+                });
+                const attachment = prompt!.attachments[0]!;
+                attachmentIds.add(attachment.id);
+                attachmentPaths.push(resolveAttachmentPath({ attachmentsDir, attachment })!);
+                expect(
+                  yield* attachmentFs.readFileString(
+                    resolveAttachmentPath({ attachmentsDir, attachment })!,
+                  ),
+                ).toBe("a");
+              }
+              expect(attachmentIds.size).toBe(3);
+              const [leadFile, winnerFile, loserFile] = attachmentPaths;
+              yield* attachmentFs.writeFileString(winnerFile!, "b");
+              expect(yield* attachmentFs.readFileString(leadFile!)).toBe("a");
+              expect(yield* attachmentFs.readFileString(loserFile!)).toBe("a");
+            }
 
             const side = { path: "fix.txt", before: "before", after: "after", title: "Racer" };
             yield* SubscriptionRef.set(detected, [
@@ -1849,7 +1941,13 @@ it.live.each(["working", "locked"] as const)(
             expect(other).toBeTruthy();
             yield* fs.writeFileString(path.join(selected!, "fix.txt"), "fixed\n");
             yield* fs.writeFileString(path.join(other!, "draft.txt"), "another attempt\n");
-            yield* machine.end(winner!.threadId!, "completed", "Fixed.", selected!);
+            yield* machine.end(
+              winner!.threadId!,
+              "completed",
+              "Fixed.",
+              selected!,
+              "npm test && git diff --check",
+            );
             const compared = yield* eventually(
               groupOf(lead),
               (group) => group.race?.results[winner!.workerId] != null,
@@ -1858,7 +1956,7 @@ it.live.each(["working", "locked"] as const)(
               files: 1,
               lines: 1,
               checks: "passed",
-              checkCommands: ["npm test"],
+              checkCommands: ["npm test && git diff --check"],
               callers: null,
             });
             expect(machine.turns.filter(({ turn }) => turn.threadId === lead)).toHaveLength(0);
@@ -1898,6 +1996,37 @@ it.live.each(["working", "locked"] as const)(
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
 
             const git = yield* GitVcsDriver.GitVcsDriver;
+            if (alternative === "lead-changed") {
+              pauseResolve = true;
+              const keeping = yield* service
+                .raceAction(scope, confirmed)
+                .pipe(Effect.result, Effect.forkChild);
+              yield* Deferred.await(aboutToResolve);
+              yield* say(lead, "Start a new run");
+              yield* working(machine, lead);
+              yield* Deferred.succeed(keepMayResume, undefined);
+              expect(yield* Fiber.join(keeping)).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("new run") },
+              });
+              expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+              return;
+            }
+            if (alternative === "shared" || alternative === "nested") {
+              const foreign = ThreadId.make("thread:shared-loser");
+              const worktree = alternative === "shared" ? other! : path.join(other!, "nested");
+              if (alternative === "nested") yield* fs.makeDirectory(worktree);
+              yield* createLead(machine, "full-access", undefined, foreign, worktree);
+              expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("Another chat") },
+              });
+              expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+              expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+              return;
+            }
             if (alternative === "locked") {
               yield* machine.end(loser!.threadId!, "completed", "Alternative ready.", other!);
               yield* eventually(
@@ -1979,6 +2108,13 @@ it.live.each(["working", "locked"] as const)(
           changes: Effect.succeed(SubscriptionRef.changes(detected).pipe(Stream.as(undefined))),
           tell: () => Effect.void,
         },
+        Effect.suspend(() =>
+          pauseResolve
+            ? Deferred.succeed(aboutToResolve, undefined).pipe(
+                Effect.andThen(Deferred.await(keepMayResume)),
+              )
+            : Effect.void,
+        ),
       );
     }),
 );

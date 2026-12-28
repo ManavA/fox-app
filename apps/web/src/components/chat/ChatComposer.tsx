@@ -416,7 +416,6 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
-import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { RacePicker, raceAgentKey } from "./RacePicker";
@@ -1430,7 +1429,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   }
 
-  const startRace = useAtomCommand(orchestrationEnvironment.swarm.raceStart);
   const canRace = useAtomValue(
     orchestrationEnvironment.swarm.raceStart.permissionAtom(environmentId),
   );
@@ -3224,39 +3222,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       !isEditingQueuedMessage
     ) {
       event?.preventDefault();
-      const task = promptRef.current.trim();
-      if (raceStarting.current || task === "") return false;
-      if (composerFiles.length + composerImages.length + composerTerminalContexts.length > 0) {
-        setComposerSubmissionError(gt`Remove attachments to race this task.`);
-        return false;
-      }
+      if (raceStarting.current) return false;
       raceStarting.current = true;
-      if (routeKind === "draft") {
-        void onRaceSend(raceAgents, () => {
-          setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
-        }).finally(() => {
-          raceStarting.current = false;
-        });
-        return true;
-      }
-      void startRace({
-        environmentId,
-        input: {
-          leadThreadId: activeThreadId,
-          task,
-          agents: raceAgents,
-          messageId: MessageId.make(randomUUID()),
-        },
-      })
-        .then((result) => {
-          if (result._tag !== "Success") return;
-          setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
-          if (promptRef.current.trim() === task) setPrompt("");
-          setComposerSubmissionError(null);
-        })
-        .finally(() => {
-          raceStarting.current = false;
-        });
+      void onRaceSend(raceAgents, () => {
+        setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
+        setComposerSubmissionError(null);
+      }).finally(() => {
+        raceStarting.current = false;
+      });
       return true;
     }
     const submission = submitComposerDraft({

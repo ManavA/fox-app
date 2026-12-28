@@ -623,7 +623,15 @@ describe("MessagesTimeline work rows", () => {
           id,
           input,
           status: running ? "running" : "completed",
-          ...(running ? {} : { output: lines(40), exitCode: 0 }),
+          ...(running
+            ? {}
+            : {
+                output: lines(40).replace(
+                  "test 39 passed",
+                  `test 39 passed ${"a long output line ".repeat(20)}`,
+                ),
+                exitCode: 0,
+              }),
         }) as { item: unknown };
         return work(id, {
           runId,
@@ -684,6 +692,15 @@ describe("MessagesTimeline work rows", () => {
       expect(screen.text()).toContain("$pnpm lint");
       expect(screen.text()).toContain("test 38 passed");
       expect(screen.text()).toContain("test 40 passed");
+      screen.container.style.width = "390px";
+      const excerpt =
+        screen.container.querySelector("[data-command-excerpt]") ??
+        [...screen.container.querySelectorAll("div")].findLast((element) =>
+          element.textContent?.startsWith("test 38 passed"),
+        );
+      expect(excerpt).toBeDefined();
+      const lineHeight = Number.parseFloat(getComputedStyle(excerpt!).lineHeight);
+      expect(excerpt!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 3 + 1);
       expect(screen.text()).not.toContain("test 37 passed");
     },
   );

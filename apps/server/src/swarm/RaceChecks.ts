@@ -2,6 +2,8 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2
 import {
   commandLine,
   commandRunsInsideCheckout,
+  isCompoundCheck,
+  isReadOnlyCommand,
   recordedCheckKind,
 } from "@t3tools/shared/recorded-checks";
 import * as DateTime from "effect/DateTime";
@@ -23,17 +25,39 @@ export function recordedRaceChecks(
     const at = item.completedAt ?? item.startedAt;
     return at === null ? latest : Math.max(latest, DateTime.toEpochMillis(at));
   }, -Infinity);
-  const commands = new Set<string>();
-  const failures = new Set<string>();
-  for (const item of items) {
-    if (
+  const ending = DateTime.toEpochMillis(completedAt);
+  const executions = items.filter(
+    (item): item is Extract<OrchestrationV2TurnItem, { type: "command_execution" }> =>
       item.type === "command_execution" &&
       item.toolNonExecutionKind === undefined &&
+      (item.startedAt === null || DateTime.toEpochMillis(item.startedAt) <= ending),
+  );
+  const lastWrite = executions.reduce<{ id: string; at: number; previous: number } | undefined>(
+    (latest, item) => {
+      if (isReadOnlyCommand(item.input)) return latest;
+      const at = item.completedAt === null ? Infinity : DateTime.toEpochMillis(item.completedAt);
+      if (latest === undefined || at >= latest.at) {
+        return { id: item.id, at, previous: latest?.at ?? -Infinity };
+      }
+      if (at > latest.previous) latest.previous = at;
+      return latest;
+    },
+    undefined,
+  );
+  const commands = new Set<string>();
+  const failures = new Set<string>();
+  for (const item of executions) {
+    if (
       item.completedAt !== null &&
-      DateTime.toEpochMillis(item.completedAt) <= DateTime.toEpochMillis(completedAt) &&
+      DateTime.toEpochMillis(item.completedAt) <= ending &&
       item.startedAt !== null &&
-      DateTime.toEpochMillis(item.startedAt) > lastChange &&
+      DateTime.toEpochMillis(item.startedAt) >
+        Math.max(
+          lastChange,
+          (lastWrite?.id === item.id ? lastWrite.previous : lastWrite?.at) ?? -Infinity,
+        ) &&
       item.exitCode !== undefined &&
+      (item.exitCode === 0 || !isCompoundCheck(item.input)) &&
       item.cwd !== undefined &&
       recordedCheckKind(item.input) !== null &&
       commandRunsInsideCheckout(item.input, item.cwd, checkout)

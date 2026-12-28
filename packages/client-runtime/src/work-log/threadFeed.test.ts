@@ -1,3 +1,4 @@
+import { foldCommandApprovals } from "./commandApprovals.ts";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -3164,6 +3165,58 @@ describe("streamed feed updates", () => {
     expect(showsDelegation(steps[2]!)).toBe(true);
     expect(showsDelegation(steps[3]!)).toBe(false);
   });
+});
+
+it("does not add race workers to the lead's work history", () => {
+  const at = "2026-06-20T00:00:02.000Z";
+  const racer: OrchestrationV2TurnItem = {
+    ...base("race-worker", at, 1),
+    type: "subagent",
+    origin: "app_owned",
+    raceWorker: true,
+    subagentId: NodeId.make("race-worker"),
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    childThreadId: sourceThreadId,
+    prompt: "Run checks",
+    result: "Done",
+  };
+  const feed = buildThreadFeed([projected(userMessage(), 0), projected(racer, 1)]);
+  expect(feed.map(({ type }) => type)).toEqual(["message"]);
+});
+
+it("keeps both outcomes for separate approvals on one command", () => {
+  const at = "2026-06-20T00:00:02.000Z";
+  const nativeItemRef = {
+    driver: ProviderDriverKind.make("codex"),
+    nativeId: "shell-parent",
+    strength: "strong" as const,
+  };
+  const approval = (id: string, text: string, approved: boolean): OrchestrationV2TurnItem => ({
+    ...base(id, at, approved ? 2 : 3),
+    type: "approval_request",
+    requestKind: "command",
+    requestId: RuntimeRequestId.make(id),
+    status: approved ? "completed" : "cancelled",
+    decision: approved ? "accept" : "decline",
+    command: { text },
+    nativeItemRef,
+  });
+  const rows = [
+    projected({ ...command(at), input: "pwd && rm scratch", nativeItemRef }, 0),
+    projected(approval("permit", "pwd", true), 1),
+    projected(approval("deny", "rm scratch", false), 2),
+  ];
+  expect(
+    foldCommandApprovals(rows).flatMap((row) =>
+      row.commandApproval && row.item.type === "command_execution"
+        ? [[row.item.input, row.commandApproval]]
+        : [],
+    ),
+  ).toEqual([
+    ["pwd", "approved"],
+    ["rm scratch", "declined"],
+  ]);
 });
 
 it.each([false, true])(

@@ -6,6 +6,7 @@ import {
   useChatRightPanelStore,
   useChatRightPanelState,
   useWorkspaceRightPanel,
+  useWorkspaceTitlebar,
 } from "./chat/ChatRightPanelContext";
 import { useThreadHasSubagents } from "../state/entities";
 import {
@@ -650,6 +651,7 @@ const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
 export default function ChatView(props: ChatViewProps) {
   const rightPanelStore = useChatRightPanelStore();
   const workspacePanel = useWorkspaceRightPanel();
+  const workspaceTitlebar = useWorkspaceTitlebar();
   const workspacePanelKind = workspacePanel?.kind ?? null;
   const workspaceTerminalId = workspacePanel?.terminalId;
 
@@ -4299,12 +4301,13 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      showThreadPanelControl={workspaceTitlebar !== null || !inlineRightPanelOwnsTitleBar}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
+      inline={workspaceTitlebar !== null}
       showMaximizeControl={!shouldUsePlanSidebarSheet}
       rightPanelOpen={rightPanelOpen}
       animationsActive={panelAnimationsActive}
@@ -4341,7 +4344,11 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {!embedded && workspaceTitlebar !== null
+        ? createPortal(panelLayoutControls, workspaceTitlebar)
+        : rightPanelControlsAtRoot && !embedded
+          ? panelLayoutControls
+          : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
@@ -4374,16 +4381,21 @@ export default function ChatView(props: ChatViewProps) {
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
-            {isElectron && rightPanelControlsAtRoot ? (
+            {isElectron && rightPanelControlsAtRoot && workspaceTitlebar === null ? (
               <span
                 aria-hidden
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
-            {workspacePanel === null && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
+            {workspaceTitlebar === null &&
+            workspacePanel === null &&
+            !rightPanelControlsAtRoot &&
+            !rightPanelControlsInPanel
               ? panelLayoutControls
               : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            {inlineRightPanelOwnsTitleBar && workspaceTitlebar === null
+              ? threadPanelHeaderControl
+              : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}

@@ -680,6 +680,7 @@ export const make = Effect.gen(function* () {
       yield* projectEnrichment.invalidate([workspaceRoot]);
       return yield* readCommitted(input.projectId);
     },
+    (effect) => threadCommands.withDeletionLock(effect),
   );
 
   const moveThreadFolders = Effect.fn("ProjectService.moveThreadFolders")(
@@ -839,6 +840,8 @@ export const make = Effect.gen(function* () {
       }
       return yield* readCommitted(input.projectId);
     },
+    (effect, input) =>
+      input.workspaceRoot === undefined ? effect : threadCommands.withDeletionLock(effect),
   );
 
   const finishClone: ProjectService["Service"]["finishClone"] = Effect.fn(

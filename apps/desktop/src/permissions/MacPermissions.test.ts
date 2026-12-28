@@ -15,7 +15,10 @@ if (process.argv[2] === "--permissions") {
   let first = true;
   require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
     const { start, type, id } = JSON.parse(line);
-    if (first) console.log(JSON.stringify({ event: "read", id: start, granted: true }));
+    if (first) {
+      require("node:fs").writeFileSync(process.argv[1] + ".setup", line);
+      if (start !== null) console.log(JSON.stringify({ event: "read", id: start, granted: true }));
+    }
     if (type === "start") {
       console.log(JSON.stringify({ event: "read", id, granted: true }));
       console.log(JSON.stringify({ event: "end", done: false }));
@@ -102,9 +105,12 @@ it.live("goes on with the card that was open when Fox quit a moment ago", () =>
     expect(yield* Queue.size(told)).toBe(0);
     expect(yield* fileSystem.exists(mark)).toBe(false);
 
-    yield* fileSystem.writeFileString(mark, String(yield* Clock.currentTimeMillis));
+    yield* fileSystem.writeFileString(mark, `${yield* Clock.currentTimeMillis} full-disk-access`);
     yield* permissions.resumeCard;
-    expect(yield* Queue.take(told)).toContain("accessibility");
     expect(yield* fileSystem.exists(mark)).toBe(true);
+    expect(yield* permissions.openCard("full-disk-access")).toBe(true);
+    expect(yield* Queue.take(told)).toContain("full-disk-access");
+    const setup = JSON.parse(yield* fileSystem.readFileString(helper + ".setup"));
+    expect(setup).toMatchObject({ start: null, focus: "full-disk-access" });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -96,6 +96,7 @@ pub struct Look {
 pub struct Flow {
     rows: Vec<Row>,
     active: Option<usize>,
+    focus: Option<String>,
     settings: bool,
     covered: bool,
     picker: Picker,
@@ -113,6 +114,7 @@ impl Flow {
         Self {
             rows,
             active: None,
+            focus: None,
             settings: false,
             covered: false,
             picker: Picker::NotNeeded,
@@ -125,6 +127,10 @@ impl Flow {
         }
     }
 
+    pub fn focus(&mut self, id: Option<String>) {
+        self.focus = id;
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -135,7 +141,7 @@ impl Flow {
         self.rows
             .iter()
             .filter(|row| !row.granted && !row.optional)
-            .min_by_key(|row| row.tried)
+            .min_by_key(|row| (self.focus.as_ref() != Some(&row.id), row.tried))
     }
 
     fn open(&self) -> Option<&Row> {
@@ -151,6 +157,7 @@ impl Flow {
                 if self.rows[index].granted {
                     return None;
                 }
+                self.focus = None;
                 self.active = Some(index);
                 self.dropped = None;
                 // A person who asks for the next page wants the card there.

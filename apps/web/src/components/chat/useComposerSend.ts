@@ -1745,7 +1745,11 @@ export function useComposerSend(input: ComposerSendInput) {
               input: {
                 leadThreadId: threadIdForSend,
                 messageId: messageIdForSend,
-                task: messageTextForSend,
+                task: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+                attachments: turnAttachmentsResult.value,
+                context: buildOutgoingMessageContext(
+                  boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+                ),
                 agents: race.agents,
                 ...(bootstrap === undefined || !("createThread" in bootstrap)
                   ? {}

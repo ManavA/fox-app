@@ -9,10 +9,51 @@ export function commandLine(command: string): string {
 
 const leadingCd = /^cd\s+(?:"[^"]+"|'[^']+'|[^\s;&|]+)\s*&&\s*/;
 
+const shellSyntax = /[;&|\n`<>]|\$\(/;
+
+function andCommands(line: string): string[] | null {
+  const parts = line.split(/\s*&&\s*/);
+  return parts.every(
+    (part) =>
+      part !== "" && !shellSyntax.test(part) && /^(?:[^"'\\]|\\.|"[^"\\]*"|'[^']*')*$/.test(part),
+  )
+    ? parts
+    : null;
+}
+
+export function isReadOnlyCommand(command: string): boolean {
+  const line = commandLine(command);
+  if (shellSyntax.test(line) || /[$~*?{}]/.test(line)) return false;
+  return /^(?:ls|cat|pwd|head|tail|wc|stat)(?:\s|$)/.test(line) || /^git diff --check$/.test(line);
+}
+
+export function isKnownNonCheck(command: string): boolean {
+  const line = commandLine(command);
+  return (
+    isReadOnlyCommand(line) ||
+    (!shellSyntax.test(line) &&
+      (/^touch(?:\s|$)/.test(line) ||
+        /^(?:\S+\/)?cargo test\b.*\s["']?--no-run["']?(?:\s|$)/.test(line)))
+  );
+}
+
 export function recordedCheckKind(command: string): CheckKind | null {
-  const line = commandLine(command).replace(leadingCd, "");
-  // A compound command's single exit code cannot establish the outcome of its checks.
-  if (/[;&|\n`<>]|\$\(/.test(line)) return null;
+  const parts = andCommands(commandLine(command).replace(leadingCd, ""));
+  if (parts === null) return null;
+  let kind: CheckKind | null = null;
+  for (const part of parts) {
+    if (isReadOnlyCommand(part)) continue;
+    kind = singleCheckKind(part);
+    if (kind === null) return null;
+  }
+  return kind;
+}
+
+export function isCompoundCheck(command: string): boolean {
+  return commandLine(command).replace(leadingCd, "").includes("&&");
+}
+
+function singleCheckKind(line: string): CheckKind | null {
   if (
     /\s["']?(?:--(?:help|version|showConfig|listTests|list|collect-?only|co|print-config|dry-run|if-present)|-[hV])["']?(?:\s|=|$)/i.test(
       line,
@@ -38,7 +79,9 @@ export function recordedCheckKind(command: string): CheckKind | null {
   }
   if (program === "swift") return action === "test" ? "tests" : action === "build" ? "build" : null;
   if (program === "go" || program === "cargo") {
-    if (action === "test") return "tests";
+    if (action === "test") {
+      return program === "cargo" && isKnownNonCheck(invocation) ? null : "tests";
+    }
     if (action === "check") return "types";
     if (action === "clippy" || action === "vet") return "lint";
     return action === "build" ? "build" : null;
@@ -74,8 +117,10 @@ export function commandRunsInsideCheckout(command: string, cwd: string, checkout
   const line = commandLine(command);
   if (leadingCd.test(line) || /[$~]/.test(line)) return false;
 
+  const parts = andCommands(line);
+  if (parts === null) return false;
   // The executable may be installed outside the checkout. Paths after it select inputs.
-  const args = line.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)?.slice(1) ?? [];
+  const args = parts.flatMap((part) => part.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)?.slice(1) ?? []);
   return args.every((arg) => {
     const value = arg.replace(/["']/g, "").replace(/^[^=]*=/, "");
     const path = value.replace(/^-[PCcp](?=\.\.$|\.{1,2}[/\\]|[/\\]|[a-zA-Z]:)/, "");

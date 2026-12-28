@@ -10,6 +10,8 @@ import { isSvgAttachment } from "@t3tools/shared/image";
 
 import { attachmentStoragePaths, extractedTextPath } from "../attachmentPaths.ts";
 import {
+  createDeterministicAttachmentId,
+  parseAttachmentFileExtension,
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
   planAttachmentClaim,
@@ -164,5 +166,54 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
       { concurrency: 1 },
     ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));
     return { attachments, claimedPaths } satisfies ClaimedAttachments;
+  },
+);
+
+/** Each chat owns its attachment paths, even when several chats receive the same file. */
+export const copyThreadAttachments = Effect.fn("AttachmentClaims.copyThreadAttachments")(
+  function* (input: {
+    readonly attachmentsDir: string;
+    readonly threadId: string;
+    readonly attachments: ReadonlyArray<ChatAttachment>;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    return yield* Effect.forEach(input.attachments, (attachment) =>
+      Effect.gen(function* () {
+        if (attachment.type !== "file" && attachment.type !== "image") return attachment;
+        const id = createDeterministicAttachmentId(
+          input.threadId,
+          attachment.id,
+          parseAttachmentFileExtension(attachment.id) ?? undefined,
+        );
+        const source = resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment });
+        const copy = id === null ? null : { ...attachment, id: ChatAttachmentId.make(id) };
+        const target =
+          copy === null
+            ? null
+            : resolveAttachmentPath({
+                attachmentsDir: input.attachmentsDir,
+                attachment: copy,
+              });
+        if (source === null || target === null || copy === null) {
+          return yield* new AttachmentClaimError({
+            message: `Could not copy attachment '${attachment.name}'.`,
+          });
+        }
+        yield* fs.copyFile(source, target).pipe(
+          Effect.mapError(
+            (cause) =>
+              new AttachmentClaimError({
+                message: `Could not copy attachment '${attachment.name}'.`,
+                cause,
+              }),
+          ),
+        );
+        const sidecar = extractedTextPath(source);
+        if (yield* fs.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
+          yield* fs.copyFile(sidecar, extractedTextPath(target)).pipe(Effect.ignore);
+        }
+        return copy;
+      }),
+    );
   },
 );

@@ -295,6 +295,14 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
     }
+    const preservePreviousDraft =
+      storedDraftThread !== null &&
+      clientSettings.windowLayout === "tabs" &&
+      workspaceLayoutStore
+        .getState()
+        .layout.spaces.some(({ tabs }) =>
+          tabs.some(({ draftId }) => draftId === storedDraftThread.draftId),
+        );
     const openEmptyDraft = () => {
       if (clientSettings.windowLayout !== "tabs") return null;
       for (const space of workspaceLayoutStore.getState().layout.spaces) {
@@ -373,6 +381,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           emptyStoredDraftThread.draftId,
           {
             threadId: emptyStoredDraftThread.threadId,
+            preservePreviousDraft,
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
@@ -421,6 +430,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, currentRouteTarget.draftId, {
         threadId: latestActiveDraftThread.threadId,
+        preservePreviousDraft,
         createdAt: latestActiveDraftThread.createdAt,
         runtimeMode: latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
@@ -441,6 +451,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       const initialEnvMode = options?.envMode ?? defaultEnvMode?.envMode ?? "local";
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
         threadId,
+        preservePreviousDraft,
         createdAt,
         branch: options?.branch ?? null,
         worktreePath: options?.worktreePath ?? null,

@@ -48,6 +48,11 @@ export function foldCommandApprovals<R extends Row>(
     }
   }
 
+  const approvalsPerCommand = new Map<string, number>();
+  for (const { key } of approvals) {
+    if (key !== undefined) approvalsPerCommand.set(key, (approvalsPerCommand.get(key) ?? 0) + 1);
+  }
+
   const hidden = new Set<Row>();
   const outcomes = new Map<Row, CommandApprovalOutcome>();
   for (const { row, key } of approvals) {
@@ -62,8 +67,10 @@ export function foldCommandApprovals<R extends Row>(
           ? "declined"
           : undefined;
     if (!outcome) continue;
-    if (command) hidden.add(row);
-    outcomes.set(command ?? row, outcome);
+    const foldIntoCommand =
+      key !== undefined && command !== undefined && approvalsPerCommand.get(key) === 1;
+    if (foldIntoCommand) hidden.add(row);
+    outcomes.set(foldIntoCommand && command !== undefined ? command : row, outcome);
   }
   const result =
     outcomes.size === 0

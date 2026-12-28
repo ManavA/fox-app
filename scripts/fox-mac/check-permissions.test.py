@@ -9,6 +9,7 @@ from pathlib import Path
 
 CHECK = Path(__file__).with_name("check-permissions.py")
 MAIN = "apps/desktop/dist-electron/main.cjs"
+RENDERER = "apps/server/dist/client"
 HELPER = "Contents/Resources/computer-control/t3-computer-control"
 USAGE = ("NSScreenCaptureUsageDescription", "NSMicrophoneUsageDescription")
 AUDIO = "com.apple.security.device.audio-input"
@@ -55,7 +56,12 @@ class PermissionBundleTest(unittest.TestCase):
                 main = b'["--permission-card","permission-card-open"'
                 if missing != MAIN + ":notNow":
                     main += b',"notNow"'
-                write_asar(resources / "app.asar", {} if missing == MAIN else {MAIN: main + b"]"})
+                files = {} if missing == MAIN else {MAIN: main + b"]"}
+                files[f"{RENDERER}/index.html"] = b'<script type="module" src="/assets/index-test.js"></script>'
+                files[f"{RENDERER}/assets/index-test.js"] = b'import "./app-test.js";'
+                chunk = "orphan-test.js" if missing == "startup offer" else "app-test.js"
+                files[f"{RENDERER}/assets/{chunk}"] = b'const x = "data-mac-permission-offer";'
+                write_asar(resources / "app.asar", files)
             if missing != HELPER:
                 helper = app / HELPER
                 helper.parent.mkdir()
@@ -89,6 +95,11 @@ class PermissionBundleTest(unittest.TestCase):
                 result = self.check(part, blank=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(part, result.stderr)
+
+    def test_rejects_stale_renderer(self):
+        result = self.check("startup offer")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("startup offer", result.stderr)
 
     def test_rejects_stale_card_code(self):
         for part in (MAIN, HELPER):

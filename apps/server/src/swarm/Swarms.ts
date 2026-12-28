@@ -33,11 +33,13 @@ import {
   type SwarmWorker,
 } from "@t3tools/contracts/swarm";
 import { commandLine } from "@t3tools/shared/recorded-checks";
+import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -64,9 +66,12 @@ import * as PeerBranchTransfer from "../peer/handoff/PeerBranchTransfer.ts";
 import * as HandoffGit from "../peer/handoff/HandoffGit.ts";
 import * as HttpClient from "effect/http/HttpClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
-import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { withWorkspaceLeases, workspaceLeaseKey } from "../workspace/workspaceLease.ts";
 import * as Project from "../project/ProjectService.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
@@ -80,6 +85,8 @@ import { clashWorkers, isRaceClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SwarmStore from "./SwarmStore.ts";
@@ -141,7 +148,9 @@ export interface SwarmsShape {
         readonly base: string;
         readonly agents: RaceStart["agents"];
         readonly swarmId: string;
-        readonly prompt: { readonly id: MessageId; readonly text: string };
+        readonly prompt: Pick<RaceStart, "task" | "attachments" | "context"> & {
+          readonly id: MessageId;
+        };
       };
     },
   ) => Effect.Effect<Swarm, OrchestratorMcpFailure>;
@@ -347,6 +356,12 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const remote = yield* RemoteDelegation.RemoteDelegation;
   const projects = yield* Project.ProjectService;
+  const messageIntake = yield* Effect.context<
+    | ThreadManagement.ThreadManagementService
+    | FileSystem.FileSystem
+    | ServerConfig.ServerConfig
+    | DocumentText.DocumentText
+  >();
   const branchTransfer = yield* Effect.context<
     | FileSystem.FileSystem
     | Path.Path
@@ -361,6 +376,8 @@ const make = Effect.gen(function* () {
   const fox = Option.getOrUndefined(yield* Effect.serviceOption(FoxWorkspace));
   const raceGit = yield* makeRaceGit;
   const raceLock = yield* Semaphore.make(1);
+  const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const projections = yield* ProjectionStoreV2;
   const checkQueue = yield* Queue.sliding<void>(1);
   const wakeChecks = Queue.offer(checkQueue, undefined).pipe(Effect.asVoid);
   const taskFolders = yield* TaskFolders.TaskFolders;
@@ -775,7 +792,13 @@ const make = Effect.gen(function* () {
         const race =
           row.raceTarget === null ? null : (yield* stored(store.swarm(row.swarmId)))?.race;
         return yield* orchestrator.delegateTask(scopeOf(parent, row.workerId), {
-          ...(race == null ? {} : { quiet: true as const, worktreeBase: race.base }),
+          ...(race == null
+            ? {}
+            : {
+                quiet: true as const,
+                worktreeBase: race.base,
+                raceMessageId: race.messageId,
+              }),
           ...input,
           target,
           afterParentRun: true,
@@ -1498,6 +1521,10 @@ const make = Effect.gen(function* () {
   );
 
   if (guard !== undefined) {
+    const automaticClashAlerts = settings.getSettings.pipe(
+      Effect.map(({ swarmTellClashes }) => swarmTellClashes),
+      Effect.orElseSucceed(() => false),
+    );
     const guardChanges = yield* guard.changes;
     const episodes = new Map<
       string,
@@ -1527,6 +1554,7 @@ const make = Effect.gen(function* () {
               if (endedEpisodes.size > 256)
                 endedEpisodes.delete(endedEpisodes.values().next().value!);
             }
+            if (!(yield* automaticClashAlerts)) return;
             for (const clash of clashes) {
               const episode = clashEpisode(clash);
               const entry = episodes.get(episode) ?? {
@@ -1591,8 +1619,10 @@ const make = Effect.gen(function* () {
                       current: guard.refresh.pipe(
                         Effect.flatMap((fresh) =>
                           fresh
-                            ? Effect.map(guard.snapshot, ({ clashes }) =>
-                                clashes.some(({ id }) => id === clash.id),
+                            ? Effect.map(
+                                Effect.zip(automaticClashAlerts, guard.snapshot),
+                                ([enabled, { clashes }]) =>
+                                  enabled && clashes.some(({ id }) => id === clash.id),
                               )
                             : Effect.succeed(false),
                         ),
@@ -1765,20 +1795,26 @@ const make = Effect.gen(function* () {
     const existing =
       input.race?.swarmId === undefined ? undefined : yield* stored(store.swarm(swarmId));
     if (input.race !== undefined) {
-      yield* threads
-        .dispatch({
+      const { id, task, attachments, context } = input.race.prompt;
+      yield* ThreadMessageIntake.dispatchCommand(
+        {
           type: "message.dispatch",
           commandId: CommandId.make(swarmId),
           threadId: lead.id,
-          messageId: input.race.prompt.id,
-          text: input.race.prompt.text,
-          attachments: [],
+          messageId: id,
+          text: task,
+          attachments: attachments ?? [],
+          ...(context === undefined ? {} : { context }),
           dispatchMode: { type: "start_immediately" },
           racePrompt: true,
           createdBy: "user",
           creationSource: "web",
-        })
-        .pipe(Effect.mapError((error) => invalid(error.message)));
+        },
+        { managesProviders: false },
+      ).pipe(
+        Effect.provide(messageIntake),
+        Effect.mapError((error) => invalid(error.message)),
+      );
     }
     if (joins === undefined && existing === undefined) {
       yield* stored(
@@ -1788,7 +1824,14 @@ const make = Effect.gen(function* () {
           title: input.title ?? lead.title,
           ...(input.race === undefined
             ? {}
-            : { race: { base: input.race.base, kept: null, undone: false } }),
+            : {
+                race: {
+                  base: input.race.base,
+                  messageId: input.race.prompt.id,
+                  kept: null,
+                  undone: false,
+                },
+              }),
         }),
       );
     }
@@ -2143,7 +2186,12 @@ const make = Effect.gen(function* () {
           base,
           agents: input.agents,
           swarmId,
-          prompt: { id: input.messageId ?? MessageId.make(`message:${swarmId}`), text: input.task },
+          prompt: {
+            id: input.messageId ?? MessageId.make(`message:${swarmId}`),
+            task: input.task,
+            attachments: input.attachments,
+            context: input.context,
+          },
         },
       });
     },
@@ -2186,7 +2234,15 @@ const make = Effect.gen(function* () {
         files === 0
           ? { checks: "none" as const, callers: null, failedChecks: [], ...recorded }
           : yield* checkRaceResult(fox, child.worktreePath!, base, recorded);
-      return { tree, evidence: { files, lines, ...checks } };
+      const finalTree =
+        recorded === undefined && checks.checks === "passed"
+          ? yield* raceGit.treeOf(child.worktreePath!)
+          : tree;
+      const evidence =
+        finalTree === tree
+          ? checks
+          : { checks: "unavailable" as const, callers: null, failedChecks: [] };
+      return { tree, evidence: { files, lines, ...evidence } };
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not compare a race result", {
@@ -2244,116 +2300,220 @@ const make = Effect.gen(function* () {
         return "done" as const;
       }
       const { workerId, discard } = input.action;
-      let kept = race.undone ? null : race.kept;
-      if (kept !== null && kept.workerId !== workerId) {
+      const prior = race.undone ? null : race.kept;
+      if (prior !== null && prior.workerId !== workerId) {
         return yield* invalid("This race already has a result.");
       }
-      if (kept !== null && kept.cleanup.length === 0) return "done" as const;
-      let selectedTree: string | undefined;
-      if (kept === null) {
-        const winner = rows.find((row) => row.workerId === workerId);
-        const result = winner?.raceResult;
-        if (result == null || result.evidence.files === 0 || winner?.state !== "done") {
-          return yield* invalid("There are no changes to keep from this result.");
-        }
-        const selected = winner.threadId === null ? null : yield* shellOf(winner.threadId);
+      if (prior !== null && prior.cleanup.length === 0) return "done" as const;
+      const checkLead = Effect.gen(function* () {
+        const current = yield* shellOf(lead.id);
         if (
-          selected?.worktreePath == null ||
-          selected.activeRunId !== null ||
-          (yield* raceGit.snapshot(selected.worktreePath, race.base)).tree !== result.tree
+          current === null ||
+          current.deletedAt !== null ||
+          current.archivedAt !== null ||
+          current.activeRunId !== null ||
+          current.latestRunId !== lead.latestRunId ||
+          !Equal.equals(current.latestRunRequestedAt, lead.latestRunRequestedAt) ||
+          current.projectId !== lead.projectId ||
+          current.worktreePath !== lead.worktreePath ||
+          lastMessageAt(current) !== lastMessageAt(lead)
         ) {
           return yield* invalid(
-            "The selected checkout changed after comparison. Review its changes in the worker chat.",
+            "This chat started a new run or moved. Review the race and try again.",
           );
+        }
+      });
+      const winner = rows.find((row) => row.workerId === workerId);
+      const selected = winner?.threadId == null ? null : yield* shellOf(winner.threadId);
+      const selectedTree = prior === null ? winner?.raceResult?.tree : undefined;
+      if (prior === null) {
+        if (
+          selectedTree === undefined ||
+          winner?.raceResult?.evidence.files === 0 ||
+          winner?.state !== "done"
+        ) {
+          return yield* invalid("There are no changes to keep from this result.");
+        }
+        if (selected?.worktreePath == null || selected.activeRunId !== null) {
+          return yield* invalid("The selected checkout changed. Review the worker chat.");
         }
         if ((yield* raceGit.cleanBase(cwd)) !== race.base) {
           return yield* invalid(
             "This branch moved after the race started. Review the worker's changes before applying them.",
           );
         }
-        selectedTree = result.tree;
       }
-      const approvals = discard ? (input.action.discardWorkerIds ?? []) : [];
-      const forcePaths = new Map<string, string>();
-      for (const row of rows) {
-        if (row.workerId === workerId || (kept !== null && !kept.cleanup.includes(row.workerId)))
-          continue;
-        const child = row.threadId === null ? null : yield* shellOf(row.threadId);
-        if (
-          child?.worktreePath != null &&
-          (yield* fs.exists(child.worktreePath).pipe(Effect.orElseSucceed(() => false))) &&
-          (child.activeRunId !== null ||
-            (yield* raceGit.hasDiscardableWork(child.worktreePath, race.base)))
-        ) {
-          forcePaths.set(row.workerId, child.worktreePath);
-        }
-      }
-      if ([...forcePaths.keys()].some((id) => !approvals.includes(id))) {
-        return { discardWorkerIds: [...forcePaths.keys()] };
-      }
-      if (selectedTree !== undefined) {
-        const stopped = yield* stop(scope, { swarmId: swarm.swarmId });
-        yield* raceGit.keep(cwd, race.base, selectedTree);
-        kept = {
-          workerId,
-          tree: selectedTree,
-          lastMessageAt: lastMessageAt(lead),
-          discard: false,
-          cleanup: stopped.workers
-            .filter((row) => row.workerId !== workerId && row.threadId !== null)
-            .map((row) => row.workerId),
-        };
-        yield* stored(store.updateRace(swarm.swarmId, { ...race, kept, undone: false }));
-        yield* announce;
-      }
-      if (kept === null) return yield* invalid("There are no changes to keep from this result.");
-      const failed = [];
-      for (const workerId of kept.cleanup) {
-        const row = yield* stored(store.worker(workerId));
-        const child = row?.threadId == null ? null : yield* shellOf(row.threadId);
-        if (child?.worktreePath == null) continue;
-        const checkout = child.worktreePath;
-        if (!(yield* fs.exists(checkout).pipe(Effect.orElseSucceed(() => true)))) continue;
-        const discard = forcePaths.get(workerId) === checkout;
-        const removal = yield* withWorkspaceLease(
-          checkout,
-          Effect.gen(function* () {
-            const current = yield* shellOf(child.id);
-            if (
-              checkout === cwd ||
-              current?.worktreePath !== checkout ||
-              current.activeRunId !== null
-            ) {
-              return yield* invalid("The losing checkout is still in use.");
-            }
-            if (!discard && (yield* raceGit.hasDiscardableWork(checkout, race.base))) {
-              return yield* invalid("The losing checkout has changes.");
-            }
-            yield* git.removeWorktree({ cwd, path: checkout, force: discard });
-          }),
-        ).pipe(Effect.result);
-        if (removal._tag === "Failure") {
-          failed.push(workerId);
-          yield* Effect.logWarning("Could not remove race checkout", {
-            workerId,
-            error: removal.failure,
-          });
-        }
-      }
-      yield* stored(
-        store.updateRace(swarm.swarmId, {
-          ...race,
-          undone: false,
-          kept: { ...kept, cleanup: failed },
-        }),
+      const candidates = rows.filter(
+        (row) =>
+          row.workerId !== workerId && (prior === null || prior.cleanup.includes(row.workerId)),
       );
-      yield* announce;
-      if (failed.length !== 0) {
-        return yield* invalid(
-          "The result was kept. Some worktrees could not be removed. Try cleanup again.",
-        );
+      const losing: Array<{
+        workerId: string;
+        threadId: ThreadId;
+        path: string;
+        active: boolean;
+      }> = [];
+      for (const row of candidates) {
+        if (row.threadId === null) continue;
+        const child = yield* shellOf(row.threadId);
+        if (
+          child?.worktreePath == null ||
+          !(yield* fs
+            .exists(child.worktreePath)
+            .pipe(Effect.mapError(() => invalid("Could not read the losing checkout."))))
+        )
+          continue;
+        losing.push({
+          workerId: row.workerId,
+          threadId: child.id,
+          path: child.worktreePath,
+          active: child.activeRunId !== null,
+        });
       }
-      return "done" as const;
+      const checkOwnership = Effect.gen(function* () {
+        if (losing.length === 0) return;
+        const bindings = yield* projections
+          .getThreadWorktreePaths({ includeArchived: true })
+          .pipe(Effect.mapError(() => invalid("Could not check who uses the losing checkouts.")));
+        const projectShells = yield* projects
+          .listShells()
+          .pipe(
+            Effect.mapError(() =>
+              invalid("Could not check which projects use the losing checkouts."),
+            ),
+          );
+        const projectRoots = yield* Effect.forEach(
+          [cwd, ...projectShells.map(({ workspaceRoot }) => workspaceRoot)],
+          workspaceLeaseKey,
+          { concurrency: 8 },
+        );
+        for (const entry of losing) {
+          const bound = yield* TaskFolders.findWorktreeThreadIds(bindings, entry.path).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+          );
+          const checkout = yield* workspaceLeaseKey(entry.path);
+          if (
+            bound.some((threadId) => threadId !== entry.threadId) ||
+            projectRoots.some((root) => isSameOrInsideProjectPath(checkout, root))
+          ) {
+            return yield* invalid("Another chat or project uses a losing checkout.");
+          }
+        }
+      });
+      yield* checkLead;
+      yield* checkOwnership;
+      const approved = discard ? (input.action.discardWorkerIds ?? []) : [];
+      const needsDiscard = yield* Effect.filter(losing, (entry) =>
+        entry.active ? Effect.succeed(true) : raceGit.hasDiscardableWork(entry.path, race.base),
+      );
+      const discardWorkerIds = needsDiscard.map((entry) => entry.workerId);
+      if (discardWorkerIds.some((id) => !approved.includes(id))) return { discardWorkerIds };
+      // Cancellation dispatches to the lead and workers. Take their command locks after it returns.
+      if (prior === null) yield* stop(scope, { swarmId: swarm.swarmId });
+
+      const finishKeep = Effect.gen(function* () {
+        yield* checkLead;
+        const currentCwd = yield* fox
+          .resolve({ projectId: lead.projectId, threadId: lead.id })
+          .pipe(Effect.mapError(() => invalid("This chat's checkout is unavailable.")));
+        if ((yield* workspaceLeaseKey(currentCwd)) !== (yield* workspaceLeaseKey(cwd))) {
+          return yield* invalid(
+            "This chat moved to a different checkout. Review the race and try again.",
+          );
+        }
+        yield* checkOwnership;
+        for (const entry of losing) {
+          const current = yield* shellOf(entry.threadId);
+          if (current?.worktreePath !== entry.path || current.activeRunId !== null) {
+            return yield* invalid(
+              "A losing checkout is still in use. Try again when its chat is idle.",
+            );
+          }
+          if (
+            !discardWorkerIds.includes(entry.workerId) &&
+            (yield* raceGit.hasDiscardableWork(entry.path, race.base))
+          ) {
+            return yield* invalid("A losing checkout changed. Review it before keeping a result.");
+          }
+        }
+        let kept = prior;
+        if (selectedTree !== undefined && selected?.worktreePath != null) {
+          const current = yield* shellOf(selected.id);
+          if (
+            current?.worktreePath !== selected.worktreePath ||
+            current.activeRunId !== null ||
+            (yield* raceGit.treeOf(selected.worktreePath)) !== selectedTree
+          ) {
+            return yield* invalid("The selected checkout changed. Review the worker chat.");
+          }
+          yield* raceGit.keep(cwd, race.base, selectedTree);
+          kept = {
+            workerId,
+            tree: selectedTree,
+            lastMessageAt: lastMessageAt(lead),
+            discard: false,
+            cleanup: losing.map((entry) => entry.workerId),
+          };
+          yield* stored(store.updateRace(swarm.swarmId, { ...race, kept, undone: false }));
+          yield* announce;
+        }
+        if (kept === null) return yield* invalid("There are no changes to keep from this result.");
+        const failed = [];
+        for (const entry of losing) {
+          const removal = yield* git
+            .removeWorktree({
+              cwd,
+              path: entry.path,
+              force: discardWorkerIds.includes(entry.workerId),
+            })
+            .pipe(Effect.result);
+          if (removal._tag === "Failure") {
+            failed.push(entry.workerId);
+            yield* Effect.logWarning("Could not remove race checkout", {
+              workerId: entry.workerId,
+              error: removal.failure,
+            });
+          }
+        }
+        yield* stored(
+          store.updateRace(swarm.swarmId, {
+            ...race,
+            undone: false,
+            kept: { ...kept, cleanup: failed },
+          }),
+        );
+        yield* announce;
+        if (failed.length !== 0) {
+          return yield* invalid(
+            "The result was kept. Some worktrees could not be removed. Try cleanup again.",
+          );
+        }
+        return "done" as const;
+      });
+      const workers = [
+        ...new Set([
+          ...losing.map(({ threadId }) => threadId),
+          ...(selected === null ? [] : [selected.id]),
+        ]),
+      ]
+        .filter((id) => id !== lead.id)
+        .sort();
+      return yield* withWorkspaceLeases(
+        [
+          cwd,
+          ...losing.map(({ path }) => path),
+          ...(prior === null && selected?.worktreePath ? [selected.worktreePath] : []),
+        ],
+        threadDispatch.withDeletionLock(
+          threadDispatch.withLock(
+            lead.id,
+            workers.reduceRight(
+              (effect, threadId) => threadDispatch.withLock(threadId, effect),
+              finishKeep,
+            ),
+          ),
+        ),
+      );
     },
     (effect) => raceLock.withPermits(1)(Effect.uninterruptible(effect)),
   );
@@ -2385,6 +2545,7 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(Swarms, make).pipe(
   Layer.provide(SwarmStore.layer),
+  Layer.provide(ThreadCommandExecutor.layer),
   Layer.provide(OrchestratorMcpService.layer),
   Layer.provide(HandoffGit.layer),
   Layer.provide(FetchHttpClient.layer),

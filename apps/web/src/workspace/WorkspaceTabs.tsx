@@ -1,6 +1,13 @@
 import { useGT } from "gt-react";
 import { Undo2Icon, XIcon } from "lucide-react";
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { observeResize } from "../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "../textDirection";
 import { useQuietThreadShell } from "../state/entities";
@@ -128,6 +135,58 @@ export function WorkspaceTabs({
   readonly onMove: (tab: WorkspaceTab, by: -1 | 1) => void;
 }) {
   const gt = useGT();
+  const strip = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the scroll viewport aligned with the selected tab and its overflow edges
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (node === null || tabs.length === 0) return;
+    const selected = node.ownerDocument.getElementById(
+      tabIds(workspaceId, active).tab,
+    )?.parentElement;
+    const fade = () => {
+      const rect = node.getBoundingClientRect();
+      const first = node.firstElementChild?.getBoundingClientRect();
+      const last = node.lastElementChild?.getBoundingClientRect();
+      const left = first && last && Math.min(first.left, last.left) < rect.left - 1;
+      const right = first && last && Math.max(first.right, last.right) > rect.right + 1;
+      node.style.setProperty("--tab-fade-left", left ? "10px" : "0px");
+      node.style.setProperty("--tab-fade-right", right ? "10px" : "0px");
+    };
+    const reveal = () => {
+      if (selected) {
+        const viewport = node.getBoundingClientRect();
+        const tab = selected.getBoundingClientRect();
+        const inset = node.scrollWidth > node.clientWidth ? 10 : 0;
+        const left = tab.left - viewport.left - inset;
+        const right = tab.right - viewport.right + inset;
+        const delta = left < 0 ? left : Math.max(0, right);
+        if (delta !== 0) node.scrollBy({ left: delta });
+      }
+      fade();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.deltaX !== 0 ||
+        event.deltaY === 0 ||
+        node.scrollWidth <= node.clientWidth
+      )
+        return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientWidth : 1;
+      node.scrollBy({ left: event.deltaY * unit });
+    };
+    node.addEventListener("scroll", fade, { passive: true });
+    node.addEventListener("wheel", wheel, { passive: false });
+    const stop = observeResize([node, ...node.children], reveal);
+    reveal();
+    return () => {
+      stop();
+      node.removeEventListener("scroll", fade);
+      node.removeEventListener("wheel", wheel);
+    };
+  }, [active, tabs, workspaceId]);
+
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
     if (!step) return;
@@ -149,7 +208,8 @@ export function WorkspaceTabs({
       <div
         role="tablist"
         aria-label={gt`Workspace tabs`}
-        className="flex min-w-0 flex-1 overflow-x-auto"
+        ref={strip}
+        className="workspace-tabs-scroll flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden"
       >
         {tabs.map((tab, index) => (
           <WorkspaceTabItem

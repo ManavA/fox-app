@@ -3590,7 +3590,12 @@ export function buildThreadFeed(
     const row: ThreadHistoryRow = visibleTurnItems[index]!;
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
-    if (item.type === "todo_list" || item.type === "checkpoint") continue;
+    if (
+      item.type === "todo_list" ||
+      item.type === "checkpoint" ||
+      (item.type === "subagent" && item.raceWorker && !item.deferredWork && !row.workAnchorId)
+    )
+      continue;
     if (turnItemIsWithdrawnReply(item)) continue;
     if (
       item.type === "user_message" &&

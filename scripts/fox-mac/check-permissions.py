@@ -4,11 +4,13 @@
 import json
 import os
 import plistlib
+import re
 import struct
 import sys
 from pathlib import Path
 
 MAIN = "apps/desktop/dist-electron/main.cjs"
+RENDERER = "apps/server/dist/client"
 HELPER = "Contents/Resources/computer-control/t3-computer-control"
 
 
@@ -31,6 +33,27 @@ def read_asar_file(archive, name):
         return data.read(entry["size"])
 
 
+def check_renderer(archive):
+    asset_reference = re.compile(rb"""["'](?:(?:\./|/)?assets/|\./)([\w.-]+\.js)["']""")
+    pending = [f"{RENDERER}/index.html"]
+    visited = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        try:
+            data = read_asar_file(archive, name)
+        except KeyError:
+            continue
+        if b"data-mac-permission-offer" in data:
+            return
+        pending.extend(
+            f"{RENDERER}/assets/{name.decode()}" for name in asset_reference.findall(data)
+        )
+    raise ValueError("renderer in app.asar is missing the permission startup offer")
+
+
 def check(app, entitlements):
     archive = app / "Contents/Resources/app.asar"
     try:
@@ -40,6 +63,8 @@ def check(app, entitlements):
     for marker in (b"--permission-card", b"permission-card-open", b"notNow"):
         if marker not in main:
             raise ValueError(f"permission card in {MAIN} is missing {marker.decode()}")
+
+    check_renderer(archive)
 
     helper = app / HELPER
     if not helper.is_file() or not os.access(helper, os.X_OK):

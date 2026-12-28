@@ -1,3 +1,5 @@
+import { copyThreadAttachments } from "./AttachmentClaims.ts";
+import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
@@ -536,6 +538,14 @@ export class IdleMessageNotReady extends Schema.TaggedError<IdleMessageNotReady>
 }
 
 export const isIdleMessageNotReady = Schema.is(IdleMessageNotReady);
+
+export const RaceWorkerPrompt = Context.Reference<
+  | {
+      readonly messageId: MessageId;
+      readonly attachmentsDir: string;
+    }
+  | undefined
+>("t3/RaceWorkerPrompt", { defaultValue: () => undefined });
 
 export const IdleMessageDelivery = Context.Reference<
   | {
@@ -12193,6 +12203,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: taskTurnItem,
       });
 
+      const racePrompt = yield* RaceWorkerPrompt;
+      const raceMessage =
+        racePrompt === undefined
+          ? undefined
+          : (yield* projectionStore
+              .getMessagesById(command.parentThreadId, [racePrompt.messageId])
+              .pipe(mapDispatchError(command))).get(racePrompt.messageId);
+      const attachments =
+        racePrompt === undefined ||
+        raceMessage === undefined ||
+        raceMessage.attachments.length === 0
+          ? []
+          : yield* copyThreadAttachments({
+              attachmentsDir: racePrompt.attachmentsDir,
+              threadId: childThreadId,
+              attachments: raceMessage.attachments,
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              mapDispatchError(command),
+            );
+      const context =
+        raceMessage === undefined
+          ? undefined
+          : remapComposerContextAttachments(
+              raceMessage.context,
+              raceMessage.attachments,
+              attachments,
+            );
       const childMessageCommand = {
         type: "message.dispatch",
         createdBy: command.createdBy,
@@ -12202,7 +12240,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         senderThreadId: command.parentThreadId,
         messageId: childMessageId,
         text: command.task,
-        attachments: [],
+        attachments,
+        ...(context === undefined ? {} : { context }),
         modelSelection: command.modelSelection,
         dispatchMode:
           command.workspaceStrategy === undefined
@@ -20580,7 +20619,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchWithReceipt: OrchestratorV2Shape["dispatch"] = (command) => {
-    const dispatch = dispatchCommand(command);
+    const bindsCheckout =
+      command.type === "thread.create" ||
+      command.type === "thread.workspace.move" ||
+      (command.type === "thread.metadata.update" && command.worktreePath != null);
+    const dispatch = bindsCheckout
+      ? threadDispatch.withDeletionLock(dispatchCommand(command))
+      : dispatchCommand(command);
     if (handoff === undefined) return dispatch;
     switch (command.type) {
       case "message.dispatch":

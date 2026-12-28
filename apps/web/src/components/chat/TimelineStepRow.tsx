@@ -79,6 +79,14 @@ function TerminalText({ text }: { text: string }) {
   );
 }
 
+function CommandExcerpt({ text }: { readonly text: string }) {
+  return (
+    <div className="overflow-hidden whitespace-pre" data-command-excerpt="">
+      <TerminalText text={text} />
+    </div>
+  );
+}
+
 export function CommandStepOutput({
   entry,
   detail,
@@ -125,7 +133,7 @@ export function CommandStepOutput({
   if (terminalLook && detail === "normal" && entry.toolLifecycleStatus === "completed") {
     return (
       <div className={cn(stepBodyClassName, outputClassName)}>
-        <TerminalText text={outputTail(text, OUTPUT_LINES.tail).tail} />
+        <CommandExcerpt text={outputTail(text, OUTPUT_LINES.tail).tail} />
       </div>
     );
   }
@@ -144,11 +152,11 @@ export function CommandStepOutput({
   );
   return (
     <div className={cn(stepBodyClassName, outputClassName)}>
-      <TerminalText text={head} />
+      {running ? <TerminalText text={head} /> : <CommandExcerpt text={head} />}
       {hidden > 0 ? (
         <>
           <ShowMoreLines count={hidden} onShow={onExpand} />
-          <TerminalText text={tail} />
+          {running ? <TerminalText text={tail} /> : <CommandExcerpt text={tail} />}
         </>
       ) : null}
     </div>
