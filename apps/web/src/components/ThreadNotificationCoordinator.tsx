@@ -1,3 +1,4 @@
+import { nativeTerminalAttentionCountAtom } from "./terminal/terminalNotifications";
 import { DesktopApprovalCommand, DesktopApprovalDirectory } from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -632,7 +633,7 @@ export function startThreadNotifications(
   const syncAttentionCount = () => {
     if (!macDesktop && !window.desktopBridge) return;
     const hidden = registry.get(environmentThreadShells.hiddenThreadKeysAtom);
-    let count = 0;
+    let count = registry.get(nativeTerminalAttentionCountAtom);
     for (const [environmentId, { previous }] of watched) {
       for (const { thread, attention } of previous.values()) {
         if (
@@ -978,6 +979,9 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
+  const unsubscribeTerminalAttention = window.desktopBridge
+    ? registry.subscribe(nativeTerminalAttentionCountAtom, syncAttentionCount)
+    : () => {};
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadNotifications);
   const unsubscribePanel = useRightPanelStore.subscribe((state, previous) => {
     if (state.byThreadKey === previous.byThreadKey) return;
@@ -994,6 +998,7 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
+    unsubscribeTerminalAttention();
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();

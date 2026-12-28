@@ -1,3 +1,4 @@
+import { nativeTerminalsNeedingAttention } from "@t3tools/client-runtime/state/terminal";
 import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -47,4 +48,18 @@ describe("newTerminalAlerts", () => {
     ]);
     expect(newTerminalAlerts(terminalEventTimes(after), after)).toEqual([]);
   });
+});
+
+it("counts native agents that report they are blocked", () => {
+  const blocked = { state: "blocked", kind: "question", progress: null, message: null } as const;
+  const nativeId = "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+  const endedId = "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+  expect(
+    nativeTerminalsNeedingAttention([
+      { ...terminal(nativeId), programStatus: blocked },
+      { ...terminal(endedId), programStatus: blocked, status: "exited", pid: null },
+      { ...terminal("shell"), programStatus: blocked },
+      terminal("native-deepseek-a23c32d7-a8a0-40f2-b453-bfb5c615335d"),
+    ]),
+  ).toBe(1);
 });

@@ -5,6 +5,36 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 export const DEFAULT_TERMINAL_ID = "term-1";
 /** The terminal that continues a thread's own agent session. Only the server starts it. */
 export const AGENT_TERMINAL_ID = "agent-session";
+export const NATIVE_TERMINAL_AGENTS = {
+  claude: { label: "Claude Code", commands: ["claude"] },
+  codex: { label: "Codex", commands: ["codex"] },
+  opencode: { label: "OpenCode", commands: ["opencode"] },
+  deepseek: { label: "DeepSeek", commands: ["deepseek"] },
+  antigravity: { label: "Antigravity", commands: ["agy", "antigravity"] },
+} as const;
+
+export const NativeTerminalAgent = Schema.Literals([
+  "claude",
+  "codex",
+  "opencode",
+  "deepseek",
+  "antigravity",
+] satisfies ReadonlyArray<keyof typeof NATIVE_TERMINAL_AGENTS>);
+export type NativeTerminalAgent = typeof NativeTerminalAgent.Type;
+
+export function nativeTerminalId(agent: NativeTerminalAgent, id: string): string {
+  return `native-${agent}-${id}`;
+}
+
+export function readNativeTerminalId(terminalId: string) {
+  const match =
+    /^native-([a-z]+)-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(
+      terminalId,
+    );
+  if (!match?.[1] || !match[2] || !Object.hasOwn(NATIVE_TERMINAL_AGENTS, match[1])) return null;
+  return { agent: match[1] as NativeTerminalAgent, id: match[2] };
+}
+
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 export const DEFAULT_TERMINAL_HISTORY_LINES = 5_000;
 
@@ -266,6 +296,7 @@ export const TerminalOpenInput = Schema.Struct({
   stopOnSettle: Schema.optional(Schema.Boolean),
   /** Start in this terminal's current folder, or in `cwd` when it has none. */
   startIn: Schema.optional(TerminalIdSchema),
+  nativeAgentAction: Schema.optional(Schema.Literals(["start", "resume"])),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -610,7 +641,7 @@ export type TerminalCwdError = typeof TerminalCwdError.Type;
 export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryError>()(
   "TerminalHistoryError",
   {
-    operation: Schema.Literals(["read", "truncate", "migrate", "rename"]),
+    operation: Schema.Literals(["read", "truncate", "migrate", "rename", "save"]),
     threadId: Schema.String,
     terminalId: Schema.String,
     cause: Schema.optional(Schema.Defect()),

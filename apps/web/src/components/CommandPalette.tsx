@@ -301,6 +301,7 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
+import { useWorkspaceTabLaunch } from "../workspace/useWorkspaceTabLaunch";
 import { useCommandPaletteTerminalItem } from "./CommandPaletteTerminalItem";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import {
@@ -1038,6 +1039,10 @@ function OpenCommandPaletteDialog(props: {
     currentProjectEnvironmentId,
     currentProjectId,
   );
+  const tabLaunchProject = currentProject
+    ? scopeProjectRef(currentProject.environmentId, currentProject.id)
+    : defaultProjectRef;
+  const tabLaunch = useWorkspaceTabLaunch(workspaceEnabled ? tabLaunchProject : null);
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
@@ -1672,6 +1677,45 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  if (workspaceEnabled && tabLaunchProject) {
+    const items = tabLaunch.choices.map(({ kind, title }): CommandPaletteActionItem => ({
+      kind: "action",
+      value: `new-tab:${kind}`,
+      title,
+      searchTerms: [title, "new tab"],
+      icon:
+        kind === "chat" ? (
+          <SquarePenIcon className={ITEM_ICON_CLASS} />
+        ) : (
+          <SquareTerminalIcon className={ITEM_ICON_CLASS} />
+        ),
+      run: () => tabLaunch.launch(kind),
+    }));
+    const worktreeItems = tabLaunch.choices
+      .filter(({ kind }) => kind !== "chat")
+      .map(({ kind, title }): CommandPaletteActionItem => ({
+        kind: "action",
+        value: `new-worktree-tab:${kind}`,
+        title,
+        searchTerms: [title, "new tab", "worktree"],
+        icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+        run: () => tabLaunch.launch(kind, true),
+      }));
+    actionItems.push({
+      kind: "submenu",
+      value: "action:new-tab",
+      title: gt`New tab`,
+      searchTerms: ["new tab", "terminal", "agent"],
+      icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <SquareTerminalIcon className={ADDON_ICON_CLASS} />,
+      groups: [
+        { value: "new-tab:project", label: gt`New tab`, items },
+        ...(tabLaunch.hasWorktree
+          ? [{ value: "new-tab:worktree", label: gt`New worktree`, items: worktreeItems }]
+          : []),
+      ],
+    });
+  }
 
   if (workspaceEnabled && activeThread) {
     const { environmentId, projectId } = activeThread;

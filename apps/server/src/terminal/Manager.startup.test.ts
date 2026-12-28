@@ -37,6 +37,137 @@ function fakePtyProcess(): PtyProcess {
 }
 
 it.layer(services, { excludeTestServices: true })("terminal startup deadlines", (it) => {
+  it.effect("launches a native agent directly and waits for explicit resume after restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-agent-" });
+      const sessionId = "a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+      const input = { cwd, threadId: "thread", terminalId: `native-claude-${sessionId}` };
+      const launches: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+      let emitOutput: ((data: string) => void) | undefined;
+      const writes: string[] = [];
+
+      const manager = makeWithOptions({
+        logsDir: cwd,
+        shellResolver: () => "fallback-shell",
+        ptyAdapter: {
+          spawn: ({ shell, args, cwd }) =>
+            Effect.sync(() => {
+              launches.push({ command: shell, args: args ?? [], cwd });
+              return {
+                ...fakePtyProcess(),
+                write: (data) => writes.push(data.toString()),
+                onData: (listener) => {
+                  emitOutput = listener;
+                  return () => {
+                    emitOutput = undefined;
+                  };
+                },
+              };
+            }),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      const attach = (terminals: Effect.Success<typeof manager>) =>
+        Effect.gen(function* () {
+          const snapshots: TerminalSessionSnapshot[] = [];
+          const stop = yield* terminals.attachStream(input, (event) =>
+            Effect.sync(() => {
+              if (event.type === "snapshot") snapshots.push(event.snapshot);
+            }),
+          );
+          stop();
+          return snapshots[0];
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          expect(yield* Effect.result(terminals.open(input))).toMatchObject({ _tag: "Failure" });
+          const opened = yield* terminals.open({ ...input, nativeAgentAction: "start" });
+          expect(opened.status).toBe("running");
+          expect((yield* attach(terminals))?.pid).toBe(opened.pid);
+          const seenOutput = yield* Deferred.make<void>();
+          const stop = yield* terminals.subscribe((event) =>
+            event.type === "output" && event.data.includes("native scrollback")
+              ? Deferred.succeed(seenOutput, undefined)
+              : Effect.void,
+          );
+          emitOutput?.("\x1b]2;Native test\x07native scrollback\r\n");
+          yield* Deferred.await(seenOutput);
+          stop();
+          expect(yield* attach(terminals)).toMatchObject({
+            pid: opened.pid,
+            label: "Native test",
+            history: expect.stringContaining("native scrollback"),
+          });
+          expect(writes).toEqual([]);
+
+          yield* terminals.open({ ...input, nativeAgentAction: "start" });
+          expect(launches).toEqual([{ command: "claude", args: ["--session-id", sessionId], cwd }]);
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          expect(yield* attach(terminals)).toMatchObject({
+            status: "exited",
+            pid: null,
+            history: expect.stringContaining("native scrollback"),
+          });
+          expect(launches).toHaveLength(1);
+          expect((yield* terminals.open({ ...input, nativeAgentAction: "resume" })).status).toBe(
+            "running",
+          );
+          expect(launches[1]).toEqual({ command: "claude", args: ["--resume", sessionId], cwd });
+        }),
+      );
+    }),
+  );
+
+  it.effect.each([
+    { agent: "codex", command: "codex" },
+    { agent: "opencode", command: "opencode" },
+    { agent: "deepseek", command: "deepseek" },
+    { agent: "antigravity", command: "antigravity" },
+  ] as const)(
+    "launches $agent without using a shell or guessing which session to resume",
+    ({ agent, command }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "native-agent-" });
+        const threadId = `thread-${agent}`;
+        const input = {
+          cwd,
+          threadId,
+          terminalId: `native-${agent}-a23c32d7-a8a0-40f2-b453-bfb5c615335d`,
+        };
+        const launches: Array<{ shell: string; args: readonly string[] }> = [];
+        const manager = yield* makeWithOptions({
+          logsDir: cwd,
+          shellResolver: () => "fallback-shell",
+          ptyAdapter: {
+            spawn: ({ shell, args }) =>
+              Effect.sync(() => {
+                launches.push({ shell, args: args ?? [] });
+                return fakePtyProcess();
+              }),
+          },
+        }).pipe(
+          Effect.provideService(SpawnExecutableResolution, (candidate) =>
+            candidate === command ? candidate : undefined,
+          ),
+        );
+        expect((yield* manager.open({ ...input, nativeAgentAction: "start" })).status).toBe(
+          "running",
+        );
+        expect(
+          yield* Effect.result(manager.open({ ...input, nativeAgentAction: "resume" })),
+        ).toMatchObject({ _tag: "Failure" });
+        expect(launches).toEqual([{ shell: command, args: [] }]);
+      }),
+  );
+
   it.effect.each([
     { name: "reports a timeout when no shell resolves", stalled: "lookup", fallback: false },
     { name: "starts a fallback shell after a lookup stalls", stalled: "lookup", fallback: true },

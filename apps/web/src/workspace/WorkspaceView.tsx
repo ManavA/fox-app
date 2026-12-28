@@ -4,14 +4,23 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import type { DraftId } from "../composerDraftStore";
 import { workspaceTabRoute } from "./workspaceTabRoute";
 import { Button } from "../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useClientSettings } from "../hooks/useSettings";
-import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import { AGENT_TERMINAL_ID, readNativeTerminalId } from "@t3tools/contracts/terminal";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import { focusTerminalOnNavigation } from "../lib/terminalFocus";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { useOwnerWindow } from "../lib/ownerWindow";
-import { readTerminalRunState } from "../state/terminalSessions";
+import { readTerminalRunState, useKnownTerminalSessions } from "../state/terminalSessions";
 import { paneIds, removePane } from "../panes/paneTree";
 import ChatMarkdown from "../components/ChatMarkdown";
 import {
@@ -42,7 +51,7 @@ import {
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
 import { msg, useGT, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { PaneSplit } from "../panes/PaneSplit";
 import { useEnvironmentScope } from "../state/session";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
@@ -76,6 +85,10 @@ import {
 } from "./workspaceLayout";
 import { WorkspaceChatPane, WorkspaceTabPanel, WorkspaceTabs } from "./WorkspaceTabs";
 
+import { useWorkspaceTabLaunch } from "./useWorkspaceTabLaunch";
+import { terminalEnvironment } from "../state/terminal";
+import { useAtomCommand } from "../state/use-atom-command";
+
 declare module "@tanstack/react-router" {
   interface HistoryState {
     workspacePrimary?: ScopedThreadRef;
@@ -106,6 +119,8 @@ export function WorkspaceView({
   const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
+  const tabLaunch = useWorkspaceTabLaunch(project);
+  const resumeTerminal = useAtomCommand(terminalEnvironment.open, "resume terminal");
   const m = useMessages();
   const pinned = useClientSettings((settings) => settings.pinnedWorkspacePane);
   const gt = useGT();
@@ -172,14 +187,36 @@ export function WorkspaceView({
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const threadWorkspace = useThreadWorkspace(thread);
   const workspaceProject = useProject(project);
+  const terminalSession = useKnownTerminalSessions({
+    environmentId: tab?.terminalTabId ? environmentId : null,
+    threadId: tab?.terminalTabId ? threadId : null,
+  })?.find((session) => session.target.terminalId === tab?.terminalTabId);
+  const nativeAgent = tab?.terminalTabId ? readNativeTerminalId(tab.terminalTabId) : null;
+  const nativeAction =
+    nativeAgent?.agent === "claude" &&
+    (terminalSession?.state.status === "exited" || terminalSession?.state.status === "error")
+      ? "resume"
+      : nativeAgent && terminalSession?.state.status === "error"
+        ? "start"
+        : null;
+  const nativeActionInput =
+    canOperateTerminal && terminalSession?.state.summary?.cwd && nativeAction
+      ? ({
+          threadId,
+          terminalId: terminalSession.target.terminalId,
+          cwd: terminalSession.state.summary.cwd,
+          worktreePath: terminalSession.state.summary.worktreePath,
+          nativeAgentAction: nativeAction,
+        } as const)
+      : null;
+  const worktreePath =
+    threadWorkspace?.worktreePath ?? terminalSession?.state.summary?.worktreePath ?? null;
   const workspaceRevision = useWorkspaceMutationId(thread);
   const changedFiles = useChangesFileCount({
     thread,
-    cwd: canReadFiles
-      ? (threadWorkspace?.worktreePath ?? workspaceProject?.workspaceRoot)
-      : undefined,
+    cwd: canReadFiles ? (worktreePath ?? workspaceProject?.workspaceRoot) : undefined,
     project: workspaceProject,
-    worktreePath: threadWorkspace?.worktreePath ?? null,
+    worktreePath,
     workspaceRevision,
   });
   const available: SplitPaneKind[] = [
@@ -388,8 +425,12 @@ export function WorkspaceView({
 
   const select = (nextTab: WorkspaceTab) => {
     if (nextTab.id === active) {
-      focusPane("chat");
+      focusPane(workspaceTabFocus(nextTab).paneId);
       return;
+    }
+    const pane = nextTab.panes[workspaceTabFocus(nextTab).paneId];
+    if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
+      focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
     }
     navigateToTab(nextTab);
   };
@@ -505,6 +546,35 @@ export function WorkspaceView({
               .updateLayout((current) => moveWorkspaceTab(current, project, tab.id, by))
           }
         />
+        <Menu>
+          <MenuTrigger
+            render={<Button variant="ghost" size="icon-sm" aria-label={gt`New tab`} />}
+            className="mb-0.5"
+          >
+            <PlusIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="start">
+            {tabLaunch.choices.map(({ kind, title }) => (
+              <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind)}>
+                {title}
+              </MenuItem>
+            ))}
+            {tabLaunch.hasWorktree ? (
+              <MenuSub>
+                <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+                <MenuSubPopup>
+                  {tabLaunch.choices
+                    .filter(({ kind }) => kind !== "chat")
+                    .map(({ kind, title }) => (
+                      <MenuItem key={kind} onClick={() => void tabLaunch.launch(kind, true)}>
+                        {title}
+                      </MenuItem>
+                    ))}
+                </MenuSubPopup>
+              </MenuSub>
+            ) : null}
+          </MenuPopup>
+        </Menu>
         {pinned !== "none" &&
         available.includes(pinned) &&
         !(pinned === "changes" && changedFiles > 0) &&
@@ -659,6 +729,17 @@ export function WorkspaceView({
                 >
                   <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
                     {kind === "panel" ? null : m(WORKSPACE_SPLIT_PANES[kind].label)}
+                    {kind === "terminal" && nativeActionInput ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          void resumeTerminal({ environmentId, input: nativeActionInput })
+                        }
+                      >
+                        {nativeAction === "resume" ? gt`Resume` : gt`Retry`}
+                      </Button>
+                    ) : null}
                     <div className="ms-auto flex items-center gap-1">
                       {!compact ? (
                         <RightPanelMaximizeControl

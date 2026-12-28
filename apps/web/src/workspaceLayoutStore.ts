@@ -62,6 +62,7 @@ const SavedTab = Schema.Struct({
   panes: Schema.Record(Schema.String, SavedPane),
   focusedPane: Schema.String,
   zoomed: Schema.optionalKey(Schema.Boolean),
+  terminalTabId: Schema.optionalKey(Schema.String),
   terminalId: Schema.optionalKey(Schema.String),
   paneRatios: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 });
@@ -109,6 +110,7 @@ function restoreTab(tab: typeof SavedTab.Type): WorkspaceTab {
     panes: Object.fromEntries(restoredIds.map((id) => [id, id === "chat" ? chat : tab.panes[id]!])),
     focusedPane: restoredIds.includes(tab.focusedPane) ? tab.focusedPane : "chat",
     ...(tab.zoomed === undefined ? {} : { zoomed: tab.zoomed }),
+    ...(tab.terminalTabId === undefined ? {} : { terminalTabId: tab.terminalTabId }),
     ...(tab.terminalId === undefined ? {} : { terminalId: tab.terminalId }),
     ...(tab.paneRatios === undefined
       ? {}

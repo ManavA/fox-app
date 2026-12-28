@@ -1,3 +1,4 @@
+import type { TerminalOpenInput, TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
 import { layoutIssues } from "../../test/layoutIssues";
 import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -2204,6 +2205,53 @@ it("splits an empty chat without a scrollbar and closes the split with Escape", 
   await expect.element(page.getByRole("region", { name: "Files" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("region", { name: "Files" })).not.toBeInTheDocument();
+});
+
+it("opens an installed native agent in its own full-size terminal tab", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-native", 1);
+  using _environment = installFakeEnvironment([thread], { nativeTerminalAgents: ["claude"] });
+  const launches: TerminalOpenInput[] = [];
+  const snapshot = ({ threadId, terminalId, cwd }: TerminalOpenInput): TerminalSessionSnapshot => ({
+    threadId,
+    terminalId,
+    cwd,
+    worktreePath: null,
+    status: "running",
+    pid: 42,
+    history: "Native agent screen\r\n",
+    exitCode: null,
+    exitSignal: null,
+    label: "Claude Code",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    launches.push(input);
+    return Effect.succeed(snapshot(input));
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
+    launches[0]
+      ? Stream.make({ type: "snapshot" as const, snapshot: snapshot(launches[0]) })
+      : Stream.empty,
+  );
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
+  const strip = page.getByRole("tablist", { name: "Workspace tabs" });
+  await expect
+    .element(strip.getByRole("tab", { name: "Claude Code" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByRole("region", { name: "Terminal", exact: true })).toBeVisible();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toHaveFocus();
+  await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
+  expect(launches).toEqual([
+    expect.objectContaining({
+      cwd: "/workspace/render",
+      nativeAgentAction: "start",
+      terminalId: expect.stringMatching(/^native-claude-/),
+    }),
+  ]);
 });
 
 it("keeps a new thread beside chats and restores it after Settings", async () => {

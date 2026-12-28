@@ -4,7 +4,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
-import { EMPTY_WORKSPACE_LAYOUT, openWorkspaceTab, type WorkspaceTab } from "./workspaceLayout";
+import {
+  EMPTY_WORKSPACE_LAYOUT,
+  openWorkspaceTab,
+  openWorkspaceTerminalTab,
+  type WorkspaceTab,
+} from "./workspaceLayout";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 
 const environmentId = EnvironmentId.make("local");
@@ -90,4 +95,27 @@ it("closes the tab reached by keyboard without using its close button", async ()
   expect(onSelect).toHaveBeenCalledWith(tabs[1]);
   await userEvent.keyboard("{Delete}");
   expect(onClose).toHaveBeenCalledWith(tabs[1]);
+});
+
+it("shows the native harness name before it reports a title or state", async () => {
+  const thread = { environmentId, threadId: ThreadId.make("native-tab") };
+  const native = openWorkspaceTerminalTab(
+    EMPTY_WORKSPACE_LAYOUT,
+    project,
+    thread,
+    "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+  ).spaces[0]!.tabs[0]!;
+  await using screen = await render(
+    <WorkspaceTabs
+      workspaceId="native"
+      tabs={[native]}
+      active={native.id}
+      canReopen={false}
+      onSelect={() => {}}
+      onClose={() => {}}
+      onReopen={() => {}}
+      onMove={() => {}}
+    />,
+  );
+  await expect.element(screen.getByRole("tab", { name: "Claude Code", exact: true })).toBeVisible();
 });

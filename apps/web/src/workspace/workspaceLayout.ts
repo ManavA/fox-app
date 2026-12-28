@@ -66,6 +66,7 @@ export interface WorkspaceTab {
   readonly panes: Readonly<Record<string, WorkspacePane>>;
   readonly focusedPane: string;
   readonly zoomed?: boolean;
+  readonly terminalTabId?: string;
   readonly terminalId?: string;
   readonly paneRatios?: Readonly<Partial<Record<WorkspacePaneKind, number>>>;
 }
@@ -131,6 +132,22 @@ export function openWorkspaceTab(
       ? layout.spaces.map((candidate) => (candidate === space ? nextSpace : candidate))
       : [...layout.spaces, nextSpace],
   };
+}
+
+export function openWorkspaceTerminalTab(
+  layout: WorkspaceLayout,
+  project: ScopedProjectRef,
+  thread: ScopedThreadRef,
+  terminalId: string,
+  draftId?: DraftId,
+): WorkspaceLayout {
+  const opened = openWorkspaceTab(layout, project, thread, draftId);
+  return updateWorkspaceTab(opened, project, scopedThreadKey(thread), (tab) => ({
+    ...setWorkspaceSecondPane(tab, { kind: "terminal", thread, terminalId }),
+    focusedPane: SECOND_PANE,
+    terminalTabId: terminalId,
+    zoomed: true,
+  }));
 }
 
 export function retargetWorkspaceDraft(
@@ -294,7 +311,12 @@ export function reopenWorkspaceTab(layout: WorkspaceLayout): WorkspaceLayout {
   const { project, index, tab } = closed;
   const activeSpace = scopedProjectKey(project);
   if (!layout.spaces.some((space) => scopedProjectKey(space.project) === activeSpace)) {
-    return openWorkspaceTab({ ...layout, closedTab: null }, project, tab.thread, tab.draftId);
+    return {
+      ...layout,
+      activeSpace,
+      closedTab: null,
+      spaces: [...layout.spaces, { project, tabs: [tab], activeTab: tab.id }],
+    };
   }
   return {
     activeSpace,

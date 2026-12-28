@@ -36,7 +36,11 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
-import { AGENT_TERMINAL_ID, type TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import {
+  type NativeTerminalAgent,
+  AGENT_TERMINAL_ID,
+  type TerminalMetadataStreamEvent,
+} from "@t3tools/contracts/terminal";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -705,6 +709,7 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly cloudVoiceTranscription?: boolean;
@@ -730,6 +735,9 @@ export function installFakeEnvironment(
       capabilities: {
         ...config.environment.capabilities,
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
+        ...(options?.nativeTerminalAgents === undefined
+          ? {}
+          : { nativeTerminalAgents: options.nativeTerminalAgents }),
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,

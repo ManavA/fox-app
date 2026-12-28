@@ -1,3 +1,5 @@
+import { nativeTerminalsNeedingAttention } from "@t3tools/client-runtime/state/terminal";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -41,6 +43,13 @@ const readableEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.connectedEnvironmentIdsAtom).filter((id) =>
     sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthTerminalReadScope),
   ),
+);
+
+export const nativeTerminalAttentionCountAtom = Atom.make((get) =>
+  get(readableEnvironmentIdsAtom).reduce((count, environmentId) => {
+    const result = get(terminalEnvironment.metadata({ environmentId, input: null }));
+    return count + nativeTerminalsNeedingAttention(AsyncResult.getOrElse(result, () => []));
+  }, 0),
 );
 
 type AlertTone = "success" | "error" | "warning" | "info";
@@ -127,7 +136,14 @@ export function startTerminalNotifications(
         return;
       }
       if (!revealThreadPopout(threadRef)) {
-        await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
+        const drafts = useComposerDraftStore.getState();
+        const draftId = drafts.getDraftIdByRef(threadRef);
+        const draft = draftId === null ? null : drafts.getDraftSession(draftId);
+        if (draftId !== null && draft && draft.promotedTo == null) {
+          await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+        } else {
+          await router.navigate({ to: "/$environmentId/$threadId", params: threadRef });
+        }
       }
       const panel = selectThreadRightPanelState(
         useRightPanelStore.getState().byThreadKey,

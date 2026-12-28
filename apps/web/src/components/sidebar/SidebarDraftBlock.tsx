@@ -15,6 +15,10 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { useStore } from "zustand";
+import { workspaceLayoutStore } from "../../workspaceLayoutStore";
+import { useWorkspaceTerminal, WorkspaceTerminalMark } from "../../workspace/WorkspaceTerminalMark";
+import { terminalProgramStatusLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useShallow } from "zustand/react/shallow";
 import { terminalContextDisplayLabels } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
@@ -128,6 +132,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
   composer: ComposerThreadDraftState | null;
   fallbackLabel: string | null;
+  thread: { environmentId: EnvironmentId; threadId: ThreadId };
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -147,6 +152,14 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
   const gt = useGT();
   const resolve = useMessages();
+  const terminalId = useStore(
+    workspaceLayoutStore,
+    (state) =>
+      state.layout.spaces
+        .find(({ tabs }) => tabs.some((tab) => tab.draftId === draftId))
+        ?.tabs.find((tab) => tab.draftId === draftId)?.terminalTabId,
+  );
+  const terminal = useWorkspaceTerminal(props.thread, terminalId);
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
     assistantCitationsToPlainText(
@@ -171,7 +184,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.previewAnnotations.length +
     composer.reviewComments.length;
   const preview =
-    promptPreview.length > 0
+    terminal?.title ??
+    (promptPreview.length > 0
       ? promptPreview
       : attachmentCount === 0 && props.fallbackLabel !== null
         ? props.fallbackLabel
@@ -181,10 +195,12 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               one: part`${{ count: attachmentCount }} attachment`,
               other: part`${{ count: attachmentCount }} attachments`,
             },
-          )}`;
+          )}`);
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
-    statusLabel: gt`Unsent draft`,
+    statusLabel: terminal
+      ? ((terminal.status && terminalProgramStatusLabel(terminal.status, resolve)) ?? "")
+      : gt`Unsent draft`,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -244,7 +260,11 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
-            <SquarePenIcon aria-hidden className={draftPenClassName} />
+            {terminal ? (
+              <WorkspaceTerminalMark status={terminal.status} />
+            ) : (
+              <SquarePenIcon aria-hidden className={draftPenClassName} />
+            )}
             {props.project ? (
               <ProjectFavicon
                 project={props.project}
@@ -326,6 +346,14 @@ export function useSidebarDrafts(
   const routeDraftComposer =
     frozenRoute.routeDraftId === routeDraftId ? frozenRoute.composer : null;
   const pendingOwners = usePendingKeyOwners();
+  const terminalDraftIds = useStore(
+    workspaceLayoutStore,
+    useShallow((state) =>
+      state.layout.spaces.flatMap(({ tabs }) =>
+        tabs.flatMap((tab) => (tab.terminalTabId && tab.draftId ? [tab.draftId] : [])),
+      ),
+    ),
+  );
   const draftIds = useComposerDraftStore(
     useShallow((store) => {
       const listed: [string, DraftSessionState][] = [];
@@ -340,6 +368,7 @@ export function useSidebarDrafts(
         }
         // Composer edits stay frozen while open; terminals and pending keys come and go live.
         const isListed =
+          terminalDraftIds.includes(DraftId.make(draftKey)) ||
           pendingOwners.has(draftKey) ||
           draftTerminalLabel(session, terminalLabels) !== null ||
           (draftKey === routeDraftId
@@ -408,6 +437,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             key={draftId}
             draftId={draftId}
             composer={composer}
+            thread={session}
             fallbackLabel={
               draftTerminalLabel(session, props.terminalLabels) ??
               (pendingOwners.has(draftId) ? gt`API key` : null)
