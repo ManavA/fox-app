@@ -1,9 +1,10 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import {
   SavedSkillError,
   type SkillImprovementAction,
@@ -13,7 +14,9 @@ import {
 } from "@t3tools/contracts/savedSkills";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -24,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerConfig from "../config.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -33,6 +37,11 @@ import * as ProviderRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Terminal from "../terminal/Manager.ts";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { LessonMemoryService } from "./LessonMemoryService.ts";
+import { lessonFoxdb } from "./lessonFoxdb.ts";
+import { lessonWriterSkill } from "./lessonWriting.ts";
+import { noticeFinishedWork } from "./improvementEvidence.ts";
 import { makeCodexImprovement } from "./improvementCodex.ts";
 import { trialCommand } from "./improvementSandbox.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
@@ -57,6 +66,9 @@ const busyStatuses = new Set(["queued", "preparing", "starting", "running", "wai
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const skills = yield* SavedSkills.SavedSkills;
+  const lessons = yield* LessonMemoryService;
+  const environmentId = yield* (yield* ServerEnvironmentIdentity).getEnvironmentId;
+  const scope = yield* Effect.scope;
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectService.ProjectService;
   const providers = yield* ProviderRegistry.ProviderInstanceRegistry;
@@ -109,6 +121,7 @@ const make = Effect.gen(function* () {
     if (
       policy.hostPower.stale ||
       policy.hostPower.idle !== "true" ||
+      policy.hostPower.onBattery !== "false" ||
       policy.leases.some((lease) => lease.recentlyInteracted) ||
       !(yield* background.shouldRunHostWork)
     ) {
@@ -267,7 +280,7 @@ const make = Effect.gen(function* () {
         return;
       }
       for (const skill of yield* skills.list) {
-        if (skill.projectId === null) continue;
+        if (skill.projectId === null || skill.name === lessonWriterSkill) continue;
         if (yield* loop.monitor(skill.projectId, skill.name)) {
           const reverted = (yield* loop.view).entries.find(
             (entry) =>
@@ -288,13 +301,117 @@ const make = Effect.gen(function* () {
     (effect) => Effect.ignore(effect),
   );
 
-  yield* forkParked(Effect.forever(Effect.sleep("30 seconds").pipe(Effect.andThen(tick))));
+  // Failing to read the mode leaves learning off.
+  const initial = yield* loop.view.pipe(Effect.option);
+  let learning = initial._tag === "Some" && initial.value.mode !== "off";
+  yield* lessons.enable(learning);
+  let enabledAt = yield* Clock.currentTimeMillis;
+  const processedRuns = new Map<RunId, OrchestrationV2Run["status"]>();
+  const pendingRuns = new Map<RunId, OrchestrationV2Run>();
+  const memory = lessonFoxdb(fox);
+  let job: Fiber.Fiber<void> | undefined;
+  let modelTest: Fiber.Fiber<void> | undefined;
+  let discoverAfter = 0;
+  const stop = Effect.gen(function* () {
+    const current = job;
+    const probing = modelTest;
+    yield* loop.stop;
+    if (probing) yield* Fiber.interrupt(probing);
+    if (current) yield* Fiber.interrupt(current);
+  });
+  const learn = Effect.fn("SkillLearning.learn")(
+    function* () {
+      if (!(yield* idle)) return;
+      const pending = pendingRuns.values().next();
+      if (!pending.done && learning) {
+        const { id, threadId } = pending.value;
+        yield* Effect.gen(function* () {
+          const { thread, runs, turnItems } = yield* store.getThreadRecords(
+            threadId,
+            ["runs", "turnItems"],
+            {
+              runIds: [id],
+              turnItemRunIds: [id],
+              turnItemTypes: ["user_message", "command_execution"],
+            },
+          );
+          const run = runs[0];
+          if (!run || thread.lineage.sideChat || thread.delegatedFrom || thread.historyOrigin)
+            return;
+          const project = yield* projects.getById(thread.projectId);
+          if (project._tag === "None") return;
+          const root = path.normalize(thread.worktreePath ?? project.value.workspaceRoot);
+          const items = turnItems.filter(
+            (item) =>
+              item.type !== "command_execution" ||
+              item.cwd === undefined ||
+              path.normalize(item.cwd) === root,
+          );
+          const undone = run.status === "rolled_back";
+          const observation = noticeFinishedWork(run, items, undone);
+          if (!observation) return;
+          yield* lessons.observe(
+            {
+              projectId: thread.projectId,
+              threadId,
+              runId: id,
+              checks: observation.checks,
+              link: hostedThreadLink({ environmentId, threadId }),
+              undone,
+              evidence: observation.evidence.map(({ id, kind }) => ({ id, kind })),
+            },
+            skills.readSnapshot(thread.projectId, lessonWriterSkill).pipe(
+              Effect.map((skill) => skill?.instructions),
+              Effect.orElseSucceed(() => undefined),
+            ),
+            idle,
+          );
+        }).pipe(Effect.ignore);
+        if (!(yield* idle)) return;
+        if (pendingRuns.get(id) === pending.value) pendingRuns.delete(id);
+        processedRuns.set(id, pending.value.status);
+        if (processedRuns.size > 200) {
+          const oldest = processedRuns.keys().next();
+          if (!oldest.done) processedRuns.delete(oldest.value);
+        }
+      }
+      if (yield* idle) {
+        const now = yield* Clock.currentTimeMillis;
+        if (learning && now >= discoverAfter && (yield* lessons.model) === undefined) {
+          discoverAfter = now + 60_000;
+          yield* lessons.test;
+        }
+        yield* lessons.sync(memory);
+      }
+      yield* tick();
+    },
+    (effect) => Effect.ignore(effect),
+  );
+  yield* forkParked(
+    Effect.forever(
+      Effect.sleep("30 seconds").pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            if (job || modelTest) return;
+            job = yield* learn().pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  job = undefined;
+                }),
+              ),
+              Effect.forkIn(scope),
+            );
+          }),
+        ),
+      ),
+    ),
+  );
   yield* forkParked(
     Effect.forever(
       Effect.sleep("1 second").pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            if (loop.isRunning() && !(yield* idle)) yield* loop.stop;
+            if (job && !(yield* idle)) yield* stop;
           }),
         ),
       ),
@@ -303,10 +420,24 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     threads.streamReactorEvents("lifecycle").pipe(
       Stream.runForEach((event) =>
-        (event.type === "run.updated" || event.type === "run.created") &&
-        busyStatuses.has(event.payload.status)
-          ? loop.stop
-          : Effect.void,
+        Effect.gen(function* () {
+          if (event.type !== "run.updated" && event.type !== "run.created") return;
+          const run = event.payload;
+          if (busyStatuses.has(run.status)) yield* stop;
+          if (
+            !learning ||
+            (run.status !== "completed" && run.status !== "rolled_back") ||
+            run.completedAt === null ||
+            DateTime.toEpochMillis(run.completedAt) < enabledAt ||
+            processedRuns.get(run.id) === run.status
+          )
+            return;
+          if (pendingRuns.size >= 100) {
+            const oldest = pendingRuns.keys().next();
+            if (!oldest.done) pendingRuns.delete(oldest.value);
+          }
+          pendingRuns.set(run.id, run);
+        }),
       ),
       Effect.ignore,
     ),
@@ -315,13 +446,39 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     host.streamChanges.pipe(
       Stream.runForEach((snapshot) =>
-        snapshot.stale || snapshot.idle !== "true" ? loop.stop : Effect.void,
+        snapshot.stale || snapshot.idle !== "true" || snapshot.onBattery !== "false"
+          ? stop
+          : Effect.void,
       ),
     ),
   );
 
   const act = Effect.fn("SkillImprovement.act")(function* ({ id, action }: SkillImprovementAction) {
     switch (action) {
+      case "test-model": {
+        if (!learning) return;
+        if (modelTest) {
+          yield* Fiber.await(modelTest);
+          return;
+        }
+        if (job) yield* Fiber.interrupt(job);
+        if (!learning) return;
+        const fiber = yield* lessons.test.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              modelTest = undefined;
+            }),
+          ),
+          Effect.forkIn(scope),
+        );
+        modelTest = fiber;
+        yield* Fiber.await(fiber);
+        return;
+      }
+      case "disable-lesson":
+      case "forget-lesson":
+        yield* lessons.act(id, action === "disable-lesson" ? "disable" : "forget");
+        return;
       case "try": {
         const view = yield* loop.view;
         if (
@@ -366,23 +523,43 @@ const make = Effect.gen(function* () {
       const view = yield* loop.view;
       const { reason } = yield* account;
       const unavailable = codex?.signInRequired() ? "codex-sign-in" : reason;
+      const localModel = yield* lessons.model;
+      const items = yield* Effect.forEach(yield* lessons.lessons, (lesson) =>
+        projects.getById(ProjectId.make(lesson.projectId)).pipe(
+          Effect.map((project) =>
+            Option.map(project, ({ title }) => ({
+              id: lesson.id,
+              project: title,
+              text: lesson.text,
+              effect: lesson.effect,
+              disabled: lesson.disabled,
+            })),
+          ),
+          Effect.orElseSucceed(Option.none),
+        ),
+      );
       return {
         ...view,
+        lessons: items.flatMap((item) => (item._tag === "Some" ? [item.value] : [])),
+        ...(localModel === undefined ? {} : { localModel }),
         ...(unavailable === undefined ? {} : { unavailable }),
         ...(requested === undefined ? {} : { requestedId: requested }),
       };
     }),
-    stop: loop.stop,
+    stop,
     suggestion,
-    setMode: Effect.fn("SkillImprovement.setMode")((mode) =>
-      loop.setMode(mode).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (mode === "off") requested = undefined;
-          }),
-        ),
-      ),
-    ),
+    setMode: Effect.fn("SkillImprovement.setMode")(function* (mode) {
+      yield* loop.setMode(mode);
+      if (!learning && mode !== "off") enabledAt = yield* Clock.currentTimeMillis;
+      learning = mode !== "off";
+      yield* lessons.enable(learning);
+      if (!learning) {
+        requested = undefined;
+        pendingRuns.clear();
+        processedRuns.clear();
+        yield* stop;
+      }
+    }),
     act,
   });
 });

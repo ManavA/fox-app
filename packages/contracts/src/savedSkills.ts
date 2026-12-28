@@ -122,10 +122,20 @@ export const SkillImprovementEntry = Schema.Struct({
 });
 export type SkillImprovementEntry = typeof SkillImprovementEntry.Type;
 
+const LearnedLesson = Schema.Struct({
+  id: Schema.String,
+  project: Schema.String,
+  text: Schema.String,
+  effect: Schema.Literals(["insufficient", "helped", "no-effect", "harmful"]),
+  disabled: Schema.Boolean,
+});
+
 export const SkillImprovementView = Schema.Struct({
   mode: SkillImprovementMode,
   entries: Schema.Array(SkillImprovementEntry),
   requestedId: Schema.optionalKey(Schema.String),
+  lessons: Schema.optionalKey(Schema.Array(LearnedLesson)),
+  localModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   unavailable: Schema.optionalKey(
     Schema.Literals([
       "platform",
@@ -143,7 +153,15 @@ export const SkillImprovementView = Schema.Struct({
 export type SkillImprovementView = typeof SkillImprovementView.Type;
 
 export const SkillImprovementAction = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^\d+$/u)),
-  action: Schema.Literals(["try", "keep", "dismiss", "undo"]),
+  id: Schema.String.check(Schema.isPattern(/^(?:\d+|[0-9a-f]{24})$/u)),
+  action: Schema.Literals([
+    "try",
+    "keep",
+    "dismiss",
+    "undo",
+    "test-model",
+    "disable-lesson",
+    "forget-lesson",
+  ]),
 });
 export type SkillImprovementAction = typeof SkillImprovementAction.Type;

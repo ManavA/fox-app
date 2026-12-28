@@ -85,3 +85,38 @@ it("shows the host's reason and disables the trial while learning is unavailable
   await expect.element(screen.getByText("Bubblewrap is unavailable.")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Try it" })).toBeDisabled();
 });
+
+it("shows measured lessons and lets the owner test, undo and forget", async () => {
+  const onAction = vi.fn();
+  const id = "abc123456789012345678901";
+  await using screen = await render(
+    <SkillLearningRows
+      view={{
+        mode: "ask",
+        entries: [],
+        localModel: "local-proof",
+        lessons: [
+          {
+            id,
+            project: "Release tools",
+            text: "Run npm test before finishing.",
+            effect: "insufficient",
+            disabled: false,
+          },
+        ],
+      }}
+      onMode={() => {}}
+      onAction={onAction}
+    />,
+  );
+  await expect.element(screen.getByText("local-proof")).toBeVisible();
+  await expect.element(screen.getByText("Release tools · Not enough data yet")).toBeVisible();
+  await screen.getByRole("button", { name: "Test" }).click();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await screen.getByRole("button", { name: "Forget" }).click();
+  expect(onAction.mock.calls).toEqual([
+    [{ id: "0", action: "test-model" }],
+    [{ id, action: "disable-lesson" }],
+    [{ id, action: "forget-lesson" }],
+  ]);
+});

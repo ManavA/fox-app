@@ -7,7 +7,7 @@ import type { SkillImprovementEvidence } from "@t3tools/contracts/savedSkills";
 import { commandLine, recordedCheckKinds } from "@t3tools/shared/recorded-checks";
 import { scrubFeedback, scrubPersonalText } from "@t3tools/shared/telemetryScrub";
 import * as DateTime from "effect/DateTime";
-import { recordedReplayCheck } from "./improvementChecks.ts";
+import { recordedReplayCheck, recordedReplayTest } from "./improvementChecks.ts";
 
 export function failedCheckDetail(name: string, output: string, cwd?: string) {
   const outputLines = NodeUtil.stripVTControlCharacters(output.slice(-16_384)).split(/\r?\n/u);
@@ -33,6 +33,37 @@ function isCorrection(item: OrchestrationV2TurnItem) {
   );
 }
 
+const knownDiagnostics = ["MODULE_NOT_FOUND", "ERR_MODULE_NOT_FOUND", "SyntaxError"] as const;
+
+function checkDiagnostic(output: string) {
+  const commandOutput = output.slice(-16_384);
+  return knownDiagnostics.find((code) => commandOutput.includes(code));
+}
+
+export interface LearningCheck {
+  readonly command: string;
+  readonly firstFailed: boolean;
+  readonly failures: number;
+  readonly recovered: boolean;
+  readonly evidenceId: string;
+  readonly diagnostic?: (typeof knownDiagnostics)[number];
+}
+
+function learningCommand(command: string) {
+  const file = recordedReplayTest(command);
+  if (file !== undefined) {
+    // The writer gets checked command names, never arguments, diagnostics or user text.
+    return file.length <= 100 &&
+      !/(?:password|secret|token|credential|api[-_]?key)/iu.test(file) &&
+      scrubFeedback(scrubPersonalText(file), []) === file
+      ? `node --test ${file}`
+      : undefined;
+  }
+  const npm = recordedReplayCheck(command);
+  if (npm === "npm:test") return "npm test";
+  return npm?.startsWith("npm:") ? `npm run ${npm.slice(4)}` : undefined;
+}
+
 const SLOW_STEP_MS = 120_000;
 
 export function noticeFinishedWork(
@@ -51,6 +82,7 @@ export function noticeFinishedWork(
   const commands = new Map<string, { id: string; count: number }>();
   const failed = new Set<string>();
   const fixed = new Set<string>();
+  const checks = new Map<string, LearningCheck>();
   let steers = 0;
   for (const item of items.toSorted(
     (a, b) =>
@@ -72,6 +104,23 @@ export function noticeFinishedWork(
     const repeated = commands.get(command);
     if (repeated) repeated.count++;
     else commands.set(command, { id: item.id, count: 1 });
+    const name = item.exitCode === undefined ? undefined : learningCommand(command);
+    if (name !== undefined) {
+      const key = JSON.stringify([item.cwd, name]);
+      const previous = checks.get(key);
+      const fails = item.exitCode !== 0;
+      const diagnostic =
+        previous?.diagnostic ?? (fails ? checkDiagnostic(item.output ?? "") : undefined);
+      checks.set(key, {
+        command: name,
+        firstFailed: previous?.firstFailed ?? fails,
+        failures: (previous?.failures ?? 0) + Number(fails),
+        recovered: (previous?.recovered ?? false) || (!fails && (previous?.failures ?? 0) > 0),
+        evidenceId:
+          previous && (previous.failures > 0 || !fails) ? previous.evidenceId : `${item.id}:check`,
+        ...(diagnostic === undefined ? {} : { diagnostic }),
+      });
+    }
     const kinds = recordedCheckKinds(command);
     if (kinds.length > 0 && item.exitCode !== undefined) {
       const invocation = JSON.stringify([item.cwd, command]);
@@ -114,5 +163,5 @@ export function noticeFinishedWork(
   }
   if (undone) evidence.push({ id: `${run.id}:undo`, kind: "undo", detail: "" });
   const { instanceId, model } = run.modelSelection;
-  return { modelSelection: { instanceId, model }, evidence };
+  return { modelSelection: { instanceId, model }, evidence, checks: [...checks.values()] };
 }

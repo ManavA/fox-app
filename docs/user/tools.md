@@ -182,6 +182,17 @@ restarts.
   configuration, so agents outside Fox do not see them. To share one with your team, copy its folder to
   `.agents/skills` or `.claude/skills` in the project.
 
+## Learning from work
+
+Turn on learning in **Settings → Providers → Fox in your agents**. Fox can suggest short hints
+from checks it saw fail in a project. While the host is idle and plugged in, Fox can use an
+OpenAI-compatible model running on that host. **Test** checks the connection. To use a different
+port, set `FOX_LEARNING_MODEL_URL` in the Fox server's environment, for example
+`http://127.0.0.1:9000/v1`.
+
+**What Fox learned** shows each hint and its measured effect. **Undo** stops Fox from giving the
+hint to agents. **Forget** removes it.
+
 ## Skills
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's

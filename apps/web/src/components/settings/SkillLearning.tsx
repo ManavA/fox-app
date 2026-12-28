@@ -61,13 +61,13 @@ export function SkillLearningRows({
   readonly onAction: (action: SkillImprovementAction) => void;
 }) {
   const m = useMessages();
-  const labels = skillLearningLabels(m, view.unavailable);
+  const labels = skillLearningLabels(m, view);
   const entries = skillLearningRows(view, m);
   return (
     <>
       <SettingsRow
         title={labels.title}
-        description={labels.description}
+        {...(labels.description === undefined ? {} : { description: labels.description })}
         control={
           <select
             aria-label={labels.title}
@@ -88,6 +88,22 @@ export function SkillLearningRows({
         }
       />
       {view.mode !== "off" && (
+        <SettingsRow
+          title={labels.localModel}
+          description={view.localModel === null ? labels.noLocalModel : view.localModel}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onAction({ id: "0", action: "test-model" })}
+            >
+              {labels.testModel}
+            </Button>
+          }
+        />
+      )}
+      {(view.mode !== "off" || entries.length > 0) && (
         <SettingsRow title={labels.learned}>
           {entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">{labels.empty}</p>

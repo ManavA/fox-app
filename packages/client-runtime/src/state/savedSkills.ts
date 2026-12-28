@@ -62,7 +62,8 @@ export function createSkillLearningEnvironmentAtoms<R, E>(
 
 export const skillLearningModes = ["off", "ask", "automatic"] as const;
 
-export function skillLearningLabels(m: M, unavailable: SkillImprovementView["unavailable"]) {
+export function skillLearningLabels(m: M, view: SkillImprovementView) {
+  const { unavailable } = view;
   const reasons = {
     platform: msg("Learning needs macOS or Linux."),
     bubblewrap: msg("Bubblewrap is unavailable."),
@@ -75,12 +76,14 @@ export function skillLearningLabels(m: M, unavailable: SkillImprovementView["una
   };
   return {
     title: m(msg("Learn from my work")),
-    description: m(
-      unavailable === undefined
-        ? msg("Tests saved skills against past work.")
-        : reasons[unavailable],
-    ),
+    description:
+      unavailable !== undefined && view.entries.some(({ status }) => status === "waiting")
+        ? m(reasons[unavailable])
+        : undefined,
     learned: m(msg("What Fox learned")),
+    localModel: m(msg("Local model")),
+    noLocalModel: m(msg("No local model found")),
+    testModel: m(msg({ context: "Try the local model" })`Test`),
     empty: m(msg("Nothing yet")),
     modes: { off: m(msg("Off")), ask: m(msg("Ask me")), automatic: m(msg("Automatic")) },
     actions: {
@@ -88,6 +91,9 @@ export function skillLearningLabels(m: M, unavailable: SkillImprovementView["una
       keep: m(msg("Keep")),
       dismiss: m(msg("Dismiss")),
       undo: m(msg("Undo")),
+      "test-model": m(msg({ context: "Try the local model" })`Test`),
+      "disable-lesson": m(msg("Undo")),
+      "forget-lesson": m(msg({ context: "Remove a learned lesson" })`Forget`),
     },
   };
 }
@@ -98,7 +104,7 @@ export function skillLearningMode(value: string): SkillImprovementMode | undefin
 
 export function skillLearningRows(view: SkillImprovementView, m: M) {
   const undoable = new Set<string>();
-  return view.entries.flatMap(
+  const trials = (view.mode === "off" ? [] : view.entries).flatMap(
     ({ id, projectId, name, status, baseline, candidate, total, summary }) => {
       if (status === "dismissed") return [];
       const skill = JSON.stringify([projectId, name]);
@@ -140,6 +146,26 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
       return [{ id, change, proof, acts }];
     },
   );
+  const outcomes = {
+    insufficient: m(msg("Not enough data yet")),
+    helped: m(msg("Helped")),
+    "no-effect": m(msg("No effect")),
+    harmful: m(msg("Harmful")),
+  };
+  const lessons = (view.lessons ?? []).map(({ id, text, project, effect, disabled }) => ({
+    id,
+    change: text,
+    proof: [
+      project,
+      outcomes[effect],
+      ...(disabled && effect !== "harmful" ? [m(msg("Off"))] : []),
+    ].join(" · "),
+    acts: [
+      ...(disabled ? [] : [{ action: "disable-lesson" as const, disabled: false }]),
+      { action: "forget-lesson" as const, disabled: false },
+    ],
+  }));
+  return [...lessons, ...trials];
 }
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");

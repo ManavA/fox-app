@@ -29,11 +29,13 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
   if (!query.data) return null;
 
   const { mode } = query.data;
-  const labels = skillLearningLabels(m, query.data.unavailable);
+  const labels = skillLearningLabels(m, query.data);
   const rows = skillLearningRows(query.data, m);
   return (
     <>
-      <SettingsSection footer={labels.description}>
+      <SettingsSection
+        {...(labels.description === undefined ? {} : { footer: labels.description })}
+      >
         <MatrixListRow
           title={labels.title}
           value={labels.modes[mode]}
@@ -55,6 +57,28 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
         />
       </SettingsSection>
       {mode !== "off" && (
+        <SettingsSection>
+          <MatrixListRow
+            title={labels.localModel}
+            {...(query.data.localModel === undefined
+              ? {}
+              : {
+                  value: query.data.localModel ?? labels.noLocalModel,
+                })}
+          />
+          <Button
+            label={labels.testModel}
+            size="compact"
+            tone="text"
+            disabled={disabled}
+            onPress={async () => {
+              await act({ environmentId, input: { id: "0", action: "test-model" } });
+              query.refresh();
+            }}
+          />
+        </SettingsSection>
+      )}
+      {(mode !== "off" || rows.length > 0) && (
         <SettingsSection title={labels.learned} separated>
           {rows.length === 0 ? (
             <MatrixListRow title={labels.empty} dimmed />

@@ -31,11 +31,11 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
   if (!view) return null;
 
   const { mode } = view;
-  const labels = skillLearningLabels(m, view.unavailable);
+  const labels = skillLearningLabels(m, view);
   const rows = skillLearningRows(view, m);
   return (
     <>
-      <GroupedSection footer={labels.description}>
+      <GroupedSection {...(labels.description === undefined ? {} : { footer: labels.description })}>
         <MatrixListRow
           title={labels.title}
           value={labels.modes[mode]}
@@ -64,6 +64,29 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
         />
       </GroupedSection>
       {mode !== "off" && (
+        <GroupedSection>
+          <MatrixListRow
+            title={labels.localModel}
+            {...(view.localModel === undefined
+              ? {}
+              : { value: view.localModel ?? labels.noLocalModel })}
+          />
+          <Button
+            label={labels.testModel}
+            compact
+            tone="text"
+            disabled={disabled}
+            onPress={async () => {
+              await runAtomCommand(appAtomRegistry, learning.act, {
+                environmentId,
+                input: { id: "0", action: "test-model" },
+              });
+              refresh();
+            }}
+          />
+        </GroupedSection>
+      )}
+      {(mode !== "off" || rows.length > 0) && (
         <GroupedSection title={labels.learned} separated>
           {rows.length === 0 ? (
             <MatrixListRow title={labels.empty} dimmed />

@@ -47,6 +47,7 @@ import * as Stream from "effect/Stream";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as FoxAgents from "../fox/FoxAgents.ts";
 import * as FoxNotes from "../fox/foxNotes.ts";
+import { LessonMemoryService } from "../savedSkills/LessonMemoryService.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -851,6 +852,7 @@ export const layer: Layer.Layer<
     );
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const foxAgents = yield* Effect.serviceOption(FoxAgents.FoxAgents);
+    const lessonMemory = Option.getOrUndefined(yield* Effect.serviceOption(LessonMemoryService));
     const mcpSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
     /** What fox-db's own hooks would add, for an agent that has it from Fox and so has no hooks. */
     const foxContext = Effect.fn("RunExecutionService.foxContext")(function* (
@@ -2834,11 +2836,31 @@ export const layer: Layer.Layer<
                 ],
                 { concurrency: "unbounded" },
               );
+              const hints =
+                lessonMemory &&
+                input.resume !== true &&
+                input.providerTurnOrdinal === 1 &&
+                (input.run.ordinal === 1 || input.run.freshContext === true) &&
+                input.appThread.lineage.sideChat !== true &&
+                !input.appThread.delegatedFrom
+                  ? yield* lessonMemory.hints({
+                      projectId: input.appThread.projectId,
+                      threadId: input.run.threadId,
+                      runId: input.run.id,
+                      prompt: input.message.text,
+                    })
+                  : [];
+              const context = [...found, ...hints];
               const takesNotes = FoxNotes.adapterTakesNotes(input.session.driver);
-              const appContext = takesNotes ? [...notes, ...found] : notes;
+              const appContext = takesNotes ? [...notes, ...context] : notes;
               const message = takesNotes
                 ? input.message
-                : { ...input.message, text: FoxNotes.withNotes(input.message.text, found) };
+                : { ...input.message, text: FoxNotes.withNotes(input.message.text, context) };
+
+              const providerThread = yield* loadProviderThread;
+              yield* Ref.update(latestProviderThread, (latest) =>
+                latest === input.providerThread ? providerThread : latest,
+              );
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.
               const shouldStart =
@@ -2846,10 +2868,6 @@ export const layer: Layer.Layer<
                   ? Exit.succeed(true)
                   : yield* Effect.exit(input.shouldStartProviderTurn());
               if (Exit.isSuccess(shouldStart) && !shouldStart.value) return null;
-              const providerThread = yield* loadProviderThread;
-              yield* Ref.update(latestProviderThread, (latest) =>
-                latest === input.providerThread ? providerThread : latest,
-              );
               return { providerEventFiber, appContext, message, providerThread, shouldStart };
             }),
           (fiber, exit) =>
