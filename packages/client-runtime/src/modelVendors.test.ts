@@ -21,9 +21,10 @@ describe("model vendors", () => {
   it("offers vendors only where the server can add them", () => {
     expect(offeredModelVendors({ modelVendors: true }, undefined).map(({ id }) => id)).toEqual([
       "openrouter",
-      "opencode",
       "deepseek",
     ]);
+    const current = { modelVendors: true, supportedModelVendors: ["opencode"] } as const;
+    expect(offeredModelVendors(current, undefined).map(({ id }) => id)).toEqual(["opencode"]);
     expect(offeredModelVendors({}, undefined)).toEqual([]);
   });
 

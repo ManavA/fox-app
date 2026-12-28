@@ -51,7 +51,11 @@ vi.mock(import("../../state/session"), async (original) => {
 });
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
-  const config = Atom.make({ modelVendors: true, dshSetup: true });
+  const config = Atom.make({
+    modelVendors: true,
+    supportedModelVendors: ["openrouter", "opencode", "deepseek"],
+    dshSetup: true,
+  });
   return {
     ...actual,
     serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => config) as never },

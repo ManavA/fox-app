@@ -109,8 +109,12 @@ const make = Effect.gen(function* () {
       Effect.map(({ probe }) => dshHasAccount(probe.models)),
       Effect.provide(services),
       Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+      Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
       Effect.orElseSucceed(() => false),
     );
+
+  const hasKey = (environment: NodeJS.ProcessEnv) =>
+    dshHasKey(environment, homeDirectory).pipe(Effect.provide(services));
 
   const check = Effect.fn("DshSetup.check")(function* (input: CheckDshInput) {
     const found = yield* findInstance(yield* readSettings, input.instanceId);
@@ -139,7 +143,7 @@ const make = Effect.gen(function* () {
       status: version.status,
       ...("version" in version ? { version: version.version } : {}),
       ...(found === undefined ? {} : { instanceId: found.instanceId }),
-      hasKey: dshHasKey(environment),
+      hasKey: yield* hasKey(environment),
       ...(signedIn ? { hasAccount: true } : {}),
     };
   });
@@ -169,7 +173,7 @@ const make = Effect.gen(function* () {
         });
       }
       noCredit = status === "noCredit";
-    } else if (!dshHasKey(instanceEnvironment(found?.instance))) {
+    } else if (!(yield* hasKey(instanceEnvironment(found?.instance)))) {
       const available = yield* check(input);
       if (!available.hasAccount) {
         return yield* new ModelVendorError({

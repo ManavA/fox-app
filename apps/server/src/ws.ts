@@ -67,6 +67,7 @@ import {
   type GitRunStackedActionResult,
 } from "@t3tools/contracts/git";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { ModelVendorId } from "@t3tools/contracts/modelVendor";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
@@ -2526,6 +2527,7 @@ export const layerServerConfigWsRpc = (options: {
           pastedSecretFiles: true,
           pastedSecretReferences: true,
           modelVendors: true,
+          supportedModelVendors: ModelVendorId.literals,
           dshSetup: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,

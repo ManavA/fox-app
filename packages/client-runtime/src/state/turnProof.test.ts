@@ -86,7 +86,7 @@ describe("turn proof", () => {
     );
   });
 
-  it.each(["touch src/view.tsx", "python edit.py", "npm run generate"])(
+  it.each(["touch src/view.tsx", "python edit.py", "npm run generate", "tsc", 'vitest "-u"'])(
     "invalidates passing checks before a later shell command: %s",
     (input) => {
       const after = recorded({
@@ -100,6 +100,65 @@ describe("turn proof", () => {
       );
     },
   );
+
+  it.each([
+    "git status --short",
+    "ls",
+    "cat package.json",
+    "git status && pwd",
+    "/bin/sh -lc 'cd /project && git status --short'",
+  ])("preserves passing tests after %s", (input) => {
+    const after = recorded({
+      id: TurnItemId.make("inspect"),
+      input,
+      startedAt: at("02"),
+      completedAt: at("03"),
+    });
+    expect(deriveRecordedTurnProofs([summary], [recorded(), after]).get(runId)?.result).toBe(
+      "passed",
+    );
+  });
+
+  it("keeps a failing test separate from passing lint and type checks", () => {
+    const checks = [
+      recorded({ exitCode: 1 }),
+      recorded({
+        id: TurnItemId.make("lint"),
+        input: "npm run lint",
+        startedAt: at("02"),
+        completedAt: at("03"),
+      }),
+      recorded({
+        id: TurnItemId.make("types"),
+        input: "tsc --noEmit",
+        startedAt: at("02"),
+        completedAt: at("03"),
+      }),
+    ];
+    expect(deriveRecordedTurnProofs([summary], checks).get(runId)).toMatchObject({
+      result: "failed",
+      checks: [
+        { kind: "tests", result: "failed" },
+        { kind: "lint", result: "passed" },
+        { kind: "types", result: "passed" },
+      ],
+    });
+  });
+
+  it("keeps an unreported test result visible after passing lint", () => {
+    const lint = recorded({
+      id: TurnItemId.make("lint"),
+      input: "npm run lint",
+      startedAt: at("02"),
+      completedAt: at("03"),
+    });
+    expect(
+      deriveRecordedTurnProofs([summary], [recorded({ exitCode: undefined }), lint]).get(runId),
+    ).toMatchObject({
+      result: "incomplete",
+      checks: [{ kind: "lint", result: "passed" }],
+    });
+  });
 
   it("does not count a test before a heredoc write inside one shell invocation", () => {
     const command = recorded({

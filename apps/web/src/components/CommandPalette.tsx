@@ -585,6 +585,7 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const terminalLook = useClientSettings((settings) => settings.look === "terminal");
   const phone = useMediaQuery("max-sm");
   const workspaceEnabled =
     useClientSettings((settings) => settings.windowLayout === "tabs") && !phone;
@@ -1919,7 +1920,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThreadKey !== null) {
+  if (activeThreadKey !== null && !terminalLook) {
     actionItems.push({
       kind: "action",
       value: "change-chat-detail",
@@ -1947,7 +1948,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread) {
+  if (activeThread && !terminalLook) {
     actionItems.push({
       kind: "action",
       value: "toggle-terminal-view",

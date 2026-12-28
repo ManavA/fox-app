@@ -178,3 +178,36 @@ it("requires a fresh check after a replacement OpenCode key is refused", async (
   await expect.element(page.getByRole("button", { name: "Models, step 2" })).toBeDisabled();
   expect(saves).toEqual([]);
 });
+
+it("requires a choice before a replacement key switches a saved Go plan to credits", async () => {
+  const models = [model("credits-model")];
+  const props = {
+    vendor: "opencode",
+    instanceId: ProviderInstanceId.make("opencode-models"),
+    savedPlan: "go",
+  } as const;
+  const { element, saves } = setup(
+    [{ status: "ok", models, plan: "credits", plans: [{ plan: "credits", models }] }],
+    props,
+  );
+  await using _screen = await render(element);
+  await userEvent.fill(page.getByLabelText("OpenCode API key"), "replacement-key");
+  await page.getByRole("button", { name: "Next" }).click();
+  const save = page.getByRole("button", { name: "Save" });
+  await expect.element(save).toBeDisabled();
+  expect(saves).toEqual([]);
+  const credits = page.getByRole("radio", { name: "Pay as you go" });
+  await expect.element(credits).not.toBeChecked();
+  await credits.click();
+  await save.click();
+  expect(saves).toEqual([
+    {
+      vendor: "opencode",
+      instanceId: props.instanceId,
+      key: "replacement-key",
+      plan: "credits",
+      confirmPlanChange: true,
+      models: ["credits-model"],
+    },
+  ]);
+});

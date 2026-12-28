@@ -108,6 +108,7 @@ export type CheckModelVendorResult = typeof CheckModelVendorResult.Type;
 export const SaveModelVendorInput = Schema.Struct({
   ...ModelVendorAccount,
   plan: Schema.optionalKey(OpenCodePlan),
+  confirmPlanChange: Schema.optionalKey(Schema.Boolean),
   /** The picked models' slugs. The first is what new chats start on. */
   models: Schema.NonEmptyArray(TrimmedNonEmptyString),
 });

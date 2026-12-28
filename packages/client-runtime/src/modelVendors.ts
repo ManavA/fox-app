@@ -30,11 +30,14 @@ export const MODEL_VENDOR_ROW_LIMIT = 50;
 
 /** The vendors an environment can add; none on a server that predates them. */
 export const offeredModelVendors = (
-  config: Pick<ServerConfig, "modelVendors"> | null | undefined,
+  config: Pick<ServerConfig, "modelVendors" | "supportedModelVendors"> | null | undefined,
   policy: ManagedPolicySummary | undefined,
 ): ReadonlyArray<ModelVendor> =>
-  config?.modelVendors === true && isManagedDriverAllowed(policy, CLAUDE_DRIVER)
-    ? Object.values(MODEL_VENDORS)
+  isManagedDriverAllowed(policy, CLAUDE_DRIVER)
+    ? (
+        config?.supportedModelVendors ??
+        (config?.modelVendors === true ? (["openrouter", "deepseek"] as const) : [])
+      ).map((id) => MODEL_VENDORS[id])
     : [];
 
 /** The vendor whose models an instance runs, or undefined for a driver's own. */

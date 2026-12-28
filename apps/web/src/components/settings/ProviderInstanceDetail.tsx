@@ -819,6 +819,7 @@ export function ProviderInstanceDetail({
           vendor={vendor}
           instanceId={instanceId}
           savedModels={instanceVendorModels(instance)}
+          savedPlan={openCodePlan}
           onClose={() => setChangingVendor(false)}
         />
       ) : null}

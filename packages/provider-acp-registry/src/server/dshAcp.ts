@@ -273,9 +273,20 @@ export const checkDshVersion = Effect.fn("dshAcp.checkVersion")(function* (
     : ({ status: "ok", version } satisfies DshVersionCheck);
 });
 
-export function dshHasKey(environment: NodeJS.ProcessEnv): boolean {
-  return Boolean(environment[DSH_KEY_VARIABLE]?.trim());
-}
+export const dshHasKey = Effect.fn("dshAcp.hasKey")(function* (
+  environment: NodeJS.ProcessEnv,
+  homeDirectory: string,
+) {
+  if (environment[DSH_KEY_VARIABLE]?.trim()) return true;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = environment.DSH_HOME?.trim() || path.join(homeDirectory, ".dsh");
+  for (const name of [".credentials.yaml", ".env"]) {
+    const info = yield* fs.stat(path.join(home, name)).pipe(Effect.orElseSucceed(() => null));
+    if (info?.type === "File" && info.size > 0) return true;
+  }
+  return false;
+});
 
 export function dshModelRoute(modelId: string): "account" | "key" | undefined {
   if (/^\[\s*"deepseek-account"\s*,/u.test(modelId)) return "account";

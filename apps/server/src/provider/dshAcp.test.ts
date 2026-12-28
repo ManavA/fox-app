@@ -174,6 +174,21 @@ describe("DeepSeek Harness (dsh)", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.live("detects a key saved by dsh without a key in the environment", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh({ DEEPSEEK_API_KEY: undefined });
+      yield* dsh.storeKey("good");
+      const { dshHasKey, notice } = yield* probeAcpRegistryConfiguration({
+        instanceId,
+        settings,
+        cwd: dsh.cwd,
+        environment: dsh.environment,
+      });
+      assert.isTrue(dshHasKey);
+      assert.isUndefined(notice);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.live("asks before an edit when supervised, and names what it is about", () =>
     Effect.gen(function* () {
       const dsh = yield* installDsh();

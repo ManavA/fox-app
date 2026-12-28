@@ -3,8 +3,8 @@ import {
   commandLine,
   commandRunsInsideCheckout,
   isCompoundCheck,
-  isReadOnlyCommand,
-  recordedCheckKind,
+  canChangeCheckout,
+  recordedCheckKinds,
 } from "@t3tools/shared/recorded-checks";
 import { isAbsolutePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import * as DateTime from "effect/DateTime";
@@ -37,12 +37,7 @@ export function recordedRaceChecks(
   );
   const lastWrite = executions.reduce<{ id: string; at: number; previous: number } | undefined>(
     (latest, item) => {
-      const line = commandLine(item.input);
-      if (
-        isReadOnlyCommand(line) ||
-        /^git status(?: (?:--short|--porcelain(?:=v[12])?|-s|--branch|-b))*$/.test(line)
-      )
-        return latest;
+      if (!canChangeCheckout(item.input)) return latest;
       const at = item.completedAt === null ? Infinity : DateTime.toEpochMillis(item.completedAt);
       if (latest === undefined || at >= latest.at) {
         return { id: item.id, at, previous: latest?.at ?? -Infinity };
@@ -79,7 +74,7 @@ export function recordedRaceChecks(
       item.exitCode !== undefined &&
       (item.exitCode === 0 || !isCompoundCheck(input)) &&
       cwd !== undefined &&
-      recordedCheckKind(input) !== null &&
+      recordedCheckKinds(input).includes("tests") &&
       commandRunsInsideCheckout(input, cwd, checkout)
     ) {
       const command = input;
@@ -173,6 +168,8 @@ export const checkRaceResult = Effect.fn("RaceChecks.check")(function* (
     (ready?.tests.selected ?? 0) > 0 &&
     ready?.tests.status !== "not_needed"
   ) {
+    if (!allowProjectTest)
+      return evidence({ checks: "unavailable", failedChecks: [], checkReason: "needs-permission" });
     const checkCommands = ["fox tests diff --run"];
     const result = yield* fox.inspect(cwd).pipe(
       Effect.flatMap(({ executable }) => fox.testDiff(executable, cwd, base)),

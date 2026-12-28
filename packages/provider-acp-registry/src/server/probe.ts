@@ -24,6 +24,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { DSH_LABEL, isDshConfig } from "@t3tools/shared/dsh";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
@@ -700,18 +701,20 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         },
         session.liveConfiguration,
       );
+      const hasDshKey =
+        dshVersion === undefined
+          ? undefined
+          : yield* dshHasKey(input.environment, yield* HostProcess.HomeDirectory);
       const result = {
         probe: dshVersion === undefined ? probe : { ...probe, agentVersion: dshVersion.version },
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
-        ...(dshVersion === undefined
+        ...(hasDshKey === undefined
           ? {}
           : {
-              dshHasKey: dshHasKey(input.environment),
-              ...(!dshHasKey(input.environment) && !dshHasAccount(probe.models)
-                ? { notice: DSH_NO_KEY_MESSAGE }
-                : {}),
+              dshHasKey: hasDshKey,
+              ...(!hasDshKey && !dshHasAccount(probe.models) ? { notice: DSH_NO_KEY_MESSAGE } : {}),
             }),
       };
       const readResult = Ref.get(session.commandsRef).pipe(
