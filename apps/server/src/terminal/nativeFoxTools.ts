@@ -9,6 +9,8 @@ import { dshSessionReporter, openCodeSessionReporter } from "./nativeProgramRepo
 export interface NativeFoxTools {
   readonly command?: string;
   readonly skills?: FoxSkillFolders;
+  readonly disabledSkills?: ReadonlyArray<string>;
+  readonly skillInstruction?: string;
 }
 
 const empty: {
@@ -24,9 +26,40 @@ function configObject(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : {};
 }
 
+export function mergeNativeClaudeArgs(args: ReadonlyArray<string>, foxArgs: ReadonlyArray<string>) {
+  const merged = [...args];
+  const remaining = [...foxArgs];
+  const current = merged.lastIndexOf("--settings");
+  const overlay = remaining.indexOf("--settings");
+  if (current >= 0 && overlay >= 0) {
+    const settings = decodeJson(merged[current + 1]);
+    const fox = decodeJson(remaining[overlay + 1]);
+    if (settings._tag === "Some" && fox._tag === "Some") {
+      const base = configObject(settings.value);
+      const extra = configObject(fox.value);
+      merged[current + 1] = JSON.stringify({
+        ...base,
+        ...extra,
+        skillOverrides: {
+          ...configObject(base.skillOverrides),
+          ...configObject(extra.skillOverrides),
+        },
+      });
+      remaining.splice(overlay, 2);
+    }
+  }
+  const prompt = merged.lastIndexOf("--append-system-prompt");
+  const instruction = remaining.indexOf("--append-system-prompt");
+  if (prompt >= 0 && instruction >= 0) {
+    merged[prompt + 1] = [merged[prompt + 1], remaining[instruction + 1]].join("\n\n");
+    remaining.splice(instruction, 2);
+  }
+  return [...merged, ...remaining];
+}
+
 export const prepareNativeFoxTools = Effect.fn("terminal.prepareNativeFoxTools")(function* (
   agent: NativeTerminalAgent,
-  { command, skills }: NativeFoxTools,
+  { command, skills, disabledSkills = [], skillInstruction }: NativeFoxTools,
   env: NodeJS.ProcessEnv,
   patchPath: string,
   openCodeStandalone = false,
@@ -48,6 +81,15 @@ export const prepareNativeFoxTools = Effect.fn("terminal.prepareNativeFoxTools")
       return {
         args: [
           ...(skills === undefined ? [] : ["--plugin-dir", skills.plugin]),
+          ...(disabledSkills.length === 0
+            ? []
+            : [
+                "--settings",
+                yield* encodeJson({
+                  skillOverrides: Object.fromEntries(disabledSkills.map((name) => [name, "off"])),
+                }),
+              ]),
+          ...(skillInstruction === undefined ? [] : ["--append-system-prompt", skillInstruction]),
           ...(mcp === undefined
             ? []
             : ["--mcp-config", yield* encodeJson({ mcpServers: { foxdb: mcp } })]),
@@ -70,6 +112,12 @@ export const prepareNativeFoxTools = Effect.fn("terminal.prepareNativeFoxTools")
                 'mcp_servers.foxdb.args=["mcp"]',
                 "-c",
                 'mcp_servers.foxdb.env.FOXDB_NO_GLOBAL="1"',
+              ]),
+          ...(disabledSkills.length === 0
+            ? []
+            : [
+                "-c",
+                `skills.config=[${disabledSkills.map((name) => `{name=${JSON.stringify(name)},enabled=false}`).join(",")}]`,
               ]),
           ...(skillsList.length === 0
             ? []
@@ -111,6 +159,10 @@ export const prepareNativeFoxTools = Effect.fn("terminal.prepareNativeFoxTools")
         ? skillConfig.paths
         : [];
       const mcpServers = configObject(config.mcp);
+      const permission = configObject(config.permission);
+      const skillPermissions = configObject(permission.skill);
+      if (typeof config.permission === "string") permission["*"] = config.permission;
+      if (typeof permission.skill === "string") skillPermissions["*"] = permission.skill;
       if (mcp !== undefined && !Object.hasOwn(mcpServers, "foxdb")) {
         mcpServers.foxdb = {
           type: "local",
@@ -125,6 +177,17 @@ export const prepareNativeFoxTools = Effect.fn("terminal.prepareNativeFoxTools")
           OPENCODE_CONFIG_CONTENT: yield* encodeJson({
             ...config,
             ...(mcp === undefined ? {} : { mcp: mcpServers }),
+            ...(disabledSkills.length === 0
+              ? {}
+              : {
+                  permission: {
+                    ...permission,
+                    skill: {
+                      ...skillPermissions,
+                      ...Object.fromEntries(disabledSkills.map((name) => [name, "deny"])),
+                    },
+                  },
+                }),
             ...(skills === undefined
               ? {}
               : {

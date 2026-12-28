@@ -1,52 +1,100 @@
+<p align="center"><img src="./docs/images/fox-logo.png" alt="Fox logo" width="128" /></p>
+
 # Fox
 
-Fox is a Mac app for running coding agents and reviewing their work.
+One Mac app for all your coding agents. Run Codex, Claude Code and other agents in chats, or run their own terminal programs in tabs. Fox shows what each agent does, what it changed, and what the change breaks.
 
-![Fox chat beside a source file in a project workspace](./docs/images/fox-main.webp)
+![A Codex chat beside the changes it made](./docs/images/fox-main.webp)
 
 ## Download
 
-Fox 2 beta requires an Apple silicon Mac with macOS 13 or later.
+Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 
-1. Download `Fox-2.0.0-beta.1-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases).
-2. Open the disk image, drag Fox to Applications, then open Fox from Applications.
-3. Set up an agent. To let agents use Mac apps, choose **Grant** and follow the card in System Settings.
+1. Download `Fox-2.0.0-beta.1-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Apple has notarized it.
+2. Open it, drag Fox to Applications, then open Fox.
+3. Follow the setup. It finds the agents on your Mac and lets you choose a look.
 
-## What you can do
+Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
 
-- Run agents in Fox chats or use supported agent programs in terminal tabs.
-- Split a workspace to keep chat, terminals, files, and changes in view.
-- See command output, changed files, and usage as agents work.
-- Use the **Ready** panel to see callers, overlapping changes, and checks related to your branch.
+## Two ways to work with an agent
 
-## Pictures
+**Fox chat.** Commands, output, thinking and changed files appear as the agent works. Choose how much of it you see.
 
-|                                                                                                    |                                                                                       |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| ![Terminal look with a command-line composer and status row](./docs/images/fox-terminal-look.webp) | ![Fox chat using the OLED theme with a black background](./docs/images/fox-oled.webp) |
-| ![Hacker theme with green text on a dark background](./docs/images/fox-hacker.webp)                | ![Synthwave theme with pink and purple accents](./docs/images/fox-synthwave.webp)     |
-| ![Fox chat and changes in the light theme](./docs/images/fox-light.webp)                           | ![Theme picker with color previews](./docs/images/fox-themes.webp)                    |
+**The agent's own program.** Open the real Codex or Claude Code in a tab. Move a session between the program and the Fox chat, and keep its history.
 
-![Codex running in a native terminal tab](./docs/images/fox-native-codex.webp)
-![Setup page with agent sign-in and Mac permissions](./docs/images/fox-setup.webp)
-![Workspace split between chat and a second pane](./docs/images/fox-split.webp)
-![Shell command with syntax highlighting in the chat composer](./docs/images/fox-command-highlighting.webp)
-![Ready panel showing the checks for the current branch](./docs/images/fox-ready.webp)
-![Project memory feed with saved notes](./docs/images/fox-memory.webp)
-![Usage view showing agent and model totals](./docs/images/fox-usage.webp)
+| ![The Codex terminal program in a Fox tab](./docs/images/fox-codex.webp) | ![The same Codex tab in the Hacker theme](./docs/images/fox-codex-hacker.webp) |
+| :----------------------------------------------------------------------: | :----------------------------------------------------------------------------: |
+|                         Codex in its own program                         |                           The same tab, Hacker theme                           |
 
-## The fox package
+## Real terminals
 
-Fox includes [FoxDB](https://github.com/ManavA/fox-db), which indexes project code, finds callers, and stores project notes and handoffs. **Install the fox command** in project settings makes its CLI available outside Fox.
+Commands get colors while you type them: programs, options, strings, pipes and comments. A mark at the left shows if a command passed.
 
-## Build from source
+![Shell commands with syntax colors and their output](./docs/images/fox-shell.webp)
 
-Install [Vite+](https://viteplus.dev/guide/), clone this repository, then run `vp i`. Use `vp run dev:desktop` to run Fox or `vp run build:desktop` to build the desktop app and server. See the [development runbook](./docs/operations/00_development.md) for setup and [Mac packaging](./docs/operations/03_release.md#fox-for-mac) for the disk image.
+## See what a change breaks
+
+**Ready** reads the code graph of your project. It lists callers that still use the old form of a function, overlapping work in other checkouts, and the tests that reach the change. In this picture an agent changed a function and missed three callers.
+
+![The Ready panel blocks a change with three callers that were not updated](./docs/images/fox-ready.webp)
+
+## Full terminal look
+
+One command turns the whole app into a terminal: a prompt line, numbered tabs, a status row, and no buttons in the way. It works with every theme.
+
+|         ![Terminal look in the Fox theme](./docs/images/fox-terminal.webp)         |       ![Terminal look in the Hacker theme](./docs/images/fox-terminal-hacker.webp)       |
+| :--------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
+|                                        Fox                                         |                                          Hacker                                          |
+|     ![Terminal look in the Amber theme](./docs/images/fox-terminal-amber.webp)     | ![Terminal look in the Retro Gaming theme](./docs/images/fox-terminal-retro-gaming.webp) |
+|                                       Amber                                        |                                       Retro Gaming                                       |
+| ![Terminal look in the Synthwave theme](./docs/images/fox-terminal-synthwave.webp) |      ![Terminal look in the Dracula theme](./docs/images/fox-terminal-dracula.webp)      |
+|                                     Synthwave                                      |                                         Dracula                                          |
+|      ![Terminal look in the OLED theme](./docs/images/fox-terminal-oled.webp)      |         ![Terminal look in light colors](./docs/images/fox-terminal-light.webp)          |
+|                                        OLED                                        |                                          Light                                           |
+
+## More than 30 themes
+
+Each theme has colors for the app, the code and the terminal. Two are made for color-blind people, and one has high contrast. You can also make your own.
+
+|       ![OLED theme](./docs/images/fox-oled.webp)       | ![Fox theme in light colors](./docs/images/fox-light.webp) |     ![Synthwave theme](./docs/images/fox-synthwave.webp)     |
+| :----------------------------------------------------: | :--------------------------------------------------------: | :----------------------------------------------------------: |
+|                          OLED                          |                         Fox light                          |                          Synthwave                           |
+|      ![Candy theme](./docs/images/fox-candy.webp)      |       ![Dragon theme](./docs/images/fox-dragon.webp)       |         ![Retro theme](./docs/images/fox-retro.webp)         |
+|                         Candy                          |                           Dragon                           |                            Retro                             |
+|     ![Gaming theme](./docs/images/fox-gaming.webp)     |   ![Futuristic theme](./docs/images/fox-futuristic.webp)   |   ![Tokyo Night theme](./docs/images/fox-tokyo-night.webp)   |
+|                         Gaming                         |                         Futuristic                         |                         Tokyo Night                          |
+| ![Catppuccin theme](./docs/images/fox-catppuccin.webp) |        ![Paper theme](./docs/images/fox-paper.webp)        | ![High contrast theme](./docs/images/fox-high-contrast.webp) |
+|                       Catppuccin                       |                           Paper                            |                        High contrast                         |
+
+![The appearance page with looks, color schemes and themes](./docs/images/fox-themes.webp)
+
+## Setup
+
+|       ![First page of the setup](./docs/images/fox-setup.webp)       |    ![Setup page with three looks](./docs/images/fox-setup-look.webp)    |
+| :------------------------------------------------------------------: | :---------------------------------------------------------------------: |
+|                               Welcome                                |                              Choose a look                              |
+| ![Setup page with color themes](./docs/images/fox-setup-colors.webp) | ![Setup page for a phone or tablet](./docs/images/fox-setup-phone.webp) |
+|                            Choose colors                             |                     Follow your agents from a phone                     |
+
+## What else is in Fox
+
+- **Shared memory.** Agents save project notes with [FoxDB](https://github.com/ManavA/fox-db). The next agent can read them, also when it comes from a different company.
+- **Fox skills.** Every agent gets the bundled [fox-dev](https://github.com/ManavA/fox-dev) skills for planning, tests, debugging and review. If you already use another skill pack, both stay, and you choose which one goes first.
+- **Groups of agents.** Give one task to several agents, or let them race and keep the best result.
+- **Computer control.** Agents can use Mac apps after you give macOS permission. A card in System Settings shows you what to drag.
+- **Splits.** Put a terminal, changes, files, a web preview or live output beside a chat.
+- **Import.** Bring in projects and chats from Codex, Claude Code, ChatGPT and Claude.
 
 ## Beta limits
 
-The public beta package is for Apple silicon. Updates are manual. Native terminal resume and returning to a Fox chat depend on the agent program. Fox uses your own agent accounts.
+- Updates are manual. This release is only for Apple silicon.
+- Native resume and the return to a Fox chat depend on what the agent program saves.
+- **Super agent mode gives agents every permission that you gave Fox, and they do not ask again.** It is off until you turn it on. Use it only with projects and web pages that you trust.
 
-## Attribution
+## Build from source
 
-Fox is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. See the [MIT license](./LICENSE), [notices](./NOTICE), and [upstream trademark policy](./TRADEMARK.md).
+Install [Vite+](https://viteplus.dev/guide/), clone this repository, then run `vp i`. Use `vp run dev:desktop` to run Fox or `vp run build:desktop` to build it. See the [development runbook](./docs/operations/00_development.md) and [Mac packaging](./docs/operations/03_release.md#fox-for-mac).
+
+## License and origin
+
+Fox has the [MIT license](./LICENSE). It started as a fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. and is not an official T3 product. See the [notices](./NOTICE) and the [upstream trademark policy](./TRADEMARK.md).

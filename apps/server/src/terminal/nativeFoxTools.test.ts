@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { expect } from "vite-plus/test";
-import { prepareNativeFoxTools } from "./nativeFoxTools.ts";
+import { mergeNativeClaudeArgs, prepareNativeFoxTools } from "./nativeFoxTools.ts";
 
 it.layer(NodeServices.layer)("native Fox tools", (it) => {
   it.effect("loads an exact-session reporter in OpenCode's older terminal client", () =>
@@ -63,6 +63,36 @@ it.layer(NodeServices.layer)("native Fox tools", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("scopes skill rules and fallback instructions to the native launch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const tools = {
+        skills: { plugin: directory, plain: directory },
+        disabledSkills: ["mp-to-spec"],
+        skillInstruction: "Use Fox skills first.",
+      };
+      const claude = yield* prepareNativeFoxTools("claude", tools, {}, directory);
+      expect(claude.args).toContain('{"skillOverrides":{"mp-to-spec":"off"}}');
+      expect(claude.args).toContain(tools.skillInstruction);
+      expect(
+        mergeNativeClaudeArgs(
+          ["--settings", '{"fastMode":true}', "--append-system-prompt", "Existing prompt."],
+          claude.args,
+        ),
+      ).toEqual([
+        "--settings",
+        '{"fastMode":true,"skillOverrides":{"mp-to-spec":"off"}}',
+        "--append-system-prompt",
+        "Existing prompt.\n\nUse Fox skills first.",
+        "--plugin-dir",
+        directory,
+      ]);
+      const codex = yield* prepareNativeFoxTools("codex", tools, {}, directory);
+      expect(codex.args).toContain('skills.config=[{name="mp-to-spec",enabled=false}]');
+      expect(yield* fs.readDirectory(directory)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
   it.effect("passes bundled tools to the program without writing its settings", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -8,7 +8,11 @@ import {
 } from "@t3tools/shared/model";
 import { codexTerminalModelArgs } from "../codexModelOptions.ts";
 import { FoxAgents } from "../fox/FoxAgents.ts";
-import { prepareNativeFoxTools, type NativeFoxTools } from "./nativeFoxTools.ts";
+import {
+  mergeNativeClaudeArgs,
+  prepareNativeFoxTools,
+  type NativeFoxTools,
+} from "./nativeFoxTools.ts";
 import {
   readCodexRolloutSession,
   readCodexTaskTitle,
@@ -256,6 +260,7 @@ export class TerminalCwdRecovery extends Context.Reference<
 /** The one program a terminal runs instead of a shell. */
 export interface TerminalCommand {
   readonly nativeAgent?: NativeTerminalAgent;
+  readonly nativeProviderInstanceId?: ProviderInstanceId;
   readonly fallbackArgs?: ReadonlyArray<string>;
   readonly command: string;
   readonly resumeToken?: string;
@@ -2299,7 +2304,12 @@ function normalizedRuntimeEnv(
 }
 
 interface TerminalManagerOptions {
-  readonly nativeFoxTools?: Effect.Effect<NativeFoxTools>;
+  readonly nativeFoxTools?: (
+    agent: NativeTerminalAgent,
+    cwd: string,
+    environment: NodeJS.ProcessEnv,
+    selectedInstanceId?: ProviderInstanceId,
+  ) => Effect.Effect<NativeFoxTools>;
   logsDir: string;
   /** Read as each terminal opens. */
   historyLineLimit?: Effect.Effect<number>;
@@ -4356,7 +4366,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
             if (command?.nativeAgent && command.nativeAgent !== "antigravity") {
               const agent = command.nativeAgent;
-              const tools = options.nativeFoxTools ? yield* options.nativeFoxTools : {};
+              const tools = options.nativeFoxTools
+                ? yield* options.nativeFoxTools(
+                    agent,
+                    session.cwd,
+                    terminalEnv,
+                    command.nativeProviderInstanceId ?? session.nativeModelSelection?.instanceId,
+                  )
+                : {};
               const launch = yield* prepareNativeFoxTools(
                 agent,
                 tools,
@@ -4378,6 +4395,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               Object.assign(terminalEnv, launch.env);
               shellCandidates = shellCandidates.map((candidate) => {
                 const args = candidate.args ?? [];
+                if (agent === "claude")
+                  return { ...candidate, args: mergeNativeClaudeArgs(args, launch.args) };
                 if (agent !== "deepseek") return { ...candidate, args: [...args, ...launch.args] };
                 if (!/^dsh(?:\.exe|\.cmd)?$/iu.test(path.basename(candidate.shell)))
                   return candidate;
@@ -5029,6 +5048,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     selection?: TerminalOpenInput["nativeModelSelection"],
     help = "",
     target?: NonNullable<ReturnType<typeof nativeTerminalInstance>>,
+    providerInstanceId?: ProviderInstanceId,
   ): TerminalCommand => {
     const agent = NATIVE_TERMINAL_AGENTS[native.agent];
     const args =
@@ -5089,6 +5109,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     })();
     return {
       nativeAgent: native.agent,
+      ...(providerInstanceId === undefined ? {} : { nativeProviderInstanceId: providerInstanceId }),
       command: target?.command || agent.commands[0],
       fallbackCommands: target?.command ? [] : agent.commands.slice(1),
       label: agent.label,
@@ -5223,6 +5244,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             modelSelection,
             help,
             target ?? undefined,
+            providerInstanceId,
           ),
         );
         if (
