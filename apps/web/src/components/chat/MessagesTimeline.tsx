@@ -142,6 +142,7 @@ import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
   TerminalLookContext,
+  TerminalSessionContext,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   type WorkGroupViewState,
@@ -559,7 +560,38 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const terminalLook = useClientSettings((settings) => settings.terminalLook) || terminalView;
   const monospaceChat = look === "monospace" || terminalView;
   const detailPreference = useChatDetailPreference();
-  const chatDetail = terminalView ? "everything" : detailPreference.detail;
+  const terminalSession = look === "terminal";
+  const terminalShortcutRoot = useRef<HTMLDivElement>(null);
+  const [terminalExpansion, setTerminalExpansion] = useState<string | null>(null);
+  const terminalExpansionKey = `${listIdentityKey}:${detailPreference.revision}`;
+  const chatDetail =
+    terminalExpansion === terminalExpansionKey && terminalSession
+      ? "everything"
+      : threadTerminalView && !terminalSession
+        ? "everything"
+        : detailPreference.detail;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the disclosure shortcut in both the composer and the timeline
+  useEffect(() => {
+    if (!terminalSession) return;
+    const viewport = terminalShortcutRoot.current;
+    const host = viewport?.closest<HTMLElement>("[data-terminal-session-chat]") ?? viewport;
+    if (!host) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (
+        event.key.toLowerCase() !== "o" ||
+        !event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return;
+      event.preventDefault();
+      setTerminalExpansion((key) => (key === terminalExpansionKey ? null : terminalExpansionKey));
+    };
+    host.addEventListener("keydown", onKey);
+    return () => host.removeEventListener("keydown", onKey);
+  }, [terminalSession, terminalExpansionKey]);
   const disclosureKey = `${detailPreference.revision}:${chatDetail}`;
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
@@ -966,7 +998,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     readonly target: TimelineRowTarget;
   } | null>(null);
   const preserveDetailAnchor = useStableCallback(() => {
-    if (terminalView || getClientSettings().chatDetail === detailPreference.detail) return;
+    if (
+      (threadTerminalView && !terminalSession) ||
+      getClientSettings().chatDetail === detailPreference.detail
+    )
+      return;
     const list = listRef.current;
     const viewport = list?.getScrollableNode();
     if (!list || !viewport || resolveTimelineIsAtEnd(list.getState())) return;
@@ -2094,101 +2130,107 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
         <TerminalLookContext value={terminalLook}>
-          <TimelineRowActivityCtx value={activityState}>
-            <TooltipScrollDismissArea
-              ref={attachTimelineViewportElement}
-              className="relative h-full min-h-0 @container-size"
-              data-assistant-citation-viewport="true"
-              data-terminal-look={terminalLook ? "" : undefined}
-              data-terminal-view={terminalView ? "" : undefined}
-              data-monospace-chat={monospaceChat ? "" : undefined}
-              data-thread-find-key={listIdentityKey}
-              data-timeline-loading={loading ? "true" : undefined}
-              // Scopes the find ::highlight rules in index.css to a timeline that is searching.
-              data-thread-find-highlights={findActive ? "" : undefined}
-            >
-              {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
-              citationThreadRef ? (
-                <AssistantSelectionToolbar
-                  isWorking={isWorking}
-                  viewport={timelineViewportElement}
-                  threadRef={citationThreadRef}
-                  {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
-                  {...(getShortcutContext ? { getShortcutContext } : {})}
-                  {...(onAskAssistantTextInSideChat
-                    ? { onAskInSideChat: onAskAssistantTextInSideChat }
-                    : {})}
-                  {...(readFromHere ? { readFromHere } : {})}
-                />
-              ) : null}
-              <LegendList<MessagesTimelineRow>
-                ref={setTimelineList}
-                data={rows}
-                extraData={listExtraData}
-                keyExtractor={keyExtractor}
-                getItemType={getItemType}
-                renderItem={renderItem}
-                estimatedItemSize={90}
-                // Open steps fetch their output, which should land before the row scrolls into view.
-                {...(chatDetail === "brief" ? {} : { drawDistance: 700 })}
-                initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
-                // Legend needs a data refresh to mount new pins without a scroll event.
-                dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
-                {...(alwaysRender ? { alwaysRender } : {})}
-                onLoad={handleListLoad}
-                {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-                contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
-                maintainScrollAtEnd={maintainScrollAtEnd}
-                onLayout={pinEndOnViewportResize}
-                // A restore owns the scroll position until it lands. Anchoring would
-                // move it for the previous thread's header as the list swaps threads.
-                maintainVisibleContentPosition={
-                  findActive || citationPositioning || restoringThreadPosition
-                    ? false
-                    : maintainVisibleContentPosition
-                }
-                maintainScrollAtEndThreshold={1}
-                onScroll={handleScroll}
-                onItemSizeChanged={handleItemSizeChanged}
-                onMetricsChange={handleListMetricsChange}
-                // Keyboard scrolling only moves the focused element; F6 and clicks land here.
-                tabIndex={-1}
-                data-workspace-focus-default
-                // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
-                showsHorizontalScrollIndicator={false}
-                className={cn(
-                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                  topFadeEnabled && "topbar-scroll-fade",
-                  // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
-                  restoringThreadPosition &&
-                    anchorLastUserMessage &&
-                    restoreRowIndex >= 0 &&
-                    alignedThreadKey !== listIdentityKey &&
-                    "invisible",
-                )}
-                ListHeaderComponent={listHeader}
-                ListFooterComponent={timelineListFooter}
-              />
-              {timelineScrollNode ? (
-                <TimelineMinimap
-                  ref={minimapRef}
-                  scrollNode={timelineScrollNode}
-                  items={minimapItems}
-                  hasPersistentGutter={minimapHasPersistentGutter}
-                  hitStrip={minimapHitStrip}
-                  stripMap={minimapStripMap}
-                  onSelect={(item) => {
-                    navigateTimeline();
-                    void listRef.current?.scrollToIndex({
-                      index: item.rowIndex,
-                      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                    });
-                  }}
-                />
-              ) : null}
-            </TooltipScrollDismissArea>
-          </TimelineRowActivityCtx>
+          <TerminalSessionContext value={terminalSession}>
+            <div ref={terminalShortcutRoot} className="contents">
+              <TimelineRowActivityCtx value={activityState}>
+                <TooltipScrollDismissArea
+                  ref={attachTimelineViewportElement}
+                  className="relative h-full min-h-0 @container-size"
+                  data-assistant-citation-viewport="true"
+                  data-terminal-look={terminalLook ? "" : undefined}
+                  data-terminal-view={terminalView ? "" : undefined}
+                  data-monospace-chat={monospaceChat ? "" : undefined}
+                  data-thread-find-key={listIdentityKey}
+                  data-timeline-loading={loading ? "true" : undefined}
+                  // Scopes the find ::highlight rules in index.css to a timeline that is searching.
+                  data-thread-find-highlights={findActive ? "" : undefined}
+                >
+                  {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+                  citationThreadRef ? (
+                    <AssistantSelectionToolbar
+                      isWorking={isWorking}
+                      viewport={timelineViewportElement}
+                      threadRef={citationThreadRef}
+                      {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                      {...(getShortcutContext ? { getShortcutContext } : {})}
+                      {...(onAskAssistantTextInSideChat
+                        ? { onAskInSideChat: onAskAssistantTextInSideChat }
+                        : {})}
+                      {...(readFromHere ? { readFromHere } : {})}
+                    />
+                  ) : null}
+                  <LegendList<MessagesTimelineRow>
+                    ref={setTimelineList}
+                    data={rows}
+                    extraData={listExtraData}
+                    keyExtractor={keyExtractor}
+                    getItemType={getItemType}
+                    renderItem={renderItem}
+                    estimatedItemSize={90}
+                    // Open steps fetch their output, which should land before the row scrolls into view.
+                    {...(chatDetail === "brief" ? {} : { drawDistance: 700 })}
+                    initialScrollAtEnd={
+                      !findActive && citationRequest === null && !opensAwayFromEnd
+                    }
+                    // Legend needs a data refresh to mount new pins without a scroll event.
+                    dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
+                    {...(alwaysRender ? { alwaysRender } : {})}
+                    onLoad={handleListLoad}
+                    {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
+                    contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+                    maintainScrollAtEnd={maintainScrollAtEnd}
+                    onLayout={pinEndOnViewportResize}
+                    // A restore owns the scroll position until it lands. Anchoring would
+                    // move it for the previous thread's header as the list swaps threads.
+                    maintainVisibleContentPosition={
+                      findActive || citationPositioning || restoringThreadPosition
+                        ? false
+                        : maintainVisibleContentPosition
+                    }
+                    maintainScrollAtEndThreshold={1}
+                    onScroll={handleScroll}
+                    onItemSizeChanged={handleItemSizeChanged}
+                    onMetricsChange={handleListMetricsChange}
+                    // Keyboard scrolling only moves the focused element; F6 and clicks land here.
+                    tabIndex={-1}
+                    data-workspace-focus-default
+                    // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
+                    showsHorizontalScrollIndicator={false}
+                    className={cn(
+                      "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                      topFadeEnabled && "topbar-scroll-fade",
+                      // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
+                      restoringThreadPosition &&
+                        anchorLastUserMessage &&
+                        restoreRowIndex >= 0 &&
+                        alignedThreadKey !== listIdentityKey &&
+                        "invisible",
+                    )}
+                    ListHeaderComponent={listHeader}
+                    ListFooterComponent={timelineListFooter}
+                  />
+                  {timelineScrollNode ? (
+                    <TimelineMinimap
+                      ref={minimapRef}
+                      scrollNode={timelineScrollNode}
+                      items={minimapItems}
+                      hasPersistentGutter={minimapHasPersistentGutter}
+                      hitStrip={minimapHitStrip}
+                      stripMap={minimapStripMap}
+                      onSelect={(item) => {
+                        navigateTimeline();
+                        void listRef.current?.scrollToIndex({
+                          index: item.rowIndex,
+                          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                        });
+                      }}
+                    />
+                  ) : null}
+                </TooltipScrollDismissArea>
+              </TimelineRowActivityCtx>
+            </div>
+          </TerminalSessionContext>
         </TerminalLookContext>
       </MarkdownFindContext>
     </TooltipProvider>

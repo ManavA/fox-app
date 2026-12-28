@@ -1,3 +1,4 @@
+import { useClientSettings } from "../hooks/useSettings";
 import { useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -100,6 +101,7 @@ export function WorkspaceChatPane({
 }
 
 function WorkspaceTabItem({
+  terminalIndex,
   workspaceId,
   tab,
   selected,
@@ -107,6 +109,7 @@ function WorkspaceTabItem({
   onClose,
   onKeyDown,
 }: {
+  readonly terminalIndex?: number;
   readonly workspaceId: string;
   readonly tab: WorkspaceTab;
   readonly selected: boolean;
@@ -158,6 +161,7 @@ function WorkspaceTabItem({
           />
         )}
         <span className="truncate" dir={textDirection(title)}>
+          {terminalIndex !== undefined ? `${terminalIndex}:` : null}
           {title}
         </span>
         {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
@@ -195,6 +199,7 @@ export function WorkspaceTabs({
   readonly onMove: (tab: WorkspaceTab, by: -1 | 1) => void;
 }) {
   const gt = useGT();
+  const terminal = useClientSettings((settings) => settings.look === "terminal");
   const strip = useRef<HTMLDivElement>(null);
   const titlebar = (node: HTMLDivElement | null) => {
     const wrapper = node?.closest("[data-slot=sidebar-wrapper]");
@@ -291,6 +296,7 @@ export function WorkspaceTabs({
       <div
         role="tablist"
         data-workspace-tab-strip=""
+        data-terminal-tabs={terminal ? tabs.length : undefined}
         aria-label={gt`Workspace tabs`}
         ref={strip}
         className="workspace-tabs-scroll flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden pe-2 pt-1"
@@ -300,6 +306,7 @@ export function WorkspaceTabs({
             key={tab.id}
             workspaceId={workspaceId}
             tab={tab}
+            {...(terminal && tabs.length > 1 ? { terminalIndex: index + 1 } : {})}
             selected={tab.id === active}
             onSelect={() => onSelect(tab)}
             onClose={() => onClose(tab)}

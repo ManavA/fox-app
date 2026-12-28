@@ -96,6 +96,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   modelMentions,
+  terminalCommands,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
@@ -118,6 +119,9 @@ export function useComposerMenuItems({
   readonly showSkillsInSlashMenu: boolean;
   readonly workspaceSkillsScanning: boolean;
   readonly questionAttachmentTarget: DraftId | null;
+  readonly terminalCommands?: ReadonlyArray<
+    Extract<ComposerCommandItem, { type: "slash-command" }>["command"]
+  >;
   readonly modelMentions: {
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
@@ -284,6 +288,14 @@ export function useComposerMenuItems({
     }
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [
+        ...(terminalCommands ?? []).map((command) => ({
+          id: `slash:${command}`,
+          type: "slash-command" as const,
+          command,
+          label: `/${command}`,
+          description: "",
+        })),
+
         {
           id: "slash:model",
           type: "slash-command",

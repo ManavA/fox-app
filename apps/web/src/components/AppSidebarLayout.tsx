@@ -70,7 +70,7 @@ import {
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
-import { resolveThreadRouteRef } from "../threadRoutes";
+import { resolveThreadRouteRef, resolveThreadRouteTarget } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
@@ -459,6 +459,10 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const workspaceTabs = useClientSettings((settings) => settings.windowLayout === "tabs");
+  const terminalLook = useClientSettings((settings) => settings.look === "terminal");
+  const terminalChatRoute = useMatches({
+    select: (matches) => resolveThreadRouteTarget(matches.at(-1)?.params ?? {}) !== null,
+  });
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
@@ -491,6 +495,8 @@ export function AppSidebarLayout({
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
+        alternateStorageKey="terminal_chat_list_open"
+        useAlternate={terminalLook && terminalChatRoute}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (

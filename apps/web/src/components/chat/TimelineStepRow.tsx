@@ -1,3 +1,4 @@
+import { terminalOutputPreview } from "./terminalSession.logic";
 import {
   commandTestCounts,
   turnItemDetailRevision,
@@ -30,7 +31,12 @@ import type { OpenChatDetail } from "./MessagesTimeline.logic";
 import { StepDiff } from "./DiffFence";
 import { stepDiffLines } from "./diffFence";
 import { outputExcerpt, outputTail } from "./TimelineStepRow.logic";
-import { TerminalLookContext, TimelineRowCtx, type TimelineWorkEntry } from "./timelineRowContext";
+import {
+  TerminalLookContext,
+  TerminalSessionContext,
+  TimelineRowCtx,
+  type TimelineWorkEntry,
+} from "./timelineRowContext";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
 const OUTPUT_LINES = { head: 2, tail: 3 };
@@ -90,7 +96,9 @@ export function CommandStepOutput({
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const m = useMessages();
   const terminalLook = use(TerminalLookContext);
+  const terminalSession = use(TerminalSessionContext);
   const projected = entry.projectedItem;
   const running = entry.toolLifecycleStatus === "inProgress";
   const streams = useCommandOutputStreaming(ctx.activeThreadEnvironmentId);
@@ -115,14 +123,37 @@ export function CommandStepOutput({
   const text =
     (running ? live.data?.output.text : undefined) ||
     (settled ? appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, settled).text : "");
-  if (!text.trim()) return null;
+  if (!text.trim()) {
+    if (!terminalSession || !running) return null;
+    return (
+      <div data-terminal-output="">
+        {gt`Running…`}
+        {item?.startedAt ? (
+          <>
+            {" "}
+            <span
+              ref={tickTextContent(
+                () =>
+                  formatWorkingTimerNow(
+                    DateTime.formatIso(item.startedAt!),
+                    ctx.activeThreadEnvironmentId,
+                    m,
+                  ),
+                true,
+              )}
+            />
+          </>
+        ) : null}
+      </div>
+    );
+  }
   const testCounts =
     (entry.toolLifecycleStatus === "completed" || entry.toolLifecycleStatus === "failed") &&
     (detail === "brief" || detail === "normal") &&
     item?.type === "command_execution"
       ? commandTestCounts(item.input, text)
       : null;
-  if (testCounts) {
+  if (testCounts && !terminalSession) {
     return (
       <div className={cn(stepBodyClassName, outputClassName)}>
         {gt`${{ passed: testCounts.passed }} passed · ${{ failed: testCounts.failed }} failed`}
@@ -131,6 +162,24 @@ export function CommandStepOutput({
   }
   const inference = !/\x1b|\u009b/u.test(text);
   const command = item?.type === "command_execution" ? item.input : entry.command;
+  if (terminalSession && detail !== "brief") {
+    const { head, hidden } = terminalOutputPreview(text);
+    return (
+      <div className={cn(stepBodyClassName, outputClassName)} data-terminal-output="">
+        <div data-terminal-command-result="" className="flex min-w-0 items-baseline">
+          {item?.type === "command_execution" && item.exitCode ? (
+            <span className="shrink-0 text-destructive">
+              <T>
+                exit <Var>{item.exitCode}</Var>
+              </T>
+            </span>
+          ) : null}
+          <CommandExcerpt text={head} command={command} inference={inference} />
+        </div>
+        {hidden > 0 ? <ShowMoreLines count={hidden} onShow={onExpand} /> : null}
+      </div>
+    );
+  }
   if (detail === "brief") {
     return (
       <div
@@ -219,23 +268,29 @@ function ShowMoreLines({
   onShow: () => void;
 }) {
   const gt = useGT();
+  const terminalSession = use(TerminalSessionContext);
   return (
     <MoreButton expanded={false} onToggle={onShow}>
-      {earlier
+      {terminalSession
         ? gt`${plural(
             { count },
-            {
-              one: part`${{ count }} earlier line`,
-              other: part`${{ count }} earlier lines`,
-            },
+            { one: part`+${{ count }} line (ctrl+o)`, other: part`+${{ count }} lines (ctrl+o)` },
           )}`
-        : gt`${plural(
-            { count },
-            {
-              one: part`Show ${{ count }} more line`,
-              other: part`Show ${{ count }} more lines`,
-            },
-          )}`}
+        : earlier
+          ? gt`${plural(
+              { count },
+              {
+                one: part`${{ count }} earlier line`,
+                other: part`${{ count }} earlier lines`,
+              },
+            )}`
+          : gt`${plural(
+              { count },
+              {
+                one: part`Show ${{ count }} more line`,
+                other: part`Show ${{ count }} more lines`,
+              },
+            )}`}
     </MoreButton>
   );
 }
@@ -247,19 +302,33 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
   const syncLayout = useSyncLayout();
   const item = useStepItem(entry);
   const [showsAll, setShowsAll] = useState(false);
+  const terminalSession = use(TerminalSessionContext);
   if (item?.type !== "file_change") return null;
   const { patch } = toolCallDiff(item, workspaceRoot, m);
   const fileName = item.changes?.[0]?.path ?? item.fileName;
   const lines = patch ? stepDiffLines(patch, fileName) : null;
   if (!lines) return null;
-  const limit = showsAll ? lines.length : DIFF_LINES[detail];
+  const limit = showsAll
+    ? lines.length
+    : terminalSession && detail === "normal"
+      ? 3
+      : DIFF_LINES[detail];
   const shown = lines.length > limit ? lines.slice(0, limit) : lines;
   const toggle = () => {
     setShowsAll(!showsAll);
     syncLayout();
   };
   return (
-    <div className={stepBodyClassName} data-thread-find-ignore="">
+    <div
+      className={stepBodyClassName}
+      data-terminal-diff={terminalSession ? "" : undefined}
+      data-thread-find-ignore=""
+    >
+      {terminalSession && (item.additions !== undefined || item.deletions !== undefined) ? (
+        <div data-terminal-diff-count>
+          {gt`${{ added: item.additions ?? 0 }} added, ${{ removed: item.deletions ?? 0 }} removed`}
+        </div>
+      ) : null}
       <StepDiff
         lines={shown}
         fileName={fileName}
@@ -278,7 +347,16 @@ function FileStepDiff({ entry, detail }: { entry: TimelineWorkEntry; detail: Ope
 function ReadStepPreview({ entry }: { entry: TimelineWorkEntry }) {
   const item = useStepItem(entry);
   const excerpt = item ? fileReadExcerpt(item) : null;
-  return excerpt ? <FileReadStepPreview excerpt={excerpt} /> : null;
+  const terminalSession = use(TerminalSessionContext);
+  const gt = useGT();
+  if (!excerpt) return null;
+  if (!terminalSession) return <FileReadStepPreview excerpt={excerpt} />;
+  const count = excerpt.lines.length;
+  return (
+    <div data-terminal-output="" className={outputClassName}>
+      {gt`${plural({ count }, { one: part`${{ count }} line`, other: part`${{ count }} lines` })}`}
+    </div>
+  );
 }
 
 /** What a step shows under its line before the reader opens it. */
@@ -291,16 +369,45 @@ export function StepPreview({
   detail: OpenChatDetail;
   onExpand: () => void;
 }) {
+  const terminalSession = use(TerminalSessionContext);
   switch (entry.projectedItem?.item.type) {
     case "command_execution":
       return <CommandStepOutput entry={entry} detail={detail} onExpand={onExpand} />;
     case "file_change":
       return <FileStepDiff entry={entry} detail={detail} />;
     case "dynamic_tool":
-      return toolGroupAction(entry) === "read" ? <ReadStepPreview entry={entry} /> : null;
+      return toolGroupAction(entry) === "read" ? (
+        <ReadStepPreview entry={entry} />
+      ) : terminalSession ? (
+        <TerminalToolOutput entry={entry} onExpand={onExpand} />
+      ) : null;
+    case "file_search":
+    case "web_search":
+      return terminalSession ? <TerminalToolOutput entry={entry} onExpand={onExpand} /> : null;
     default:
       return null;
   }
+}
+
+function TerminalToolOutput({
+  entry,
+  onExpand,
+}: {
+  entry: TimelineWorkEntry;
+  onExpand: () => void;
+}) {
+  const item = useStepItem(entry);
+  const value = item ? turnItemOutputText(item) : null;
+  if (!value) return null;
+  const { head, hidden } = terminalOutputPreview(value);
+  return (
+    <div data-terminal-output="">
+      <div data-command-excerpt="" className="overflow-hidden whitespace-pre">
+        {head}
+      </div>
+      {hidden > 0 ? <ShowMoreLines count={hidden} onShow={onExpand} /> : null}
+    </div>
+  );
 }
 
 function ReadLineCount({ entry }: { entry: TimelineWorkEntry }) {

@@ -1,3 +1,4 @@
+import { TerminalSessionContext } from "./timelineRowContext";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -1083,16 +1084,20 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const terminalSession = use(TerminalSessionContext);
+  const floatActions = row.groupedWithNext === true && !coarsePointer && !terminalSession;
   const messageActions = (
     <div
+      data-terminal-user-actions=""
       className={cn(
         "flex items-center justify-end gap-x-2 gap-y-0.5",
         floatActions ? "flex-wrap" : "shrink-0",
       )}
     >
       <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
+        render={
+          <p className="text-muted-foreground text-xs tabular-nums" data-terminal-user-time />
+        }
         label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
       >
         {formatDayAwareTimestamp(
@@ -1140,6 +1145,7 @@ function UserTimelineRow({
           floatActions && "@min-[37rem]:hidden",
           ACTIONS_REVEAL_CLASS_NAME,
         )}
+        data-terminal-user-action-slot=""
       >
         {messageActions}
       </div>
@@ -1147,6 +1153,7 @@ function UserTimelineRow({
   return (
     <div
       className="group @container flex flex-col items-end gap-1 terminal-view:items-start"
+      data-terminal-user-row=""
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (

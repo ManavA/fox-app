@@ -1,3 +1,4 @@
+import { shortcutLabelForCommand } from "../../keybindings";
 import { useRef } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
@@ -282,33 +283,38 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : terminalLook ? (
     <>
-      <div ref={terminalModelControl}>{composerModelPicker}</div>
-      {effort.detail ? (
-        <ComposerControl
-          type="button"
+      <div data-terminal-permissions>
+        <ComposerFooterModeControls
+          shortcut={shortcutLabelForCommand(keybindings, "composer.mode")}
+          runtimeMode={compatibleRuntimeMode}
+          runtimeModeOptions={compatibleRuntimeModeOptions}
           size="xs"
-          aria-label={gt`Reasoning effort: ${{ effort: effort.detail }}`}
-          disabled={composerControlsHidden || providerCatalogPending || isSendBusy}
-          data-composer-shortcut="composer.effort"
-          onClick={() => {
-            const trigger = terminalModelControl.current?.querySelector<HTMLButtonElement>(
-              "[data-chat-provider-model-picker]",
-            );
-            if (!trigger) return;
-            markOpenToEffort(trigger);
-            trigger.click();
-          }}
-        >
-          {effort.detail}
-        </ComposerControl>
-      ) : null}
-      <ComposerFooterModeControls
-        runtimeMode={compatibleRuntimeMode}
-        runtimeModeOptions={compatibleRuntimeModeOptions}
-        size="xs"
-        hidden={composerControlsHidden}
-        onRuntimeModeChange={handleRuntimeModeChange}
-      />
+          hidden={composerControlsHidden}
+          onRuntimeModeChange={handleRuntimeModeChange}
+        />
+      </div>
+      <div data-terminal-model>
+        <div ref={terminalModelControl}>{composerModelPicker}</div>
+        {effort.detail ? (
+          <ComposerControl
+            type="button"
+            size="xs"
+            aria-label={gt`Reasoning effort: ${{ effort: effort.detail }}`}
+            disabled={composerControlsHidden || providerCatalogPending || isSendBusy}
+            data-composer-shortcut="composer.effort"
+            onClick={() => {
+              const trigger = terminalModelControl.current?.querySelector<HTMLButtonElement>(
+                "[data-chat-provider-model-picker]",
+              );
+              if (!trigger) return;
+              markOpenToEffort(trigger);
+              trigger.click();
+            }}
+          >
+            {effort.detail}
+          </ComposerControl>
+        ) : null}
+      </div>
     </>
   ) : (
     <>

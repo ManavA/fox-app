@@ -33,6 +33,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   accessDisplay?: "label" | "icon" | "hidden";
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
+  shortcut?: string | null;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -86,6 +87,9 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             className={accessDisplay === "icon" ? "sr-only" : undefined}
           >
             {runtimeModeOption.label}
+            {props.shortcut ? (
+              <span className="text-muted-foreground"> ({props.shortcut})</span>
+            ) : null}
           </span>
         </TooltipTrigger>
         <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>

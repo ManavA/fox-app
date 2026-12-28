@@ -157,11 +157,56 @@ export function LiveChatActivitySummary(props: LiveChatActivityProps) {
   return useLiveChatActivity(props, true);
 }
 
-export function LiveChatActivity(props: LiveChatActivityProps) {
+export function LiveChatActivity(
+  props: LiveChatActivityProps & {
+    terminal?: boolean;
+    usedTokens?: number | undefined;
+    onStop?: (() => void) | undefined;
+  },
+) {
   const gt = useGT();
   const messages = useMessages();
   const label = useLiveChatActivity(props, false);
   const { startedAt } = props;
+  const locale = useLocale();
+  if (props.terminal) {
+    const tokens =
+      props.usedTokens === undefined ? null : formatContextWindowTokens(props.usedTokens, locale);
+    return (
+      <div data-testid="chat-live-activity" data-terminal-activity="">
+        <span data-terminal-activity-mark aria-hidden />
+        <span dir="auto">{label}</span>
+        {startedAt !== null || tokens !== null || props.onStop ? (
+          <span className="text-muted-foreground">
+            {" ("}
+            {startedAt !== null ? (
+              <span
+                ref={tickTextContent(
+                  () => formatWorkingTimerNow(startedAt, props.environmentId, messages),
+                  true,
+                )}
+              />
+            ) : null}
+            {tokens === null ? null : (
+              <>
+                {startedAt !== null ? " · " : ""}
+                {gt`↓ ${{ tokens }} tokens`}
+              </>
+            )}
+            {props.onStop ? (
+              <>
+                {startedAt !== null || tokens !== null ? " · " : ""}
+                <button type="button" className="hover:underline" onClick={props.onStop}>
+                  {props.stopShortcut ? gt`${{ shortcut: props.stopShortcut }} to stop` : gt`Stop`}
+                </button>
+              </>
+            ) : null}
+            {")"}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       data-testid="chat-live-activity"

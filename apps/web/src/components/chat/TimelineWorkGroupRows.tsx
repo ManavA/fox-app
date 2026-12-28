@@ -1,3 +1,4 @@
+import { TerminalSessionContext } from "./timelineRowContext";
 import { StepLabel } from "./TimelineStepRow";
 import { stepLabel, stepTarget } from "./TimelineStepRow.logic";
 import { CommandStepOutput } from "./TimelineStepRow";
@@ -728,6 +729,7 @@ export function LiveWorkEntryTimelineRow({
   row: Extract<TimelineRow, { kind: "work-live" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const terminalSession = use(TerminalSessionContext);
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
@@ -743,6 +745,11 @@ export function LiveWorkEntryTimelineRow({
   const pendingApproval =
     item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
+  if (terminalSession) {
+    return (
+      <SimpleWorkEntryRow workEntry={row.entry} workspaceRoot={ctx.workspaceRoot} detail="normal" />
+    );
+  }
 
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
   const thoughtLine =

@@ -78,6 +78,46 @@ export function stepTarget(
   return null;
 }
 
+export function terminalStepTarget(entry: TimelineWorkEntry, workspaceRoot: string | undefined) {
+  const item = entry.structuredPayload;
+  const action = toolGroupAction(entry);
+  if (item?.type === "file_change") {
+    const paths = item.changes?.map(({ path }) => path) ?? (item.fileName ? [item.fileName] : []);
+    return (
+      paths.map((path) => formatWorkspaceRelativePath(path, workspaceRoot, false)).join(", ") ||
+      null
+    );
+  }
+  if (item?.type === "web_search") return item.patterns?.join(", ") || null;
+  if (item?.type === "file_search") return item.pattern ? JSON.stringify(item.pattern) : null;
+  if (item?.type === "dynamic_tool") {
+    if (action === "read") {
+      return (
+        collectToolFilePaths({ input: item.input })
+          .map((path) => formatWorkspaceRelativePath(path, workspaceRoot, false))
+          .join(", ") || null
+      );
+    }
+    if (typeof item.input === "object" && item.input !== null) {
+      const input = item.input as Readonly<Record<string, unknown>>;
+      if (/^(?:web[_ ]?)?fetch$/iu.test(item.toolName ?? "") && typeof input.url === "string") {
+        return URL.parse(input.url)?.host || input.url;
+      }
+      if (action === "search" || action === "code-search" || action === "file-search") {
+        const pattern = input.pattern ?? input.query;
+        if (typeof pattern === "string") {
+          const path =
+            typeof input.path === "string"
+              ? formatWorkspaceRelativePath(input.path, workspaceRoot, false)
+              : undefined;
+          return path ? `${JSON.stringify(pattern)} in ${path}` : JSON.stringify(pattern);
+        }
+      }
+    }
+  }
+  return stepTarget(entry, workspaceRoot, false) ?? stepInput(entry);
+}
+
 /** A step as verb and target. Components pass `useMessages()` so it follows a language switch. */
 export function stepLabel(
   entry: TimelineWorkEntry,

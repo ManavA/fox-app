@@ -114,7 +114,6 @@ import {
   lazy,
   memo,
   Suspense,
-  type ReactNode,
   use,
   useEffect,
   useEffectEvent,
@@ -425,7 +424,6 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
-import { ComposerTokenCount } from "./ThreadStatusLine";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -608,9 +606,8 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
-  terminalContext?: ReactNode;
   terminalStatus?: {
-    readonly usedTokens: number | undefined;
+    readonly contextUsed: number | null | undefined;
   };
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
@@ -1666,6 +1663,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
+  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
+  const preparedConnection = usePreparedConnection(environmentId);
+  const pickFolder = window.desktopBridge?.pickFolder;
+  // The picker returns a path on this computer, so it is offered under the same rule as dropped
+  // folders. It refuses to open while the local environment is off, even for a loopback server.
+  const canPickLocalFolder =
+    pickFolder !== undefined &&
+    !localEnvironmentDisabledAtMount &&
+    folderDropTarget({
+      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
+      environmentId,
+      primaryEnvironmentId,
+      connection: Option.getOrNull(preparedConnection),
+      isDesktopRenderer: true,
+      // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
+      primaryRunsInWsl: false,
+    }) !== "remote";
+  const terminalCommands =
+    terminalLook && !activePendingProgress
+      ? ([
+          ...(fileStagingLimit !== null ? (["attach"] as const) : []),
+          ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
+          ...(canRace && canWriteRace && activeThreadId !== null ? (["race"] as const) : []),
+          ...(canOperateThread &&
+          !hiddenThread &&
+          environmentUnavailable === null &&
+          !projectSelectionRequired &&
+          activePendingApproval === null
+            ? (["voice"] as const)
+            : []),
+          ...(composerSendState.hasSendableContent &&
+          (!slashCommandAtPromptStart || composerImages.length + composerFiles.length > 0)
+            ? (["send"] as const)
+            : []),
+        ] as const)
+      : undefined;
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -1697,6 +1731,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
+    ...(terminalCommands ? { terminalCommands } : {}),
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
 
@@ -2795,6 +2830,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "slash-command") {
+      if (
+        item.command === "attach" ||
+        item.command === "attach-folder" ||
+        item.command === "race" ||
+        item.command === "voice" ||
+        item.command === "send"
+      ) {
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          focusEditorAfterReplace: false,
+        });
+        if (!applied) return;
+        setComposerHighlightedItemId(null);
+        switch (item.command) {
+          case "attach":
+            composerAttachInputRef.current?.click();
+            break;
+          case "attach-folder":
+            void pickComposerFolderStable();
+            break;
+          case "race":
+            setRacePickerOpen(true);
+            break;
+          case "voice":
+            void speechInput.start();
+            break;
+          case "send":
+            composerFormRef.current?.requestSubmit();
+            break;
+        }
+        return;
+      }
       if (item.command === "model") {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -3603,8 +3670,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? 0
       : expandedControlsIconOnlyBlockCount;
   const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
-  const composerControls = (
-    <SuperAgentEnvironmentContext value={environmentId}>
+  const raceControls = (
+    <>
       {racePickerOpen && activeThreadId !== null ? (
         <RacePicker
           key={activeThreadId}
@@ -3625,6 +3692,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </Button>
         </div>
       ) : null}
+    </>
+  );
+  const composerControls = (
+    <SuperAgentEnvironmentContext value={environmentId}>
+      {terminalLook ? null : raceControls}
+
       <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
         <ComposerControlsBar
           terminalLook={terminalLook}
@@ -4153,24 +4226,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
-  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
-  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
-  const preparedConnection = usePreparedConnection(environmentId);
-  const pickFolder = window.desktopBridge?.pickFolder;
-  // The picker returns a path on this computer, so it is offered under the same rule as dropped
-  // folders. It refuses to open while the local environment is off, even for a loopback server.
-  const canPickLocalFolder =
-    pickFolder !== undefined &&
-    !localEnvironmentDisabledAtMount &&
-    folderDropTarget({
-      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
-      environmentId,
-      primaryEnvironmentId,
-      connection: Option.getOrNull(preparedConnection),
-      isDesktopRenderer: true,
-      // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
-      primaryRunsInWsl: false,
-    }) !== "remote";
   const pickComposerFolder = async () => {
     const target = resolveFolderTarget();
     if (!pickFolder || target === "remote") return;
@@ -5363,7 +5418,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     />
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
-                  ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
+                  ) : prompt.length === 0 && !terminalLook && offeredPromptSuggestion !== null ? (
                     <span dir="auto" className="block truncate text-start">
                       {offeredPromptSuggestion}
                     </span>
@@ -5473,7 +5528,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   : ""}
               </div>
               <DeferredComposerCommandMenuLayer
-                open={composerSuggestionsVisible}
+                open={!terminalLook && composerSuggestionsVisible}
                 anchor={composerMenuAnchor}
               >
                 {dictationPill}
@@ -5573,10 +5628,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : terminalLook
+                                ? ""
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
+                      !terminalLook && offeredPromptSuggestion !== null ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"
@@ -5615,6 +5672,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     workspaceUnavailable={isChoiceOnlyPendingQuestion}
                   />
                 </ComposerContextActionsContext>
+                {terminalLook &&
+                !activePendingProgress &&
+                !isComposerApprovalState &&
+                !projectSelectionRequired &&
+                !showProviderUnavailable &&
+                !composerSuggestionsVisible ? (
+                  <button
+                    type="button"
+                    data-terminal-command-hint={prompt ? "mark" : ""}
+                    aria-label={gt`/ for commands`}
+                    onClick={() =>
+                      editPromptFromTraitsStable((draft) => (draft ? `${draft} /` : "/"))
+                    }
+                  >
+                    {prompt ? ">" : gt`/ for commands`}
+                  </button>
+                ) : null}
                 {showMobilePendingAnswerActions ? (
                   <div
                     data-chat-composer-mobile-pending-actions="true"
@@ -5640,6 +5714,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
             </div>
 
+            {terminalLook && composerSuggestionsVisible ? (
+              <div data-terminal-command-list="">
+                {dictationPill}
+                <ComposerCommandMenu
+                  listId={composerSuggestionListId}
+                  composerFormRef={composerFormRef}
+                  items={composerMenuItems}
+                  resolvedTheme={resolvedTheme}
+                  isLoading={isComposerMenuLoading}
+                  triggerKind={composerTriggerKind}
+                  emptyStateText={composerMenuEmptyState}
+                  activeItemId={activeComposerMenuItem?.id ?? null}
+                  onHighlightedItemChange={onComposerMenuItemHighlightedStable}
+                  onSelect={onSelectComposerItemStable}
+                  onDismiss={onDismissComposerMenuStable}
+                />
+              </div>
+            ) : null}
+            {terminalLook ? raceControls : null}
+
             {keys.length > 0 ? (
               <div className="px-3 pb-2">
                 <PastedSecretChips
@@ -5664,6 +5758,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !speechInput.setup.open ? null : (
               <div
                 data-chat-composer-footer="true"
+                data-terminal-footer-quiet={
+                  terminalLook &&
+                  pendingPrimaryAction === null &&
+                  !showResumeAction &&
+                  !isEditingQueuedMessage &&
+                  keys.length === 0 &&
+                  speechInput.state.phase === "idle" &&
+                  speechDownload === null &&
+                  !speechInput.setup.open
+                    ? ""
+                    : undefined
+                }
                 className={cn(
                   "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
@@ -5673,16 +5779,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
-                {terminalLook && canChooseRace ? (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setRacePickerOpen(true)}
-                  >
-                    <T>Race</T>
-                  </Button>
+                {(!terminalLook || activePendingProgress) && composerAttachButton ? (
+                  <div className="me-2">{composerAttachButton}</div>
                 ) : null}
                 {keys.length > 0 ? (
                   <Button
@@ -5792,8 +5890,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {terminalLook ? (
         <div data-look-status="" data-testid="terminal-status">
           {composerControls}
-          {props.terminalContext}
-          <ComposerTokenCount usedTokens={props.terminalStatus?.usedTokens} />
+          {props.terminalStatus?.contextUsed != null ? (
+            <span>
+              · {gt`${{ percent: Math.round(props.terminalStatus.contextUsed) }}% context`}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </form>
