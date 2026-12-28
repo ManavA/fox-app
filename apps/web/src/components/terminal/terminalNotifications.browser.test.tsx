@@ -1,8 +1,19 @@
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { workspaceLayoutStore } from "../../workspaceLayoutStore";
+import {
+  findWorkspaceTab,
+  closeWorkspaceTab,
+  openWorkspaceTerminalTab,
+} from "../../workspace/workspaceLayout";
 import "../../index.css";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import type { TerminalSummary } from "@t3tools/contracts/terminal";
+import { nativeTerminalId, type TerminalSummary } from "@t3tools/contracts/terminal";
 import type { AnyRouter } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells } from "../../state/threads";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
@@ -35,11 +46,21 @@ const summary = (finishedCommand?: TerminalSummary["finishedCommand"]): Terminal
 });
 
 /** Hands the environment list to the first subscriber and keeps the metadata listener. */
-function setup() {
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, inAppNotificationsEnabled: true });
+function setup(windowLayout: typeof DEFAULT_CLIENT_SETTINGS.windowLayout = "classic") {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    windowLayout,
+    inAppNotificationsEnabled: true,
+  });
   let emit = (_terminals: ReadonlyArray<TerminalSummary>) => {};
   let subscribed = 0;
   const registry = {
+    get: (atom: unknown) => {
+      if (atom === environmentShell.stateValueAtom(environmentId))
+        return { snapshot: Option.none() };
+      if (atom === environmentThreadShells.hiddenThreadKeysAtom) return new Set();
+      return [];
+    },
     subscribe: (_atom: unknown, listener: (value: unknown) => void) => {
       subscribed += 1;
       if (subscribed === 1) listener([environmentId]);
@@ -66,7 +87,7 @@ it("tells of a failed long command and opens its terminal", async () => {
   terminals.emit([summary()]);
   terminals.emit([summary({ text: "npm test", exitCode: 1, durationMs: 75_000, finishedAt: 5 })]);
 
-  await expect.element(page.getByText("Command failed", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Terminal 1 failed", { exact: true })).toBeVisible();
   await expect.element(page.getByText("npm test · 1m 15s", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open terminal" }).click();
   await vi.waitFor(() =>
@@ -99,7 +120,65 @@ it("tells that a program needs the person, with the program's text as plain text
   ]);
 
   await expect
-    .element(page.getByText("Terminal 1: Needs your permission", { exact: true }))
+    .element(page.getByText("Terminal 1 asks for permission", { exact: true }))
     .toBeVisible();
   await expect.element(page.getByText("Run <b>make</b>?", { exact: true })).toBeVisible();
+});
+
+it("reopens a closed native Claude tab from its question notification", async () => {
+  using terminals = setup("tabs");
+  const project = scopeProjectRef(environmentId, ProjectId.make("project"));
+  const ref = { environmentId, threadId: ThreadId.make("native-question") };
+  const draftId = DraftId.make("native-question-draft");
+  const terminalId = nativeTerminalId("claude", "00000000-0000-4000-8000-000000000001");
+  workspaceLayoutStore.getState().initialize([]);
+  const before = workspaceLayoutStore.getState().layout;
+  using _restore = {
+    [Symbol.dispose]: () => {
+      workspaceLayoutStore.getState().updateLayout(() => before);
+      useComposerDraftStore.getState().clearDraftThread(draftId);
+    },
+  };
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId(`terminal:${draftId}`, project, draftId, {
+      threadId: ref.threadId,
+      branch: null,
+      worktreePath: null,
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  workspaceLayoutStore
+    .getState()
+    .updateLayout((layout) =>
+      closeWorkspaceTab(
+        openWorkspaceTerminalTab(layout, project, ref, terminalId, draftId),
+        project,
+        scopedThreadKey(ref),
+      ),
+    );
+  expect(workspaceLayoutStore.getState().layout.closedTab?.tab.terminalTabId).toBe(terminalId);
+  const native = { ...summary(), threadId: ref.threadId, terminalId, label: "Claude Code" };
+  await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+  window.focus();
+  terminals.emit([native]);
+  terminals.emit([
+    {
+      ...native,
+      programStatus: { state: "blocked", kind: "question", message: "Which test?", progress: null },
+      notice: { kind: "blocked", title: null, text: "Which test?", at: 5 },
+    },
+  ]);
+  await expect.element(page.getByText("Claude Code has a question", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open terminal" }).click();
+  await vi.waitFor(() =>
+    expect(terminals.navigate).toHaveBeenCalledWith({
+      to: "/draft/$draftId",
+      params: { draftId },
+    }),
+  );
+  expect(
+    findWorkspaceTab(workspaceLayoutStore.getState().layout, project, scopedThreadKey(ref))
+      ?.terminalTabId,
+  ).toBe(terminalId);
 });

@@ -1,5 +1,8 @@
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { useAttentionItem } from "../state/attention";
+import { attentionReasonLabel } from "../state/attention.logic";
 import { useClientSettings } from "../hooks/useSettings";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
@@ -151,11 +154,17 @@ function WorkspaceTabItem({
   const gt = useGT();
   const ids = tabIds(workspaceId, tab.id);
   const { title, shell, terminal } = useWorkspaceTabTitle(tab, selected);
+  const m = useMessages();
+  const chatAttention = useAttentionItem(tab.thread);
+  const terminalAttention = useAttentionItem(
+    tab.terminalTabId === undefined ? null : tab.thread,
+    tab.terminalTabId,
+  );
+  const item = terminalAttention ?? chatAttention;
+  const reason = item === undefined ? undefined : attentionReasonLabel(item.reason, item.name, m);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
-  const attention =
-    status === "approval" || status === "input" || status === "action" || status === "request";
-  const warning = attention || status === "failed" || status === "offline" || status === "limited";
+  const warning = reason !== undefined || status === "offline" || status === "limited";
   const Mark = working ? CircleDotIcon : warning ? CircleAlertIcon : CircleIcon;
   return (
     <div
@@ -164,42 +173,56 @@ function WorkspaceTabItem({
       ref={terminal?.observeTitle}
       className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
     >
-      <button
-        type="button"
-        role="tab"
-        id={ids.tab}
-        aria-controls={ids.panel}
-        aria-selected={selected}
-        tabIndex={selected ? 0 : -1}
-        onClick={onSelect}
-        onKeyDown={onKeyDown}
-        onContextMenu={
-          terminal && onCloseUnused
-            ? (event) => {
-                const api = readLocalApi();
-                if (!api) return;
-                event.preventDefault();
-                const keyboard = event.clientX === 0 && event.clientY === 0;
-                const bounds = event.currentTarget.getBoundingClientRect();
-                const position = keyboard
-                  ? { x: bounds.left, y: bounds.bottom }
-                  : { x: event.clientX, y: event.clientY };
-                void api.contextMenu
-                  .show(
-                    [{ id: "close-unused", label: gt`Close unused tabs` }],
-                    position,
-                    keyboard ? "keyboard" : "mouse",
-                  )
-                  .then((action) => {
-                    if (action === "close-unused") onCloseUnused();
-                  });
-              }
-            : undefined
+      <SharedTooltipTrigger
+        label={reason}
+        disabled={reason === undefined}
+        render={
+          <button
+            type="button"
+            role="tab"
+            id={ids.tab}
+            aria-controls={ids.panel}
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onClick={onSelect}
+            onKeyDown={onKeyDown}
+            onContextMenu={
+              terminal && onCloseUnused
+                ? (event) => {
+                    const api = readLocalApi();
+                    if (!api) return;
+                    event.preventDefault();
+                    const keyboard = event.clientX === 0 && event.clientY === 0;
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const position = keyboard
+                      ? { x: bounds.left, y: bounds.bottom }
+                      : { x: event.clientX, y: event.clientY };
+                    void api.contextMenu
+                      .show(
+                        [{ id: "close-unused", label: gt`Close unused tabs` }],
+                        position,
+                        keyboard ? "keyboard" : "mouse",
+                      )
+                      .then((action) => {
+                        if (action === "close-unused") onCloseUnused();
+                      });
+                  }
+                : undefined
+            }
+            className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          />
         }
-        className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        {terminal ? (
-          <WorkspaceTerminalMark status={terminal.status} />
+        {reason !== undefined ? (
+          <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+        ) : terminal ? (
+          <WorkspaceTerminalMark
+            status={
+              terminal.status?.state === "blocked" || terminal.status?.state === "error"
+                ? undefined
+                : terminal.status
+            }
+          />
         ) : (
           <Mark
             className={
@@ -217,10 +240,8 @@ function WorkspaceTabItem({
           {title}
         </span>
         {!terminal && working ? <span className="sr-only">{gt`Working`}</span> : null}
-        {terminal?.status?.state === "blocked" || (!terminal && attention) ? (
-          <span className="sr-only">{gt`Needs you`}</span>
-        ) : null}
-      </button>
+        {reason !== undefined ? <span className="sr-only">{reason}</span> : null}
+      </SharedTooltipTrigger>
       <button
         type="button"
         aria-label={gt`Close ${{ title }}`}

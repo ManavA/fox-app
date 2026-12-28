@@ -1,3 +1,7 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { CircleAlertIcon } from "lucide-react";
+import { useAttentionItem } from "../state/attention";
+import { attentionReasonLabel } from "../state/attention.logic";
 import { selectUrgentTerminalProgram } from "@t3tools/client-runtime/state/terminal";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
 import { TabNameInput } from "./TabNameInput";
@@ -151,6 +155,7 @@ export interface RightPanelTabsProps {
   inlineSize?: PreviewPanelInlineSize;
   layoutControls?: ReactNode;
   selectionScope?: string | null;
+  attentionThread?: ScopedThreadRef;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
   activeSurfaceId: string | null;
@@ -1124,6 +1129,7 @@ function RightPanelTab(
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
     subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
     terminalProgram: TerminalProgramStatus | undefined;
+    attentionThread: ScopedThreadRef | undefined;
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
@@ -1181,20 +1187,38 @@ function RightPanelTab(
         : props.subagentsStatus === "user_input"
           ? "needs input"
           : "running";
+  const chatAttention = useAttentionItem(
+    surface.kind === "thread" && props.environmentId !== null
+      ? scopeThreadRef(props.environmentId, surface.threadId)
+      : null,
+  );
+  const terminalAttention = useAttentionItem(
+    surface.kind === "terminal" ? (props.attentionThread ?? null) : null,
+    surface.kind === "terminal" ? surface.activeTerminalId : undefined,
+  );
+  const attention = chatAttention ?? terminalAttention;
+  const reason =
+    attention === undefined
+      ? null
+      : attentionReasonLabel(attention.reason, attention.name, messages);
   const tabActivityState = sideChatState ?? subagentsTabState;
   const content = (
     <>
       <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
-        <SurfaceIcon
-          surface={surface}
-          previewUrl={props.previewUrl}
-          previewCapturedUrl={props.previewCapturedUrl}
-          theme={props.theme}
-          environmentId={props.environmentId}
-          pullRequestStatusSeed={props.pullRequestStatusSeed}
-          subagentsStatus={props.subagentsStatus}
-          terminalProgram={props.terminalProgram}
-        />
+        {reason !== null ? (
+          <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
+        ) : (
+          <SurfaceIcon
+            surface={surface}
+            previewUrl={props.previewUrl}
+            previewCapturedUrl={props.previewCapturedUrl}
+            theme={props.theme}
+            environmentId={props.environmentId}
+            pullRequestStatusSeed={props.pullRequestStatusSeed}
+            subagentsStatus={props.subagentsStatus}
+            terminalProgram={props.terminalProgram}
+          />
+        )}
         {props.pending ? (
           <span
             className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
@@ -1250,9 +1274,11 @@ function RightPanelTab(
               className="cursor-pointer flex min-w-0 items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
               aria-pressed={props.active || props.selected}
               aria-label={
-                tabActivityState === null
-                  ? undefined
-                  : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[tabActivityState]) }}`
+                reason !== null
+                  ? `${title}, ${reason}`
+                  : tabActivityState === null
+                    ? undefined
+                    : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[tabActivityState]) }}`
               }
               onPointerEnter={
                 props.active ? undefined : () => preloadRightPanelSurface(surface.kind)
@@ -1273,7 +1299,8 @@ function RightPanelTab(
             </button>
           }
           label={
-            surface.kind === "device" ? (
+            reason ??
+            (surface.kind === "device" ? (
               <DeviceTabTooltip
                 surface={surface}
                 environmentId={props.environmentId}
@@ -1283,7 +1310,7 @@ function RightPanelTab(
               title
             ) : (
               <div dir={textDirection(title)}>{title}</div>
-            )
+            ))
           }
         />
       )}
@@ -1866,6 +1893,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       environmentId={props.environmentId}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
                       subagentsStatus={props.subagentsStatus}
+                      attentionThread={props.attentionThread}
                       terminalProgram={
                         surface.kind === "terminal"
                           ? surfaceTerminalProgram(surface.terminalIds, props.terminalProgramsById)
