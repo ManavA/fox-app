@@ -22,6 +22,8 @@ import {
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
+import { getDefaultCatalogModel } from "./providerModels";
+
 export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
 
 /** Placeholder for untargetable drafts. Never persist or dispatch it; disable send until replaced. */
@@ -225,9 +227,7 @@ export function getDefaultProviderInstanceModel(
   const entry = getProviderInstanceEntry(providers, instanceId);
   if (!entry) return undefined;
   return (
-    entry.models.find((model) => model.isDefault && !model.isCustom)?.slug ??
-    entry.models.find((model) => !model.isCustom)?.slug ??
-    entry.models[0]?.slug ??
+    getDefaultCatalogModel(entry.models, entry.driverKind) ??
     // A vendor would bill for one of Claude's own models.
     (entry.vendor === undefined ? DEFAULT_MODEL_BY_PROVIDER[entry.driverKind] : undefined)
   );

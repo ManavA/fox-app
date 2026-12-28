@@ -48,6 +48,20 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
     assert.equal(hydrated.models.find(({ isDefault }) => isDefault)?.slug, "openai.gpt-6.10-sol");
   });
 
+  it("discards a cached Astra default when Astra is the only model", () => {
+    const astra = {
+      slug: "gpt-6-astra",
+      name: "GPT 6 Astra",
+      isCustom: false,
+      capabilities: null,
+    };
+    const hydrated = hydrateCachedProvider({
+      cachedProvider: makeProvider(CODEX_DRIVER, { models: [{ ...astra, isDefault: true }] }),
+      fallbackProvider: makeProvider(CODEX_DRIVER),
+    });
+    assert.deepStrictEqual(hydrated.models, [astra]);
+  });
+
   it("hydrates cached provider status while preserving current settings-derived models", () => {
     const cachedCodex = makeProvider(CODEX_DRIVER, {
       checkedAt: "2026-04-10T12:00:00.000Z",

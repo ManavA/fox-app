@@ -69,13 +69,24 @@ describe("applyCodexModelCatalog", () => {
 });
 
 it("keeps the newest advertised Sol ahead of an Astra manifest default", () => {
-  const newestSol = model({ slug: "openai.gpt-6.10-sol", isDefault: true });
+  const newestSol = model({ slug: "openai.gpt-6.10-sol" });
   const olderSol = model({ slug: "gpt-6.2-sol" });
-  const astra = model({ slug: "gpt-6.3-astra" });
+  const astra = model({ slug: "gpt-6.3-astra", isDefault: true });
   const result = applyCodexModelCatalog(draft("1.2.0", [astra, olderSol, newestSol]), {
     ...catalog,
     defaultChatModel: astra.slug,
     models: [...catalog.models, entry({ slug: astra.slug })],
   });
   assert.equal(result.models.find(({ isDefault }) => isDefault)?.slug, newestSol.slug);
+});
+
+it("leaves no chat default when the account offers no Sol", () => {
+  const astra = model({ slug: "openai.gpt-6.3-astra" });
+  const other = model({ slug: "gpt-other" });
+  const manifest = { ...catalog, defaultChatModel: astra.slug };
+
+  for (const models of [[{ ...astra, isDefault: true }], [astra, { ...other, isDefault: true }]]) {
+    const result = applyCodexModelCatalog(draft("1.2.0", models), manifest);
+    assert.deepStrictEqual(result.models, models.length === 1 ? [astra] : [astra, other]);
+  }
 });

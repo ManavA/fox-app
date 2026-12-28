@@ -20,6 +20,7 @@ import {
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
+  findDefaultChatModel,
   modelSelectionsEqual,
   normalizeSelectionOptions,
   trimMessageText,
@@ -329,8 +330,11 @@ export function defaultNewThreadModel(
       : null;
   const defaultSelection =
     usableDefault ??
-    options.find((option) => option.isDefault)?.selection ??
-    options[0]?.selection ??
+    findDefaultChatModel(options, ({ driver, selection }) => ({
+      driver,
+      slug: selection.model,
+      instanceId: selection.instanceId,
+    }))?.selection ??
     null;
   return resolveNewThreadModelSelection({
     defaultSelection,

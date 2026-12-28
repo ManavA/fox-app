@@ -14,6 +14,7 @@ import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as TerminalManager from "./Manager.ts";
+import { findDefaultChatModel } from "@t3tools/shared/model";
 
 export const makeAdoptNativeSession = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
@@ -36,7 +37,7 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
     if (matching.length !== 1) return yield* unavailable("unsupported");
     const provider = matching[0]!;
     const { instanceId, driver } = provider;
-    const model = provider?.models.find((candidate) => candidate.isDefault) ?? provider?.models[0];
+    const model = findDefaultChatModel(provider.models, ({ slug }) => ({ driver, slug }));
     if (model === undefined) return yield* unavailable("unsupported");
     const project = yield* sessions.project(input.projectId).pipe(failed);
 

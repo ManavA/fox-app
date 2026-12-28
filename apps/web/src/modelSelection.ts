@@ -19,6 +19,7 @@ import {
 import {
   type CustomModelDefinition,
   createModelSelection,
+  findDefaultChatModel,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   resolveSelectableModel,
@@ -319,7 +320,9 @@ export function resolveAppModelSelectionForInstance(
       return unavailableSelection;
     }
   }
-  return options.find((option) => option.isDefault)?.slug ?? options[0]?.slug ?? null;
+  return (
+    findDefaultChatModel(options, ({ slug }) => ({ driver: entry.driverKind, slug }))?.slug ?? null
+  );
 }
 
 // New drafts carry the stored selection; capabilities resolve its raw options later.

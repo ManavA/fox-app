@@ -7,7 +7,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled, type ServerSettings } from "@t3tools/contracts/settings";
-import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { findDefaultChatModel, normalizeSelectionOptions } from "@t3tools/shared/model";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
@@ -72,10 +72,19 @@ export function scheduledTaskDefaultModel(
     return provider.models
       .filter((model) => !model.isLegacy && (model.isCustom || !hidden.has(model.slug)))
       .sort((a, b) => (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity))
-      .map((model) => ({ instanceId: provider.instanceId, model }));
+      .map((model) => ({
+        instanceId: provider.instanceId,
+        driver: provider.driver,
+        model,
+        isDefault: model.isDefault,
+      }));
   });
   const sameProvider = listed.filter(({ instanceId }) => instanceId === hiddenDefaultInstanceId);
   const candidates = sameProvider.length > 0 ? sameProvider : listed;
-  const fallback = candidates.find(({ model }) => model.isDefault) ?? candidates[0];
+  const fallback = findDefaultChatModel(candidates, ({ instanceId, driver, model }) => ({
+    instanceId,
+    driver,
+    slug: model.slug,
+  }));
   return fallback ? { instanceId: fallback.instanceId, model: fallback.model.slug } : null;
 }
