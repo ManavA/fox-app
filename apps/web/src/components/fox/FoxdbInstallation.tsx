@@ -16,13 +16,48 @@ import { foxdbStatus, projectEnvironment } from "../../state/projects";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { installCommand } from "./installCommand";
 
 const useFoxdbSelection = (environmentId: EnvironmentId) => {
   const atom = foxdbStatus({ environmentId, input: {} });
   const status = AsyncResult.getOrElse(useAtomValue(atom), () => null);
-  return { selection: status?.selection ?? null, refresh: useAtomRefresh(atom) };
+  return { status, selection: status?.selection ?? null, refresh: useAtomRefresh(atom) };
 };
+
+export function useFoxdbStore(environmentId: EnvironmentId) {
+  const { status, selection } = useFoxdbSelection(environmentId);
+  if (status === null || selection?.source === "none" || (!status.fox && selection === null)) {
+    return null;
+  }
+  return { store: selection?.store ?? "shared", storePath: status.storePath } as const;
+}
+
+export function FoxdbStoreLine({
+  store,
+  path,
+}: {
+  readonly store: FoxdbSelection["store"];
+  readonly path: string | undefined;
+}) {
+  const gt = useGT();
+  const label =
+    store === "separate"
+      ? gt`Fox keeps its own memory`
+      : gt`Shared with the FoxDB on this computer`;
+  return (
+    <p className="px-3 py-2.5 text-sm text-muted-foreground sm:px-4">
+      {path === undefined ? (
+        label
+      ) : (
+        <Tooltip>
+          <TooltipTrigger render={<span />}>{label}</TooltipTrigger>
+          <TooltipPopup variant="path">{path}</TooltipPopup>
+        </Tooltip>
+      )}
+    </p>
+  );
+}
 
 /** The host's foxdb folder while its drive is away, and a way to look again. */
 export const useMissingFoxdbFolder = (environmentId: EnvironmentId) => {

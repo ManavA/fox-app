@@ -1387,6 +1387,8 @@
   "15eb78d09462585e": "Ein Rundgang durch den Diff und was du genau lesen solltest.",
   "15ee8bc75c1646fe": "Wähle zuerst einen Pull Request",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox speichert seine eigenen Erinnerungen",
+  "c2e196aa49e56aba": "Gemeinsam mit FoxDB auf diesem Computer genutzt",
   "15ff0de995d2f414": "Keine eigenen Preise oder Zuordnungen. Füge eine Zeile hinzu, um einen festzulegen.",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "Was passiert ist",

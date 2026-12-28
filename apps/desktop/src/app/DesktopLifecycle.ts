@@ -1,7 +1,7 @@
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -111,137 +111,108 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 
 interface QuitState {
   phase: "running" | "asking" | "waiting" | "allowed";
-  waitingSinceNanos: bigint;
+  confirmation?: AbortController;
 }
 
-// Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
-// so a double Cmd-Q at the start of a normal quit cannot cut the backend stop
-// short and orphan it.
+// Give the backend time to stop its children before falling back to Electron's immediate exit.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
 
-const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShutdown")(function* (
-  quit: QuitState,
+type RunLifecycleEffect = <A, E>(
+  effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
+  options?: { readonly signal: AbortSignal },
+) => Promise<A>;
+
+const withShutdownWatchdog = Effect.fn("desktop.lifecycle.withShutdownWatchdog")(function* (
+  source: string,
+  shutdown: Effect.Effect<
+    void,
+    never,
+    DesktopShutdown.DesktopShutdown | DesktopWindow.DesktopWindow
+  >,
 ) {
-  quit.phase = "waiting";
-  quit.waitingSinceNanos = yield* Clock.monotonicTimeNanos;
+  const electronApp = yield* ElectronApp.ElectronApp;
+  // A native dialog or a finalizer may keep running even after interruption.
+  const watchdog = yield* Effect.forkDetach(
+    Effect.sleep(SHUTDOWN_STALL_THRESHOLD).pipe(
+      Effect.andThen(logLifecycleError("desktop shutdown stalled; exiting", { source })),
+      Effect.andThen(electronApp.exit(0)),
+    ),
+    { startImmediately: true },
+  );
+  yield* shutdown;
+  yield* Fiber.interrupt(watchdog);
 });
 
-// While a quit waits on shutdown, `quitting` makes activation open nothing. If
-// that shutdown stalls, a repeated Quit or SIGTERM is the user's only way out
-// short of SIGKILL.
-const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled")(function* (
+const finishQuit = Effect.fn("desktop.lifecycle.finishQuit")(function* (
   quit: QuitState,
-  source: string,
+  source: "before-quit" | "SIGINT" | "SIGTERM",
 ) {
-  const pendingMs = Number(
-    ((yield* Clock.monotonicTimeNanos) - quit.waitingSinceNanos) / 1_000_000n,
-  );
-  if (pendingMs < Duration.toMillis(SHUTDOWN_STALL_THRESHOLD)) {
-    yield* logLifecycleInfo("quit already in progress", { source, pendingMs });
-    return;
-  }
-  yield* logLifecycleError("desktop shutdown stalled; exiting without it", { source, pendingMs });
+  const state = yield* DesktopState.DesktopState;
   const electronApp = yield* ElectronApp.ElectronApp;
-  yield* electronApp.exit(0);
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  quit.phase = "waiting";
+  quit.confirmation?.abort();
+  yield* Ref.set(state.quitting, true);
+  yield* Ref.set(state.quitClosedWindows, true);
+  yield* logLifecycleInfo("desktop quit requested", { source });
+
+  yield* withShutdownWatchdog(
+    source,
+    requestDesktopShutdownAndWait(
+      electronWindow.destroyAll.pipe(
+        Effect.catchCause((cause) =>
+          logLifecycleError("failed to destroy windows before shutdown", { cause }),
+        ),
+      ),
+    ),
+  );
+  quit.phase = "allowed";
+  yield* electronApp.quit;
 });
 
 function handleBeforeQuit(
   event: Electron.Event,
-  runEffect: <A, E>(
-    effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
-  ) => Promise<A>,
+  runEffect: RunLifecycleEffect,
   quit: QuitState,
   isInstallActive: () => boolean,
   confirmQuit: Effect.Effect<boolean>,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
-      Effect.gen(function* () {
-        const state = yield* DesktopState.DesktopState;
-        yield* Ref.set(state.quitting, true);
-        yield* logLifecycleInfo("before-quit received");
-      }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
+      Effect.flatMap(DesktopState.DesktopState, (state) => Ref.set(state.quitting, true)),
     );
     return;
   }
 
   event.preventDefault();
-  if (quit.phase === "asking") return;
-  if (quit.phase === "waiting") {
-    void runEffect(exitIfShutdownStalled(quit, "before-quit"));
-    return;
-  }
-  if (isInstallActive()) {
-    void runEffect(
-      logLifecycleInfo("ignoring before-quit while update install is active").pipe(
-        Effect.withSpan("desktop.lifecycle.beforeQuit"),
-      ),
-    );
-    return;
-  }
+  if (quit.phase !== "running" || isInstallActive()) return;
   quit.phase = "asking";
-  let confirmed = false;
-  void runEffect(
-    Effect.gen(function* () {
-      const answer = yield* confirmQuit;
-      // A signal or the updater may have taken over while the question was open.
+  const confirmation = new AbortController();
+  quit.confirmation = confirmation;
+  void runEffect(confirmQuit, { signal: confirmation.signal }).then(
+    (answer) => {
       if (quit.phase !== "asking") return;
-      if (!answer) {
-        quit.phase = "running";
-        return;
-      }
-      confirmed = true;
-      const state = yield* DesktopState.DesktopState;
-      const electronWindow = yield* ElectronWindow.ElectronWindow;
-      yield* startWaitingForShutdown(quit);
-      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
-      if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
-      yield* logLifecycleInfo("before-quit received");
-      yield* requestDesktopShutdownAndWait(
-        electronWindow.destroyAll.pipe(
-          Effect.catchCause((cause) =>
-            logLifecycleError("failed to destroy windows before shutdown", { cause }),
-          ),
-        ),
-      );
-    }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
-  ).finally(() => {
-    if (!confirmed) return;
-    quit.phase = "allowed";
-    void runEffect(
-      Effect.gen(function* () {
-        const electronApp = yield* ElectronApp.ElectronApp;
-        yield* electronApp.quit;
-      }).pipe(Effect.withSpan("desktop.lifecycle.quitAfterShutdown")),
-    );
-  });
+      delete quit.confirmation;
+      if (answer) void runEffect(finishQuit(quit, "before-quit"));
+      else quit.phase = "running";
+    },
+    () => {
+      if (quit.phase !== "asking") return;
+      delete quit.confirmation;
+      quit.phase = "running";
+      void runEffect(logLifecycleError("quit confirmation failed"));
+    },
+  );
 }
 
 function quitFromSignal(
   signal: "SIGINT" | "SIGTERM",
-  runEffect: <A, E>(
-    effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
-  ) => Promise<A>,
+  runEffect: RunLifecycleEffect,
   quit: QuitState,
 ): void {
-  if (quit.phase === "waiting") {
-    void runEffect(exitIfShutdownStalled(quit, signal));
-    return;
+  if (quit.phase === "running" || quit.phase === "asking") {
+    void runEffect(finishQuit(quit, signal));
   }
-  void runEffect(
-    Effect.gen(function* () {
-      yield* Effect.annotateCurrentSpan({ signal });
-      const electronApp = yield* ElectronApp.ElectronApp;
-      const state = yield* DesktopState.DesktopState;
-      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
-      if (wasQuitting) return;
-      yield* startWaitingForShutdown(quit);
-      yield* logLifecycleInfo("process signal received", { signal });
-      yield* requestDesktopShutdownAndWait();
-      quit.phase = "allowed";
-      yield* electronApp.quit;
-    }).pipe(Effect.withSpan("desktop.lifecycle.processSignal")),
-  );
 }
 
 const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
@@ -252,11 +223,15 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     yield* logLifecycleInfo("desktop relaunch requested", { reason });
     yield* Effect.gen(function* () {
       yield* Effect.yieldNow;
-      if (!channelSwitch && (quit.phase === "running" || quit.phase === "asking"))
-        yield* startWaitingForShutdown(quit);
+      if (!channelSwitch && (quit.phase === "running" || quit.phase === "asking")) {
+        quit.phase = "waiting";
+        quit.confirmation?.abort();
+      }
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
-      yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
+      yield* channelSwitch
+        ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD))
+        : withShutdownWatchdog("relaunch", shutdown);
       if (environment.isDevelopment && !channelSwitch) {
         yield* electronApp.exit(75);
         return;
@@ -304,6 +279,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       // Cancelling the following app "before-quit" event breaks that sequence,
       // most visibly on macOS where the native updater performs the relaunch.
       quit.phase = "allowed";
+      quit.confirmation?.abort();
       // The updater's quit closes the windows too and waits for them. destroyAll
       // ends that wait when a page does not answer.
       void runEffect(
@@ -393,6 +369,4 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
   }),
 });
 
-export const layer = Layer.sync(DesktopLifecycle, () =>
-  make({ phase: "running", waitingSinceNanos: 0n }),
-);
+export const layer = Layer.sync(DesktopLifecycle, () => make({ phase: "running" }));

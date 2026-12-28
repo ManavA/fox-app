@@ -23,6 +23,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
 import { PERMISSION_CARD_OPEN_FILE } from "../permissions/MacPermission.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -123,7 +124,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   readonly hostScope: Effect.Effect<string>;
   readonly ask: (
     options: Electron.MessageBoxOptions,
-  ) => Effect.Effect<number, ElectronDialog.ElectronDialogShowMessageBoxError>;
+  ) => Effect.Effect<number | undefined, ElectronDialog.ElectronDialogShowMessageBoxError>;
   readonly showError: (title: string, content: string) => Effect.Effect<void>;
   readonly showApp: Effect.Effect<void>;
 }) {
@@ -322,6 +323,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
         const response = yield* ports.ask(
           quitPrompt(isJoined, !isJoined && (yield* activity).commandRunning === true),
         );
+        if (response === undefined) return true;
         if (response !== KEEP_WORKING_RESPONSE && response !== STOP_EVERYTHING_RESPONSE) {
           yield* ports.showApp;
           return false;
@@ -386,10 +388,23 @@ export const layer = Layer.effect(
     const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
     const dialog = yield* ElectronDialog.ElectronDialog;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
     return yield* makeWith({
       endpoint: serverExposure.backendConfig,
       hostScope: configuration.hostScope,
-      ask: (options) => Effect.map(dialog.showMessageBox(options), ({ response }) => response),
+      ask: Effect.fn("desktop.backgroundService.ask")(function* (options) {
+        const owner = Option.getOrUndefined(yield* electronWindow.focusedMainOrFirst);
+        // Electron uses a synchronous dialog on macOS without a window to attach it to.
+        if (platform === "darwin") {
+          if (owner === undefined) return undefined;
+          // The hold-to-quit shortcut can leave the parent transparent.
+          owner.setOpacity(1);
+          yield* electronWindow.reveal(owner);
+          if (owner.isDestroyed()) return undefined;
+        }
+        return (yield* dialog.showMessageBox(options, owner)).response;
+      }),
       showError: (title, content) => dialog.showErrorBox(title, content).pipe(Effect.ignore),
       showApp: desktopWindow.activate.pipe(Effect.ignore),
     });

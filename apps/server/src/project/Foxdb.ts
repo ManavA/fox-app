@@ -41,6 +41,7 @@ export class Foxdb extends Context.Service<
     readonly status: Effect.Effect<{
       readonly fox: boolean;
       readonly foxd: boolean;
+      readonly storePath: string;
       readonly version: FoxdbVersion;
     }>;
     readonly probe: (
@@ -61,22 +62,25 @@ export class Foxdb extends Context.Service<
   }
 >()("t3/project/Foxdb") {}
 
+export const makeStoreHome = Effect.gen(function* () {
+  const env = yield* HostProcess.Environment;
+  const cwd = yield* HostProcess.WorkingDirectory;
+  const home = yield* HostProcess.HomeDirectory;
+  const path = yield* Path.Path;
+  return () => path.resolve(cwd, env.FOXDB_HOME ?? path.join(home, ".foxdb"));
+});
+
 export const makeExecutableFinder = Effect.gen(function* () {
   const resolve = yield* SpawnExecutableResolution;
   const env = yield* HostProcess.Environment;
   const cwd = yield* HostProcess.WorkingDirectory;
   const platform = yield* HostProcess.Platform;
-  const home = yield* HostProcess.HomeDirectory;
+  const storeHome = yield* makeStoreHome;
   const path = yield* Path.Path;
   return Effect.fn("Foxdb.findExecutable")((name: "fox" | "foxd") =>
     Effect.tryPromise({
       try: async () => {
-        const installed = path.resolve(
-          cwd,
-          env.FOXDB_HOME ?? path.join(home, ".foxdb"),
-          "bin",
-          name,
-        );
+        const installed = path.join(storeHome(), "bin", name);
         const executable =
           (await resolve(name, platform, env)) ?? (await resolve(installed, platform, env));
         return executable === undefined ? undefined : path.resolve(cwd, executable);
@@ -149,27 +153,26 @@ const make = Effect.gen(function* () {
   const cwd = yield* HostProcess.WorkingDirectory;
   const env = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
-  const home = yield* HostProcess.HomeDirectory;
+  const storeHome = yield* makeStoreHome;
   const find = yield* makeExecutableFinder;
   const executables = Effect.all({ fox: find("fox"), foxd: find("foxd") });
-  const probeEnv = {
-    ...env,
-    FOXDB_HOME: path.resolve(cwd, env.FOXDB_HOME ?? path.join(home, ".foxdb")),
-  };
+
   const runProbe = (executable: string | undefined, args: ReadonlyArray<string>) =>
     executable === undefined
       ? Effect.undefined
-      : runner
-          .run({
-            command: executable,
-            args,
-            cwd,
-            env: probeEnv,
-            timeout: "3 seconds",
-            maxOutputBytes: 65_536,
-            outputMode: "truncate",
-          })
-          .pipe(Effect.orElseSucceed(() => undefined));
+      : Effect.suspend(() =>
+          runner
+            .run({
+              command: executable,
+              args,
+              cwd,
+              env: { ...env, FOXDB_HOME: storeHome() },
+              timeout: "3 seconds",
+              maxOutputBytes: 65_536,
+              outputMode: "truncate",
+            })
+            .pipe(Effect.orElseSucceed(() => undefined)),
+        );
   const version = (fox: string | undefined) =>
     runProbe(fox, ["--version"]).pipe(
       Effect.map((result) => readVersion(fox, usableStdout(result))),
@@ -266,7 +269,7 @@ const make = Effect.gen(function* () {
         cwd: project.value.workspaceRoot,
         env: {
           ...env,
-          FOXDB_HOME: path.resolve(cwd, env.FOXDB_HOME ?? path.join(home, ".foxdb")),
+          FOXDB_HOME: storeHome(),
           PATH: mergePathValues(path.dirname(foxd), env.PATH ?? env.Path ?? env.path, platform),
         },
         timeout: "5 minutes",
@@ -285,6 +288,7 @@ const make = Effect.gen(function* () {
           Effect.map((detected) => ({
             fox: fox !== undefined,
             foxd: foxd !== undefined,
+            storePath: storeHome(),
             version: detected,
           })),
         ),

@@ -1374,6 +1374,8 @@
   "15eb78d09462585e": "差分の概要と、注意して読むべき箇所の解説です。",
   "15ee8bc75c1646fe": "先にプルリクエストを選択してください",
   "15fd8eee5712076a": ["Likely session: ", ["title"], " (", ["agent"], ")"],
+  "ae99135f739301bc": "Fox は独自のメモリを使います",
+  "c2e196aa49e56aba": "このコンピューターの FoxDB と共有",
   "15ff0de995d2f414": "カスタムの価格やマッピングはありません。設定するには行を追加してください。",
   "15fff86a982bfb1d": ["Removed or renamed ", ["definition"], ", which this branch still calls."],
   "16001dc86b606203": "経過",
