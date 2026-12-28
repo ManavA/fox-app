@@ -196,17 +196,6 @@ export function WorkspaceTabs({
 }) {
   const gt = useGT();
   const strip = useRef<HTMLDivElement>(null);
-  const titlebar = (node: HTMLDivElement | null) => {
-    const wrapper = node?.closest("[data-slot=sidebar-wrapper]");
-    const gap = wrapper?.querySelector("[data-slot=sidebar-gap]");
-    if (!node || !wrapper) return;
-    const update = () => {
-      const width = gap?.getBoundingClientRect().width ?? 0;
-      node.style.setProperty("--workspace-sidebar-gap-width", `${width}px`);
-    };
-    update();
-    return gap ? observeResize(gap, update) : undefined;
-  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the scroll viewport aligned with the selected tab and its overflow edges
   useLayoutEffect(() => {
     const node = strip.current;
@@ -284,10 +273,7 @@ export function WorkspaceTabs({
       ?.focus();
   };
   return (
-    <div
-      ref={titlebar}
-      className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 workspace-tab-titlebar"
-    >
+    <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 workspace-tab-titlebar">
       <div
         role="tablist"
         data-workspace-tab-strip=""

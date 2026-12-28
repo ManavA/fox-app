@@ -21,6 +21,7 @@ function getDiffPanelHeaderRowClassName(mode: DiffPanelMode) {
 export function DiffPanelShell(props: {
   mode: DiffPanelMode;
   header: ReactNode;
+  title?: ReactNode;
   children: ReactNode;
 }) {
   const shouldUseDragRegion = isElectron && props.mode !== "sheet" && props.mode !== "embedded";
@@ -34,6 +35,11 @@ export function DiffPanelShell(props: {
           : "w-full",
       )}
     >
+      {props.title && (
+        <div className="flex min-h-8 shrink-0 items-center border-b border-border bg-card px-3">
+          {props.title}
+        </div>
+      )}
       {shouldUseDragRegion ? (
         <div className={getDiffPanelHeaderRowClassName(props.mode)}>{props.header}</div>
       ) : (

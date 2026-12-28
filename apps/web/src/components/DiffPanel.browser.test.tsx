@@ -1000,10 +1000,10 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
     </RegistryContext.Provider>,
   );
 
-  const scopeButton = screen.getByRole("button", { name: "Diff scope: Changes" });
+  const scopeButton = screen.getByRole("button", { name: "Diff scope: Branch" });
   await userEvent.click(scopeButton);
   await expect
-    .element(page.getByRole("menuitemradio", { name: "Changes", exact: true }))
+    .element(page.getByRole("menuitemradio", { name: "Branch", exact: true }))
     .toBeVisible();
   await expect
     .element(page.getByRole("menuitemradio", { name: "Latest turn", exact: true }))
@@ -1118,4 +1118,43 @@ it("reopens at the line it was left on in a file past the first batch", async ()
     expect(offset).not.toBeNull();
     expect(Math.abs(offset!)).toBeLessThan(20);
   });
+});
+
+it("puts the branch and counts on one Changes title and opens a small patch", async () => {
+  using context = setup("origin/orphan");
+  state.diffFilesCollapsed = true;
+  const metadata = preview();
+  const path = "small.txt";
+  const source = {
+    ...metadata.sources[0]!,
+    files: [{ path, previousPath: null, additions: 1, deletions: 1 }],
+    diff: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before\n+after\n`,
+    patchesDeferred: false,
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div className="flex h-[600px] flex-col">
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  const heading = screen.getByRole("heading", { name: "Changes", exact: true });
+  await expect.element(heading).toBeVisible();
+  const title = page.elementLocator(heading.element().parentElement!);
+  await expect.element(title.getByText("dev", { exact: true })).toBeVisible();
+  await expect
+    .element(title.getByRole("group", { name: "1 additions, 1 deletions" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: `Collapse ${path}`, exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+  await screen.getByRole("button", { name: "More diff options" }).click();
+  await expect.element(page.getByRole("menuitemcheckbox", { name: "Wrap lines" })).toBeVisible();
 });

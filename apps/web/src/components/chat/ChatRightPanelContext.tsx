@@ -19,6 +19,8 @@ interface WorkspacePanel {
   readonly kind: SplitPaneKind | null;
   readonly mount: HTMLElement | null;
   readonly detailsInPanel: boolean;
+  readonly paneTitleMount: HTMLElement | null;
+  readonly paneActionsMount: HTMLElement | null;
   readonly detailsMount: HTMLElement | null;
   readonly detailsExpanded: boolean;
   readonly toggleDetails: () => void;

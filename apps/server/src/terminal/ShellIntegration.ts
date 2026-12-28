@@ -78,7 +78,8 @@ _fox_precmd() {
           ! \${+functions[fast-highlight-process]} )); then
       input_mark+=';fox_plain_input=1'
     fi
-    PS1=$'%{\e]${PROMPT_START}\a%}'$PS1$'%{\e]'$input_mark$'\a%}'
+    # ZLE can redraw PS1 away from column zero. A would insert a line feed, moving its cursor.
+    PS1=$'%{\e]133;P;k=i;redraw=0\a%}'$PS1$'%{\e]'$input_mark$'\a%}'
   fi
 }
 

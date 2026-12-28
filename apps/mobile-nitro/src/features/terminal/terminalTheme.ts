@@ -1,3 +1,4 @@
+import { readableTerminalPalette } from "@t3tools/shared/themeColors";
 import {
   getMobileThemeColors,
   getMobileThemeVariables,
@@ -14,27 +15,8 @@ export interface TerminalTheme {
   readonly border: string;
   readonly cursorForeground: string;
   readonly cursorBackground: string;
-  readonly palette: TerminalPalette;
+  readonly palette: readonly string[];
 }
-
-type TerminalPalette = readonly [
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-  string,
-];
 
 const PIERRE_LIGHT_THEME: TerminalTheme = {
   background: "#fcfcfc",
@@ -111,6 +93,7 @@ export function getMobileTerminalTheme(
     border: colors["--color-border"],
     cursorForeground: themeColorToNativeColor(palette.terminalCursor),
     cursorBackground: background,
+    palette: readableTerminalPalette(base.palette, background),
   };
 }
 
