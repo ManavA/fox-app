@@ -1,3 +1,4 @@
+import { cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
   addWorkspacePalettePane,
@@ -1057,8 +1058,6 @@ function OpenCommandPaletteDialog(props: {
     currentProjectEnvironmentId === browseEnvironmentId
       ? currentProjectCwd
       : null;
-  const getBrowseCwdForEnvironment = (environmentId: EnvironmentId | null): string | null =>
-    environmentId && currentProjectEnvironmentId === environmentId ? currentProjectCwd : null;
   const relativePathNeedsActiveProject =
     isExplicitRelativeProjectPath(query.trim()) && currentProjectCwdForBrowse === null;
   const browseAccess = useFilesystemReadAccess(browseEnvironmentId, messages);
@@ -1338,31 +1337,14 @@ function OpenCommandPaletteDialog(props: {
     });
   };
 
-  const startAddProjectBrowse = async (
-    environmentId: EnvironmentId,
-    pendingItemValue: string,
-  ): Promise<void> => {
-    const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
-    const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
-    const browseCwd = getBrowseCwdForEnvironment(environmentId);
-    const view: CommandPaletteView = {
+  const startAddProjectBrowse = (environmentId: EnvironmentId): void => {
+    setAddProjectEnvironmentId(environmentId);
+    setAddProjectCloneFlow(null);
+    pushPaletteView({
       addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
       groups: [],
-      initialQuery,
-    };
-
-    await runBrowseNavigation(
-      pendingItemValue,
-      () =>
-        initialBrowsePath.length > 0
-          ? prefetchBrowsePath(initialBrowsePath, environmentId, browseCwd)
-          : Promise.resolve(),
-      () => {
-        setAddProjectEnvironmentId(environmentId);
-        setAddProjectCloneFlow(null);
-        pushPaletteView(view);
-      },
-    );
+      initialQuery: getAddProjectInitialQueryForEnvironment(environmentId),
+    });
   };
 
   const startAddProjectClone = (
@@ -1433,7 +1415,7 @@ function OpenCommandPaletteDialog(props: {
         icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          await startAddProjectBrowse(environmentId, localFolderItemValue);
+          startAddProjectBrowse(environmentId);
         },
       },
     ];
@@ -2263,10 +2245,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
-        await startAddProjectBrowse(
-          wslAddProjectEnvironmentOption.environmentId,
-          "action:add-project:wsl-folder",
-        );
+        startAddProjectBrowse(wslAddProjectEnvironmentOption.environmentId);
       },
     });
   }
@@ -3011,6 +2990,29 @@ function OpenCommandPaletteDialog(props: {
     );
   }
 
+  function confirmCloneUrl(
+    environmentId: EnvironmentId,
+    source: AddProjectRemoteSource,
+    repositoryInput: string,
+  ): void {
+    const remoteUrl = normalizePastedCloneUrl(repositoryInput, {
+      discovery: sourceControlDiscovery.data,
+      settings: browseEnvironment?.serverConfig?.settings,
+      projects,
+    });
+    setAddProjectCloneFlow({
+      step: "confirm",
+      environmentId,
+      source,
+      repositoryInput,
+      repository: null,
+      remoteUrl,
+    });
+    clearTypedHighlight();
+    setQuery(getDefaultCloneDestination(environmentId, remoteUrl));
+    setBrowseGeneration((generation) => generation + 1);
+  }
+
   async function submitAddProjectCloneFlow(destinationPathInput?: string): Promise<void> {
     if (!addProjectCloneFlow) {
       return;
@@ -3055,26 +3057,11 @@ function OpenCommandPaletteDialog(props: {
 
       const provider = addProjectRemoteSourceProvider(addProjectCloneFlow.source);
       if (!provider) {
-        const remoteUrl = normalizePastedCloneUrl(rawRepository, {
-          discovery: sourceControlDiscovery.data,
-          settings: browseEnvironment?.serverConfig?.settings,
-          projects,
-        });
-        const destinationPath = getDefaultCloneDestination(
+        confirmCloneUrl(
           addProjectCloneFlow.environmentId,
-          remoteUrl,
+          addProjectCloneFlow.source,
+          rawRepository,
         );
-        setAddProjectCloneFlow({
-          step: "confirm",
-          environmentId: addProjectCloneFlow.environmentId,
-          source: addProjectCloneFlow.source,
-          repositoryInput: rawRepository,
-          repository: null,
-          remoteUrl,
-        });
-        setHighlightedItemValue(null);
-        setQuery(destinationPath);
-        setBrowseGeneration((generation) => generation + 1);
         return;
       }
 
@@ -3636,6 +3623,22 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
+    if (
+      event.key === "Enter" &&
+      ((firstViewGroup === ADD_PROJECT_ENTRY_GROUP && addProjectEntry.kind === "choose-source") ||
+        firstViewGroup === sourceSelectionViewValue) &&
+      addProjectCloneFlow === null &&
+      newProjectFlow === null &&
+      browseEnvironmentId !== null &&
+      cloneUrlProtocol(query) !== null &&
+      highlightedItemValue === null
+    ) {
+      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventDefault();
+      setAddProjectEnvironmentId(browseEnvironmentId);
+      confirmCloneUrl(browseEnvironmentId, "url", query.trim());
+      return;
+    }
     if (addProjectCloneFlow?.step === "repository" && event.key === "Enter") {
       event.preventDefault();
       void submitAddProjectCloneFlow();
@@ -3663,6 +3666,7 @@ function OpenCommandPaletteDialog(props: {
       (!hasHighlightedBrowseItem || isPrimaryModifierPressed(event));
 
     if (shouldSubmitBrowsePath) {
+      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       event.preventDefault();
       if (isCloneDestinationStep) {
         void submitAddProjectCloneFlow(resolvedAddProjectPath);

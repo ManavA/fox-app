@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { partitionThreadList } from "./threadList.ts";
+import { deriveThreadListShelves, partitionThreadList } from "./threadList.ts";
 
 function shell(id: string, snoozedUntil: string | null): EnvironmentThreadShell {
   const thread: Partial<EnvironmentThreadShell> = {
@@ -56,4 +56,25 @@ it("moves a settled race lead through Working and back to the active list for a 
   const choosing = partitionThreadList({ ...input, raceStatus: () => "choose" });
   expect(choosing.activeThreads).toEqual([lead]);
   expect(partitionThreadList(input).settledThreads).toEqual([lead]);
+});
+
+it("keeps parked tabs visible in folded shelves and past the settled page", () => {
+  const recent = { ...shell("recent", null), group: null };
+  const settled = { ...shell("settled-tab", null), group: null };
+  const snoozed = { ...shell("snoozed-tab", "2026-04-12T09:00:00.000Z"), group: null };
+  const shelves = deriveThreadListShelves({
+    workingThreads: [],
+    snoozedThreads: [snoozed],
+    settledThreads: [recent, settled],
+    workingShelfExpanded: false,
+    snoozedShelfExpanded: false,
+    settledShelfExpanded: false,
+    workingRouteThreadKey: null,
+    parkedRouteThreadKey: null,
+    retainedThreadKeys: ["env-a:settled-tab", "env-a:snoozed-tab"],
+    settledLimit: 1,
+  });
+  expect(shelves.renderedSettledThreads).toEqual([settled]);
+  expect(shelves.visibleSnoozedThreads).toEqual([snoozed]);
+  expect(shelves.hiddenSettledCount).toBe(0);
 });

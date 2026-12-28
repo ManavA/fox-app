@@ -200,6 +200,11 @@ function IndexDraftLanding() {
           <div className="grid flex-1 place-items-center">
             <Button
               variant="outline"
+              ref={(button) => {
+                if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+                  button.focus({ preventScroll: true });
+                }
+              }}
               onClick={() =>
                 void handleNewThread(
                   readNewThreadProjectRef(

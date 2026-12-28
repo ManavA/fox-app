@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -127,7 +127,7 @@ vi.mock("../state/environments", async (original) => ({
         entry: { target: { _tag: "PrimaryConnectionTarget" } },
         serverConfig: {
           environment: { platform: { os: "linux" }, capabilities: { projectCloneTracking: true } },
-          settings: { addProjectBaseDirectory: "/workspace/" },
+          settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/workspace/" },
           newProjectsRoot: "/workspace/",
           providers: [],
         },
@@ -141,7 +141,7 @@ vi.mock("../state/environments", async (original) => ({
               entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
               serverConfig: {
                 environment: { platform: { os: "linux" }, capabilities: {} },
-                settings: { addProjectBaseDirectory: "/remote/" },
+                settings: { ...DEFAULT_SERVER_SETTINGS, addProjectBaseDirectory: "/remote/" },
                 providers: scopes.remoteProviders,
               },
             },
@@ -216,6 +216,30 @@ async function submitProjectAdd(source: string, input: string, draftId?: DraftId
 }
 
 const environmentId = EnvironmentId.make("local");
+
+it("adds a typed folder directly from the first project step", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByRole("combobox").fill("/workspace/typed");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(scopes.addProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({ workspaceRoot: "/workspace/typed" }),
+      }),
+    ),
+  );
+});
+
+it("accepts a Git address directly from the first project step", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByRole("combobox").fill("https://example.com/acme/demo.git");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("combobox")).toHaveValue("/workspace/demo");
+});
 
 it("rejects a picked POSIX folder whose name ends in a space instead of adding its sibling", async () => {
   setup();

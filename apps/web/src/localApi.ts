@@ -66,13 +66,22 @@ export function createLocalApi(): LocalApi {
         items: readonly ContextMenuItem<T>[],
         position?: { x: number; y: number },
         source?: ContextMenuSource,
-        options?: { minWidth: number },
+        options?: Parameters<LocalApi["contextMenu"]["show"]>[3],
       ): Promise<T | null> => {
-        const m = await getMessages();
-        if (window.desktopBridge && window.desktopBridge.getClientPlatform() !== "darwin") {
-          return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
+        const desktop = window.desktopBridge;
+        if (
+          desktop &&
+          (desktop.getClientPlatform() === "darwin") === (options?.nativeOnMac === true)
+        ) {
+          return desktop.showContextMenu(items, position, source) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position, source, m, options?.minWidth);
+        return showContextMenuFallback(
+          items,
+          position,
+          source,
+          await getMessages(),
+          options?.minWidth,
+        );
       },
       close: async () => {
         dismissContextMenu();

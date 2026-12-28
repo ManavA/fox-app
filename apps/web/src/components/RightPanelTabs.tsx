@@ -223,7 +223,7 @@ function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | unde
   return pointerType !== "touch";
 }
 
-const FOX_TITLE = "Fox";
+const FOX_TITLE = msg("Check & search");
 
 const SURFACE_DISABLED_REASONS = {
   browser: msg("Browser previews are only available in the Fox desktop app."),
@@ -486,7 +486,7 @@ function RightPanelEmptyState(props: {
     ...(props.onAddFox
       ? [
           {
-            label: FOX_TITLE,
+            label: messages(FOX_TITLE),
             description: msg("See what this work needs before it can land."),
             icon: RadarIcon,
             shortcut: "X",
@@ -711,7 +711,7 @@ function surfaceTitle(
     case "subagents":
       return resolve(msg("Subagents"));
     case "fox":
-      return FOX_TITLE;
+      return resolve(FOX_TITLE);
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -1475,7 +1475,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddFox
       ? [
           {
-            label: FOX_TITLE,
+            label: messages(FOX_TITLE),
             icon: RadarIcon,
             shortcut: "X",
             available: props.foxAvailable === true,

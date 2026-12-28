@@ -182,16 +182,15 @@ export function WorkspaceView({
     worktreePath: threadWorkspace?.worktreePath ?? null,
     workspaceRevision,
   });
-  const available: SplitPaneKind[] =
-    draftId !== undefined
-      ? []
-      : [
-          ...(canOperateTerminal ? ["terminal" as const] : []),
-          ...(canReadFiles ? ["changes" as const, "files" as const, "ready" as const] : []),
-          ...(previewAvailable ? ["preview" as const] : []),
-          ...(commandId ? ["output" as const] : []),
-          ...(plan ? ["plan" as const] : []),
-        ];
+  const available: SplitPaneKind[] = [
+    ...(canOperateTerminal ? ["terminal" as const] : []),
+    ...(canReadFiles && (draftId === undefined || workspaceProject != null)
+      ? ["changes" as const, "files" as const, "ready" as const]
+      : []),
+    ...(previewAvailable ? ["preview" as const] : []),
+    ...(commandId ? ["output" as const] : []),
+    ...(plan ? ["plan" as const] : []),
+  ];
   const navigateToTab = (nextTab: WorkspaceTab, replace = false) => {
     void navigate({
       ...workspaceTabRoute(nextTab),
@@ -237,7 +236,6 @@ export function WorkspaceView({
       }),
     );
   const zoom = useStableCallback(() => {
-    if (draftId !== undefined) return false;
     if (!tabPane) useRightPanelStore.getState().show(thread, true);
     changeTab((value) =>
       value.panes.beside ? { ...value, focusedPane: "beside", zoomed: !value.zoomed } : value,
@@ -589,22 +587,18 @@ export function WorkspaceView({
         ))}
       <TabsRightPanelProvider
         titlebar={titlebar}
-        workspace={
-          draftId !== undefined
-            ? null
-            : {
-                kind,
-                mount,
-                terminalId: tabPane?.terminalId,
-                rememberTerminal,
-                showAgentTerminal,
-                focus: () => focusPane("beside"),
-                showOutput: (target, itemId) =>
-                  changeTab((value) =>
-                    setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
-                  ),
-              }
-        }
+        workspace={{
+          kind,
+          mount,
+          terminalId: tabPane?.terminalId,
+          rememberTerminal,
+          showAgentTerminal,
+          focus: () => focusPane("beside"),
+          showOutput: (target, itemId) =>
+            changeTab((value) =>
+              setWorkspaceSecondPane(value, { kind: "output", thread: target, itemId }),
+            ),
+        }}
       >
         <WorkspaceTabPanel
           key={active}
@@ -663,9 +657,9 @@ export function WorkspaceView({
                   data-focused-workspace-pane={(showPaneFocus && paneKey === pane) || undefined}
                   className="workspace-pane flex h-full min-h-0 min-w-0 flex-col border-s border-border"
                 >
-                  <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs font-medium">
-                    {m(WORKSPACE_SPLIT_PANES[kind].label)}
-                    <div className="flex items-center gap-1">
+                  <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
+                    {kind === "panel" ? null : m(WORKSPACE_SPLIT_PANES[kind].label)}
+                    <div className="ms-auto flex items-center gap-1">
                       {!compact ? (
                         <RightPanelMaximizeControl
                           maximized={tab?.zoomed === true}
