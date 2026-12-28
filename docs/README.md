@@ -4,6 +4,8 @@
 
 New to Fox? Start with the **[User Guide & Index](./user/README.md)** for how Fox works, prerequisites, expectations, and the complete directory of feature guides.
 
+Agents that help someone with Fox start with [Fox for agents](../FOR-AGENTS.md).
+
 ### Essentials
 
 - [Install Fox](./user/install.md) · [Welcome page](./user/welcome-page.md) · [FAQ](./user/faq.md)
