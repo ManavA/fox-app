@@ -27,16 +27,23 @@ A `BROWSER` you set is kept, even an empty one. You can set it in your shell pro
 
 ## Scrollback and navigation
 
-Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the server.
+Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the server. For up to 50,000 lines, use **Settings → Threads → Terminal history**. A terminal takes the value in force when it opens, and more lines use more memory. The mobile apps load the latest 512 KiB.
 
 | Action                     | macOS                              | Windows / Linux                              |
 | -------------------------- | ---------------------------------- | -------------------------------------------- |
 | Scroll page up/down        | `Shift+PageUp` / `Shift+PageDown`  | `Shift+PageUp` / `Shift+PageDown`            |
 | Jump to start / latest     | `Cmd+Shift+Home` / `Cmd+Shift+End` | `Ctrl+Shift+Home` / `Ctrl+Shift+End`         |
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
+| Find                       | `Cmd+F`                            | `Ctrl+F` on Windows, `Ctrl+Shift+F` on Linux |
+| Clear screen and history   | `Cmd+K`                            | Right-click → **Clear screen and history**   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
 | Previous / next command    | `Cmd+Up` / `Cmd+Down`              | `Ctrl+Shift+Up` / `Ctrl+Shift+Down`          |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
+| Full-size pane on or off   | `Cmd+Shift+Enter`                  | `Ctrl+Shift+Enter`                           |
+
+Every terminal action is also in the command palette, under **Terminal**. In a terminal, open the palette with `Cmd+Shift+P` on a Mac or `Ctrl+Shift+P` elsewhere; `Ctrl+K` goes to the shell. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keybindings**.
+
+Find marks every match and counts them; Enter and Shift+Enter step through them. In a full-screen program such as an editor, `Cmd+K` only makes the program draw its screen again. `Ctrl+L` clears the screen and keeps the history.
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
 
@@ -52,6 +59,51 @@ Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and th
 When a command that ran for 10 seconds or more ends in a terminal you are not looking at, T3 Code tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
 
 To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
+
+## Status from programs
+
+A program can tell T3 Code what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
+
+| Color | Meaning                                                       |
+| ----- | ------------------------------------------------------------- |
+| Teal  | Working. The drawer's list adds a percentage if there is one. |
+| Amber | Needs you: a permission, an answer or a sign-in               |
+| Green | Done                                                          |
+| Red   | Failed                                                        |
+
+Point at the icon in the sidebar to read what the program says, and click it to open that terminal. "Done" and "Failed" go away when you type in the terminal or the program reports something new.
+
+When a program asks for you, finishes, fails, sends a notification or rings the bell in a terminal you are not looking at, T3 Code tells you, with your choices in **Settings → General → Notifications**. A program can raise at most one alert every few seconds.
+
+Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for progress, OSC 9, 99 and 777 for notifications, and the bell. The host's server reads them, so a terminal that no window shows still reports.
+
+## Splits
+
+On web and desktop, a terminal tab starts with one pane. **Split** opens a second terminal beside it. To put one below, use **Split down** in the command palette or its shortcut.
+
+- Drag the line between two panes to resize them, or select it and use the arrow keys.
+- **Full-size pane on or off** lets the pane you are in fill the tab. The others keep running behind it.
+- When you close a pane, its neighbor takes the space.
+
+A tab holds up to four panes; after that, a split opens a new tab. T3 Code keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
+
+## Names and folders
+
+A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no tab, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
+
+When you close a terminal, T3 Code offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload T3 Code in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
+
+T3 Code asks before closing only when a program runs in the terminal, or when it cannot tell. To turn the question off, use the terminal close confirmation in **Settings → General**.
+
+A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
+
+## Paste, drop and the Option key
+
+On web and desktop, T3 Code asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
+
+In the desktop app, drop files or folders on a terminal to insert their paths, quoted for the shell. This needs a terminal that runs on this computer; in others the drop goes to the chat.
+
+On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
 
 ## Quick terminal
 

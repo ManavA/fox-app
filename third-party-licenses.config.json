@@ -8,6 +8,13 @@
       "noticeFile": "third-party-licenses/foxdb.txt"
     },
     {
+      "bundles": ["desktop", "web"],
+      "license": "Apache-2.0",
+      "name": "herdr (split layout, adapted)",
+      "sourceUrl": "https://github.com/herdrdev/herdr",
+      "noticeFile": "third-party-licenses/herdr.txt"
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",

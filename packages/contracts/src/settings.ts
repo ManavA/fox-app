@@ -1,4 +1,5 @@
 import { ReadAloudPreference } from "./readAloud.ts";
+import { DEFAULT_TERMINAL_HISTORY_LINES } from "./terminal.ts";
 import { TerminalCursorStyle } from "./terminalLook.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -481,6 +482,10 @@ export const chosenTelemetryTier = (saved: {
   readonly telemetryTierUpdatedAt?: string | undefined;
 }): TelemetryTier => (saved.telemetryTierUpdatedAt === undefined ? "off" : saved.telemetryTier);
 
+/** Which macOS Option keys a terminal sends as Alt. */
+export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
+export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -560,6 +565,7 @@ export const ClientSettingsSchema = Schema.Struct({
   keepRunningInTray: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmTerminalClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  confirmTerminalPaste: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -585,6 +591,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   terminalCursorStyle: TerminalCursorStyle.pipe(
     Schema.withDecodingDefault(Effect.succeed("block" as const)),
+  ),
+  terminalOptionAsAlt: TerminalOptionAsAlt.pipe(
+    Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   terminalCursorBlink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -1556,6 +1565,10 @@ export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
+const TerminalHistoryLines = Schema.Int.check(
+  Schema.isBetween({ minimum: 1_000, maximum: 50_000 }),
+);
+
 const WorkflowSkippedRunsKept = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_WORKFLOW_SKIPPED_RUNS_KEPT }),
 );
@@ -1746,6 +1759,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** zsh, bash and fish terminals report where each command starts and how it ended. New terminals follow a change; open ones keep how they started. */
   terminalCommandMarks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Lines each terminal keeps. A terminal takes the value in force when it opens. */
+  terminalHistoryLines: TerminalHistoryLines.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_TERMINAL_HISTORY_LINES)),
+  ),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
@@ -2529,6 +2546,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),
+  terminalHistoryLines: Schema.optionalKey(TerminalHistoryLines),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   eagerMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),

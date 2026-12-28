@@ -26,6 +26,7 @@ import {
 import { readThreadShell, waitForThreadShellRemoval } from "../state/entities";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { canCloseStopProgram } from "../state/terminalSessions";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -63,15 +64,6 @@ export function useRightPanelSurfaceClose(input: {
         tabId: surface.resourceId,
         threadRef: ref,
       });
-    }
-    if (
-      surface.kind === "terminal" &&
-      readEnvironmentScope(ref.environmentId, AuthTerminalOperateScope)
-    ) {
-      for (const terminalId of surface.terminalIds) {
-        storeCloseTerminal(ref, terminalId);
-        terminalActions.closeTerminalSession(terminalId, ref);
-      }
     }
     if (
       surface.kind === "thread" &&
@@ -123,11 +115,22 @@ export function useRightPanelSurfaceClose(input: {
     const openIds = new Set(surfaces.map((surface) => surface.id));
     const closingSurfaces = toClose.filter((surface) => openIds.has(surface.id));
     if (closingSurfaces.length === 0) return;
+    const closingTerminalIds = readEnvironmentScope(
+      threadRef.environmentId,
+      AuthTerminalOperateScope,
+    )
+      ? closingSurfaces.flatMap((surface) =>
+          surface.kind === "terminal" ? surface.terminalIds : [],
+        )
+      : [];
     // Close the tabs before releasing sessions, which can prune the tabs during reconciliation.
-    store.closeSurfaces(
-      threadRef,
-      closingSurfaces.map((surface) => surface.id),
-    );
+    terminalActions.closeTerminals(threadRef, closingTerminalIds, () => {
+      store.closeSurfaces(
+        threadRef,
+        closingSurfaces.map((surface) => surface.id),
+      );
+      for (const terminalId of closingTerminalIds) storeCloseTerminal(threadRef, terminalId);
+    });
     // The active tab's session closes last so reopening restores it first.
     const releaseOrder = closingSurfaces.toSorted(
       (left, right) => Number(left.id === activeSurfaceId) - Number(right.id === activeSurfaceId),
@@ -159,7 +162,14 @@ export function useRightPanelSurfaceClose(input: {
         finishClose(toClose);
         return;
       }
-      void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
+      const terminalIds = toClose.flatMap((surface) =>
+        surface.kind === "terminal" ? surface.terminalIds : [],
+      );
+      void confirmTerminalClose(
+        [first, ...rest],
+        view,
+        canCloseStopProgram(threadRef, terminalIds),
+      ).then((confirmed) => {
         if (confirmed) finishClose(toClose);
       });
     });
@@ -181,11 +191,13 @@ export function useRightPanelSurfaceClose(input: {
     const otherLabels = surface.terminalIds
       .filter((terminalId) => terminalId !== surface.activeTerminalId)
       .map(labelFor);
-    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view).then(
-      (confirmed) => {
-        if (confirmed) finishClose([surface]);
-      },
-    );
+    void confirmTerminalClose(
+      [labelFor(surface.activeTerminalId), ...otherLabels],
+      view,
+      canCloseStopProgram(threadRef, surface.terminalIds),
+    ).then((confirmed) => {
+      if (confirmed) finishClose([surface]);
+    });
   });
   const closeOtherSurfaces = useStableCallback((surface: RightPanelSurface) =>
     closeSurfaces(surfaces.filter((entry) => entry.id !== surface.id)),

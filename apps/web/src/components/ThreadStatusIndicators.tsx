@@ -71,7 +71,10 @@ import {
   useSharedPullRequestSummary,
   useSharedThreadPullRequestBadge,
 } from "../state/pullRequests";
-import { useThreadRunningTerminalIds } from "../state/terminalSessions";
+import type { TerminalProgram } from "@t3tools/client-runtime/state/terminal";
+import { terminalProgramStatusLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { useThreadRunningTerminalIds, useThreadTerminalProgram } from "../state/terminalSessions";
+import { TERMINAL_PROGRAM_COLOR_CLASS } from "./terminal/TerminalProgramIcon";
 import { useBranchPullRequestLinkedElsewhere } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
 import { useUiStateStore } from "../uiStateStore";
@@ -1096,7 +1099,18 @@ export function resolveDisplayedThreadPrProvider(input: {
 export function terminalStatusFromRunningIds(
   runningTerminalIds: ReadonlyArray<string>,
   resolve: MessageResolver = mSource,
+  program: TerminalProgram | null = null,
 ): TerminalStatusIndicator | null {
+  if (program !== null) {
+    const status = terminalProgramStatusLabel(program.status, resolve);
+    return {
+      label: program.status.message
+        ? resolve(msg`Terminal: ${{ status }} · ${{ message: program.status.message }}`)
+        : resolve(msg`Terminal: ${{ status }}`),
+      colorClass: TERMINAL_PROGRAM_COLOR_CLASS[program.status.state],
+      pulse: program.status.state === "working",
+    };
+  }
   if (runningTerminalIds.length === 0) {
     return null;
   }
@@ -1120,24 +1134,28 @@ function synchronizeTerminalPulse(event: AnimationEvent<SVGSVGElement>) {
 export function ThreadTerminalStatusButton({
   threadRef,
   terminalIds,
+  program,
   onThreadActivate,
 }: {
   threadRef: ScopedThreadRef;
   terminalIds: readonly string[];
+  program: TerminalProgram | null;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const terminalId = terminalIds[0];
-  if (terminalId === undefined) return null;
-  const status = terminalStatusFromRunningIds(terminalIds, messages);
-  const label = gt`${plural(
-    { count: terminalIds.length },
-    {
-      one: part`${{ count: terminalIds.length }} terminal process running. Open terminal`,
-      other: part`${{ count: terminalIds.length }} terminal processes running. Open terminal`,
-    },
-  )}`;
+  const terminalId = program?.terminalId ?? terminalIds[0];
+  const status = terminalStatusFromRunningIds(terminalIds, messages, program);
+  if (terminalId === undefined || status === null) return null;
+  const label = program
+    ? gt`${{ status: status.label }}. Open terminal`
+    : gt`${plural(
+        { count: terminalIds.length },
+        {
+          one: part`${{ count: terminalIds.length }} terminal process running. Open terminal`,
+          other: part`${{ count: terminalIds.length }} terminal processes running. Open terminal`,
+        },
+      )}`;
   return (
     <SharedTooltipTrigger
       render={
@@ -1147,7 +1165,7 @@ export function ThreadTerminalStatusButton({
           data-testid={`sidebar-terminal-status-${threadRef.threadId}`}
           className={cn(
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            status?.colorClass,
+            status.colorClass,
           )}
           onPointerEnter={preloadThreadTerminalDrawer}
           onFocus={preloadThreadTerminalDrawer}
@@ -1167,7 +1185,7 @@ export function ThreadTerminalStatusButton({
       label={label}
     >
       <TerminalIcon
-        className="size-3.5 motion-safe:animate-status-pulse"
+        className={cn("size-3.5", status.pulse && "motion-safe:animate-status-pulse")}
         onAnimationStart={synchronizeTerminalPulse}
       />
     </SharedTooltipTrigger>
@@ -1359,7 +1377,11 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
     ? (remoteEnvLabel ?? gt({ context: "machine location" })`Remote`)
     : null;
   const remoteMachine = useEnvironmentMachineKind(isRemoteThread ? thread.environmentId : null);
-  const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, m);
+  const terminalProgram = useThreadTerminalProgram({
+    environmentId: thread.environmentId,
+    threadId: thread.id,
+  });
+  const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, m, terminalProgram);
 
   if (!terminalStatus && !isRemoteThread) {
     return null;

@@ -30,6 +30,15 @@ export function subscribeToTerminalFocusChanges(listener: () => void): () => voi
   };
 }
 
+/** What a terminal can do from outside its own keyboard and menu. */
+export interface TerminalViewportActions {
+  readonly find: () => void;
+  readonly clear: () => void;
+  readonly selectAll: () => void;
+  readonly scrollToBottom: () => void;
+  readonly jumpToCommand: (direction: "previous" | "next") => boolean;
+}
+
 interface TerminalFocusTarget {
   readonly threadRef: ScopedThreadRef;
   readonly terminalId: string;
@@ -37,6 +46,7 @@ interface TerminalFocusTarget {
   readonly isVisible?: () => boolean;
   /** Returns false when the target cannot take focus yet (hidden, or no operate grant). */
   readonly focus: () => boolean;
+  readonly actions?: TerminalViewportActions;
 }
 
 const focusTargets = new Set<TerminalFocusTarget>();
@@ -282,6 +292,20 @@ export function consumePendingTerminalFocus(threadRef: ScopedThreadRef, terminal
   if (isPending(threadKey, terminalId) && focusMountedTarget(threadKey, terminalId)) {
     pendingFocus = null;
   }
+}
+
+/** The actions of a terminal that is on screen. */
+export function terminalViewportActions(
+  threadRef: ScopedThreadRef,
+  terminalId: string,
+): TerminalViewportActions | undefined {
+  const threadKey = scopedThreadKey(threadRef);
+  return [...focusTargets].find(
+    (target) =>
+      target.terminalId === terminalId &&
+      scopedThreadKey(target.threadRef) === threadKey &&
+      target.isVisible?.() === true,
+  )?.actions;
 }
 
 /** Whether a window in front shows this terminal. A hidden drawer is clipped, so its viewport says so itself. */

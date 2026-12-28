@@ -82,3 +82,47 @@ describe.each([1.25, 2.2])("renderGhosttySnapshot at a %sx device pixel ratio", 
     expect(pixelsOffBackground(context)).toBe(0);
   });
 });
+
+it("marks find matches under the text and leaves the selected one to the selection", () => {
+  const context = scaledContext(1);
+  const cell = (selected: boolean): GhosttyCell => ({ ...blank, selected });
+  const snapshot: GhosttySnapshot = {
+    cols: 4,
+    rows: 1,
+    foreground: { r: 0, g: 0, b: 0 },
+    background,
+    cursor: { r: 0, g: 0, b: 0 },
+    cursorX: 0,
+    cursorY: 0,
+    cursorVisible: false,
+    cursorBlinking: false,
+    cursorStyle: 1,
+    dirtyRows: new Set(),
+    rowData: [
+      {
+        cells: [cell(false), cell(false), cell(true), cell(false)],
+        text: "",
+        isWrapContinuation: false,
+        wrapsToNext: false,
+      },
+    ],
+  };
+  renderGhosttySnapshot({
+    ...layout,
+    metrics: { width: 8, height: 16, baseline: 12 },
+    context,
+    snapshot,
+    forceFull: true,
+    cursorOn: false,
+    selectionBackground: "rgb(0 0 255)",
+    highlights: () => [
+      { start: 0, end: 0 },
+      { start: 2, end: 2 },
+    ],
+  });
+  const color = (column: number) =>
+    Array.from(context.getImageData(layout.padding + column * 8 + 4, 10, 1, 1).data.subarray(0, 3));
+  expect(color(1)).toEqual([255, 255, 255]);
+  expect(color(0)[2]).toBeLessThan(200);
+  expect(color(2)).toEqual([0, 0, 255]);
+});

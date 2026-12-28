@@ -922,7 +922,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const ptyAdapter = new InMemoryPtyAdapter();
       const terminalManager = yield* TerminalManager.makeWithOptions({
         logsDir: terminalLogsDir,
-        historyLineLimit: 2_000,
+        historyLineLimit: Effect.succeed(2_000),
         ptyAdapter,
         foregroundProcessGroup: (pid) => Effect.succeed(pid),
         processKillGraceMs: 1,

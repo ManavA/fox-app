@@ -21,6 +21,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { readFolderDropTarget, resolveBackendPath } from "./localBackendPath";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -61,10 +62,7 @@ import type {
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { EnvironmentRequestInvalidError } from "@t3tools/contracts/environmentHttp";
-import {
-  type PreviewAnnotationPayload,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-} from "@t3tools/contracts/ipc";
+import { type PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -376,10 +374,8 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { TimelineScrollKey } from "./pageScrollController";
 import { usePanelAnimationSettings } from "../../panelAnimations";
-import { readHostEnvironmentId } from "../../state/primaryEnvironment";
 import {
   readEnvironmentScope,
-  readPreparedConnection,
   useEnvironmentScope,
   usePreparedConnection,
 } from "../../state/session";
@@ -3777,34 +3773,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const resolveFolderTarget = (trustSavedLoopback = true) =>
-    folderDropTarget({
-      trustSavedLoopback,
-      localEnvironmentDisabled: isLocalEnvironmentDisabled(),
-      environmentId,
-      primaryEnvironmentId,
-      hostEnvironmentId: readHostEnvironmentId(),
-      connection: readPreparedConnection(environmentId),
-      isDesktopRenderer: window.desktopBridge !== undefined,
-      primaryRunsInWsl:
-        window.desktopBridge
-          ?.getLocalEnvironmentBootstraps()
-          .some(
-            (bootstrap) =>
-              bootstrap.id === PRIMARY_LOCAL_ENVIRONMENT_ID &&
-              typeof bootstrap.runningDistro === "string",
-          ) === true,
-    });
-
-  const resolveBackendPath = async (
-    path: string,
-    target: FolderDropTarget,
-  ): Promise<string | null> => {
-    if (typeof target === "string") return path;
-    const converted = await window.desktopBridge
-      ?.toLocalBackendPath(target.wslBackendId, path)
-      .catch(() => null);
-    return typeof converted === "string" && converted.length > 0 ? converted : null;
-  };
+    readFolderDropTarget(environmentId, trustSavedLoopback);
 
   const canUseLocalFileFallback = (target: FolderDropTarget = resolveFolderTarget()) =>
     canFallbackLocalFileToPath({

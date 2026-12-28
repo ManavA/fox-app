@@ -78,3 +78,28 @@ it("tells of a failed long command and opens its terminal", async () => {
     expect.objectContaining({ params: { environmentId, threadId: "thread" } }),
   );
 });
+
+it("tells that a program needs the person, with the program's text as plain text", async () => {
+  using terminals = setup();
+  await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+  window.focus();
+  const programStatus = {
+    state: "blocked",
+    kind: "permission",
+    progress: null,
+    message: null,
+  } as const;
+  terminals.emit([summary()]);
+  terminals.emit([
+    {
+      ...summary(),
+      programStatus,
+      notice: { kind: "blocked", title: null, text: "Run <b>make</b>?", at: 5 },
+    },
+  ]);
+
+  await expect
+    .element(page.getByText("Terminal 1: Needs your permission", { exact: true }))
+    .toBeVisible();
+  await expect.element(page.getByText("Run <b>make</b>?", { exact: true })).toBeVisible();
+});

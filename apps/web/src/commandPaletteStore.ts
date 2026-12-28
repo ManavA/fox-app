@@ -55,6 +55,26 @@ export function getCommandPaletteOpener(): HTMLElement | null {
   return returnFocus.element;
 }
 
+let pendingCommand: ((opener: HTMLElement | null) => void) | null = null;
+
+/** Runs a command that moves the focus once the palette has let go of it. */
+export function runAfterCommandPalette(command: (opener: HTMLElement | null) => void): void {
+  pendingCommand = command;
+}
+
+/** Called as the palette closes. True when a command takes over the focus. */
+export function runPendingPaletteCommand(): boolean {
+  const command = pendingCommand;
+  if (!command) return false;
+  pendingCommand = null;
+  const opener = returnFocus?.element ?? null;
+  window.requestAnimationFrame(() => {
+    if (opener?.isConnected) opener.focus();
+    command(opener);
+  });
+  return true;
+}
+
 let mountedPopups = 0;
 
 /** True while the palette popup is on screen, including its closing animation. */

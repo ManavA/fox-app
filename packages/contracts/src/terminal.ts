@@ -6,6 +6,14 @@ export const DEFAULT_TERMINAL_ID = "term-1";
 /** The terminal that continues a thread's own agent session. Only the server starts it. */
 export const AGENT_TERMINAL_ID = "agent-session";
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
+export const DEFAULT_TERMINAL_HISTORY_LINES = 5_000;
+
+/** The history a client asks for and keeps, grown with the lines the server keeps. */
+export function terminalBufferBytes(historyLines: number): number {
+  return Math.round(
+    DEFAULT_MAX_TERMINAL_BUFFER_BYTES * Math.max(1, historyLines / DEFAULT_TERMINAL_HISTORY_LINES),
+  );
+}
 
 const historyEncoder = new TextEncoder();
 // A BOM at a retained chunk boundary is terminal data, not an encoding marker.
@@ -256,6 +264,8 @@ export const TerminalOpenInput = Schema.Struct({
   env: Schema.optional(TerminalEnvSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
+  /** Start in this terminal's current folder, or in `cwd` when it has none. */
+  startIn: Schema.optional(TerminalIdSchema),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -341,6 +351,13 @@ export type TerminalResizeInput = typeof TerminalResizeInput.Encoded;
 export const TerminalClearInput = TerminalSessionInput;
 export type TerminalClearInput = typeof TerminalClearInput.Encoded;
 
+export const TerminalRenameInput = Schema.Struct({
+  ...TerminalSessionInput.fields,
+  /** Null goes back to the name of what runs in the terminal. */
+  name: Schema.NullOr(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(64))),
+});
+export type TerminalRenameInput = typeof TerminalRenameInput.Encoded;
+
 export const TerminalCloseInput = Schema.Struct({
   ...TerminalThreadInput.fields,
   terminalId: Schema.optional(TerminalIdSchema),
@@ -399,6 +416,25 @@ const TerminalFinishedCommand = Schema.Struct({
 });
 export type TerminalFinishedCommand = typeof TerminalFinishedCommand.Type;
 
+/** What the program in a terminal says it is doing. Text in it is the program's own. */
+const TerminalProgramStatus = Schema.Struct({
+  state: Schema.Literals(["idle", "working", "blocked", "done", "error"]),
+  /** What a blocked program needs from the person, if it says. */
+  kind: Schema.NullOr(Schema.Literals(["permission", "question", "auth"])),
+  progress: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  message: Schema.NullOr(Schema.String),
+});
+export type TerminalProgramStatus = typeof TerminalProgramStatus.Type;
+
+/** The last thing a program wanted the person to notice. */
+const TerminalNotice = Schema.Struct({
+  kind: Schema.Literals(["blocked", "done", "error", "message", "bell"]),
+  title: Schema.NullOr(Schema.String),
+  text: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+});
+export type TerminalNotice = typeof TerminalNotice.Type;
+
 export const TerminalSummary = Schema.Struct({
   threadId: Schema.String.check(Schema.isNonEmpty()),
   terminalId: Schema.String.check(Schema.isNonEmpty()),
@@ -413,6 +449,9 @@ export const TerminalSummary = Schema.Struct({
   updatedAt: Schema.String,
   /** The last command that ran for ten seconds or more. Absent from older servers. */
   finishedCommand: Schema.optionalKey(TerminalFinishedCommand),
+  /** Absent while the program reports nothing, and from older servers. */
+  programStatus: Schema.optionalKey(TerminalProgramStatus),
+  notice: Schema.optionalKey(TerminalNotice),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;
 
@@ -571,7 +610,7 @@ export type TerminalCwdError = typeof TerminalCwdError.Type;
 export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryError>()(
   "TerminalHistoryError",
   {
-    operation: Schema.Literals(["read", "truncate", "migrate"]),
+    operation: Schema.Literals(["read", "truncate", "migrate", "rename"]),
     threadId: Schema.String,
     terminalId: Schema.String,
     cause: Schema.optional(Schema.Defect()),

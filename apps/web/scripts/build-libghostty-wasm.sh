@@ -111,7 +111,7 @@ log "building ${GHOSTTY_REVISION} for wasm32-freestanding"
     -Doptimize=ReleaseSmall \
     -Dstrip=true \
     -Dvt-features=-snapshot,-search,-color \
-    -Dlib-version-string="1.0.2+${GHOSTTY_REVISION}" \
+    -Dlib-version-string="1.1.0+${GHOSTTY_REVISION}" \
     -p "${build_root}"
 )
 

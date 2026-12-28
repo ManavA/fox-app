@@ -9,6 +9,19 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import {
+  terminalPaneLayout,
+  withTerminalPaneLayout,
+  type TerminalPanes,
+} from "./components/terminal/terminalPanes";
+import { restoreOrder } from "./lib/restoreOrder";
+import {
+  removePane,
+  restorePane,
+  splitPane,
+  type PaneLayout,
+  type PaneNode,
+} from "./panes/paneTree";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -53,14 +66,12 @@ export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
-  | {
+  | ({
       id: `terminal:${string}`;
       kind: "terminal";
       resourceId: string;
-      terminalIds: string[];
       activeTerminalId: string;
-      splitDirection?: "horizontal" | "vertical";
-    }
+    } & TerminalPanes)
   | { id: "diff"; kind: "diff" }
   | {
       id: "files";
@@ -288,7 +299,14 @@ interface RightPanelStoreState {
     direction?: "horizontal" | "vertical",
   ) => void;
   activateTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
+  setPaneLayout: (ref: ScopedThreadRef, surfaceId: string, layout: PaneLayout) => void;
   closeTerminal: (ref: ScopedThreadRef, surfaceId: string, terminalId: string) => void;
+  /** Undoes a close of terminals; `before` is the thread's state from before the close. */
+  restoreTerminals: (
+    ref: ScopedThreadRef,
+    before: ThreadRightPanelState,
+    terminalIds: readonly string[],
+  ) => void;
   activateSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   /** Agent-driven activation. Not a user action, so it does not move keyboard focus. */
   revealSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
@@ -794,8 +812,10 @@ const withoutTerminal = (
     surfaces: current.surfaces.map((entry) =>
       entry.id === surfaceId && entry.kind === "terminal"
         ? {
-            ...entry,
-            terminalIds,
+            ...withTerminalPaneLayout(entry, {
+              ...terminalPaneLayout(entry),
+              root: removePane(terminalPaneLayout(entry).root, terminalId)!,
+            }),
             activeTerminalId:
               entry.activeTerminalId === terminalId
                 ? terminalIds[
@@ -812,6 +832,51 @@ const activated = (current: ThreadRightPanelState, surfaceId: string): ThreadRig
   current.surfaces.some((surface) => surface.id === surfaceId)
     ? { ...current, isOpen: true, activeSurfaceId: surfaceId }
     : current;
+
+const withRestoredTerminals = (
+  current: ThreadRightPanelState,
+  before: ThreadRightPanelState,
+  terminalIds: readonly string[],
+): ThreadRightPanelState => {
+  const surfacesById = new Map<string, RightPanelSurface>(
+    current.surfaces.map((surface) => [surface.id, surface]),
+  );
+  const restoredIds: string[] = [];
+  for (const surface of before.surfaces) {
+    if (surface.kind !== "terminal") continue;
+    const restored = surface.terminalIds.filter((id) => terminalIds.includes(id));
+    if (restored.length === 0) continue;
+    const open = surfacesById.get(surface.id);
+    const remaining = open?.kind === "terminal" ? open : null;
+    const old = terminalPaneLayout(surface).root;
+    const root = restored.reduce<PaneNode | null>(
+      (current, id) => (current === null ? id : restorePane(current, old, id)),
+      remaining === null ? null : terminalPaneLayout(remaining).root,
+    );
+    surfacesById.set(surface.id, {
+      ...withTerminalPaneLayout(surface, { root: root!, zoomed: false }),
+      activeTerminalId:
+        remaining === null || restored.includes(surface.activeTerminalId)
+          ? surface.activeTerminalId
+          : remaining.activeTerminalId,
+    });
+    restoredIds.push(surface.id);
+  }
+  if (restoredIds.length === 0) return current;
+  return {
+    ...current,
+    isOpen: true,
+    surfaces: restoreOrder<string>(
+      before.surfaces.map((surface) => surface.id),
+      current.surfaces.map((surface) => surface.id),
+      restoredIds,
+    ).map((id) => surfacesById.get(id)!),
+    activeSurfaceId:
+      before.activeSurfaceId !== null && restoredIds.includes(before.activeSurfaceId)
+        ? before.activeSurfaceId
+        : restoredIds[0]!,
+  };
+};
 
 const closeAction = (
   state: RightPanelStoreState,
@@ -1509,14 +1574,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             activeSurfaceId: surfaceId,
             surfaces: current.surfaces.map((surface) => {
               if (surface.id !== surfaceId || surface.kind !== "terminal") return surface;
-              const { splitDirection: _splitDirection, ...baseSurface } = surface;
               return {
-                ...baseSurface,
-                terminalIds: surface.terminalIds.includes(terminalId)
-                  ? surface.terminalIds
-                  : [...surface.terminalIds, terminalId],
+                ...withTerminalPaneLayout(surface, {
+                  root: splitPane(
+                    terminalPaneLayout(surface).root,
+                    surface.activeTerminalId,
+                    terminalId,
+                    direction,
+                  ),
+                  zoomed: false,
+                }),
                 activeTerminalId: terminalId,
-                ...(direction === "vertical" ? { splitDirection: "vertical" as const } : {}),
               };
             }),
           })),
@@ -1535,10 +1603,27 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           })),
         ),
+      setPaneLayout: (ref, surfaceId, layout) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) =>
+              surface.id === surfaceId && surface.kind === "terminal"
+                ? withTerminalPaneLayout(surface, layout)
+                : surface,
+            ),
+          })),
+        ),
       closeTerminal: (ref, surfaceId, terminalId) =>
         set((state) =>
           closeAction(state, scopedThreadKey(ref), (current) =>
             withoutTerminal(current, surfaceId, terminalId),
+          ),
+        ),
+      restoreTerminals: (ref, before, terminalIds) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            withRestoredTerminals(current, before, terminalIds),
           ),
         ),
       activateSurface: (ref, surfaceId) =>

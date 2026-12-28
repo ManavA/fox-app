@@ -79,6 +79,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.terminalWrite,
       WS_METHODS.terminalResize,
       WS_METHODS.terminalClear,
+      WS_METHODS.terminalRename,
       WS_METHODS.terminalClose,
       WS_METHODS.previewStopLocalServer,
     ]) {

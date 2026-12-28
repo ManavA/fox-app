@@ -14,7 +14,9 @@ export function isTerminalCloseConfirmPending(view: Window): boolean {
 export async function confirmTerminalClose(
   labels: readonly [string, ...string[]],
   view: Window,
+  canStopProgram: boolean,
 ): Promise<boolean> {
+  if (!canStopProgram) return true;
   const m = await getMessages();
   pendingConfirmations.set(view, (pendingConfirmations.get(view) ?? 0) + 1);
   try {

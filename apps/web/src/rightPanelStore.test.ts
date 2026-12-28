@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -949,6 +949,7 @@ describe("rightPanelStore", () => {
       resourceId: "term-1",
       terminalIds: ["term-1", "term-2"],
       activeTerminalId: "term-2",
+      layout: { direction: "horizontal", ratio: 0.5, first: "term-1", second: "term-2" },
     });
 
     useRightPanelStore.getState().activateTerminal(refA, "terminal:term-1", "term-1");
@@ -1034,6 +1035,66 @@ describe("rightPanelStore", () => {
       activeSurfaceId: "diff",
       surfaces: [{ id: "diff", kind: "diff" }],
     });
+  });
+
+  it("nests terminal splits and reads tabs saved before they could nest", () => {
+    const store = useRightPanelStore.getState();
+    const layout = () => {
+      const [surface] = selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        refA,
+      ).surfaces;
+      return surface?.kind === "terminal" ? [surface.terminalIds, surface.layout] : null;
+    };
+    store.openTerminal(refA, "a");
+    store.splitTerminal(refA, "terminal:a", "b");
+    store.splitTerminal(refA, "terminal:a", "c", "vertical");
+    const nested = [
+      ["a", "b", "c"],
+      {
+        direction: "horizontal",
+        ratio: 0.5,
+        first: "a",
+        second: { direction: "vertical", ratio: 0.5, first: "b", second: "c" },
+      },
+    ];
+    expect(layout()).toEqual(nested);
+    const { byThreadKey } = migratePersistedRightPanelState(
+      JSON.parse(JSON.stringify(useRightPanelStore.getState())),
+    );
+    useRightPanelStore.setState({ byThreadKey });
+    expect(layout()).toEqual(nested);
+
+    useRightPanelStore.setState({
+      byThreadKey: migratePersistedRightPanelState({
+        byThreadKey: {
+          [scopedThreadKey(refA)]: {
+            isOpen: true,
+            activeSurfaceId: "terminal:a",
+            surfaces: [
+              {
+                id: "terminal:a",
+                kind: "terminal",
+                resourceId: "a",
+                terminalIds: ["a", "b"],
+                activeTerminalId: "b",
+                splitDirection: "vertical",
+              },
+            ],
+          },
+        },
+      }).byThreadKey,
+    });
+    store.splitTerminal(refA, "terminal:a", "c");
+    expect(layout()).toEqual([
+      ["a", "b", "c"],
+      {
+        direction: "vertical",
+        ratio: 0.5,
+        first: "a",
+        second: { direction: "horizontal", ratio: 0.5, first: "b", second: "c" },
+      },
+    ]);
   });
 
   it("drops panel terminals the server stopped listing, even behind another tab", () => {

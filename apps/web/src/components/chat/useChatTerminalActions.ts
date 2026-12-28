@@ -1,3 +1,5 @@
+import type { CloseTerminal } from "../ThreadTerminalDrawer";
+import { canCloseStopProgram } from "../../state/terminalSessions";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -16,12 +18,14 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
-import { type SetStateAction } from "react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { TerminalKeybindingCommand } from "@t3tools/contracts/keybindings";
+import { useEffect, useEffectEvent, type SetStateAction } from "react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { MAX_TERMINALS_PER_GROUP } from "../../types";
+import { MAX_PANES_PER_TAB, type PaneLayout } from "../../panes/paneTree";
 import {
   selectThreadRightPanelState,
   type RightPanelSurface,
@@ -42,7 +46,17 @@ import {
   focusActiveDrawerTerminal,
   focusActivePanelTerminal,
   focusTerminal,
+  terminalViewportActions,
+  type TerminalFocusOwner,
+  type TerminalViewportActions,
 } from "../../lib/terminalFocus";
+import {
+  registerTerminalActions,
+  type TerminalActionHandler,
+  type TerminalActionHandlers,
+} from "../terminal/terminalActions";
+import { terminalPaneLayout } from "../terminal/terminalPanes";
+import { startTerminalRename } from "../terminal/terminalRenameStore";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import {
   LAST_INVOKED_SCRIPT_BY_PROJECT_KEY,
@@ -53,7 +67,6 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { previewEnvironment } from "../../state/preview";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import type { ChatShortcutCommands } from "./useChatShortcuts";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
 
@@ -132,9 +145,6 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       group.terminalIds.includes(terminalUiState.activeTerminalId),
     ) ??
     null;
-  const hasReachedSplitLimit =
-    (activeTerminalGroup?.terminalIds.length ?? 0) >= MAX_TERMINALS_PER_GROUP;
-  /*__HOOK__*/
   const addTerminalContextToDraft = (selection: TerminalContextSelection) => {
     composerRef.current?.addTerminalContext(selection);
   };
@@ -176,33 +186,36 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     setTerminalOpen(nextOpen);
   };
   const toggleTerminalVisibilityStable = useStableCallback(toggleTerminalVisibility);
-  const splitTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
-    if (!activeThreadRef || hasReachedSplitLimit) return;
-    const launched = terminalActions.launchTerminal({
-      place: (terminalId) =>
-        direction === "vertical"
-          ? storeSplitTerminalVertical(activeThreadRef, terminalId)
-          : storeSplitTerminal(activeThreadRef, terminalId),
-    });
-    if (!launched) return;
-    focusTerminal(activeThreadRef, launched.terminalId);
-    void launched.result;
-  };
-  const splitTerminalStable = useStableCallback(splitTerminal);
   const createNewTerminal = () => {
     if (!activeThreadRef) return;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) => storeNewTerminal(activeThreadRef, terminalId),
+      startIn: terminalUiState.activeTerminalId,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
     void launched.result;
   };
   const createNewTerminalStable = useStableCallback(createNewTerminal);
+  const splitTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
+    if (!activeThreadRef) return;
+    const launched = terminalActions.launchTerminal({
+      place: (terminalId) =>
+        direction === "vertical"
+          ? storeSplitTerminalVertical(activeThreadRef, terminalId)
+          : storeSplitTerminal(activeThreadRef, terminalId),
+      startIn: terminalUiState.activeTerminalId,
+    });
+    if (!launched) return;
+    focusTerminal(activeThreadRef, launched.terminalId);
+    void launched.result;
+  };
+  const splitTerminalStable = useStableCallback(splitTerminal);
   const closeTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess() || !activeThreadRef) return;
-    terminalActions.closeTerminalSession(terminalId, activeThreadRef);
-    storeCloseTerminal(activeThreadRef, terminalId);
+    terminalActions.closeTerminals(activeThreadRef, [terminalId], () =>
+      storeCloseTerminal(activeThreadRef, terminalId),
+    );
     focusActiveDrawerTerminal(activeThreadRef);
   };
   /** Resolves to the terminal that took the command, or null when none did. */
@@ -348,6 +361,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
         useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+      startIn:
+        activeRightPanelSurface?.kind === "terminal"
+          ? activeRightPanelSurface.activeTerminalId
+          : undefined,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -355,12 +372,9 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const addTerminalSurfaceStable = useStableCallback(addTerminalSurface);
   const splitPanelTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
-    if (
-      !activeThreadRef ||
-      activeRightPanelSurface?.kind !== "terminal" ||
-      activeRightPanelSurface.terminalIds.length >= MAX_TERMINALS_PER_GROUP
-    ) {
-      return;
+    if (!activeThreadRef || activeRightPanelSurface?.kind !== "terminal") return;
+    if (activeRightPanelSurface.terminalIds.length >= MAX_PANES_PER_TAB) {
+      return addTerminalSurface();
     }
     const surfaceId = activeRightPanelSurface.id;
     const launched = terminalActions.launchTerminal({
@@ -368,16 +382,13 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         useRightPanelStore
           .getState()
           .splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
+      startIn: activeRightPanelSurface.activeTerminalId,
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
     void launched.result;
   };
   const splitPanelTerminalStable = useStableCallback(splitPanelTerminal);
-  const splitPanelTerminalVertical = () => {
-    splitPanelTerminal("vertical");
-  };
-  const splitPanelTerminalVerticalStable = useStableCallback(splitPanelTerminalVertical);
   const activatePanelTerminal = (terminalId: string) => {
     if (!activeThreadRef || activeRightPanelSurface?.kind !== "terminal") return;
     useRightPanelStore
@@ -386,23 +397,35 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusTerminal(activeThreadRef, terminalId);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
-  const closePanelTerminal = (terminalId: string, target = activeThreadRef) => {
+  const closePanelTerminal: CloseTerminal = (
+    terminalId,
+    target = activeThreadRef ?? undefined,
+    options,
+  ) => {
     if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
     const store = useRightPanelStore.getState();
     const surface = selectThreadRightPanelState(store.byThreadKey, target).surfaces.find(
       (entry) => entry.kind === "terminal" && entry.terminalIds.includes(terminalId),
     );
     if (!surface) return;
-    terminalActions.closeTerminalSession(terminalId, target);
-    storeCloseTerminal(target, terminalId);
-    store.closeTerminal(target, surface.id, terminalId);
+    terminalActions.closeTerminals(
+      target,
+      [terminalId],
+      () => {
+        storeCloseTerminal(target, terminalId);
+        store.closeTerminal(target, surface.id, terminalId);
+      },
+      options,
+    );
     focusActivePanelTerminal(target);
   };
   const closePanelTerminalStable = useStableCallback(closePanelTerminal);
+  const canStopProgram = (terminalId: string) =>
+    activeThreadRef !== null && canCloseStopProgram(activeThreadRef, [terminalId]);
   const requestCloseTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess()) return;
     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
-    void confirmTerminalClose([label], view).then((confirmed) => {
+    void confirmTerminalClose([label], view, canStopProgram(terminalId)).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closeTerminal(terminalId);
       }
@@ -412,7 +435,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const requestClosePanelTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess()) return;
     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
-    void confirmTerminalClose([label], view).then((confirmed) => {
+    void confirmTerminalClose([label], view, canStopProgram(terminalId)).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closePanelTerminal(terminalId);
       }
@@ -422,6 +445,38 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const openTerminalIfClosed = () => {
     if (!terminalUiState.terminalOpen) setTerminalOpen(true);
   };
+  /** The tab an action is about: the focused one, or else the one on screen. */
+  const shownTab = (owner: TerminalFocusOwner | null) => {
+    if (!activeThreadRef) return null;
+    const isDrawer = owner === "drawer" || (owner === null && terminalUiState.terminalOpen);
+    if (isDrawer && terminalUiState.terminalOpen && activeTerminalGroup) {
+      return {
+        panes: activeTerminalGroup,
+        terminalId: terminalUiState.activeTerminalId,
+        setLayout: (layout: PaneLayout) =>
+          useTerminalUiStateStore
+            .getState()
+            .setPaneLayout(activeThreadRef, activeTerminalGroup.id, layout),
+      };
+    }
+    if (isDrawer || activeRightPanelSurface?.kind !== "terminal") return null;
+    return {
+      panes: activeRightPanelSurface,
+      terminalId: activeRightPanelSurface.activeTerminalId,
+      setLayout: (layout: PaneLayout) =>
+        useRightPanelStore
+          .getState()
+          .setPaneLayout(activeThreadRef, activeRightPanelSurface.id, layout),
+    };
+  };
+  const onViewport =
+    (run: (actions: TerminalViewportActions) => boolean | void): TerminalActionHandler =>
+    ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      const actions =
+        tab && activeThreadRef && terminalViewportActions(activeThreadRef, tab.terminalId);
+      return actions ? run(actions) : false;
+    };
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
   const shortcuts = {
     "terminal.toggle": () => {
@@ -467,7 +522,42 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       openTerminalIfClosed();
       createNewTerminal();
     },
-  } satisfies ChatShortcutCommands;
+    "terminal.zoom": ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      if (!tab || tab.panes.terminalIds.length < 2) return false;
+      const layout = terminalPaneLayout(tab.panes);
+      tab.setLayout({ ...layout, zoomed: !layout.zoomed });
+    },
+    "terminal.rename": ({ terminalFocusOwner }) => {
+      const tab = shownTab(terminalFocusOwner);
+      if (!tab || !activeThreadRef || !hasTerminalWriteAccess()) return false;
+      startTerminalRename(activeThreadRef, tab.terminalId);
+    },
+    "terminal.find": onViewport((actions) => actions.find()),
+    "terminal.clear": onViewport((actions) => actions.clear()),
+    "terminal.selectAll": onViewport((actions) => actions.selectAll()),
+    "terminal.scrollToBottom": onViewport((actions) => actions.scrollToBottom()),
+    "terminal.previousCommand": onViewport((actions) => actions.jumpToCommand("previous")),
+    "terminal.nextCommand": onViewport((actions) => actions.jumpToCommand("next")),
+  } satisfies TerminalActionHandlers;
+  const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const runFromPalette = useEffectEvent(
+    (command: TerminalKeybindingCommand, focusOwner: TerminalFocusOwner | null) => {
+      const shownOwner = terminalUiState.terminalOpen
+        ? "drawer"
+        : activeRightPanelSurface?.kind === "terminal"
+          ? "right-panel"
+          : null;
+      shortcuts[command]({ terminalFocusOwner: focusOwner ?? shownOwner });
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the shown thread's terminal actions with the palette, which is mounted outside the chat
+  useEffect(() => {
+    if (activeThreadKey === null) return;
+    return registerTerminalActions(activeThreadKey, (command, owner) =>
+      runFromPalette(command, owner),
+    );
+  }, [activeThreadKey]);
   return {
     shortcuts,
     activatePanelTerminalStable,
@@ -483,8 +573,8 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     runFoxCommandStable,
     setTerminalOpenStable,
     splitPanelTerminalStable,
-    splitPanelTerminalVerticalStable,
     splitTerminalStable,
+    renameTerminal: terminalActions.renameTerminal,
     toggleTerminalVisibilityStable,
   };
 }

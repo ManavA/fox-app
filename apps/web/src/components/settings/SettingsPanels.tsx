@@ -139,6 +139,11 @@ import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/loc
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { QuickTerminalRow } from "./QuickTerminalRow";
+import {
+  TerminalHistoryRow,
+  TerminalOptionAsAltRow,
+  TerminalPasteRow,
+} from "./TerminalInputSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -664,6 +669,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose
       ? [gt`Terminal close confirmation`]
       : []),
+    ...(settings.confirmTerminalPaste !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalPaste
+      ? [gt`Paste confirmation`]
+      : []),
+    ...(settings.terminalOptionAsAlt !== DEFAULT_UNIFIED_SETTINGS.terminalOptionAsAlt
+      ? [gt`Option as Alt`]
+      : []),
     ...(settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete
       ? [gt`Delete confirmation`]
       : []),
@@ -788,6 +799,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
+      confirmTerminalPaste: DEFAULT_UNIFIED_SETTINGS.confirmTerminalPaste,
+      terminalOptionAsAlt: DEFAULT_UNIFIED_SETTINGS.terminalOptionAsAlt,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
@@ -1153,7 +1166,7 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...setting("terminal-close-confirmation")}
-          description={<T>Ask before closing terminals and stopping their running processes.</T>}
+          description={<T>Ask before closing a terminal while a program runs in it.</T>}
           resetAction={
             settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose ? (
               <SettingResetButton
@@ -2670,6 +2683,9 @@ export function ThreadsSettingsPanel() {
 
       <SettingsSection id="terminal" title={gt`Terminal`}>
         <TerminalCommandMarksRow />
+        <TerminalHistoryRow />
+        <TerminalPasteRow />
+        {isMacPlatform(navigator.platform) ? <TerminalOptionAsAltRow /> : null}
         {isElectron ? <QuickTerminalRow /> : null}
       </SettingsSection>
     </SettingsPageContainer>

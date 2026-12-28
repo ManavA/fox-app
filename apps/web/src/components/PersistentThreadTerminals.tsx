@@ -3,6 +3,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { terminalProgramStatuses } from "@t3tools/client-runtime/state/terminal";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useMessages } from "gt-react";
@@ -26,6 +27,7 @@ import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
 const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
+import type { CloseTerminal } from "./ThreadTerminalDrawer";
 export const preloadThreadTerminalDrawer = ThreadTerminalDrawer.preload;
 
 /** Where a drawer or panel opens new terminals when a script run overrides the thread's own. */
@@ -49,7 +51,6 @@ interface PersistentThreadTerminalDrawerProps {
   onTerminalOpenChange: (open: boolean) => void;
   toggleShortcutLabel: string | undefined;
   splitShortcutLabel: string | undefined;
-  splitVerticalShortcutLabel: string | undefined;
   newShortcutLabel: string | undefined;
   closeShortcutLabel: string | undefined;
   keybindings: ResolvedKeybindingsConfig;
@@ -65,7 +66,6 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   onTerminalOpenChange,
   toggleShortcutLabel,
   splitShortcutLabel,
-  splitVerticalShortcutLabel,
   newShortcutLabel,
   closeShortcutLabel,
   keybindings,
@@ -125,9 +125,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   );
   const storeSetTerminalHeight = useTerminalUiStateStore((state) => state.setTerminalHeight);
   const storeSplitTerminal = useTerminalUiStateStore((state) => state.splitTerminal);
-  const storeSplitTerminalVertical = useTerminalUiStateStore(
-    (state) => state.splitTerminalVertical,
-  );
+  const storeSetPaneLayout = useTerminalUiStateStore((state) => state.setPaneLayout);
   const storeNewTerminal = useTerminalUiStateStore((state) => state.newTerminal);
   const storeSetActiveTerminal = useTerminalUiStateStore((state) => state.setActiveTerminal);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
@@ -164,6 +162,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     const launched = terminalActions.launchTerminal({
       place,
       location: { cwd, worktreePath: effectiveWorktreePath },
+      startIn: terminalUiState.activeTerminalId,
     });
     if (!launched) return;
     if (visible) focusTerminal(threadRef, launched.terminalId);
@@ -171,9 +170,6 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   };
   const splitTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
-  );
-  const splitTerminalVertical = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId)),
   );
   const createNewTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId)),
@@ -184,10 +180,14 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (visible) focusTerminal(threadRef, terminalId);
   };
 
-  const closeTerminal = useStableCallback((terminalId: string) => {
+  const closeTerminal: CloseTerminal = useStableCallback((terminalId, _threadRef, options) => {
     if (!terminalActions.canWrite()) return;
-    terminalActions.closeTerminalSession(terminalId);
-    storeCloseTerminal(threadRef, terminalId);
+    terminalActions.closeTerminals(
+      threadRef,
+      [terminalId],
+      () => storeCloseTerminal(threadRef, terminalId),
+      options,
+    );
     if (visible) focusActiveDrawerTerminal(threadRef);
   });
 
@@ -232,20 +232,21 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             terminalGroups={terminalUiState.terminalGroups}
             activeTerminalGroupId={terminalUiState.activeTerminalGroupId}
             onSplitTerminal={splitTerminal}
-            onSplitTerminalVertical={splitTerminalVertical}
             onNewTerminal={createNewTerminal}
             onHideTerminal={() => onTerminalOpenChange(false)}
             toggleShortcutLabel={visible ? toggleShortcutLabel : undefined}
             splitShortcutLabel={visible ? splitShortcutLabel : undefined}
-            splitVerticalShortcutLabel={visible ? splitVerticalShortcutLabel : undefined}
             newShortcutLabel={visible ? newShortcutLabel : undefined}
             closeShortcutLabel={visible ? closeShortcutLabel : undefined}
             keybindings={keybindings}
             onActiveTerminalChange={activateTerminal}
+            onPaneLayoutChange={(groupId, layout) => storeSetPaneLayout(threadRef, groupId, layout)}
             onCloseTerminal={closeTerminal}
+            onRenameTerminal={terminalActions.renameTerminal}
             onHeightChange={setTerminalHeight}
             onAddTerminalContext={handleAddTerminalContext}
             terminalLabelsById={terminalLabelsById}
+            terminalProgramsById={terminalProgramStatuses(drawerTerminalSessions)}
             terminalLaunchLocationsById={terminalLaunchLocationsById}
           />
         </div>
@@ -262,12 +263,11 @@ export interface PersistentThreadTerminalPanelProps {
   keybindings: ResolvedKeybindingsConfig;
   onAddTerminalContext: (selection: TerminalContextSelection) => void;
   onSplitTerminal: () => void;
-  onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
   onActiveTerminalChange: (terminalId: string) => void;
-  onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
+  onRenameTerminal: (terminalId: string, name: string) => void;
+  onCloseTerminal: CloseTerminal;
   splitShortcutLabel?: string | undefined;
-  splitVerticalShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
 }
@@ -280,12 +280,11 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   keybindings,
   onAddTerminalContext,
   onSplitTerminal,
-  onSplitTerminalVertical,
   onNewTerminal,
   onActiveTerminalChange,
   onCloseTerminal,
+  onRenameTerminal,
   splitShortcutLabel,
-  splitVerticalShortcutLabel,
   newShortcutLabel,
   closeShortcutLabel,
 }: PersistentThreadTerminalPanelProps) {
@@ -362,28 +361,23 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         height={0}
         terminalIds={surface.terminalIds}
         activeTerminalId={surface.activeTerminalId}
-        terminalGroups={[
-          {
-            id: surface.id,
-            terminalIds: surface.terminalIds,
-            ...(surface.splitDirection === "vertical"
-              ? { splitDirection: "vertical" as const }
-              : {}),
-          },
-        ]}
+        terminalGroups={[surface]}
         activeTerminalGroupId={surface.id}
         onSplitTerminal={onSplitTerminal}
-        onSplitTerminalVertical={onSplitTerminalVertical}
         onNewTerminal={onNewTerminal}
         splitShortcutLabel={splitShortcutLabel}
-        splitVerticalShortcutLabel={splitVerticalShortcutLabel}
         newShortcutLabel={newShortcutLabel}
         closeShortcutLabel={closeShortcutLabel}
         onActiveTerminalChange={onActiveTerminalChange}
+        onPaneLayoutChange={(surfaceId, layout) =>
+          useRightPanelStore.getState().setPaneLayout(threadRef, surfaceId, layout)
+        }
         onCloseTerminal={onCloseTerminal}
+        onRenameTerminal={onRenameTerminal}
         onHeightChange={() => undefined}
         onAddTerminalContext={onAddTerminalContext}
         terminalLabelsById={terminalLabelsById}
+        terminalProgramsById={terminalProgramStatuses(knownTerminalSessions ?? [])}
         terminalLaunchLocationsById={terminalLaunchLocationsById}
         keybindings={keybindings}
       />

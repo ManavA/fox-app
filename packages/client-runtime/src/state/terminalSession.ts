@@ -2,6 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type TerminalAttachStreamEvent,
   type TerminalMetadataStreamEvent,
+  type TerminalProgramStatus,
   type TerminalSessionSnapshot,
   type TerminalSummary,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
@@ -81,6 +82,43 @@ export function selectRunningSubprocessTerminalIds(
   return sessions
     .filter((session) => session.state.hasRunningSubprocess)
     .map((session) => session.target.terminalId);
+}
+
+export interface TerminalProgram {
+  readonly terminalId: string;
+  readonly status: TerminalProgramStatus;
+}
+
+const PROGRAM_STATE_URGENCY = { idle: 0, done: 1, working: 2, error: 3, blocked: 4 } as const;
+
+/** The program that most needs the person. One that is idle has nothing to say. */
+export function selectUrgentTerminalProgram(
+  statuses: Iterable<readonly [string, TerminalProgramStatus]>,
+): TerminalProgram | null {
+  let urgent: TerminalProgram | null = null;
+  for (const [terminalId, status] of statuses) {
+    if (status.state === "idle") continue;
+    if (
+      urgent === null ||
+      PROGRAM_STATE_URGENCY[status.state] > PROGRAM_STATE_URGENCY[urgent.status.state]
+    ) {
+      urgent = { terminalId, status };
+    }
+  }
+  return urgent;
+}
+
+/** What each terminal's program says it is doing, by terminal id. */
+export function terminalProgramStatuses(
+  sessions: ReadonlyArray<KnownTerminalSession>,
+): ReadonlyMap<string, TerminalProgramStatus> {
+  return new Map(
+    sessions.flatMap(({ target, state }) =>
+      state.summary?.programStatus
+        ? [[target.terminalId, state.summary.programStatus] as const]
+        : [],
+    ),
+  );
 }
 
 export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({

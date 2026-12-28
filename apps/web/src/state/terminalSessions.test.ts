@@ -8,7 +8,13 @@ import {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { attachedTerminalSessionAtom, selectKnownTerminalSessions } from "./terminalSessions";
+import { holdTerminalIdWhileClosing } from "../components/terminal/closingTerminals";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  attachedTerminalSessionAtom,
+  knownTerminalSessionsAtom,
+  selectKnownTerminalSessions,
+} from "./terminalSessions";
 
 const attachCalls = vi.hoisted(() => [] as unknown[]);
 const metadataAtom = await vi.hoisted(async () => {
@@ -154,4 +160,25 @@ describe("attachedTerminalSessionAtom", () => {
       registry.dispose();
     }
   });
+});
+
+it("does not count a closed terminal while its close can still be undone", async () => {
+  appAtomRegistry.set(
+    metadataAtom,
+    AsyncResult.success([summary(threadA, "term-1"), summary(threadA, "term-2")]),
+  );
+  const running = () =>
+    selectRunningSubprocessTerminalIds(
+      appAtomRegistry.get(knownTerminalSessionsAtom(environmentA, threadA)) ?? [],
+    );
+  const offer = Promise.withResolvers<void>();
+  const closing = holdTerminalIdWhileClosing(
+    { environmentId: environmentA, threadId: threadA },
+    "term-1",
+    () => offer.promise,
+  );
+  expect(running()).toEqual(["term-2"]);
+  offer.resolve();
+  await closing;
+  expect(running()).toEqual(["term-1", "term-2"]);
 });

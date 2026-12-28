@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
 import * as NodeChildProcess from "node:child_process";
 
@@ -11,6 +12,8 @@ import {
   AGENT_TERMINAL_ID,
   DEFAULT_TERMINAL_ID,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  DEFAULT_TERMINAL_HISTORY_LINES,
+  terminalBufferBytes,
   retainTerminalSnapshotHistory,
   TERMINAL_SEQUENCE_GROUND,
   TERMINAL_BRACKETED_PASTE_END,
@@ -33,6 +36,7 @@ import {
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalClearInput,
+  type TerminalRenameInput,
   type TerminalCloseInput,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
@@ -82,6 +86,14 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
 import { makeCommandTimer, timeCommands, type CommandTimer } from "./CommandTimer.ts";
+import {
+  endProgram,
+  makeProgramSignals,
+  programStatus,
+  readProgramSignals,
+  takeSignalChange,
+  type ProgramSignals,
+} from "./ProgramSignals.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -123,7 +135,6 @@ export {
   TerminalWriteError,
 };
 
-const DEFAULT_HISTORY_LINE_LIMIT = 5_000;
 const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
 // eCryptfs permits 143-byte names.
 const MAX_HISTORY_FILENAME_BYTES = 143;
@@ -166,6 +177,7 @@ const TERMINAL_ENV_BLOCKLIST = new Set([
 ]);
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
+const SIGNAL_REPORT_DELAY = "100 millis";
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
@@ -287,6 +299,9 @@ export class TerminalManager extends Context.Service<
 
     readonly clear: (input: TerminalClearInput) => Effect.Effect<void, TerminalError>;
 
+    /** The person's own name for a terminal. It wins over every other label until it is null. */
+    readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
+
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
       input: TerminalCloseInput & { readonly expectedPid?: number },
@@ -355,6 +370,7 @@ export interface ShellCandidate {
 
 interface TerminalStartInput {
   readonly cwd: string;
+  readonly startDirectory?: string | undefined;
   readonly worktreePath?: string | null;
   readonly cols: number;
   readonly rows: number;
@@ -411,6 +427,13 @@ interface TerminalSessionState {
   /** Null while the shell is not asked to report its commands. */
   commandTimer: CommandTimer | null;
   finishedCommand: TerminalFinishedCommand | null;
+  programSignals: ProgramSignals;
+  /** What the person called this terminal. */
+  name: string | null;
+  /** Where the shell starts, which is not always the folder the terminal belongs to. */
+  startDirectory: string;
+  /** A report to clients is on its way and will carry whatever changes before it leaves. */
+  signalReportPending: boolean;
 }
 
 interface TerminalGrid {
@@ -495,7 +518,10 @@ const hasForegroundWork = (session: TerminalSessionState) =>
   session.hasRunningSubprocess || (session.command !== null && session.status === "running");
 
 function terminalWireLabel(session: TerminalSessionState): string {
+  if (session.name !== null) return truncateTerminalWireLabel(session.name);
   if (session.command !== null) return truncateTerminalWireLabel(session.command.label);
+  const { title } = session.programSignals;
+  if (session.hasRunningSubprocess && title !== null) return truncateTerminalWireLabel(title);
   if (session.hasRunningSubprocess && session.childCommandLabel) {
     const trimmed = session.childCommandLabel.trim();
     if (trimmed.length > 0) {
@@ -623,6 +649,8 @@ function snapshotForAttach(
 }
 
 function summary(session: TerminalSessionState): TerminalSummary {
+  const { notice } = session.programSignals;
+  const status = programStatus(session.programSignals);
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -636,6 +664,8 @@ function summary(session: TerminalSessionState): TerminalSummary {
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
+    ...(status === null ? {} : { programStatus: status }),
+    ...(notice === null ? {} : { notice }),
   };
 }
 
@@ -2175,7 +2205,8 @@ function normalizedRuntimeEnv(
 
 interface TerminalManagerOptions {
   logsDir: string;
-  historyLineLimit?: number;
+  /** Read as each terminal opens. */
+  historyLineLimit?: Effect.Effect<number>;
   historyByteLimit?: number;
   ptyAdapter: PtyAdapter.PtyAdapter["Service"];
   shellResolver?: () => string;
@@ -2353,6 +2384,10 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     managedBinaryCacheDir: providerStatusCacheDir,
     managedBinaryToolsDir: path.join(baseDir, "tools"),
     ...(browserCommand === undefined ? {} : { browserCommand }),
+    historyLineLimit: serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.terminalHistoryLines),
+      Effect.orElseSucceed(() => DEFAULT_TERMINAL_HISTORY_LINES),
+    ),
     shellIntegration: {
       directory: path.join(config.stateDir, "shell-integration"),
       enabled: serverSettings.getSettings.pipe(
@@ -2375,7 +2410,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const runFork = Effect.runForkWith(context);
 
   const logsDir = options.logsDir;
-  const historyLineLimit = options.historyLineLimit ?? DEFAULT_HISTORY_LINE_LIMIT;
+  const readHistoryLineLimit =
+    options.historyLineLimit ?? Effect.succeed(DEFAULT_TERMINAL_HISTORY_LINES);
   const historyByteLimit = options.historyByteLimit ?? DEFAULT_HISTORY_BYTE_LIMIT;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
@@ -2548,6 +2584,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 
   const managerId = NodeCrypto.randomUUID();
+  const hostname = NodeOS.hostname();
   const deltaByteLimit = Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES);
   let sessionGenerationCounter = 0;
   const nextSessionGeneration = () => `${managerId}:${++sessionGenerationCounter}`;
@@ -2620,6 +2657,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
+  };
+  /** Tells clients soon, and once for everything a program says in the meantime. */
+  const reportSignalChange = (session: TerminalSessionState) => {
+    if (session.signalReportPending || !takeSignalChange(session.programSignals)) return;
+    session.signalReportPending = true;
+    runFork(
+      Effect.sleep(SIGNAL_REPORT_DELAY).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            session.signalReportPending = false;
+            takeSignalChange(session.programSignals);
+            const { threadId, terminalId } = session;
+            enqueueMetadataChange({ type: "changed", threadId, terminalId });
+          }),
+        ),
+      ),
+    );
   };
   const sessionStarted = yield* Latch.make();
   const workerScope = yield* Scope.make("sequential");
@@ -3189,6 +3243,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
+    const historyLineLimit = yield* readHistoryLineLimit;
     const nextPath = historyPath(threadId, terminalId);
     for (const sourcePath of historyPaths(threadId, terminalId)) {
       const migrating = sourcePath !== nextPath;
@@ -3257,12 +3312,37 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return new BoundedTerminalHistory(historyLineLimit, "", historyByteLimit);
   });
 
+  const namePath = (threadId: string, terminalId: string) =>
+    historyPath(threadId, terminalId).replace(/\.log$/, ".tab");
+
+  const readName = (threadId: string, terminalId: string) =>
+    fileSystem.readFileString(namePath(threadId, terminalId)).pipe(
+      Effect.map((name) => truncateTerminalWireLabel(name.trim()) || null),
+      Effect.orElseSucceed(() => null),
+    );
+
+  /** Undefined when that terminal is gone, never told its folder, or the folder no longer exists. */
+  const currentDirectoryOf = Effect.fn("terminal.currentDirectoryOf")(function* (
+    threadId: string,
+    terminalId: string | undefined,
+  ) {
+    if (terminalId === undefined) return undefined;
+    const session = yield* getSession(threadId, terminalId);
+    const directory = Option.getOrUndefined(session)?.programSignals.currentDirectory;
+    if (!directory) return undefined;
+    const isDirectory = yield* fileSystem.stat(directory).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+    return isDirectory ? directory : undefined;
+  });
+
   const deleteHistory = Effect.fn("terminal.deleteHistory")(function* (
     threadId: string,
     terminalId: string,
   ) {
     yield* Effect.forEach(
-      historyPaths(threadId, terminalId),
+      [...historyPaths(threadId, terminalId), namePath(threadId, terminalId)],
       (filePath) =>
         Effect.gen(function* () {
           if (yield* historyExists(filePath)) {
@@ -3292,7 +3372,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       entries.filter(
         (name) =>
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
-          threadParts.some((part) => name === `${part}.log` || name.startsWith(`${part}_`)),
+          threadParts.some(
+            (part) =>
+              name === `${part}.log` || name === `${part}.tab` || name.startsWith(`${part}_`),
+          ),
       ),
       (name) =>
         fileSystem.remove(path.join(logsDir, name), { force: true }).pipe(
@@ -3433,6 +3516,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               enqueueMetadataChange({ type: "changed", threadId, terminalId });
             }
           }
+          const answers = readProgramSignals(session.programSignals, nextEvent.data, {
+            now: clock.currentTimeMillisUnsafe(),
+            isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
+            hostname,
+          });
+          reportSignalChange(session);
+          // An answer inside a paste would become part of the pasted text.
+          if (!activePastes.has(session.process)) {
+            for (const answer of answers) {
+              try {
+                session.process.write(PtyAdapter.ptyInput(answer, false));
+              } catch {
+                // The process is going away; its exit event follows.
+              }
+            }
+          }
           const omitted: string[] = [];
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
@@ -3472,6 +3571,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
+        endProgram(session.programSignals);
         session.status = "exited";
         session.pendingHistoryControlSequence = "";
         session.omittedQueries = [];
@@ -3648,7 +3748,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       options.ptyAdapter.spawn({
         shell: launch.command,
         ...(launch.args.length > 0 ? { args: [...launch.args] } : {}),
-        cwd: session.cwd,
+        cwd: session.startDirectory,
         cols: session.cols,
         rows: session.rows,
         env,
@@ -3712,6 +3812,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.startupError = null;
       session.shell = null;
       session.cwd = input.cwd;
+      session.startDirectory = input.startDirectory ?? input.cwd;
       session.worktreePath = input.worktreePath ?? null;
       session.cols = input.cols;
       session.rows = input.rows;
@@ -3792,6 +3893,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             const integrated = command === null && (yield* prepareShellIntegration);
             session.commandTimer = integrated ? makeCommandTimer() : null;
             session.finishedCommand = null;
+            session.programSignals = makeProgramSignals();
             const spawnResult = yield* trySpawn(
               integrated
                 ? shellCandidates.map((candidate) =>
@@ -4044,6 +4146,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         processIds: next.processIds,
       });
       const nextChildLabel = next.hasRunningSubprocess ? next.childCommand : null;
+      if (!next.hasRunningSubprocess && session.command === null) {
+        endProgram(session.programSignals);
+        reportSignalChange(session);
+      }
       const event = yield* modifyManagerState((state) => {
         const liveSession: Option.Option<TerminalSessionState> = Option.fromNullishOr(
           state.sessions.get(toSessionKey(session.threadId, session.terminalId)),
@@ -4196,13 +4302,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
+      const historyLineLimit = yield* readHistoryLineLimit;
       const inherited = yield* readHistory(input.threadId, terminalId);
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
           inherited.value(),
           historyLineLimit,
-          Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES),
+          Math.min(historyByteLimit, terminalBufferBytes(historyLineLimit)),
         ),
         historyByteLimit,
       );
@@ -4249,8 +4356,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         command,
         commandTimer: null,
         finishedCommand: null,
+        programSignals: makeProgramSignals(),
+        name: yield* readName(input.threadId, terminalId),
+        startDirectory: input.cwd,
+        signalReportPending: false,
       };
 
+      const startDirectory = yield* currentDirectoryOf(input.threadId, input.startIn);
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
       yield* modifyManagerState((state) => {
@@ -4264,6 +4376,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             session,
             {
               cwd: input.cwd,
+              startDirectory,
               ...(input.worktreePath !== undefined ? { worktreePath: input.worktreePath } : {}),
               cols,
               rows,
@@ -4872,6 +4985,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
     }
     const sessionKey = toSessionKey(input.threadId, terminalId);
+    if (!input.reply && !hasForegroundWork(session) && session.programSignals.records.size > 0) {
+      // The person is here, so they have seen how the last program ended.
+      session.programSignals.records.clear();
+      reportSignalChange(session);
+    }
     if (input.reply && !acceptsQueryReply(sessionKey, viewerId)) return;
     // Every viewer's emulator answers the queries it was handed, and native mobile replies are
     // unmarked writes, so any write retires them; a viewer that missed them must not answer again.
@@ -5166,6 +5284,28 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const rename: TerminalManager["Service"]["rename"] = (input) =>
+    withThreadLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const { threadId, terminalId, name } = input;
+        const session = yield* requireSession(threadId, terminalId);
+        const file = namePath(threadId, terminalId);
+        yield* (
+          name === null
+            ? fileSystem.remove(file, { force: true })
+            : fileSystem.writeFileString(file, name)
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new TerminalHistoryError({ operation: "rename", threadId, terminalId, cause }),
+          ),
+        );
+        session.name = name;
+        enqueueMetadataChange({ type: "changed", threadId, terminalId });
+      }),
+    );
+
   const close: TerminalManager["Service"]["close"] = (input) =>
     withThreadLock(
       input.threadId,
@@ -5303,6 +5443,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     writeAuthorized,
     resize,
     clear,
+    rename,
     close,
     closeIdle,
     closeOnSettle,

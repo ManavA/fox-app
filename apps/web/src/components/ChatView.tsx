@@ -182,6 +182,7 @@ import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/project
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import { terminalProgramStatuses } from "@t3tools/client-runtime/state/terminal";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -2215,11 +2216,6 @@ export default function ChatView(props: ChatViewProps) {
     "terminal.split",
     terminalShortcutLabelOptions,
   );
-  const splitTerminalVerticalShortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    "terminal.splitVertical",
-    terminalShortcutLabelOptions,
-  );
   const newTerminalShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "terminal.new",
@@ -2340,7 +2336,7 @@ export default function ChatView(props: ChatViewProps) {
     runFoxCommandStable,
     setTerminalOpenStable,
     splitPanelTerminalStable,
-    splitPanelTerminalVerticalStable,
+    renameTerminal,
     toggleTerminalVisibilityStable,
     shortcuts: terminalShortcuts,
   } = useChatTerminalActions({
@@ -4131,12 +4127,11 @@ export default function ChatView(props: ChatViewProps) {
         keybindings,
         onAddTerminalContext: addTerminalContextToDraftStable,
         onSplitTerminal: splitPanelTerminalStable,
-        onSplitTerminalVertical: splitPanelTerminalVerticalStable,
         onNewTerminal: addTerminalSurfaceStable,
         onActiveTerminalChange: activatePanelTerminalStable,
         onCloseTerminal: closePanelTerminalStable,
+        onRenameTerminal: renameTerminal,
         splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
-        splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
         newShortcutLabel: newTerminalShortcutLabel ?? undefined,
         closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
       }}
@@ -4968,7 +4963,6 @@ export default function ChatView(props: ChatViewProps) {
             onTerminalOpenChange={setTerminalOpenStable}
             toggleShortcutLabel={toggleTerminalShortcutLabel ?? undefined}
             splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
-            splitVerticalShortcutLabel={splitTerminalVerticalShortcutLabel ?? undefined}
             newShortcutLabel={newTerminalShortcutLabel ?? undefined}
             closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
             keybindings={keybindings}
@@ -5014,21 +5008,25 @@ export default function ChatView(props: ChatViewProps) {
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
           terminalLabelsById={activeTerminalLabelsById}
+          terminalProgramsById={terminalProgramStatuses(activeThreadKnownSessions)}
           onActivate={activateRightPanelSurfaceStable}
           onKeepFile={keepFileSurfaceStable}
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
           onOpenInMainView={openSurfaceInMainView}
-          onRenameDevice={(surfaceId, title) => {
-            if (activeThreadRef)
-              useRightPanelStore
-                .getState()
-                .renameDevice(
-                  activeThreadRef,
-                  surfaceId,
-                  title,
-                  messages(msg({ context: "a simulator or emulator" })`Device`),
-                );
+          onRenameSurface={(surface, name) => {
+            if (surface.kind === "terminal") {
+              renameTerminal(surface.activeTerminalId, name);
+              return;
+            }
+            useRightPanelStore
+              .getState()
+              .renameDevice(
+                activeThreadRef,
+                surface.id,
+                name,
+                messages(msg({ context: "a simulator or emulator" })`Device`),
+              );
           }}
           onCloseOtherSurfaces={closeOtherRightPanelSurfacesStable}
           onCloseSurfacesToRight={closeRightPanelSurfacesToRightStable}

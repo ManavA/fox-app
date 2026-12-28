@@ -1,3 +1,6 @@
+import { startTerminalRename } from "./terminal/terminalRenameStore";
+import type { PaneLayout } from "../panes/paneTree";
+import type { ThreadTerminalGroup } from "../types";
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
@@ -18,7 +21,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
@@ -70,10 +73,14 @@ const fixture = vi.hoisted(() => ({
   surfaceMounts: [] as HTMLElement[],
   reportedSize: null as { cols: number; rows: number } | null,
   resizeCommand: {},
+  clearCommand: {},
+  alternateScreen: false,
   localApi: null as {
     contextMenu: { show: (items: readonly { id: string }[]) => Promise<string | null> };
   } | null,
   jumps: [] as string[],
+  pastes: [] as string[],
+  dropTarget: "remote" as "local" | "remote",
   runWrite: (_input?: {
     threadId: string;
     data: string;
@@ -101,6 +108,8 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
+      isAlternateScreen: () => fixture.alternateScreen,
+      paste: (text: string) => fixture.pastes.push(text),
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
         fixture.sharedGrids.push(grid),
@@ -249,6 +258,7 @@ vi.mock("../state/terminalSessions", async () => {
     });
   };
   return {
+    canCloseStopProgram: () => false,
     attachedTerminalSessionAtom: (environmentId: EnvironmentId, terminal: { threadId: ThreadId }) =>
       session(environmentId, terminal.threadId),
   };
@@ -270,6 +280,7 @@ vi.mock("../state/use-atom-command", () => ({
       };
     }) => {
       if (command === fixture.resizeCommand) return fixture.runResize(args);
+      if (command === fixture.clearCommand) fixture.writes.push({ ...args.input, data: "CLEAR" });
       if (args.input.data !== undefined) {
         const { threadId, data, expectedPid, plainWrite, bracketedPaste } = args.input;
         fixture.writes.push({
@@ -302,9 +313,14 @@ vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
     write: {},
     resize: fixture.resizeCommand,
+    clear: fixture.clearCommand,
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
       fixture.terminalMetadata(environmentId),
   },
+}));
+vi.mock("./chat/localBackendPath", () => ({
+  readFolderDropTarget: () => fixture.dropTarget,
+  resolveBackendPath: async (path: string) => path,
 }));
 vi.mock("../state/preview", () => ({ previewEnvironment: { open: {} } }));
 vi.mock("../state/projects", async () => {
@@ -354,6 +370,9 @@ function Drawer(props: {
   activeTerminalId?: string;
   onActiveTerminalChange?: (terminalId: string) => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
+  onRenameTerminal?: (terminalId: string, name: string) => void;
+  terminalGroup?: Omit<ThreadTerminalGroup, "id" | "terminalIds">;
+  onPaneLayoutChange?: (groupId: string, layout: PaneLayout) => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
   const activeTerminalId = props.activeTerminalId ?? "term-1";
@@ -365,16 +384,17 @@ function Drawer(props: {
       height={240}
       terminalIds={terminalIds}
       activeTerminalId={activeTerminalId}
-      terminalGroups={[{ id: "group-1", terminalIds }]}
+      terminalGroups={[{ id: "group-1", terminalIds, ...props.terminalGroup }]}
       activeTerminalGroupId="group-1"
       onSplitTerminal={() => {}}
-      onSplitTerminalVertical={() => {}}
+      onPaneLayoutChange={props.onPaneLayoutChange ?? (() => {})}
       onNewTerminal={() => {}}
       onActiveTerminalChange={props.onActiveTerminalChange ?? (() => {})}
       onCloseTerminal={props.onCloseTerminal}
       onHeightChange={() => {}}
       onAddTerminalContext={props.onAddTerminalContext ?? (() => {})}
       keybindings={props.keybindings ?? []}
+      {...(props.onRenameTerminal ? { onRenameTerminal: props.onRenameTerminal } : {})}
       {...(props.visible === undefined ? {} : { visible: props.visible })}
     />
   );
@@ -445,7 +465,7 @@ it("closes an exited terminal on its own thread after navigating to one reusing 
   await act(async () => {
     vi.runOnlyPendingTimers();
   });
-  expect(onCloseTerminal.mock.calls).toEqual([["term-1", original]]);
+  expect(onCloseTerminal.mock.calls).toEqual([["term-1", original, { exited: true }]]);
 });
 
 // Thread navigation defaults have no `!terminalFocus`, so they apply in a focused terminal.
@@ -968,4 +988,155 @@ it("drops stale queued chunks on session reattach and terminal remount without s
     { data: "after-remount", expectedPid: undefined },
   ]);
   expect(fixture.messages).toEqual([]);
+});
+
+it("renames a terminal in the list, and leaves the name alone on Escape", async () => {
+  const { other: threadRef } = setup("running");
+  const onRenameTerminal = vi.fn();
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      terminalIds={["term-1", "term-2"]}
+      onCloseTerminal={() => {}}
+      onRenameTerminal={onRenameTerminal}
+    />,
+  );
+  const tab = screen.getByRole("button", { name: "Terminal 2", exact: true });
+  const name = screen.getByRole("textbox", { name: "Terminal name" });
+
+  await tab.dblClick();
+  await userEvent.fill(name, "Logs");
+  await userEvent.keyboard("{Escape}");
+  await tab.dblClick();
+  await userEvent.fill(name, "Build");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(tab).toBeVisible();
+  expect(onRenameTerminal.mock.calls).toEqual([["term-2", "Build"]]);
+});
+
+it("types the quoted path of a dropped file, and leaves the drop to the chat without one", async () => {
+  const { other: threadRef } = setup("running");
+  fixture.pastes = [];
+  const onParentDrop = vi.fn();
+  await using _screen = await render(
+    <div onDrop={onParentDrop}>
+      <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+    </div>,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const drop = () => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["x"], "my notes.txt"));
+    fixture.surfaceMounts
+      .at(-1)!
+      .dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  };
+
+  await act(async () => drop());
+  expect(onParentDrop).toHaveBeenCalledTimes(1);
+
+  fixture.dropTarget = "local";
+  using _bridge = stubGlobal("desktopBridge", {
+    getPathForFile: (file: File) => `/tmp/${file.name}`,
+  });
+  await act(async () => drop());
+  await vi.waitFor(() => expect(fixture.pastes).toEqual(["'/tmp/my notes.txt' "]));
+  expect(onParentDrop).toHaveBeenCalledTimes(1);
+});
+
+it("clears the history on Cmd+K, and only redraws a full-screen program", async () => {
+  const { other: threadRef } = setup("running");
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const pressClear = () =>
+    act(async () => {
+      fixture.pressKey!(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+    });
+  const sent = () => fixture.writes.splice(0).map(({ data }) => data);
+
+  sent();
+  await pressClear();
+  expect(sent()).toEqual(["CLEAR", "\f"]);
+  fixture.alternateScreen = true;
+  await pressClear();
+  fixture.alternateScreen = false;
+  expect(sent()).toEqual(["\f"]);
+});
+
+const SPLIT = {
+  layout: { direction: "horizontal", ratio: 0.5, first: "term-1", second: "term-2" },
+} as const;
+
+it("resizes a split with its divider and reports the size once", async () => {
+  const { other: threadRef } = setup("running");
+  const onPaneLayoutChange = vi.fn();
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2"]}
+      terminalGroup={SPLIT}
+      onPaneLayoutChange={onPaneLayoutChange}
+    />,
+  );
+  const divider = screen.getByRole("separator", { name: "Resize pane width" }).element();
+  const pane = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
+  const { left, width } = pane();
+  const pointer = (type: string, clientX: number) =>
+    act(async () => {
+      divider.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY: 5 }),
+      );
+    });
+  // A synthetic pointer cannot be captured.
+  vi.spyOn(divider as HTMLElement, "setPointerCapture").mockImplementation(() => {});
+  await pointer("pointerdown", left + width);
+  await pointer("pointermove", left + width * 1.2);
+  await pointer("pointermove", left + width * 1.5);
+  expect(pane().width).toBeCloseTo(width * 1.5, 0);
+  expect(onPaneLayoutChange).not.toHaveBeenCalled();
+  await pointer("pointerup", left + width * 1.5);
+  expect(onPaneLayoutChange.mock.calls).toEqual([
+    ["group-1", { root: { ...SPLIT.layout, ratio: expect.closeTo(0.75) }, zoomed: false }],
+  ]);
+});
+
+it("fills the tab with one pane and keeps the others running behind it", async () => {
+  const { other: threadRef } = setup("running");
+  const drawer = (zoomed: boolean) => (
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2"]}
+      terminalGroup={{ ...SPLIT, ...(zoomed ? { zoomed: true as const } : {}) }}
+    />
+  );
+  await using screen = await render(drawer(false));
+  const pane = (id: string) => document.querySelector<HTMLElement>(`[data-pane="${id}"]`)!;
+  const [first, second] = [pane("term-1"), pane("term-2")];
+  const { width } = first.getBoundingClientRect();
+  await screen.rerender(drawer(true));
+  expect(first.getBoundingClientRect().width).toBeCloseTo(width * 2, 0);
+  expect(pane("term-2")).toBe(second);
+  expect(second.inert).toBe(true);
+  expect(second.getBoundingClientRect().width).toBeCloseTo(width, 0);
+});
+
+it("renames the only terminal", async () => {
+  const { other: threadRef } = setup("running");
+  const onRenameTerminal = vi.fn();
+  await using screen = await render(
+    <Drawer threadRef={threadRef} onCloseTerminal={() => {}} onRenameTerminal={onRenameTerminal} />,
+  );
+  await act(async () => startTerminalRename(threadRef, "term-1"));
+  const field = screen.getByRole("textbox", { name: "Terminal name" });
+  await field.fill("server");
+  await userEvent.keyboard("{Enter}");
+  expect(onRenameTerminal.mock.calls).toEqual([["term-1", "server"]]);
+  expect(document.querySelector('input[aria-label="Terminal name"]')).toBeNull();
 });

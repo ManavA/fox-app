@@ -284,7 +284,7 @@ const createManager = (
 
       const manager = yield* TerminalManager.makeWithOptions({
         logsDir,
-        historyLineLimit,
+        historyLineLimit: Effect.succeed(historyLineLimit),
         ptyAdapter,
         ...(options.historyByteLimit !== undefined
           ? { historyByteLimit: options.historyByteLimit }
@@ -1466,6 +1466,117 @@ it.layer(
             : undefined,
         );
       }).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), layerWithHostPlatform("linux")))),
+  );
+
+  it.effect("tells clients once what a program reports, and answers it", () =>
+    Effect.gen(function* () {
+      let running = true;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 1_000,
+        subprocessInspector: () =>
+          Effect.sync(() => ({
+            hasRunningSubprocess: running,
+            childCommand: running ? "agent" : null,
+            processIds: [],
+          })),
+      });
+      yield* manager.open(openInput());
+      const process = ptyAdapter.processes[0]!;
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      yield* TestClock.adjust("1 second");
+      const statuses: Array<string | undefined> = [];
+      yield* manager.subscribeMetadata((event) =>
+        Effect.sync(() => {
+          if (event.type === "upsert") statuses.push(event.terminal.programStatus?.state);
+        }),
+      );
+
+      process.emitData("\u001b]7501;?\u0007");
+      for (let progress = 0; progress <= 100; progress += 1) {
+        process.emitData(`\u001b]7501;state=working:progress=${progress}\u0007`);
+      }
+      process.emitData("\u001b]7501;state=blocked:kind=question\u0007");
+      yield* TestClock.adjust("200 millis");
+      expect(process.writes).toEqual([expect.stringContaining("]7501;?:states=")]);
+      expect(statuses).toEqual(["blocked"]);
+
+      running = false;
+      yield* TestClock.adjust("2 seconds");
+      expect(statuses.at(-1)).toBeUndefined();
+      const [terminal] = yield* manager.listMetadata;
+      expect(terminal?.notice).toMatchObject({ kind: "blocked" });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("names a terminal after its program until the person names it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 1_000,
+        subprocessInspector: () =>
+          Effect.succeed({ hasRunningSubprocess: true, childCommand: "agent", processIds: [] }),
+      });
+      const label = manager.listMetadata.pipe(Effect.map(([terminal]) => terminal?.label));
+      const id = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      const open = Effect.gen(function* () {
+        const opening = yield* manager.open(openInput()).pipe(Effect.forkScoped);
+        // A reopen waits for the history that is being saved.
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(opening);
+        const process = ptyAdapter.processes.at(-1)!;
+        process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+        yield* TestClock.adjust("1 second");
+        return process;
+      });
+
+      const process = yield* open;
+      expect(yield* label).toBe("agent");
+      process.emitData("\u001b]0;⠋ Fix the build\u0007");
+      yield* TestClock.adjust("200 millis");
+      expect(yield* label).toBe("Fix the build");
+
+      yield* manager.rename({ ...id, name: "Mine" });
+      process.emitData("\u001b]0;Something else\u0007");
+      yield* TestClock.adjust("200 millis");
+      expect(yield* label).toBe("Mine");
+      yield* Effect.all([manager.close(id), TestClock.adjust("1 second")], {
+        concurrency: "unbounded",
+      });
+      yield* open;
+      expect(yield* label).toBe("Mine");
+
+      yield* manager.rename({ ...id, name: null });
+      expect(yield* label).toBe("agent");
+      yield* manager.rename({ ...id, name: "Mine" });
+      yield* Effect.all(
+        [manager.close({ ...id, deleteHistory: true }), TestClock.adjust("1 second")],
+        { concurrency: "unbounded" },
+      );
+      yield* open;
+      expect(yield* label).toBe("agent");
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("starts a terminal in another one's current folder", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager();
+      yield* manager.open(openInput());
+      const process = ptyAdapter.processes[0]!;
+      const startIn = DEFAULT_TERMINAL_ID;
+
+      process.emitData(`\u001b]7;file://localhost${encodeURI(baseDir)}\u0007`);
+      yield* TestClock.adjust("200 millis");
+      const opened = yield* manager.open(openInput({ terminalId: "term-2", startIn }));
+      expect(opened.cwd).toBe(openInput().cwd);
+      expect(ptyAdapter.spawnInputs[1]?.cwd).toBe(baseDir);
+
+      process.emitData(`\u001b]7;file://localhost${encodeURI(baseDir)}/gone\u0007`);
+      yield* TestClock.adjust("200 millis");
+      yield* manager.open(openInput({ terminalId: "term-3", startIn }));
+      expect(ptyAdapter.spawnInputs[2]?.cwd).toBe(openInput().cwd);
+      for (const each of ptyAdapter.processes) {
+        each.onKill = () => each.emitExit({ exitCode: 0, signal: 0 });
+      }
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect.skipIf(!nativeWindowsHost)(

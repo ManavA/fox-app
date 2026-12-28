@@ -1257,6 +1257,26 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("terminal shell integration exit code failed prompt output zsh bash fish")],
   },
   {
+    id: "terminal-history",
+    title: msg("Terminal history"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("scrollback lines limit buffer output")],
+  },
+  {
+    id: "terminal-paste-confirmation",
+    title: msg("Paste confirmation"),
+    to: "/settings/threads",
+    searchTerms: [msg("terminal clipboard multiple lines warn unsafe bracketed")],
+  },
+  {
+    id: "terminal-option-as-alt",
+    title: msg("Option as Alt"),
+    to: "/settings/threads",
+    searchTerms: [msg("terminal meta key macOS keyboard accents")],
+    macOnly: true,
+  },
+  {
     id: "quick-terminal",
     title: msg("Quick terminal"),
     to: "/settings/threads",

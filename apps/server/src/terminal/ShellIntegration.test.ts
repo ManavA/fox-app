@@ -84,6 +84,24 @@ it.live("bash reports each command after loading the person's own .bashrc", () =
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+const directories = (output: string) =>
+  [...output.matchAll(/\x1b\]7;file:\/\/([^/\x07]*)([^\x07]*)\x07/g)].map((match) => ({
+    host: match[1],
+    path: decodeURIComponent(match[2] ?? ""),
+  }));
+
+it.live("bash reports the folder it is in at each prompt", () =>
+  Effect.gen(function* () {
+    const output = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": "PS1='READY> '" },
+      lines: ["mkdir 'a é;b' && cd 'a é;b'"],
+    });
+    const [first, second] = directories(output);
+    assert.deepEqual(second, { host: first?.host, path: `${first?.path}/a é;b` });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.live("a login bash reads the login files and hides how it was started", () =>
   Effect.gen(function* () {
     const output = yield* runShell({
