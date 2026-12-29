@@ -693,7 +693,10 @@ const make = Effect.gen(function* () {
           Effect.map(Option.getOrUndefined),
           Effect.orElseSucceed(() => undefined),
         );
-    const answer = link === undefined ? null : yield* readPeer(row);
+    const silent = !local && (yield* links.lastReachable(row.environmentId)) === false;
+    // An ended worker has no news worth the wait for a computer that is off.
+    const answer =
+      link === undefined || (silent && row.endedAt !== null) ? null : yield* readPeer(row);
     // One cut call marks the computer unreachable, so an answer now counts for more.
     const disconnected =
       !local &&
