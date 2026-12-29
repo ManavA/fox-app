@@ -497,6 +497,12 @@ impl Host {
                     terminal.output.save(offset, needed);
                 }
             }
+            Request::End => {
+                for terminal in self.terminals.values_mut() {
+                    terminal.keep = None;
+                    terminal.hang_up();
+                }
+            }
             Request::Forget { id } => {
                 client.readers.remove(&id);
                 if self

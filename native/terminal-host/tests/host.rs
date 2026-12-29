@@ -493,6 +493,32 @@ fn a_new_server_continues_at_its_offset() {
 }
 
 #[test]
+fn terminals_end_when_no_server_comes_back() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let mut pids = Vec::new();
+    for script in ["exec sleep 100", "trap '' HUP; while :; do sleep 0.1; done"] {
+        client.spawn(script, Some("kept"));
+    }
+    client.request(json!({"type": "list", "request": 3}));
+    for terminal in client.control()["terminals"].as_array().unwrap() {
+        pids.push(terminal["pid"].as_u64().unwrap());
+    }
+    assert_eq!(pids.len(), 2);
+    drop(client);
+
+    let mut last = host.connect();
+    last.request(json!({"type": "end"}));
+    drop(last);
+    eventually("both programs ended", || {
+        !pids.iter().any(|pid| is_alive(*pid))
+    });
+    let mut next = host.connect();
+    next.request(json!({"type": "list", "request": 4}));
+    assert_eq!(next.control()["terminals"], json!([]));
+}
+
+#[test]
 fn a_program_runs_on_without_a_server_and_says_what_was_lost() {
     let host = Host::start();
     let mut first = host.connect();

@@ -1,4 +1,5 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { TERMINAL_HOST_DIRECTORY } from "@t3tools/contracts/desktopBootstrap";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -19,6 +20,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { TERMINAL_HOST_PROTOCOL, TerminalHostConnection } from "./terminalHostClient.ts";
 
 const BINARY = "fox-terminal-host";
+const SOCKET = `v${TERMINAL_HOST_PROTOCOL}.sock`;
 const ANSWER_TIMEOUT = "10 seconds";
 
 class TerminalHostError extends Schema.TaggedError<TerminalHostError>()("TerminalHostError", {
@@ -29,6 +31,33 @@ class TerminalHostError extends Schema.TaggedError<TerminalHostError>()("Termina
     return `The terminal host failed to ${this.operation}.`;
   }
 }
+
+const openConnection = (socket: string) =>
+  Effect.tryPromise({
+    try: (signal) => TerminalHostConnection.open(socket, signal),
+    catch: (cause) => new TerminalHostError({ operation: "connect", cause }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: ANSWER_TIMEOUT,
+      orElse: () => Effect.fail(new TerminalHostError({ operation: "connect" })),
+    }),
+  );
+
+/** Ends the terminals that wait for a server, when none comes back for them. */
+export const endHostedTerminals = Effect.fn("TerminalHost.endTerminals")(function* (
+  stateDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const socket = path.join(stateDir, TERMINAL_HOST_DIRECTORY, SOCKET);
+  if (!(yield* fs.exists(socket).pipe(Effect.orElseSucceed(() => false)))) return;
+  yield* openConnection(socket).pipe(
+    Effect.andThen((host) => Effect.promise(() => host.endTerminals())),
+    Effect.timeout(ANSWER_TIMEOUT),
+    // Nothing listens on the socket that a killed host leaves behind.
+    Effect.catch((error) => Effect.logDebug("no terminals to end", { error })),
+  );
+});
 
 /**
  * Runs terminals in the terminal host while the setting is on, else with the adapter it is given.
@@ -47,8 +76,8 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const agentScope = yield* AgentScope;
   const environment = yield* HostProcess.Environment;
-  const directory = path.join(stateDir, "terminal-host");
-  const socket = path.join(directory, `v${TERMINAL_HOST_PROTOCOL}.sock`);
+  const directory = path.join(stateDir, TERMINAL_HOST_DIRECTORY);
+  const socket = path.join(directory, SOCKET);
 
   let connection: TerminalHostConnection | undefined;
   yield* Effect.addFinalizer(() => Effect.sync(() => connection?.close()));
@@ -56,8 +85,8 @@ const make = Effect.gen(function* () {
   const findBinary = Effect.gen(function* () {
     const candidates = [
       ...(environment.FOX_TERMINAL_HOST_PATH ? [environment.FOX_TERMINAL_HOST_PATH] : []),
-      path.resolve(import.meta.dirname, "terminal-host", BINARY),
-      path.resolve(import.meta.dirname, "../terminal-host", BINARY),
+      // Beside the desktop app's app.asar, which holds this file in apps/server/dist.
+      path.resolve(import.meta.dirname, "../../../../terminal-host", BINARY),
       path.resolve(import.meta.dirname, "../../../../native/terminal-host/target/release", BINARY),
     ];
     for (const candidate of candidates) {
@@ -112,15 +141,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const open = Effect.tryPromise({
-    try: (signal) => TerminalHostConnection.open(socket, signal),
-    catch: (cause) => new TerminalHostError({ operation: "connect", cause }),
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: ANSWER_TIMEOUT,
-      orElse: () => Effect.fail(new TerminalHostError({ operation: "connect" })),
-    }),
-  );
+  const open = openConnection(socket);
 
   const connecting = yield* Semaphore.make(1);
   const connect = (begin: Effect.Effect<TerminalHostConnection, TerminalHostError>) =>

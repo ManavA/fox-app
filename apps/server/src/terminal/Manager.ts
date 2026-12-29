@@ -1,5 +1,6 @@
 import { nativeTerminalInstance } from "@t3tools/shared/nativeTerminalInstance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { END_TERMINALS_FILE, TERMINAL_HOST_DIRECTORY } from "@t3tools/contracts/desktopBootstrap";
 import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -121,6 +122,7 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { SERVICE_LAUNCHER_CONTEXT_ENV } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
 import { makeCommandTimer, noteTyping, timeCommands, type CommandTimer } from "./CommandTimer.ts";
@@ -129,6 +131,7 @@ import {
   encodeKeptTerminal,
   readSavedHistory,
   savedMark,
+  type ShellState,
   withoutSavedMarks,
 } from "./KeptTerminal.ts";
 import {
@@ -2468,6 +2471,8 @@ interface TerminalManagerOptions {
   historyLineLimit?: Effect.Effect<number>;
   historyByteLimit?: number;
   ptyAdapter: PtyAdapter.PtyAdapter["Service"];
+  /** Asked when the server stops: whether nothing comes back for the terminals that could go on. */
+  endsLastingTerminals?: Effect.Effect<boolean>;
   shellResolver?: () => string;
   env?: NodeJS.ProcessEnv;
   managedBinaryCacheDir?: string;
@@ -2643,7 +2648,17 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       ),
     ),
   );
+  const fileSystem = yield* FileSystem.FileSystem;
+  const environment = yield* HostProcess.Environment;
+  const endNote = path.join(config.stateDir, TERMINAL_HOST_DIRECTORY, END_TERMINALS_FILE);
+  yield* fileSystem.remove(endNote, { force: true }).pipe(Effect.ignore({ log: true }));
   return yield* makeWithOptions({
+    // The service comes back after every stop but its removal, which ends the terminals itself. The
+    // desktop app says when it does not. Nothing restarts a server that a person runs by hand.
+    endsLastingTerminals:
+      config.mode === "web" && environment[SERVICE_LAUNCHER_CONTEXT_ENV] === undefined
+        ? Effect.succeed(true)
+        : fileSystem.exists(endNote).pipe(Effect.orElseSucceed(() => false)),
     logsDir: terminalLogsDir,
     nativeFoxTools: foxAgents.forNativeSession,
     ptyAdapter,
@@ -3417,10 +3432,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* registerKillFiber(process, fiber);
   });
 
+  const shellState = ({ programSignals, commandTimer }: TerminalSessionState): ShellState => ({
+    title: programSignals.title,
+    directory: programSignals.currentDirectory,
+    running: commandTimer?.running ?? null,
+    promptAt: commandTimer?.promptAt ?? null,
+    typed: commandTimer?.typed ?? "nothing",
+  });
   /** How far into a lasting terminal's output its history reaches. */
   const historyMarks = new WeakMap<
     BoundedTerminalHistory,
-    { readonly terminal: PtyAdapter.LastingPty; readonly offset: number }
+    {
+      readonly terminal: PtyAdapter.LastingPty;
+      readonly offset: number;
+      readonly session: TerminalSessionState;
+    }
   >();
   const markHistory = (session: TerminalSessionState, end: number | undefined) => {
     const terminal = session.process?.lasting;
@@ -3428,7 +3454,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // While a long string goes on, history stays where the string began.
     if (terminal === undefined || end === undefined || typeof held !== "string") return;
     const unfinished = held.startsWith(OVERSIZED_SEQUENCE) ? 0 : Buffer.byteLength(held);
-    historyMarks.set(session.history, { terminal, offset: end - unfinished });
+    historyMarks.set(session.history, { terminal, offset: end - unfinished, session });
   };
   const persistedHistory = new WeakMap<BoundedTerminalHistory, TerminalHistoryPersistenceCursor>();
   const closedHistories = new WeakSet<BoundedTerminalHistory>();
@@ -3485,7 +3511,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       persistedHistory.delete(request.history);
       const filePath = historyPath(threadId, terminalId);
       const contents =
-        mark === undefined ? update.data : update.data + savedMark(mark.terminal.id, mark.offset);
+        mark === undefined
+          ? update.data
+          : update.data + savedMark(mark.terminal.id, mark.offset, shellState(mark.session));
       const write =
         !update.append && (mark !== undefined || readNativeTerminalId(terminalId) !== null)
           ? writeFileStringAtomically({ filePath, contents }).pipe(
@@ -5226,6 +5254,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ] as const,
       );
 
+      const ends = yield* options.endsLastingTerminals ?? Effect.succeed(false);
       const cleanupSession = Effect.fn("terminal.cleanupSession")(function* (
         session: TerminalSessionState,
       ) {
@@ -5235,7 +5264,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           yield* persistHistory(session.threadId, session.terminalId, session.history);
         }
         const lasting = session.process?.lasting;
-        if (lasting !== undefined) {
+        if (lasting !== undefined && !ends) {
           finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
           lasting.detach();
@@ -7183,7 +7212,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       runtimeUnsetEnv: kept.value.unsetEnv,
       stopOnSettle: kept.value.stopOnSettle,
       name: yield* readName(threadId, terminalId),
-      commandTimer: kept.value.integrated ? makeCommandTimer() : null,
+      commandTimer: kept.value.integrated
+        ? {
+            ...makeCommandTimer(),
+            ...(saved.state && {
+              running: saved.state.running && { ...saved.state.running },
+              promptAt: saved.state.promptAt,
+              typed: saved.state.typed,
+            }),
+          }
+        : null,
+      programSignals: {
+        ...makeProgramSignals(),
+        title: saved.state?.title ?? null,
+        currentDirectory: saved.state?.directory ?? null,
+      },
       position: makeShellPosition(last?.state?.directory ?? null),
       lastState: last?.text ?? null,
     });
@@ -7192,9 +7235,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // Its queries are not answered: the server before this one may have done so.
     readProgramSignals(session.programSignals, missed, {
       now,
-      isProgramRunning: false,
+      isProgramRunning: session.commandTimer?.running != null,
       hostname,
     });
+    if (session.commandTimer !== null) {
+      followShell(session.position, session.commandTimer, session.programSignals.currentDirectory);
+    }
     const sanitized = sanitizeTerminalHistoryChunk("", missed);
     session.history.append(sanitized.visibleText);
     session.pendingHistoryControlSequence = sanitized.pendingControlSequence;

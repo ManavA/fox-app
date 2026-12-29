@@ -1,4 +1,7 @@
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import type { CommandTimer } from "./CommandTimer.ts";
 
 /** What the terminal host keeps with a shell, so that the next server can adopt it. */
 const KeptTerminal = Schema.fromJsonString(
@@ -19,19 +22,54 @@ const KeptTerminal = Schema.fromJsonString(
 export const decodeKeptTerminal = Schema.decodeUnknownOption(KeptTerminal);
 export const encodeKeptTerminal = Schema.encodeSync(KeptTerminal);
 
-const SAVED_MARK = /\u001b\]6973;([\w-]+);(\d+)\u0007/g;
+/** What a terminal shows beside its text. The next server cannot read it from later output. */
+export interface ShellState {
+  readonly title: string | null;
+  readonly directory: string | null;
+  readonly running: CommandTimer["running"];
+  readonly promptAt: number | null;
+  readonly typed: CommandTimer["typed"];
+}
 
-/** Goes into the history file after the text that reaches to `offset` of the terminal's output. */
-export const savedMark = (terminal: string, offset: number): string =>
-  `\u001b]6973;${terminal};${offset}\u0007`;
+const ShellState = Schema.fromJsonString(
+  Schema.Struct({
+    title: Schema.NullOr(Schema.String),
+    directory: Schema.NullOr(Schema.String),
+    running: Schema.NullOr(
+      Schema.Struct({
+        startedAt: Schema.Finite,
+        text: Schema.NullOr(Schema.String),
+        repeatable: Schema.NullOr(Schema.String),
+        agent: Schema.NullOr(Schema.String),
+      }),
+    ),
+    promptAt: Schema.NullOr(Schema.Finite),
+    typed: Schema.Literals(["nothing", "text", "line"]),
+  }),
+);
+const decodeShellState = Schema.decodeUnknownOption(ShellState);
+const encodeShellState = Schema.encodeSync(ShellState);
+
+const SAVED_MARK = /\u001b\]6973;([\w-]+);(\d+);([^\u0007]*)\u0007/g;
+
+/**
+ * Goes into the history file after the text that reaches to `offset` of the terminal's output, with
+ * the state at that offset. One write holds all three, so a crash cannot make them disagree.
+ */
+export const savedMark = (terminal: string, offset: number, state: ShellState): string =>
+  `\u001b]6973;${terminal};${offset};${encodeURIComponent(encodeShellState(state))}\u0007`;
 
 export const withoutSavedMarks = (text: string): string =>
   text.includes("\u001b]6973;") ? text.replace(SAVED_MARK, "") : text;
 
-/** The text up to the last mark of `terminal`, and where its output goes on. */
+/** The text up to the last mark of `terminal`, where its output goes on and the state there. */
 export function readSavedHistory(text: string, terminal: string) {
   const mark = [...text.matchAll(SAVED_MARK)].findLast((match) => match[1] === terminal);
   return mark === undefined
-    ? { history: withoutSavedMarks(text), offset: 0 }
-    : { history: withoutSavedMarks(text.slice(0, mark.index)), offset: Number(mark[2]) };
+    ? { history: withoutSavedMarks(text), offset: 0, state: null }
+    : {
+        history: withoutSavedMarks(text.slice(0, mark.index)),
+        offset: Number(mark[2]),
+        state: Option.getOrNull(decodeShellState(decodeURIComponent(mark[3]!))),
+      };
 }

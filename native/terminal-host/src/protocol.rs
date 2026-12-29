@@ -50,6 +50,8 @@ pub enum Request {
     Forget {
         id: u32,
     },
+    /// No server comes back: every terminal ends.
+    End,
 }
 
 #[derive(Serialize)]

@@ -28,6 +28,7 @@ import {
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as CliService from "./service.ts";
 import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
+import { endHostedTerminals } from "../terminal/TerminalHostAdapter.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { findWindowsShim } from "./update.ts";
 
@@ -243,7 +244,11 @@ export const uninstallCommand = Command.make("uninstall", {
     Effect.gen(function* () {
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel, { prepareDirectories: false });
-      return yield* runUninstall({ baseDir: config.baseDir, assumeYes: flags.yes }).pipe(
+      return yield* runUninstall({
+        baseDir: config.baseDir,
+        stateDir: config.stateDir,
+        assumeYes: flags.yes,
+      }).pipe(
         Effect.provide(CliService.layer(config)),
         // Without a cause, the message is the whole story: print it, not a stack.
         Effect.catchIf(
@@ -269,6 +274,7 @@ const logLeftService = (plan: UninstallPlan) =>
 
 const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   readonly baseDir: string;
+  readonly stateDir: string;
   readonly assumeYes: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -319,6 +325,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     yield* Console.log("Left the background service: it now serves another T3 home.");
   } else if (plan.service) {
     yield* service.uninstall;
+    yield* endHostedTerminals(input.stateDir);
     yield* Console.log("Removed the background service.");
   }
   // Check them all before removing any, since an alias stops resolving once its launcher is gone.

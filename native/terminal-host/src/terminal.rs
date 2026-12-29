@@ -8,8 +8,9 @@ use std::process::Child;
 use std::time::{Duration, Instant};
 
 const MAX_INPUT: usize = 8 * 1024 * 1024;
-/// Read from one terminal before the others get their turn.
-const READ_TURN: usize = 64 * 1024;
+/// Read from one terminal before the others get their turn. A key typed beside a flood waits for it
+/// twice, and a program prints no faster than this is read.
+const READ_TURN: usize = 8 * 1024;
 /// A job left in the background can hold the terminal open after its shell has gone.
 const QUIET_AFTER_EXIT: Duration = Duration::from_millis(200);
 const LONGEST_AFTER_EXIT: Duration = Duration::from_secs(2);

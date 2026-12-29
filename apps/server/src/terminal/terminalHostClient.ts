@@ -274,6 +274,13 @@ export class TerminalHostConnection {
     };
   }
 
+  /** Settles once the host has read the request; it ends the terminals by itself. */
+  endTerminals(): Promise<void> {
+    this.send({ type: "end" });
+    this.close();
+    return this.closed;
+  }
+
   release(id: number): void {
     this.terminals.delete(id);
   }

@@ -14,6 +14,18 @@ everywhere else. The browser protocol does not know which of the two runs a term
 - **A terminal without `keep` ends with the server that opened it.** Agent programs and one-off
   commands are such terminals: they hold tokens and callbacks of that server.
 
+## When shells end
+
+Shells outlive a server that restarts, updates or crashes. They end when no server comes back:
+
+- The desktop app quits and the person did not choose
+  [Keep working](../user/background-service.md#keep-agents-working-after-you-quit-fox). It leaves the
+  file `end-terminals` in the host's folder before it stops its server.
+- The background service is removed, which is also what **Stop everything** does. The command asks the
+  host to end its terminals. When the desktop app only moves back to a server of its own, it passes
+  `--keep-terminals`.
+- Someone stops a server that they run by hand with `fox-app serve` or `pnpm dev`.
+
 There is one host per Fox state folder. It holds a lock file, listens on a socket in a folder only its
 user can enter, and checks the user id of every caller. It ends by itself when no server is connected
 and no terminal runs. The server copies the binary into the state folder before it starts it, because
@@ -55,8 +67,13 @@ protocol changes rare: they hide running terminals. Adding an optional field doe
 ## What it costs and gains
 
 `node native/terminal-host/bench.mjs` puts the same load on the host and on `node-pty` and prints both.
-On Linux Node spends less than half the processor time on output that comes from the host. Throughput
-is about the same without the `screen` feature; with it a burst that overflows the buffer takes about
-a third longer. A key typed beside a flooding terminal comes back later than with `node-pty`, but
-within a few milliseconds, because all terminals share one socket. The host does not make the server
-smaller: the history stays there. The reason to use it is that terminals outlive the server.
+Node spends about half the processor time on output that comes from the host, or less. Throughput and
+the time until a typed key comes back are about the same. The host does not make the server smaller:
+the history stays there. The reason to use it is that terminals outlive the server.
+
+A key typed beside a flooding terminal waits until the host has read its share of the flood, so that
+share (`READ_TURN`) decides the delay. One connection per terminal changes nothing about it.
+
+Output is kept in blocks that are mapped from the system and unmapped as soon as they are empty. A
+buffer from the allocator grew to over 200 MiB on macOS after a flood, because macOS counts memory that
+the allocator keeps for reuse.

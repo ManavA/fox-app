@@ -364,7 +364,7 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
   const makeLastingHost = Effect.gen(function* () {
     const { logsDir, input } = yield* makeHost;
     const shell = new LastingShell();
-    const start = Effect.gen(function* () {
+    const start = Effect.fn("startWithTerminalHost")(function* (ends = false) {
       const scope = yield* Scope.make();
       const manager = yield* makeWithOptions({
         logsDir,
@@ -372,6 +372,11 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
         processKillGraceMs: 1,
         processTable: Effect.succeed([]),
         ptyAdapter: shell.adapter,
+        endsLastingTerminals: Effect.succeed(ends),
+        shellIntegration: {
+          directory: `${logsDir}-integration`,
+          enabled: Effect.succeed(true),
+        },
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (name) => name),
         Scope.provide(scope),
@@ -394,7 +399,7 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
   it.effect("go on after a restart, with the output from in between", () =>
     Effect.gen(function* () {
       const { input, shell, start } = yield* makeLastingHost;
-      const before = yield* start;
+      const before = yield* start();
       yield* before.manager.open(input);
       yield* before.emit("one\r\n\x1b[3");
       expect(yield* before.manager.idleShells).toHaveLength(1);
@@ -404,7 +409,7 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       expect(shell.savedTo).toBe("one\r\n".length);
       shell.receive("1mtwo\r\n");
 
-      const after = yield* start;
+      const after = yield* start();
       expect(yield* after.manager.listMetadata).toMatchObject([
         { terminalId: input.terminalId, status: "running", pid: shell.pid },
       ]);
@@ -424,7 +429,7 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { logsDir, input, shell, start } = yield* makeLastingHost;
-      const first = yield* start;
+      const first = yield* start();
       yield* first.manager.open(input);
       yield* first.emit("one\r\n");
       yield* first.stop;
@@ -432,17 +437,48 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       const file = path.join(logsDir, name!);
       const saved = yield* fs.readFileString(file);
 
-      const second = yield* start;
+      const second = yield* start();
       // A color query that the second server passed on or answered.
       yield* second.emit("two\x1b]11;?\x07\r\n");
       yield* second.stop;
       yield* fs.writeFileString(file, `${saved}tw`);
 
-      const third = yield* start;
+      const third = yield* start();
       expect(shell.adoptedFrom).toBe("one\r\n".length);
       expect(yield* third.history).toBe("one\r\ntwo\r\n");
       expect(shell.writes).toEqual([]);
       yield* third.stop;
+    }),
+  );
+
+  it.effect("keep their title and the command that runs", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit(`${command("make world")}\x1b]2;building\x07working\r\n`);
+      yield* before.stop;
+      yield* TestClock.adjust("20 seconds");
+
+      const after = yield* start();
+      expect(yield* after.manager.listMetadata).toMatchObject([{ programTitle: "building" }]);
+      yield* TestClock.adjust("5 seconds");
+      yield* after.emit(prompt(input.cwd, 2));
+      expect(yield* after.manager.listMetadata).toMatchObject([
+        { finishedCommand: { text: "make world", exitCode: 2, durationMs: 25_000 } },
+      ]);
+      yield* after.stop;
+      expect(shell.kills).toBe(0);
+    }),
+  );
+
+  it.effect("end with a server that does not come back", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const server = yield* start(true);
+      yield* server.manager.open(input);
+      yield* server.stop;
+      expect(shell.kills).toBeGreaterThan(0);
     }),
   );
 });

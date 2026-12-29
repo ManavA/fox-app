@@ -37,12 +37,13 @@ const startServer = Effect.fn("startServer")(function* (home: string, terminalHo
     TerminalHostAdapter.layer.pipe(
       Layer.provide(inProcess),
       Layer.provide(ServerSettings.layerTest({ terminalHost })),
-      Layer.provide(ServerConfig.layerTest(home, home)),
+      Layer.provideMerge(ServerConfig.layerTest(home, home)),
     ),
     scope,
   );
   const adapter = yield* PtyAdapter.PtyAdapter.pipe(Effect.provide(context));
-  return { adapter, stop: Scope.close(scope, Exit.void) };
+  const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(context));
+  return { adapter, stateDir, stop: Scope.close(scope, Exit.void) };
 });
 
 const shell = (script: string, keep?: string): PtyAdapter.PtySpawnInput => ({
@@ -148,5 +149,19 @@ it.live.skipIf(!isBuilt)("hands a running terminal to the next server", () =>
     assert.strictEqual((yield* outputUntilExit(process)).exit.exitCode, 0);
     assert.deepEqual(yield* third.adapter.survivors!, []);
     yield* third.stop;
+  }).pipe(Effect.scoped, Effect.provide(node)),
+);
+
+it.live.skipIf(!isBuilt)("ends the terminals that no server comes back for", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
+    const server = yield* startServer(home, true);
+    const pty = yield* server.adapter.spawn(shell("echo up; exec sleep 100", "kept"));
+    yield* outputUntil(pty, "up\r\n");
+    yield* TerminalHostAdapter.endHostedTerminals(server.stateDir);
+    assert.strictEqual((yield* outputUntilExit(pty)).exit.signal, 1);
+    assert.deepEqual(yield* server.adapter.survivors!, []);
+    yield* server.stop;
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
