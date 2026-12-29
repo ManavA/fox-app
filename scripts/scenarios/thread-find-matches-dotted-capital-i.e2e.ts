@@ -17,7 +17,7 @@ test("Find in thread matches İstanbul with istanbul", WEB, async ({ t3, app, sc
     .waitFor();
 
   await browser.keyboard.press("Control+f");
-  await screen.getByRole("searchbox", "Find in thread").fill("istanbul");
+  await screen.getByRole("searchbox", "Find in chat").fill("istanbul");
   try {
     await expect
       .poll(

@@ -23,7 +23,7 @@ export function feedbackRequestDisplay(
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }
-        : { kind: "pending-elsewhere", label: resolve(msg("Waiting in the original thread")) };
+        : { kind: "pending-elsewhere", label: resolve(msg("Waiting in the original chat")) };
     case "sent":
       return { kind: "answered", outcome: "sent", label: resolve(msg("Sent")) };
     case "declined":

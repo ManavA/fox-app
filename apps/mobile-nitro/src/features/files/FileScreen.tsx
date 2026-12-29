@@ -191,7 +191,7 @@ export function ThreadFileScreen() {
       ? {
           icon: "folder",
           title: m(msg("File unavailable")),
-          detail: m(msg("This thread does not have an active workspace path.")),
+          detail: m(msg("This chat does not have an active workspace path.")),
         }
       : null;
   if (blocked !== null || cwd === null) {

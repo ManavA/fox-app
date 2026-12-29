@@ -62,7 +62,7 @@ test(
     await repository(`${project}/repo `);
 
     await t3.open(started);
-    const details = screen.getByRole("button", "Toggle thread details panel", { exact: true });
+    const details = screen.getByRole("button", "Toggle chat details panel", { exact: true });
     if ((await details.getAttribute("aria-pressed")) !== "true") await details.tap();
     await screen.getByRole("button", "Other repositories...", { exact: true }).tap();
     await screen.getByRole("menuitem", "repo", { exact: true }).tap();

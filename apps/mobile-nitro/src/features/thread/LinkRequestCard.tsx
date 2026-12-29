@@ -72,7 +72,7 @@ export const LINK_ACCESS_CHOICES: ReadonlyArray<{
   {
     access: "read-only",
     label: msg("Read only"),
-    description: msg("Read projects and threads. Cannot start, message or change anything."),
+    description: msg("Read projects and chats. Cannot start, message or change anything."),
   },
   {
     access: "approval-required",
@@ -418,7 +418,7 @@ function LinkRequestSheet(props: {
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(
             msg(
-              "Agents here can then launch, message and wait on threads there. It appears under Clients in that machine's Sharing & access, where it can be revoked.",
+              "Agents here can then launch, message and wait on chats there. It appears under Clients in that machine's Sharing & access, where it can be revoked.",
             ),
           )}
         </Text>
@@ -561,7 +561,7 @@ function LinkRequestSheet(props: {
           <RequestNote>
             {m(
               msg(
-                "An agent here never gets more there than its own mode here either. Threads it starts there cannot change that environment's own threads, projects or settings.",
+                "An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.",
               ),
             )}
           </RequestNote>

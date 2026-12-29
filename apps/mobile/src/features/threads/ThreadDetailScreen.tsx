@@ -797,9 +797,9 @@ function ThreadDetailBody(
         gt`${plural(
           { count: others },
           {
-            "=0": "It is shared with other working threads. Stop those to free it.",
-            one: part`It is shared with ${{ count: others }} working thread. Stop that thread to free it.`,
-            other: part`It is shared with ${{ count: others }} working threads. Stop those to free it.`,
+            "=0": "It is shared with other working chats. Stop those to free it.",
+            one: part`It is shared with ${{ count: others }} working chat. Stop that chat to free it.`,
+            other: part`It is shared with ${{ count: others }} working chats. Stop those to free it.`,
           },
         )}`,
       );
@@ -886,7 +886,7 @@ function ThreadDetailBody(
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        gt`Could not update thread`,
+        gt`Could not update chat`,
         errorDisplayMessage(error, messages) ?? gt`Try again.`,
       );
     }
@@ -1048,7 +1048,7 @@ function ThreadDetailBody(
                 onPress: () =>
                   Dialog.confirm({
                     title: gt`Force stop the agent?`,
-                    message: gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
+                    message: gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working chats share them.`,
                     confirmText: gt`Force stop`,
                     destructive: true,
                     onConfirm: () => void forceStop(runStop.runId),

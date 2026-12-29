@@ -28,6 +28,32 @@ export function normalizeSearchText(value: string): string {
   );
 }
 
+const FORMER_CHAT_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/chatt/giu, "tråd"],
+  [/chat/giu, "thread"],
+  [/chat/giu, "hilo"],
+  [/chat/giu, "fil"],
+  [/conversa/giu, "thread"],
+  [/czat\p{L}*/giu, "wątek wątki"],
+  [/чат/giu, "тред"],
+  [/チャット/gu, "スレッド"],
+  [/채팅/gu, "스레드"],
+  [/聊天/gu, "线程 会话"],
+];
+
+/** `terms`, then their copies with the word each language had for a chat before it was called one. */
+export function withFormerChatWords(terms: ReadonlyArray<string>): ReadonlyArray<string> {
+  return [
+    ...terms,
+    ...FORMER_CHAT_WORDS.flatMap(([word, former]) =>
+      terms.flatMap((term) => {
+        const renamed = term.replace(word, former);
+        return renamed === term ? [] : [renamed];
+      }),
+    ),
+  ];
+}
+
 export function normalizeSearchQuery(
   input: string,
   options?: {

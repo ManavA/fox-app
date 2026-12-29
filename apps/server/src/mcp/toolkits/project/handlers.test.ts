@@ -454,7 +454,7 @@ it.effect(
       });
       expect(managed.result).toMatchObject({
         code: "invalid_request",
-        message: "Example Corp limits threads to Supervised.",
+        message: "Example Corp limits chats to Supervised.",
       });
     }),
 );

@@ -337,14 +337,14 @@ function PhoneOptions({
         }
       />
       <SettingsRow
-        title={gt`Phone: only when a thread needs you`}
+        title={gt`Phone: only when a chat needs you`}
         description={gt`Approvals, questions and failures. Finished turns stay quiet.`}
         control={
           <Switch
             checked={options.onlyWhenNeeded}
             disabled={!canChange}
             onCheckedChange={(onlyWhenNeeded) => void change({ onlyWhenNeeded })}
-            aria-label={gt`Phone: only when a thread needs you`}
+            aria-label={gt`Phone: only when a chat needs you`}
           />
         }
       />

@@ -32,7 +32,7 @@ In every theme that comes with Fox, terminal text, all 16 terminal colors and se
 
 ## Composer context
 
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
+Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the chat starts.
 
 ## Math
 
@@ -72,7 +72,7 @@ Open **Custom CSS** in the theme editor for styling beyond palette colors. Custo
 
 ### Ask an agent
 
-An agent running on the same machine as the server in **Full access** mode can restyle Fox for you (for example, "give Fox a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange thread rows in the sidebar and the mobile thread list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Thread rows**) win.
+An agent running on the same machine as the server in **Full access** mode can restyle Fox for you (for example, "give Fox a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange chat rows in the sidebar and the mobile chat list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Chat rows**) win.
 
 ## Environment themes
 

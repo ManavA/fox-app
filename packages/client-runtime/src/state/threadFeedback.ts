@@ -41,7 +41,7 @@ export function codexFeedbackNotice(submission: CodexFeedbackSubmission, resolve
     case "sent":
       return {
         title: resolve(msg("Feedback sent to OpenAI")),
-        description: resolve(msg`Thread ID: ${{ feedbackId: submission.feedbackId }}`),
+        description: resolve(msg`Chat ID: ${{ feedbackId: submission.feedbackId }}`),
       };
     case "failed":
       return {
@@ -73,7 +73,7 @@ export function codexFeedbackMessage(
         ? resolve(
             msg`Feedback sent to OpenAI.
 
-Thread ID: \`${{ feedbackId: submission.feedbackId }}\``,
+Chat ID: \`${{ feedbackId: submission.feedbackId }}\``,
           )
         : submission.status === "failed"
           ? resolve(

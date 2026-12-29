@@ -185,7 +185,7 @@ export function ProviderProgramSection({
   const confirmRemoval = (name: string) =>
     void Dialog.confirm({
       title: gt`Remove the downloaded ${{ provider: name }} runtime from ${{ environment: environment.label }}?`,
-      message: gt`Your sign-in and thread history are kept.`,
+      message: gt`Your sign-in and chat history are kept.`,
       confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () => void run(() => remove(target!)),

@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import { T3_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// A shell keeps an environment's 25 newest settled threads; older ones are paged in.
+// A shell keeps an environment's 25 newest settled chats; older ones are paged in.
 const NEWER_SETTLED = 25;
 
 const uuid = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
@@ -28,7 +28,7 @@ const settle = Effect.fn("scenario.settle")(
 );
 
 test(
-  "Reopen Closed Tab returns to a tab of an older settled thread",
+  "Reopen Closed Tab returns to a tab of an older settled chat",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
@@ -57,7 +57,7 @@ test(
     await t3.open(newer.at(-1)!);
     await screen.getByText("first", { exact: true }).waitFor();
     // Stands in for a shell cache past its 12-hour resume limit (or a server update): the next
-    // load takes a fresh snapshot, which leaves the older settled thread out, while the closed
+    // load takes a fresh snapshot, which leaves the older settled chat out, while the closed
     // tab history survives in local storage.
     await browser.evaluate(
       () =>

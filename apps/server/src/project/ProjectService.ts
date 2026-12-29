@@ -799,7 +799,7 @@ export const make = Effect.gen(function* () {
             ) {
               return yield* new ProjectInvalidError({
                 projectId: input.projectId,
-                detail: "The project directory is available. Reopen the thread and try again.",
+                detail: "The project directory is available. Reopen the chat and try again.",
               });
             }
           }
@@ -933,7 +933,7 @@ export const make = Effect.gen(function* () {
     }
     if (committed.receipt.status === "rejected") {
       return yield* Effect.fail(
-        committed.receipt.error ?? "Thread deletion was previously rejected.",
+        committed.receipt.error ?? "Chat deletion was previously rejected.",
       );
     }
   });
@@ -973,7 +973,7 @@ export const make = Effect.gen(function* () {
           return yield* new ProjectInvalidError({
             projectId,
             detail:
-              "The project has new threads since removal was confirmed. Review them and try again.",
+              "The project has new chats since removal was confirmed. Review them and try again.",
           });
         }
       }

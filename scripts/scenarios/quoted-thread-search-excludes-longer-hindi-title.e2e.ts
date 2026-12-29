@@ -37,8 +37,8 @@ test(
     const thread = await t3.thread({ project, title: "Open किताब", messages: ["Start"] });
     await t3.open(thread);
 
-    await screen.getByRole("combobox", "Search threads").fill('"open किताब"');
-    const results = screen.getByRole("listbox", "Thread search results");
+    await screen.getByRole("combobox", "Search chats").fill('"open किताब"');
+    const results = screen.getByRole("listbox", "Chat search results");
     await results.getByText("Open किताब", { exact: true }).waitFor();
     await app.screenshot("quoted-hindi-title-results");
     await expect(results.getByText(longer, { exact: true })).toHaveCount(0);

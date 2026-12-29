@@ -133,9 +133,9 @@ type ScheduledTaskRoutes = {
 const DAYS = [1, 2, 3, 4, 5, 6, 0].map((index) => ({ index }));
 
 const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
-  new_thread: msg("New thread each run"),
-  continue: msg("One thread, same conversation"),
-  fresh_session: msg("One thread, fresh session"),
+  new_thread: msg("New chat each run"),
+  continue: msg("One chat, same conversation"),
+  fresh_session: msg("One chat, fresh session"),
 };
 
 function describeSchedule(
@@ -1039,14 +1039,14 @@ function TaskForm({
             title={gt`Destination`}
             footer={
               draft.threadMode === "new_thread"
-                ? gt`Each run starts a new thread.`
+                ? gt`Each run starts a new chat.`
                 : draft.threadMode === "continue"
                   ? draft.threadId === null
-                    ? gt`Runs continue one conversation. The first run starts the thread. Deleting it also deletes this task.`
+                    ? gt`Runs continue one conversation. The first run starts the chat. Deleting it also deletes this task.`
                     : gt`Runs continue one conversation. Deleting it also deletes this task.`
                   : draft.threadId === null
-                    ? gt`Runs share one thread, each in a fresh session without earlier runs' context. The first run starts the thread. Deleting it also deletes this task.`
-                    : gt`Runs share one thread, each in a fresh session without earlier runs' context. Deleting it also deletes this task.`
+                    ? gt`Runs share one chat, each in a fresh session without earlier runs' context. The first run starts the chat. Deleting it also deletes this task.`
+                    : gt`Runs share one chat, each in a fresh session without earlier runs' context. Deleting it also deletes this task.`
             }
           >
             {offersThreadModes ? (
@@ -1070,7 +1070,7 @@ function TaskForm({
             ) : null}
             {draft.threadMode !== "new_thread" ? (
               <PickerRow
-                label={gt`Thread`}
+                label={gt`Chat`}
                 borderTop={offersThreadModes}
                 value={destinationLabel}
                 onPress={() => navigation.navigate("SettingsScheduledTaskThread")}
@@ -1090,7 +1090,7 @@ function TaskForm({
         {draft.threadMode === "continue" &&
         config?.environment.capabilities.scheduledTaskSendMode === true ? (
           <SettingsSection
-            title={gt`Thread`}
+            title={gt`Chat`}
             footer={m(SCHEDULED_TASK_SEND_MODE_COPY[draft.sendMode].description)}
           >
             <SettingsSelectRow
@@ -1757,7 +1757,7 @@ function EnvironmentTasks({
               actions={[
                 { id: "edit", title: gt`Edit` },
                 ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
-                  ? [{ id: "thread", title: gt`Open thread` }]
+                  ? [{ id: "thread", title: gt`Open chat` }]
                   : []),
                 {
                   id: "toggle",

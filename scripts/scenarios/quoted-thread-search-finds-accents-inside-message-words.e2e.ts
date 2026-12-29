@@ -8,7 +8,7 @@ test(
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     await t3.open("/");
-    await screen.getByRole("button", "New thread in demo", { exact: true }).first().waitFor();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).first().waitFor();
     for (const [title, message] of [
       ["First notes", "résumé draft"],
       ["Second notes", "re\u0301sume\u0301 draft"],

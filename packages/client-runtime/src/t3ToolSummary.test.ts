@@ -20,11 +20,11 @@ describe("summarizeT3ToolCalls", () => {
       { input: { threadId: "cancelled" }, output: undefined, outcome: "unfinished" },
     ];
     expect(summarizeT3ToolCalls("thread-send", calls)).toEqual({
-      label: "Sent 1 message to 1 thread",
+      label: "Sent 1 message to 1 chat",
       failedCount: 2,
     });
     expect(summarizeT3ToolCalls("thread-send", [calls[1]!])).toEqual({
-      label: "Tried to send 1 message to 1 thread",
+      label: "Tried to send 1 message to 1 chat",
       failedCount: 1,
     });
   });
@@ -48,7 +48,7 @@ describe("summarizeT3ToolCalls", () => {
         completed({ threadId: "thread-1" }, { threadId: "thread-1", timedOut: true }),
       ]),
     ).toEqual({
-      label: "Waited on 1 thread",
+      label: "Waited on 1 chat",
       failedCount: 0,
     });
   });

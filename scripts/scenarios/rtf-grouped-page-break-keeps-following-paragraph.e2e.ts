@@ -12,7 +12,7 @@ test(
   async ({ t3, app, screen, browser }) => {
     await t3.project("demo", { "chapters.rtf": CHAPTERS });
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).tap();
     await browser.keyboard.press("Control+p");
     await screen.getByPlaceholder("Search files…").fill("chapters.rtf");
     await screen.getByRole("option", "chapters.rtf", { exact: false }).tap();

@@ -49,7 +49,7 @@ describe("workspaceConnectionStatusPresentation", () => {
     });
     const status = (quietSync: boolean) =>
       workspaceConnectionStatusPresentation(state, undefined, false, quietSync);
-    expect(status(false)?.label).toBe("Syncing threads...");
+    expect(status(false)?.label).toBe("Syncing chats...");
     expect(status(true)).toBeNull();
   });
 });

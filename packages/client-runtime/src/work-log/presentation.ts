@@ -976,8 +976,8 @@ function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M
         msg`${plural(
           { count },
           {
-            one: part`Created ${{ count }} thread`,
-            other: part`Created ${{ count }} threads`,
+            one: part`Created ${{ count }} chat`,
+            other: part`Created ${{ count }} chats`,
           },
         )}`,
       );

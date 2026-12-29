@@ -419,7 +419,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               id: "git-merge-back",
               title: gt`Merge back to source`,
               icon: PullRequestGlyph.merged,
-              subtitle: gt`Bring this thread's latest turn into its source`,
+              subtitle: gt`Bring this chat's latest turn into its source`,
               onPress: props.onMergeBack,
             },
           ]

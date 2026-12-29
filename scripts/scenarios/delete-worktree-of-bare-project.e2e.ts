@@ -65,10 +65,10 @@ test(
     await git("--git-dir=.", "worktree", "repair", worktree);
 
     await t3.open(decodeThread(started.stdout));
-    await screen.getByRole("button", `Thread actions for ${title}`).tap();
+    await screen.getByRole("button", `Chat actions for ${title}`).tap();
     await screen.getByRole("menuitem", "Delete", { exact: true }).tap();
     const dialog = screen.getByRole("alertdialog");
-    await dialog.getByText(`Delete thread "${title}"?`, { exact: false }).waitFor();
+    await dialog.getByText(`Delete chat "${title}"?`, { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
     await dialog.getByText("Delete the worktree too?", { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();

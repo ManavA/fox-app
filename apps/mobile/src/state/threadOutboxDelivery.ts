@@ -1554,7 +1554,7 @@ export function createThreadOutboxDelivery(): {
         if (yield* queuedMessageThreadExists(nextQueuedMessage)) {
           return yield* restoreQueuedMessage(
             nextQueuedMessage,
-            m(msg("Archived threads can't receive messages. Unarchive the thread to send this.")),
+            m(msg("Archived chats can't receive messages. Unarchive the chat to send this.")),
           );
         }
         return yield* removeQueuedMessage(

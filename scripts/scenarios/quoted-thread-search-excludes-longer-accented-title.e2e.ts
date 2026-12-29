@@ -8,7 +8,7 @@ test(
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     await t3.open("/");
-    await screen.getByRole("button", "New thread in demo", { exact: true }).first().waitFor();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).first().waitFor();
     const match = await t3.thread({ project, title: "Open Cafe today", messages: ["Start"] });
     const longer = "Open Cafe\u0301teria";
     await t3.thread({ project, title: longer, messages: ["Start"] });

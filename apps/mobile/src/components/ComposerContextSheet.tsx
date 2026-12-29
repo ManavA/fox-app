@@ -385,10 +385,10 @@ export function ComposerContextSheet(props: {
             ) : null}
             {record.kind === "thread" ? (
               <View className="gap-3">
-                <ContextField label={gt({ context: "noun" })`Thread`} value={record.title} />
+                <ContextField label={gt({ context: "noun" })`Chat`} value={record.title} />
                 {props.onOpenThread ? (
                   <Button
-                    label={gt`Open thread`}
+                    label={gt`Open chat`}
                     tone="secondary"
                     onPress={() =>
                       props.onOpenThread?.({

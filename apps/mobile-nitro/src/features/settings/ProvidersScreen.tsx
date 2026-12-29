@@ -415,7 +415,7 @@ export function ProviderAccount(props: {
       return;
     }
     const warning = m(
-      msg`Running threads sharing this sign-in on ${{ environment: props.environmentLabel }} will stop. Thread history is kept.`,
+      msg`Running chats sharing this sign-in on ${{ environment: props.environmentLabel }} will stop. Chat history is kept.`,
     );
     const note = providerSignOutNote(provider, props.environmentLabel);
     const choice = await showAlert(

@@ -572,7 +572,7 @@ function LocalFolderScreen(props: {
     if (!readEnvironmentScope(environment.environmentId, AuthOrchestrationOperateScope)) {
       setError(
         workspace !== undefined
-          ? mNow(msg("This connection cannot change threads."))
+          ? mNow(msg("This connection cannot change chats."))
           : mNow(
               msg`This connection cannot add projects right now. Any existing files remain at ${{ path: resolved.path }}.`,
             ),
@@ -648,7 +648,7 @@ function LocalFolderScreen(props: {
           {canCreate ? null : (
             <Note tone="danger">
               {workspace !== undefined
-                ? m(msg("This connection cannot change threads."))
+                ? m(msg("This connection cannot change chats."))
                 : m(msg("This connection cannot add projects."))}
             </Note>
           )}

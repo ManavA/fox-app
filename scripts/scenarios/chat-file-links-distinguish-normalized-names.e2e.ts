@@ -11,7 +11,7 @@ test(
       "published/Cafe\u0301.md": "Published coffee notes",
     });
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).first().waitFor();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).first().waitFor();
     const thread = await t3.thread({
       project,
       title: "Coffee notes",

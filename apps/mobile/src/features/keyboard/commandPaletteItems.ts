@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { insertLead } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -75,7 +76,11 @@ export function filterCommandPaletteItems(
       | null => {
       const match = item.threadSearch
         ? scoreThreadSearch(normalizedQuery, item.threadSearch, now, options)
-        : scoreSearchTerms(normalizedQuery, [item.title, ...item.searchTerms], options);
+        : scoreSearchTerms(
+            normalizedQuery,
+            withFormerChatWords([item.title, ...item.searchTerms]),
+            options,
+          );
       // The open thread, listed last, does not decide where its group sits.
       return match && item.secondary ? { ...match, groupQuality: 0 } : match;
     },

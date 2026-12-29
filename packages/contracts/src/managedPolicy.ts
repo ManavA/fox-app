@@ -211,9 +211,9 @@ const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
   "full-access": "Full access",
 };
 
-/** "Example Corp limits threads to Auto-accept edits." */
+/** "Example Corp limits chats to Auto-accept edits." */
 export function managedRuntimeModeCeilingMessage(organization: string, ceiling: RuntimeMode) {
-  return `${organization} limits threads to ${RUNTIME_MODE_LABELS[ceiling]}.`;
+  return `${organization} limits chats to ${RUNTIME_MODE_LABELS[ceiling]}.`;
 }
 
 /** Why `mode` is unavailable on an environment with `summary`, or undefined when it is allowed. */

@@ -305,7 +305,7 @@ it.live.each(belowFullAccess)(
 
         const result = yield* handoff;
 
-        assert.include(result.message, "only have run from a thread in Full access");
+        assert.include(result.message, "only have run from a chat in Full access");
         assert.isUndefined(result.worktreePath);
         assert.isFalse(yield* layoutRan);
         assert.deepEqual(setupScriptRuns, []);
@@ -365,7 +365,7 @@ it.live(
 
           assert.include(
             result.message,
-            "only have run from a thread in Full access. Example Corp limits threads to Auto. Start the worktree thread yourself.",
+            "only have run from a chat in Full access. Example Corp limits chats to Auto. Start the worktree chat yourself.",
           );
           assert.isFalse(yield* layoutRan);
         }),

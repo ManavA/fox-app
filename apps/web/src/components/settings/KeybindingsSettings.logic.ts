@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { workspaceTabCommandLabels } from "../../workspace/workspaceTabCommands";
 import {
   STATIC_KEYBINDING_COMMANDS,
@@ -286,7 +287,7 @@ const KEYBINDING_GROUPS = [
       "editor",
     ],
   },
-  { id: "threads", title: msg("Threads"), prefixes: ["thread", "chat", "pullRequest"] },
+  { id: "threads", title: msg("Chats"), prefixes: ["thread", "chat", "pullRequest"] },
   { id: "composer", title: msg("Composer"), prefixes: ["composer", "modelPicker"] },
   { id: "terminal", title: msg("Terminal"), prefixes: ["terminal"] },
   { id: "preview", title: msg("Preview & diff"), prefixes: ["preview", "diff"] },
@@ -490,7 +491,7 @@ export function filterKeybindingRows(
   return rows.filter((row) => {
     return (
       matches(row.command) ||
-      matches(commandLabel(row.command, resolve)) ||
+      withFormerChatWords([commandLabel(row.command, resolve)]).some(matches) ||
       // An unassigned row hides its old shortcut and condition, so neither may match.
       (row.isUnassigned
         ? matchesUnassigned
@@ -582,14 +583,14 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
   "composer.sendBackground": msg("Composer: Start in Background"),
-  "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
-  "composer.sendAndNextThread": msg("Composer: Send and Go to Next Thread"),
+  "composer.sendAndNewThread": msg("Composer: Send and Start New Chat"),
+  "composer.sendAndNextThread": msg("Composer: Send and Go to Next Chat"),
   "composer.dictation": msg("Composer: Start or Finish Dictation"),
   "thread.steerQueuedMessage": msg("Queue: Send First Queued Message"),
   "thread.editQueuedMessage": msg("Queue: Edit Last Queued Message"),
-  "thread.copyReference": msg("Copy Link: Right Panel or Thread"),
-  "thread.recent.next": msg("Recent Threads: Next"),
-  "thread.recent.previous": msg("Recent Threads: Previous"),
+  "thread.copyReference": msg("Copy Link: Right Panel or Chat"),
+  "thread.recent.next": msg("Recent Chats: Next"),
+  "thread.recent.previous": msg("Recent Chats: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
   "agent.nextNeedsYou": msg("Agent: Next That Needs You"),
   "agent.peekNextNeedsYou": msg("Agent: Peek at Next That Needs You"),
@@ -598,7 +599,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   ...TERMINAL_COMMAND_LABELS,
   "rightPanel.toggle": msg("Right Panel: Toggle"),
   "rightPanel.new": msg("Right Panel: New"),
-  "threadPanel.toggle": msg("Thread Panel: Toggle"),
+  "threadPanel.toggle": msg("Chat Panel: Toggle"),
   "rightPanel.toggleMaximized": msg("Right Panel: Toggle Maximized"),
   "rightPanel.close": msg("Right Panel: Close"),
   "pullRequest.copyNumber": msg("Pull Request: Copy Number"),
@@ -636,18 +637,18 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "modelPicker.toggle": msg("Model Picker: Toggle"),
   "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
   "modelPicker.nextProvider": msg("Model Picker: Next Provider"),
-  "thread.stop": msg("Thread: Stop"),
-  "thread.previous": msg("Thread: Previous"),
-  "thread.next": msg("Thread: Next"),
-  "thread.previousTurn": msg("Thread: Previous Turn"),
-  "thread.nextTurn": msg("Thread: Next Turn"),
-  "thread.toggleRead": msg("Thread: Toggle Read/Unread"),
-  "thread.settle": msg("Thread: Settle"),
-  "thread.pin": msg("Thread: Pin"),
-  "thread.popout": msg("Thread: Pop Out into Window"),
-  "thread.regenerateTitle": msg("Thread: Regenerate Title"),
-  "thread.saveAsSkill": msg("Thread: Save as Skill"),
-  "thread.undo": msg("Thread: Undo"),
+  "thread.stop": msg("Chat: Stop"),
+  "thread.previous": msg("Chat: Previous"),
+  "thread.next": msg("Chat: Next"),
+  "thread.previousTurn": msg("Chat: Previous Turn"),
+  "thread.nextTurn": msg("Chat: Next Turn"),
+  "thread.toggleRead": msg("Chat: Toggle Read/Unread"),
+  "thread.settle": msg("Chat: Settle"),
+  "thread.pin": msg("Chat: Pin"),
+  "thread.popout": msg("Chat: Pop Out into Window"),
+  "thread.regenerateTitle": msg("Chat: Regenerate Title"),
+  "thread.saveAsSkill": msg("Chat: Save as Skill"),
+  "thread.undo": msg("Chat: Undo"),
 };
 
 // Whole labels: search titles keep the encoded message, which cannot nest another one.
@@ -682,7 +683,7 @@ export function commandLabel(
   if (lateLabel) return resolve(lateLabel);
   const raw = String(command);
   if (raw.startsWith("thread.jump.")) {
-    return resolve(msg`Thread: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
+    return resolve(msg`Chat: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
   }
   if (raw.startsWith("modelPicker.jump.")) {
     return resolve(msg`Model Picker: Jump: ${{ n: raw.slice("modelPicker.jump.".length) }}`);

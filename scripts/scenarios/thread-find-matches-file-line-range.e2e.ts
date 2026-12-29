@@ -20,7 +20,7 @@ test(
       .waitFor();
 
     await browser.keyboard.press("Control+f");
-    await screen.getByRole("searchbox", "Find in thread").fill("L42–64");
+    await screen.getByRole("searchbox", "Find in chat").fill("L42–64");
     try {
       await expect
         .poll(

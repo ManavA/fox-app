@@ -1611,7 +1611,7 @@ export function AddProjectLocalFolderScreen(props: {
             <ErrorBanner
               message={
                 workspace
-                  ? gt`This connection cannot change threads.`
+                  ? gt`This connection cannot change chats.`
                   : gt`This connection cannot add projects.`
               }
             />

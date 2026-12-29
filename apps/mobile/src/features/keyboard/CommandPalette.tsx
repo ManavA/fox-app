@@ -358,7 +358,7 @@ export function CommandPalette(props: {
       {
         key: "newTask",
         kind: "action",
-        title: gt`New thread in…`,
+        title: gt`New chat in…`,
         searchTerms: ["new task", "chat", "create", "project"],
         run: () => runCommand("newTask"),
       },
@@ -386,7 +386,7 @@ export function CommandPalette(props: {
       {
         key: "threadRows",
         kind: "action",
-        title: gt`Thread rows`,
+        title: gt`Chat rows`,
         searchTerms: [
           "customize",
           "layout",
@@ -441,7 +441,7 @@ export function CommandPalette(props: {
       {
         key: "archive",
         kind: "action",
-        title: gt`Archived threads`,
+        title: gt`Archived chats`,
         searchTerms: ["restore", "history"],
         run: () => openSettings(navigation, "SettingsArchive"),
       },
@@ -485,7 +485,7 @@ export function CommandPalette(props: {
       actions.unshift({
         key: "newThread",
         kind: "action",
-        title: gt`New thread in ${{ project: activeProject.title }}`,
+        title: gt`New chat in ${{ project: activeProject.title }}`,
         searchTerms: ["new task", "chat", "create"],
         run: () => {
           const project = readNewThreadProject(activeProject);
@@ -509,7 +509,7 @@ export function CommandPalette(props: {
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
         ["terminal", gt`Open terminal`, ["shell", "console"]],
         ["review", gt`Review changes`, ["diff", "git", "pull request", "merge request"]],
-        ["copyThreadReference", gt`Copy PR link or thread`, ["mr", "reference", "clipboard"]],
+        ["copyThreadReference", gt`Copy PR link or chat`, ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
         ...threadActions.map(([command, title, searchTerms]) => ({
@@ -568,7 +568,7 @@ export function CommandPalette(props: {
           kind: "project",
           project,
           title: project.title,
-          detail: gt`New thread · ${{ environment: savedConnectionsById[project.environmentId]?.environmentLabel ?? project.environmentId }}`,
+          detail: gt`New chat · ${{ environment: savedConnectionsById[project.environmentId]?.environmentLabel ?? project.environmentId }}`,
           searchTerms: [...(pathTerm ? [pathTerm] : []), "new thread", "project"],
           run: () =>
             selectDetail({
@@ -591,7 +591,7 @@ export function CommandPalette(props: {
       return {
         key: scopedThreadKey(thread.environmentId, thread.id),
         kind: "thread",
-        title: thread.title || gt`Untitled thread`,
+        title: thread.title || gt`Untitled chat`,
         // First-strong isolates keep right-to-left names from reordering across the dot.
         detail: [project?.title, environment]
           .filter(Boolean)
@@ -877,8 +877,8 @@ export function CommandPalette(props: {
                   />
                   <TextInput
                     ref={inputRef}
-                    accessibilityLabel={gt`Search commands, projects, and threads`}
-                    placeholder={gt`Search commands, projects, and threads…`}
+                    accessibilityLabel={gt`Search commands, projects, and chats`}
+                    placeholder={gt`Search commands, projects, and chats…`}
                     placeholderTextColorClassName="accent-placeholder"
                     autoCorrect={false}
                     autoCapitalize="none"

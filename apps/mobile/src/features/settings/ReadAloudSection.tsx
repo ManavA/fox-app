@@ -272,7 +272,7 @@ export function ReadAloudSection() {
     <>
       <ListSection
         title={gt`Read aloud`}
-        footer={gt`Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the thread.`}
+        footer={gt`Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the chat.`}
       >
         <ListActionRow
           label={gt`Speech provider`}

@@ -45,7 +45,7 @@ export function ProvidersAdvancedSection({
     <SettingsSection
       title={gt({ context: "settings section" })`Advanced`}
       separated
-      footer={gt`For Claude threads over 200,000 tokens. “Before cache expires” is in beta.`}
+      footer={gt`For Claude chats over 200,000 tokens. “Before cache expires” is in beta.`}
     >
       <ScopedSettingSwitch
         label={gt`Automatic updates`}
@@ -63,7 +63,7 @@ export function ProvidersAdvancedSection({
         }
       />
       <ScopedSettingChoice
-        label={gt`Compact idle threads`}
+        label={gt`Compact idle chats`}
         targets={idleCompactionTargets(online)}
         options={idleCompactionOptions(online)}
         text={(mode) => idleCompactionShortLabel(mode, m)}

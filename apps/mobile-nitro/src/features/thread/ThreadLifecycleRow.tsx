@@ -121,7 +121,7 @@ export function ThreadLifecycleRow(props: {
       );
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         alert(
-          mNow(msg("Could not update thread")),
+          mNow(msg("Could not update chat")),
           errorDisplayMessage(squashAtomCommandFailure(result), mNow) ?? mNow(msg("Try again.")),
         );
       }

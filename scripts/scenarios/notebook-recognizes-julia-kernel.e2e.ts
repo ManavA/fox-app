@@ -23,7 +23,7 @@ test(
     };
     await t3.project("demo", { "calculations.ipynb": JSON.stringify(notebook) });
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).tap();
     await screen.getByTestId("composer-editor").waitFor();
     await browser.keyboard.press("Control+p");
     await screen.getByPlaceholder("Search files…").fill("calculations.ipynb");

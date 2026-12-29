@@ -433,8 +433,8 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
     return (
       <View className="flex-1 bg-screen">
         <EmptyState
-          title={gt`Thread unavailable`}
-          detail={gt`This terminal route needs an active thread and workspace.`}
+          title={gt`Chat unavailable`}
+          detail={gt`This terminal route needs an active chat and workspace.`}
         />
       </View>
     );
@@ -1053,7 +1053,7 @@ function ThreadTerminal(props: {
       <View className="flex-1 bg-screen">
         <EmptyState
           title={gt`Terminal unavailable`}
-          detail={gt`This thread does not have a workspace root yet, so there is nowhere to open a shell.`}
+          detail={gt`This chat does not have a workspace root yet, so there is nowhere to open a shell.`}
         />
       </View>
     );

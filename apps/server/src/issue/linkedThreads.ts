@@ -70,7 +70,7 @@ export const listLinkedIssueThreads = Effect.fn("listLinkedIssueThreads")(
     (cause) =>
       new IssueOperationError({
         operation: "linkedThreads",
-        detail: "Could not load linked threads.",
+        detail: "Could not load linked chats.",
         cause,
       }),
   ),

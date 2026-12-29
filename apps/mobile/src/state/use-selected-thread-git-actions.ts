@@ -127,7 +127,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
         Cause.fail(
           new EnvironmentAuthorizationError({
             requiredScope: AuthOrchestrationOperateScope,
-            message: m(msg("This connection cannot update the thread's branch.")),
+            message: m(msg("This connection cannot update the chat's branch.")),
           }),
         ),
       );

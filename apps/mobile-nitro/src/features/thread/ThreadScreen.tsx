@@ -1074,7 +1074,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   title:
                     previewTarget.type === "localPreview"
                       ? m(msg({ context: "screen title" })`Browser`)
-                      : (previewTarget.title ?? m(msg("Thread"))),
+                      : (previewTarget.title ?? m(msg("Chat"))),
                   headerShown: previewTarget.type !== "localPreview",
                   render: () => {
                     if (previewTarget.type === "localPreview") {
@@ -2385,7 +2385,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         <ThreadPlaceholder
           title={m(msg("No conversation yet"))}
           detail={m(
-            msg("Ask the agent to inspect the repo, run a command, or continue the active thread."),
+            msg("Ask the agent to inspect the repo, run a command, or continue the active chat."),
           )}
           left={contentSidesLeft}
           right={contentSidesRight}

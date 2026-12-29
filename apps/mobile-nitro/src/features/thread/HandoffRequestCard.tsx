@@ -47,7 +47,7 @@ import { LINK_ACCESS_CHOICES } from "./LinkRequestCard.tsx";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
-const TITLE = msg("Move this thread");
+const TITLE = msg("Move this chat");
 
 function ChoiceRow(props: {
   readonly label: string;
@@ -202,7 +202,7 @@ function PendingHandoffRequest(props: {
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     setError(
-      failure instanceof Error ? failure.message : mNow(msg("The thread could not be moved.")),
+      failure instanceof Error ? failure.message : mNow(msg("The chat could not be moved.")),
     );
   };
 
@@ -262,7 +262,7 @@ function PendingHandoffRequest(props: {
     <Card>
       <View layout={{ gap: 4 }}>
         <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-          {m(msg("Move this thread to another machine?"))}
+          {m(msg("Move this chat to another machine?"))}
         </Text>
         <RequestNote>
           {outboxWaiting
@@ -330,7 +330,7 @@ function PendingHandoffRequest(props: {
         <>
           <RequestNote>
             {m(
-              msg`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.`,
+              msg`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`,
             )}
           </RequestNote>
           <GroupedSection title={m(msg("What agents here may do there"))}>

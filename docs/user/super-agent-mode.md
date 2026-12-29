@@ -1,6 +1,6 @@
 # Super agent mode
 
-One switch that gives every agent all permissions, in every thread and project. While it is on, Fox does not ask you anything before an agent acts. It is off by default.
+One switch that gives every agent all permissions, in every chat and project. While it is on, Fox does not ask you anything before an agent acts. It is off by default.
 
 ## Turn it on
 
@@ -15,27 +15,27 @@ On Linux and Windows it turns off when Fox closes, and you turn it on again afte
 
 ## What changes
 
-- Every thread, open or new, runs with [Full access](./permission-modes.md). Requests for approval are accepted for you, also the ones that already wait.
-- [Computer control](./computer-control.md) is on in every thread, without Fox's own limits: agents can use password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to.
-- The sidebar, the thread's permissions and the window with the **Stop** button show that the mode is on.
+- Every chat, open or new, runs with [Full access](./permission-modes.md). Requests for approval are accepted for you, also the ones that already wait.
+- [Computer control](./computer-control.md) is on in every chat, without Fox's own limits: agents can use password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to.
+- The sidebar, the chat's permissions and the window with the **Stop** button show that the mode is on.
 
 Agents can then sign in, buy, send, delete and change security settings in your name. Text on a web page or in a file can mislead them into doing so.
 
 ## Turn it off
 
-Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once and asks nothing. Every thread goes back to the permissions it had. Agents that are running with more than that are stopped, and so are the programs they left running, such as a server; send a message to go on.
+Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once and asks nothing. Every chat goes back to the permissions it had. Agents that are running with more than that are stopped, and so are the programs they left running, such as a server; send a message to go on.
 
 On a Mac, turning it off also makes every copy of your saved permission worthless.
 
 ## What stays
 
-- **Stop** and **Ctrl+Shift+Esc** work as before, and one thread controls the computer at a time.
+- **Stop** and **Ctrl+Shift+Esc** work as before, and one chat controls the computer at a time.
 - **Stop** in a chat also ends programs that its agent left running on their own, such as a server or an app it started. Fox asks them to close and ends them after three seconds. Terminals in Fox stay.
 - Agents cannot use Fox's own windows with Fox's tools. Otherwise they could give themselves permissions.
 - Your system still decides some steps by itself, such as Touch ID or a permission switch. The agent then tells you what to do.
 - Agents keep their own judgement. They can refuse something or ask you a question, and Fox does not answer questions for you.
 - Requests from another computer to link with this one, and requests for a saved secret, still ask you. Work that arrives over a link with less than Full access keeps the access you approved for that link.
-- A thread in Plan mode still plans first.
+- A chat in Plan mode still plans first.
 - If your organization limits [permission modes](./managed-policy.md#permission-modes), the mode is not available.
 
 ## Passwords

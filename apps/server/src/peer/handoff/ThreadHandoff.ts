@@ -135,11 +135,11 @@ export class ThreadHandoff extends Context.Service<
 
 const stillFenced = (threadId: ThreadId) =>
   isMovedThreadId(threadId)
-    ? "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on."
-    : "This thread was started over a limited link, so it cannot move to another machine.";
+    ? "This chat arrived over a limited link. Its user here makes it a normal chat before it can move on."
+    : "This chat was started over a limited link, so it cannot move to another machine.";
 
 const SUBAGENTS_STILL_WORK =
-  "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
+  "Background subagents are still working in this chat. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
 const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;
@@ -190,9 +190,9 @@ const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({
     reason: "failed",
     message: refusesArgument(cause, "scratch")
-      ? "Update Fox on the other machine before moving a No project thread."
+      ? "Update Fox on the other machine before moving a No project chat."
       : refusesArgument(cause, "subagentBranches")
-        ? "Update Fox on the other machine before moving a thread with subagent branches."
+        ? "Update Fox on the other machine before moving a chat with subagent branches."
         : // A lost transport's message ends in retry advice for an agent; a user reads this one.
           isPeerTransportFailure(cause)
           ? cause.diagnosis
@@ -1056,7 +1056,7 @@ const make = Effect.gen(function* () {
         (cause) =>
           new ThreadHandoffError({
             reason: "not_found",
-            message: "The thread was not found.",
+            message: "The chat was not found.",
             cause,
           }),
       ),
@@ -1090,7 +1090,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new ThreadHandoffError({
               reason: "not_found",
-              message: "The thread was not found.",
+              message: "The chat was not found.",
               cause,
             }),
         ),
@@ -1135,7 +1135,7 @@ const make = Effect.gen(function* () {
                 ...destination,
                 projectId: null,
                 reason:
-                  "This thread's folder is not a Git repository with a commit, so it cannot move.",
+                  "This chat's folder is not a Git repository with a commit, so it cannot move.",
               };
             }
             return yield* inspectRemoteProject(
@@ -1156,7 +1156,7 @@ const make = Effect.gen(function* () {
   );
 
   const notFound = () =>
-    new ThreadHandoffError({ reason: "not_found", message: "The thread was not found." });
+    new ThreadHandoffError({ reason: "not_found", message: "The chat was not found." });
 
   const requestCards = (threadId: ThreadId) =>
     threads
@@ -1223,7 +1223,7 @@ const make = Effect.gen(function* () {
       if (scope.thread === undefined) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "Only an agent running in a T3 thread can ask to move it.",
+          message: "Only an agent running in a Fox chat can ask to move it.",
         });
       }
       const threadId = scope.thread.threadId;
@@ -1234,7 +1234,7 @@ const make = Effect.gen(function* () {
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "Unarchive the thread to move it.",
+          message: "Unarchive the chat to move it.",
         });
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
@@ -1248,7 +1248,7 @@ const make = Effect.gen(function* () {
       if (current === "pending" || current === "departing" || current === "departed") {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: `This thread's move is already ${current}.`,
+          message: `This chat's move is already ${current}.`,
         });
       }
       // The card belongs to the turn that asks, as a link or secret request does.
@@ -1260,7 +1260,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "Asking to move a thread requires an active run of that thread's own agent.",
+          message: "Asking to move a chat requires an active run of that chat's own agent.",
         });
       }
       const suggested =
@@ -1305,7 +1305,7 @@ const make = Effect.gen(function* () {
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "Unarchive the thread to move it.",
+          message: "Unarchive the chat to move it.",
         });
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
@@ -1319,7 +1319,7 @@ const make = Effect.gen(function* () {
       if (current === "pending" || current === "departing" || current === "departed") {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: `This thread's move is already ${current}.`,
+          message: `This chat's move is already ${current}.`,
         });
       }
       const request =
@@ -1329,7 +1329,7 @@ const make = Effect.gen(function* () {
       if (input.turnItemId !== undefined && request?.handoffStatus !== "pending") {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "This request to move the thread was already answered.",
+          message: "This request to move the chat was already answered.",
         });
       }
       const link = (yield* links.list.pipe(Effect.orElseSucceed(() => []))).find(
@@ -1372,7 +1372,7 @@ const make = Effect.gen(function* () {
           if (request === undefined) {
             return yield* new ThreadHandoffError({
               reason: "refused",
-              message: "The thread is running a turn. Stop it, then move it.",
+              message: "The chat is running a turn. Stop it, then move it.",
             });
           }
           const pending: OrchestrationV2ThreadHandoff = {
@@ -1389,7 +1389,7 @@ const make = Effect.gen(function* () {
           if (settled.thread.handoff === undefined) {
             return yield* new ThreadHandoffError({
               reason: "refused",
-              message: "A message sent in the meantime keeps this thread here.",
+              message: "A message sent in the meantime keeps this chat here.",
             });
           }
           return settled.thread.handoff;
@@ -1419,7 +1419,7 @@ const make = Effect.gen(function* () {
         if (request?.handoffStatus !== "pending") {
           return yield* new ThreadHandoffError({
             reason: "refused",
-            message: "This request to move the thread was already answered.",
+            message: "This request to move the chat was already answered.",
           });
         }
         return yield* recordRequest(request, "declined");
@@ -1434,7 +1434,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "This thread has no move to cancel.",
+          message: "This chat has no move to cancel.",
         });
       }
       yield* setHandoff(
@@ -1455,7 +1455,7 @@ const make = Effect.gen(function* () {
       if (!isMovedThreadId(thread.id) || thread.linkOrigin === undefined) {
         return yield* new ThreadHandoffError({
           reason: "refused",
-          message: "This thread was not moved here from a linked environment.",
+          message: "This chat was not moved here from a linked environment.",
         });
       }
       yield* threads

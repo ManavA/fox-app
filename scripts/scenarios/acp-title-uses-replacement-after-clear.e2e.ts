@@ -100,11 +100,11 @@ test(
         messages: ["Fix the bug that happens when signing out."],
       });
       await t3.open(thread);
-      await screen.getByRole("button", "Thread actions for Earlier work").tap();
+      await screen.getByRole("button", "Chat actions for Earlier work").tap();
       await screen.getByRole("menuitem", "Regenerate title").tap();
       await screen.getByRole("button", /^Thread actions for Fix (?:login|logout)$/).waitFor();
 
-      const corrected = screen.getByRole("button", `Thread actions for ${CORRECTED}`, {
+      const corrected = screen.getByRole("button", `Chat actions for ${CORRECTED}`, {
         exact: true,
       });
       await app.screenshot("regenerated-acp-title");

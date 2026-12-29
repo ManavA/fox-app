@@ -1086,7 +1086,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const listEmpty =
     hasSearchQuery && threadSearch.isPending ? (
       <EmptyState
-        title={gt`Searching thread messages…`}
+        title={gt`Searching chat messages…`}
         detail={gt`Looking for "${{ query: props.searchQuery }}" in messages.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
@@ -1099,24 +1099,24 @@ export function HomeScreen(props: HomeScreenProps) {
     ) : hasSearchQuery ? (
       <EmptyState
         title={gt`No results`}
-        detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
+        detail={gt`No chats matching "${{ query: props.searchQuery }}".`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : scopedProjectGroup !== null ? (
       <EmptyState
-        title={gt`No threads in ${{ name: scopedProjectGroup.title }}`}
+        title={gt`No chats in ${{ name: scopedProjectGroup.title }}`}
         detail={gt`Choose another project or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : selectedEnvironmentLabel ? (
       <EmptyState
-        title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}
+        title={gt`No chats in ${{ name: selectedEnvironmentLabel }}`}
         detail={gt`Choose another environment or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : (
       <EmptyState
-        title={gt`No threads yet`}
+        title={gt`No chats yet`}
         detail={gt`Create a task to start a new coding session.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />

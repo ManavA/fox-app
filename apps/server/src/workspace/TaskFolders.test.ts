@@ -1781,7 +1781,7 @@ it.live("leaves an approved layout command unrun for an agent below Full access"
       yield* approveLayoutCommands;
 
       const refused = yield* createFor("one", "agent-below-full-access").pipe(Effect.flip);
-      assert.include(refused.detail, "only have run from a thread in Full access");
+      assert.include(refused.detail, "only have run from a chat in Full access");
       assert.isFalse(yield* ran("create-1"));
     }),
   ),

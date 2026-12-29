@@ -45,7 +45,7 @@ test(
     await screen.getByRole("option", "main", { exact: true }).tap();
     await screen.getByRole("button", /^(Expand|Collapse) first-topic\.txt$/).waitFor();
 
-    await screen.getByRole("button", "Toggle thread details panel", { exact: true }).tap();
+    await screen.getByRole("button", "Toggle chat details panel", { exact: true }).tap();
     const branch = browser
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first();

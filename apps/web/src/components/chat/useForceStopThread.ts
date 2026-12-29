@@ -59,7 +59,7 @@ export function useForceStopThread(environmentId: EnvironmentId) {
           msg`${plural(
             { others },
             {
-              "=0": "It is shared with other working threads. Stop those to free it.",
+              "=0": "It is shared with other working chats. Stop those to free it.",
               one: part`It is shared with ${{ others }} working chat. Stop that chat to free it.`,
               other: part`It is shared with ${{ others }} working chats. Stop those to free it.`,
             },

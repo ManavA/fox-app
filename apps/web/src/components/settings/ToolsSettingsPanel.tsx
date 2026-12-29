@@ -225,7 +225,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
                             ),
                           });
                         }}
-                      >{gt`Open thread`}</InlineButton>
+                      >{gt`Open chat`}</InlineButton>
                     </span>
                   ) : (
                     gt`Failed to start in ${{ provider }}`

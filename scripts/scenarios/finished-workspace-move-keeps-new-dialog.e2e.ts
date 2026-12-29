@@ -57,15 +57,15 @@ test(
 
     await t3.open(next);
     await screen.getByRole("button", "First work", { exact: false }).first().tap();
-    const dialog = screen.getByRole("dialog", "Move thread to project");
+    const dialog = screen.getByRole("dialog", "Move chat to project");
     const openMoveDialog = async (thread: string) => {
-      await screen.getByRole("button", `Thread actions for ${thread}`).tap();
+      await screen.getByRole("button", `Chat actions for ${thread}`).tap();
       await screen.getByRole("menuitem", "Move to project…").tap();
       await dialog.waitFor();
     };
     await openMoveDialog("First work");
     await dialog.getByText("Destination", { exact: true }).tap();
-    await dialog.getByRole("button", "Move thread").tap();
+    await dialog.getByRole("button", "Move chat").tap();
     await browser.locator('html[data-workspace-move-reply="Success"]').waitFor();
 
     await browser.evaluate(() => {
@@ -78,7 +78,7 @@ test(
       document.dispatchEvent(new Event("release-workspace-move"));
       return null;
     });
-    await screen.getByText("Thread workspace updated", { exact: true }).waitFor();
+    await screen.getByText("Chat workspace updated", { exact: true }).waitFor();
 
     await app.screenshot("second-move-dialog-after-first-move-finishes");
     expect(await browser.locator('[data-slot="dialog-popup"][data-open]').isVisible()).toBe(true);

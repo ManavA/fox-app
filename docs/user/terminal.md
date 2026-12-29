@@ -18,8 +18,8 @@ Example for Git Bash on Windows (PowerShell, then fully quit and reopen Fox):
 
 When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
 
-- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser & devices**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
-- **Other hosts**, such as a server started with `fox-app` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
+- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser & devices**), which picks your default browser (the default) or a new tab in the chat's built-in browser.
+- **Other hosts**, such as a server started with `fox-app` on a headless or remote machine: the page opens as a new tab in the chat's built-in browser, so you see it on web and mobile.
 
 Pages that aren't `http` or `https`, such as local files, open in the host's default browser. Fox also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
 
@@ -78,7 +78,7 @@ To turn this off, use **Settings → Appearance → Command marks**. Terminals t
 
 ## Status from programs
 
-A program can tell Fox what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
+A program can tell Fox what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its chat in the sidebar then show it:
 
 | Color | Meaning                                                                 |
 | ----- | ----------------------------------------------------------------------- |
@@ -123,11 +123,11 @@ When you close a terminal, Fox offers **Undo** for 10 seconds. Until then its pr
 
 Fox asks before closing only when a program runs in the terminal, or when it cannot tell. To turn the question off, use the terminal close confirmation in **Settings → General**.
 
-A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
+A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the chat's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
 
 ## After a restart
 
-When Fox restarts, each terminal opens again with its text, in the folder it was last in. If that folder is gone, it starts in the thread's folder and says so.
+When Fox restarts, each terminal opens again with its text, in the folder it was last in. If that folder is gone, it starts in the chat's folder and says so.
 
 If a command was running, a line above the terminal names it, such as "`pnpm dev` was running". Select **Run again** to start it, or close the line. Fox never starts it by itself. The line also goes when you type or run something else. It needs [command marks](#command-marks). Agents, commands typed with a leading space, and commands that take several lines or are very long are not offered.
 
@@ -142,7 +142,7 @@ On web and desktop, Fox asks before it pastes text with line breaks or control c
 Paste a picture or drop files on a terminal to insert their paths, quoted for the shell. Fox never presses Enter for you. If the clipboard also has text, Fox pastes the text.
 
 - Dropped files that are already on the terminal's computer are not copied: their own paths go in.
-- Pasted pictures, and files for a terminal on another computer, are uploaded first. A line in the pane shows the progress and **Cancel**. All paths go in together when the last file has arrived. The files stay until you delete the thread.
+- Pasted pictures, and files for a terminal on another computer, are uploaded first. A line in the pane shows the progress and **Cancel**. All paths go in together when the last file has arrived. The files stay until you delete the chat.
 - If the program ends or changes during the upload, Fox inserts nothing and offers to copy the paths.
 - Folders work only in a terminal on this computer.
 
@@ -156,13 +156,13 @@ On macOS, Option types characters such as å. To use it for Alt shortcuts in ter
 
 ## Let agents use your terminals
 
-An agent in a thread with [Full access](./permission-modes.md) can use the terminals of its own thread: list them, open one, read the output, type, and wait for a command to finish or for some text to appear. You see the same terminal and can type in it too. Ask, for example, "start the dev server in a terminal and watch it for errors".
+An agent in a chat with [Full access](./permission-modes.md) can use the terminals of its own chat: list them, open one, read the output, type, and wait for a command to finish or for some text to appear. You see the same terminal and can type in it too. Ask, for example, "start the dev server in a terminal and watch it for errors".
 
-Agents cannot use the terminals of other threads. Threads with less than Full access, and work that a linked environment started, get no terminals.
+Agents cannot use the terminals of other chats. Chats with less than Full access, and work that a linked environment started, get no terminals.
 
 ## Control terminals from scripts
 
-A program running in a Fox terminal can use `fox-app terminal` to start and talk to another program in the same thread. The thread must use [Full access](./permission-modes.md).
+A program running in a Fox terminal can use `fox-app terminal` to start and talk to another program in the same chat. The chat must use [Full access](./permission-modes.md).
 
 For example, an agent can start OpenCode in a pane to its right, send a task, and wait for a result or question.
 
@@ -179,7 +179,7 @@ Wait for the worker's prompt before sending if it needs time to start. Web and d
 
 The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Appearance → Quick terminal**; it is off until you do. The shortcut works in every app while Fox runs, and pressing it again hides the terminal.
 
-The terminal opens in the project of the thread you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
+The terminal opens in the project of the chat you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
 
 Works on macOS, Windows and Linux with X11. Wayland does not let an app place its own windows, so the setting is off there. If you closed the main window, the shortcut opens Fox first; press it again for the terminal.
 

@@ -66,7 +66,7 @@ test(
       );
       await runCleanup.tap();
       await runCleanup.waitFor();
-      await screen.getByText("No thread uses this worktree", { exact: true }).scrollIntoView();
+      await screen.getByText("No chat uses this worktree", { exact: true }).scrollIntoView();
       try {
         await expect(orphanRow.getByText(/^\d+(?:\.\d+)? KB$/)).toBeVisible();
         await expect(browser.locator("#storage-cleanup-last-run")).toContainText(

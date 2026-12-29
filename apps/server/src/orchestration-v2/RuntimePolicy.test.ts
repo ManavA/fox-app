@@ -380,7 +380,7 @@ it.layer(
       assert.equal(refused._tag, "RuntimePolicyAboveCeilingError");
       assert.equal(
         refused.message,
-        "Example Corp limits threads to Auto-accept edits. Switch this thread's mode to continue.",
+        "Example Corp limits chats to Auto-accept edits. Switch this chat's mode to continue.",
       );
       const allowed = yield* resolve("auto-accept-edits");
       assert.equal(allowed.runtimeMode, "auto-accept-edits");

@@ -71,7 +71,7 @@ test(
     });
 
     await t3.open(thread);
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).tap();
     const picker = browser.locator("[data-chat-provider-model-picker]");
     await picker.tap();
     await screen.getByPlaceholder("Search models...").fill("Multi turn");
@@ -88,7 +88,7 @@ test(
     await send("First comparison");
     await browser.evaluate(() => window.firstModelStartFailure!.then(() => null));
     await send("Second comparison");
-    await screen.getByText("Started 2 threads in background", { exact: true }).waitFor();
+    await screen.getByText("Started 2 chats in background", { exact: true }).waitFor();
 
     await browser.evaluate(async () => {
       const fail = await window.firstModelStartFailure!;

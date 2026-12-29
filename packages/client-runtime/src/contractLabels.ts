@@ -133,13 +133,13 @@ export function managedRuntimeModeCeilingMessage(
 ): string {
   switch (ceiling) {
     case "approval-required":
-      return resolve(msg`${{ organization }} limits threads to Supervised.`);
+      return resolve(msg`${{ organization }} limits chats to Supervised.`);
     case "auto-accept-edits":
-      return resolve(msg`${{ organization }} limits threads to Auto-accept edits.`);
+      return resolve(msg`${{ organization }} limits chats to Auto-accept edits.`);
     case "auto":
-      return resolve(msg`${{ organization }} limits threads to Auto.`);
+      return resolve(msg`${{ organization }} limits chats to Auto.`);
     case "full-access":
-      return resolve(msg`${{ organization }} limits threads to Full access.`);
+      return resolve(msg`${{ organization }} limits chats to Full access.`);
   }
 }
 

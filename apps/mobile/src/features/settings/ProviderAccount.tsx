@@ -244,7 +244,7 @@ export function ProviderAccount({
       Dialog.alert(gt`Can't sign out`, m(signOutBlocked));
       return;
     }
-    const warning = gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`;
+    const warning = gt`Running chats sharing this sign-in on ${{ environment: environment.label }} will stop. Chat history is kept.`;
     const note = providerSignOutNote(provider, environment.label);
     Dialog.alert(gt`Sign out?`, note === null ? warning : `${warning}\n\n${m(note)}`, [
       { text: gt`Cancel`, style: "cancel" },

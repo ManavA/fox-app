@@ -429,7 +429,7 @@ const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
 ];
 
 const SNOOZED_MENU_ACTIONS: UnresolvedMenuAction[] = [
-  { id: "unsnooze", title: msg("Wake thread"), image: "clock" },
+  { id: "unsnooze", title: msg("Wake chat"), image: "clock" },
   {
     id: "delete",
     title: msg({ context: "verb, thread action" })`Delete`,
@@ -498,12 +498,12 @@ const SHELF_COPY = {
       msg`${plural(
         { count },
         {
-          one: part`${{ count }} working thread`,
-          other: part`${{ count }} working threads`,
+          one: part`${{ count }} working chat`,
+          other: part`${{ count }} working chats`,
         },
       )}`,
-    collapse: msg("Collapses the working threads."),
-    expand: msg("Expands the working threads."),
+    collapse: msg("Collapses the working chats."),
+    expand: msg("Expands the working chats."),
   },
   snoozed: {
     label: msg({ context: "thread list section" })`Snoozed`,
@@ -511,12 +511,12 @@ const SHELF_COPY = {
       msg`${plural(
         { count },
         {
-          one: part`${{ count }} snoozed thread`,
-          other: part`${{ count }} snoozed threads`,
+          one: part`${{ count }} snoozed chat`,
+          other: part`${{ count }} snoozed chats`,
         },
       )}`,
-    collapse: msg("Collapses the snoozed threads."),
-    expand: msg("Expands the snoozed threads."),
+    collapse: msg("Collapses the snoozed chats."),
+    expand: msg("Expands the snoozed chats."),
   },
   settled: {
     label: msg({ context: "thread list section" })`Settled`,
@@ -524,12 +524,12 @@ const SHELF_COPY = {
       msg`${plural(
         { count },
         {
-          one: part`${{ count }} settled thread`,
-          other: part`${{ count }} settled threads`,
+          one: part`${{ count }} settled chat`,
+          other: part`${{ count }} settled chats`,
         },
       )}`,
-    collapse: msg("Collapses the settled threads."),
-    expand: msg("Expands the settled threads."),
+    collapse: msg("Collapses the settled chats."),
+    expand: msg("Expands the settled chats."),
   },
 } as const;
 
@@ -666,7 +666,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
       </Pressable>
       {targetProject && onNewThreadInProject ? (
         <Pressable
-          accessibilityLabel={gt`New thread in ${{ project: scope.title }}`}
+          accessibilityLabel={gt`New chat in ${{ project: scope.title }}`}
           accessibilityRole="button"
           className="h-10 w-8 items-center justify-center"
           onPress={() => onNewThreadInProject(targetProject)}
@@ -827,7 +827,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
   const destinations = props.newThreadDestinations;
-  const newThreadTitle = gt`New thread in group`;
+  const newThreadTitle = gt`New chat in group`;
   const menuActions: MenuAction[] = [
     destinations.length > 1
       ? {
@@ -897,7 +897,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     },
     {
       id: GROUP_MENU_ACTION_IDS.ungroup,
-      title: gt`Ungroup threads`,
+      title: gt`Ungroup chats`,
       image: "list.bullet.indent",
       attributes: { disabled: !props.canEdit, destructive: true },
     },
@@ -943,8 +943,8 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     gt`${plural(
       { count: heading.count },
       {
-        one: part`${{ shown: countLabel }} thread`,
-        other: part`${{ shown: countLabel }} threads`,
+        one: part`${{ shown: countLabel }} chat`,
+        other: part`${{ shown: countLabel }} chats`,
       },
     )}`,
     ...(props.sharedWakeLabelText ? [props.sharedWakeLabelText] : []),
@@ -977,7 +977,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
       >
         <Pressable
           accessibilityHint={
-            heading.collapsed ? gt`Shows the group's threads.` : gt`Hides the group's threads.`
+            heading.collapsed ? gt`Shows the group's chats.` : gt`Hides the group's chats.`
           }
           accessibilityLabel={accessibilityLabel}
           accessibilityRole="button"
@@ -1160,7 +1160,7 @@ export const ThreadListShowMoreRow = memo(function ThreadListShowMoreRow(props: 
     props.state === "loading"
       ? gt({ context: "older threads are loading" })`Loading`
       : props.state === "failed"
-        ? gt`Could not load older threads. Retry`
+        ? gt`Could not load older chats. Retry`
         : gt`${plural(
             { count: nextPageCount },
             {
@@ -1855,7 +1855,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     () =>
       props.reorderSupported === true
         ? [
-            { id: "arrange", title: gt`Arrange threads…`, image: "line.3.horizontal" },
+            { id: "arrange", title: gt`Arrange chats…`, image: "line.3.horizontal" },
             {
               id: "move-up",
               title: gt`Move up`,
@@ -1870,7 +1870,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             } satisfies MenuAction,
           ]
         : props.pinningSupported
-          ? [{ id: "arrange", title: gt`Arrange threads…`, image: "line.3.horizontal" }]
+          ? [{ id: "arrange", title: gt`Arrange chats…`, image: "line.3.horizontal" }]
           : [],
     [gt, props.canMoveDown, props.canMoveUp, props.pinningSupported, props.reorderSupported],
   );
@@ -2041,8 +2041,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : []),
     ];
     const copyActions: MenuAction[] = [
-      { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
-      { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
+      { id: "copy-thread", title: gt`Copy chat`, image: "text.bubble" },
+      { id: "copy-thread-id", title: gt`Copy chat ID`, image: "doc.on.doc" },
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
@@ -2174,9 +2174,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           if (result._tag === "Success") return;
           const error = squashAtomCommandFailure(result);
           Dialog.alert(
-            m(msg("Could not mark thread unread")),
+            m(msg("Could not mark chat unread")),
             (error instanceof Error ? errorDisplayMessage(error, m) : null) ??
-              m(msg("The thread could not be marked unread.")),
+              m(msg("The chat could not be marked unread.")),
           );
         });
       }
@@ -2188,7 +2188,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           m,
         );
         void copyThreadReference(target).then((didCopy) => {
-          if (!didCopy) Dialog.alert(target.failureTitle, gt`Try copying this thread again.`);
+          if (!didCopy) Dialog.alert(target.failureTitle, gt`Try copying this chat again.`);
         });
       }
       if (nativeEvent.event === "copy-thread-id") {
@@ -2229,7 +2229,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         handleSnooze(snoozeSelection.preset.snoozedUntil);
       } else if (snoozeSelection._tag === "expired") {
         Dialog.alert(
-          gt`Could not snooze thread`,
+          gt`Could not snooze chat`,
           gt`That snooze time has passed. Choose another time.`,
         );
       }
@@ -2348,7 +2348,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                 "envelope.badge",
               ] as const);
     const name =
-      id === "copy-thread" ? gt`Copy thread` : id === "mark-unread" ? gt`Mark unread` : label;
+      id === "copy-thread" ? gt`Copy chat` : id === "mark-unread" ? gt`Mark unread` : label;
     return {
       label,
       icon,
@@ -2615,7 +2615,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ],
   );
 
-  const selectionHint = multiSelected ? gt`Deselects this thread.` : gt`Selects this thread.`;
+  const selectionHint = multiSelected ? gt`Deselects this chat.` : gt`Selects this chat.`;
   const rowBackgroundClassName = rowAppearance.className;
   const cardStyle =
     multiSelected && !selected
@@ -2674,7 +2674,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           grouped && "min-h-[44px] justify-center android:min-h-[48px]",
         )}
         accessibilityHint={
-          selectionMode ? selectionHint : props.preview ? undefined : gt`Opens the thread`
+          selectionMode ? selectionHint : props.preview ? undefined : gt`Opens the chat`
         }
         accessibilityLabel={rowAccessibilityLabel}
         accessibilityRole={selectionMode ? "checkbox" : "button"}
@@ -2712,7 +2712,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         interactionClassName={rowAppearance.interactionClassName}
         interactionOpacity={rowAppearance.interactionOpacity}
         accessibilityHint={
-          selectionMode ? selectionHint : props.preview ? undefined : gt`Opens the thread`
+          selectionMode ? selectionHint : props.preview ? undefined : gt`Opens the chat`
         }
         accessibilityLabel={rowAccessibilityLabel}
         accessibilityRole={selectionMode ? "checkbox" : "button"}

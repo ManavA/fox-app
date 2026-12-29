@@ -557,10 +557,10 @@ const make = Effect.gen(function* () {
         return refuse("which this request is not permitted to run.");
       if (asked === "agent-below-full-access")
         return refuse(
-          `which an agent can only have run from a thread in Full access. ${
+          `which an agent can only have run from a chat in Full access. ${
             fullAccessOff === undefined
-              ? "Switch the calling thread to Full access, or start the worktree thread yourself."
-              : `${fullAccessOff} Start the worktree thread yourself.`
+              ? "Switch the calling chat to Full access, or start the worktree chat yourself."
+              : `${fullAccessOff} Start the worktree chat yourself.`
           }`,
         );
       if (layoutCommandsOffBy !== undefined)

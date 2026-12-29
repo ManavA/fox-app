@@ -212,7 +212,7 @@ it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
       const refusedCreate = yield* orchestrator.dispatch(create).pipe(Effect.flip);
       assert.ok(refusedCreate._tag === "OrchestratorRuntimeModeAboveCeilingError");
       assert.equal(refusedCreate.refused, "mode");
-      assert.equal(refusedCreate.message, "Example Corp limits threads to Auto-accept edits.");
+      assert.equal(refusedCreate.message, "Example Corp limits chats to Auto-accept edits.");
       assert.isNull(yield* projections.getThreadShell(threadId));
 
       yield* createThread(threadId);
@@ -281,7 +281,7 @@ it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
       assert.equal(refused.refused, "turn");
       assert.equal(
         refused.message,
-        "Example Corp limits threads to Auto-accept edits. Switch this thread's mode to continue.",
+        "Example Corp limits chats to Auto-accept edits. Switch this chat's mode to continue.",
       );
       assert.lengthOf((yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs, 0);
 

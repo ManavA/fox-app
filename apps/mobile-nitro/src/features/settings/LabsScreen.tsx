@@ -88,7 +88,7 @@ export function LabsScreen() {
         title={m(msg("Sidebar"))}
         footer={m(
           msg(
-            "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+            "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.",
           ),
         )}
       >
@@ -121,14 +121,14 @@ export function LabsScreen() {
       {threadGroups.length === 0 ? null : (
         <GroupedSection
           key="groups"
-          title={m(msg`Beta: ${{ feature: m(msg("Thread groups")) }}`)}
+          title={m(msg`Beta: ${{ feature: m(msg("Chat groups")) }}`)}
           footer={m(
             Platform.OS === "ios"
               ? msg(
-                  "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
+                  "Long-press a chat. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started chats join automatically. Subagents stay separate.",
                 )
               : msg(
-                  "Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.",
+                  "Long-press a chat. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started chats join automatically. Subagents stay separate.",
                 ),
           )}
         >
@@ -147,7 +147,7 @@ export function LabsScreen() {
           title={m(msg`Beta: ${{ feature: m(msg("Fast worktree checkout")) }}`)}
           footer={m(
             msg(
-              "On Windows and Linux, prepares a new thread’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.",
+              "On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.",
             ),
           )}
         >
@@ -166,7 +166,7 @@ export function LabsScreen() {
           title={m(msg`Beta: ${{ feature: m(msg("Delete old tool calls")) }}`)}
           footer={m(
             msg(
-              "Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.",
+              "Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another chat for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.",
             ),
           )}
         >

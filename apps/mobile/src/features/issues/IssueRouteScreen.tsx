@@ -322,15 +322,15 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
   return (
     <View className="gap-2">
       <PullRequestSectionHeading>
-        <T>Linked threads</T>
+        <T>Linked chats</T>
       </PullRequestSectionHeading>
       {threads.map((thread) => {
-        const title = thread.title || gt`Untitled thread`;
+        const title = thread.title || gt`Untitled chat`;
         return (
           <Pressable
             key={thread.id}
             accessibilityRole="button"
-            accessibilityLabel={gt`Open thread ${{ title }}`}
+            accessibilityLabel={gt`Open chat ${{ title }}`}
             onPress={() =>
               openThread({ environmentId: props.params.environmentId, threadId: thread.id })
             }
@@ -343,7 +343,7 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
               </Text>
               {thread.archivedAt !== null ? (
                 <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                  <T>Archived thread</T>
+                  <T>Archived chat</T>
                 </Text>
               ) : null}
             </View>

@@ -178,7 +178,7 @@ function fakeOpenCode() {
 }
 
 test(
-  "An OpenCode 1.x background task's result wakes its settled thread",
+  "An OpenCode 1.x background task's result wakes its settled chat",
   WEB,
   async ({ t3, app, screen }) => {
     const opencode = fakeOpenCode();

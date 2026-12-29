@@ -552,7 +552,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           ) : isPinnedRepository ? (
             <ListRow
               icon="pin.slash"
-              label={gt`Remove from this thread`}
+              label={gt`Remove from this chat`}
               description={gt`The repository stays tracked by the project`}
               disabled={busy}
               onPress={() => {

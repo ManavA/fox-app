@@ -14,7 +14,7 @@ The Mac app sets up `fox-app` on first launch. Its installer is also in Settings
 
 ## Fox and T3 Code on one computer
 
-Fox and T3 Code can be installed side by side. Fox keeps its threads and settings in `~/.fox` and its window profile in a folder named `Fox`. It never opens, copies or moves T3 Code's `~/.t3`, so Fox starts empty even when T3 Code has threads. Earlier Fox builds for Linux used `~/.t3`; their threads are still there.
+Fox and T3 Code can be installed side by side. Fox keeps its chats and settings in `~/.fox` and its window profile in a folder named `Fox`. It never opens, copies or moves T3 Code's `~/.t3`, so Fox starts empty even when T3 Code has chats. Earlier Fox builds for Linux used `~/.t3`; their chats are still there.
 
 To use an existing T3 Code folder on purpose, set `T3CODE_HOME` before you start Fox:
 
@@ -22,7 +22,7 @@ To use an existing T3 Code folder on purpose, set `T3CODE_HOME` before you start
 T3CODE_HOME=~/.t3 fox-app serve
 ```
 
-> **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own threads. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
+> **Warning:** A newer version upgrades the database, and that cannot be undone. An older T3 Code may then refuse to open its own chats. Close T3 Code and copy `~/.t3/userdata` first, or point `T3CODE_HOME` at the copy.
 
 - **Links:** Fox opens `fox-app://` links and T3 Code opens `t3code://` links. A pairing link or browser sign-in started in Fox returns to Fox. An earlier Fox could open `t3code://` links too; on Linux and Windows, Fox gives them back when it starts.
 - **T3 Connect:** T3 Code's sign-in service returns GitHub and Google sign-in only to T3 Code. If your build uses that service, sign in to T3 Connect with email in the Fox desktop app, or connect devices with a pairing link.
@@ -81,7 +81,7 @@ T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app
 ## Next steps
 
 - [User guide index](./README.md): overview of how Fox works.
-- [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
+- [Working with chats](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): control when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
 - [Updating Fox](./updating.md): keep apps, servers, and providers up to date.

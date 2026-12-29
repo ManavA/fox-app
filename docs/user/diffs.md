@@ -1,6 +1,6 @@
 # Diffs and workspace files
 
-Inspect changes, browse or edit workspace files, and send line-specific feedback directly to your agent without leaving the thread.
+Inspect changes, browse or edit workspace files, and send line-specific feedback directly to your agent without leaving the chat.
 
 ## Diff pane
 

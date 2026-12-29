@@ -46,8 +46,8 @@ function RepositoriesChecklist(props: { readonly draft: NewChatDraft }) {
         <ScrollPage gap={16} paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
           <Text key="hint" fontSize={13} color={theme.secondary} numberOfLines={0}>
             {selection.needsChoice
-              ? m(msg("Choose the repositories this thread works on."))
-              : m(msg("Each gets its own worktree on the thread's branch."))}
+              ? m(msg("Choose the repositories this chat works on."))
+              : m(msg("Each gets its own worktree on the chat's branch."))}
           </Text>
           <View key="bulk" layout={{ flexDirection: "row", gap: 8 }}>
             <Button

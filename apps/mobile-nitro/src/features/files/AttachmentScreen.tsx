@@ -171,7 +171,7 @@ function PendingRecording(
     (delivered !== undefined && !opened) ||
     (localUrl === null && pending && "commandId" in pending);
   const failure = deleted
-    ? m(msg("This thread was deleted."))
+    ? m(msg("This chat was deleted."))
     : (pending?.failure ??
       (error === null ? null : threadErrorText(error, m)) ??
       (unavailable ? m(msg("File unavailable")) : null));

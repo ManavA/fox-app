@@ -58,7 +58,7 @@ test(
     });
 
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).first().tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).first().tap();
     await browser.locator('html[data-behind="0"]').waitFor({ state: "attached" });
     await browser
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')

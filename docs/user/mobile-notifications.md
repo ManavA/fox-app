@@ -24,7 +24,7 @@ Open **Settings → General → Phone** on the computer and press **Set up**. Th
 - A page or price you [watch](./workflows.md#watch-a-page-or-a-price), and any question a workflow asks. Tap it to open the run. With alerts limited to pinned chats, these stay silent.
 - A question from a subagent comes under the name of the chat it works for.
 - The lock screen shows the chat's title and a short state. Turn on **Phone: show what the agent wrote** to add the start of the answer or question.
-- **Chats that alert the phone** limits alerts to pinned chats, **Phone: only when a thread needs you** leaves out finished turns, and **Phone: quiet hours** sends nothing in those hours, also not afterwards.
+- **Chats that alert the phone** limits alerts to pinned chats, **Phone: only when a chat needs you** leaves out finished turns, and **Phone: quiet hours** sends nothing in those hours, also not afterwards.
 
 These settings belong to the computer that runs Fox and apply to all its phones.
 
@@ -53,5 +53,5 @@ Get push alerts, Live Activities, and home-screen widgets on iOS and Android whe
 
 ### Notes
 
-- Ordinary alerts are muted while the mobile app is in the foreground, though viewing a thread on another device does not silence your phone.
+- Ordinary alerts are muted while the mobile app is in the foreground, though viewing a chat on another device does not silence your phone.
 - Force-stopping T3 Code in Android system Settings pauses push delivery until you reopen the app.

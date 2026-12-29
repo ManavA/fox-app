@@ -133,13 +133,10 @@ export function SidebarRowLayoutRow() {
   return (
     <SettingsRow
       {...searchableSetting("sidebar-row-layout")}
-      description={gt`Choose what sidebar thread cards show, and where.`}
+      description={gt`Choose what sidebar chat cards show, and where.`}
       resetAction={
         isDefault ? null : (
-          <SettingResetButton
-            ariaLabel={gt`Reset sidebar thread rows to default`}
-            onClick={reset}
-          />
+          <SettingResetButton ariaLabel={gt`Reset sidebar chat rows to default`} onClick={reset} />
         )
       }
       control={
@@ -157,10 +154,10 @@ export function SidebarRowLayoutRow() {
           <DialogPopup className="max-w-3xl">
             <DialogHeader>
               <DialogTitle>
-                <T>Sidebar thread rows</T>
+                <T>Sidebar chat rows</T>
               </DialogTitle>
               <DialogDescription>
-                <T>Choose what each thread row shows, and where.</T>
+                <T>Choose what each chat row shows, and where.</T>
               </DialogDescription>
             </DialogHeader>
             <DialogPanel>
@@ -423,7 +420,7 @@ function SidebarRowLayoutEditor({
         </section>
         <p className="-mt-3 text-muted-foreground text-xs">
           <T>
-            A thread's status, such as Working or Done, shows in place of its time. With the time
+            A chat's status, such as Working or Done, shows in place of its time. With the time
             hidden, the status stays at the end of the top line.
           </T>
         </p>
@@ -907,7 +904,7 @@ function RowHeightChoice(props: { layout: SidebarRowLayout }) {
           >
             <HeightSketch same={choice === "same"} />
             <Radio value={choice} />
-            {choice === "same" ? gt`Same height` : gt`Fit each thread`}
+            {choice === "same" ? gt`Same height` : gt`Fit each chat`}
           </label>
         ))}
       </RadioGroup>

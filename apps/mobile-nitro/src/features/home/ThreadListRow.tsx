@@ -1462,7 +1462,7 @@ function ThreadListRowView(props: ThreadRowData) {
     }
     if (selection._tag === "expired") {
       alert(
-        m(msg("Could not snooze thread")),
+        m(msg("Could not snooze chat")),
         m(msg("That snooze time has passed. Choose another time.")),
       );
       return Promise.resolve(false);
@@ -1960,7 +1960,7 @@ const SWIPE_BUTTONS = {
   },
   pin: { label: msg({ context: "verb, thread action" })`Pin`, icon: "pin" },
   unpin: { label: msg({ context: "verb, thread action" })`Unpin`, icon: "pin.slash" },
-  "copy-thread": { label: msg("Copy thread"), shortLabel: msg("Copy"), icon: "text.bubble" },
+  "copy-thread": { label: msg("Copy chat"), shortLabel: msg("Copy"), icon: "text.bubble" },
   "mark-unread": {
     label: msg("Mark unread"),
     shortLabel: msg({ context: "short swipe button to mark a thread unread" })`Unread`,
@@ -2038,7 +2038,7 @@ function threadRowMenu(input: {
   ];
   const arrangeAction: RowMenuAction = {
     id: "arrange",
-    title: m(msg("Arrange threads")),
+    title: m(msg("Arrange chats")),
     image: "line.3.horizontal",
   };
   const reorder: RowMenuAction[] = context.reorderSupported
@@ -2167,7 +2167,7 @@ function threadRowMenu(input: {
       ? [
           {
             id: "new-thread-on-branch",
-            title: m(msg("New thread on branch")),
+            title: m(msg("New chat on branch")),
             image: "square.and.pencil",
           },
         ]
@@ -2189,8 +2189,8 @@ function threadRowMenu(input: {
       : []),
   ];
   const copy: RowMenuAction[] = [
-    { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
-    { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
+    { id: "copy-thread", title: m(msg("Copy chat")), image: "text.bubble" },
+    { id: "copy-thread-id", title: m(msg("Copy chat ID")), image: "doc.on.doc" },
   ];
   const shared = {
     secondary: groupsUnderMore ? [...secondaryMeta, ...groupMenuItems] : secondaryMeta,
@@ -2203,7 +2203,7 @@ function threadRowMenu(input: {
   if (input.snoozed) {
     return layout({
       ...shared,
-      direct: [{ id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }, ...quickTail],
+      direct: [{ id: "unsnooze", title: m(msg("Wake chat")), image: "clock" }, ...quickTail],
       organize: organizeBase,
       trailing: trailingWithArchive,
     });

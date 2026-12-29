@@ -1408,7 +1408,7 @@ function ChatsContent() {
   const listEmpty =
     searchQuery !== "" && threadSearch.isPending
       ? {
-          title: m(msg("Searching thread messages…")),
+          title: m(msg("Searching chat messages…")),
           detail: m(msg`Looking for "${{ query: searchQuery }}" in messages.`),
         }
       : searchQuery !== "" && threadSearch.failed
@@ -1421,23 +1421,23 @@ function ChatsContent() {
         : searchQuery !== ""
           ? {
               title: m(msg("No results")),
-              detail: m(msg`No threads matching "${{ query: searchQuery }}".`),
+              detail: m(msg`No chats matching "${{ query: searchQuery }}".`),
             }
           : projectScope !== null
             ? {
-                title: m(msg`No threads in ${{ name: projectScope.title }}`),
+                title: m(msg`No chats in ${{ name: projectScope.title }}`),
                 detail: m(msg("Choose another project or create a new task.")),
               }
             : environmentFilter !== "all"
               ? {
                   title:
                     selectedEnvironmentLabel === null
-                      ? m(msg("No threads in this environment"))
-                      : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
+                      ? m(msg("No chats in this environment"))
+                      : m(msg`No chats in ${{ name: selectedEnvironmentLabel }}`),
                   detail: m(msg("Choose another environment or create a new task.")),
                 }
               : {
-                  title: m(msg("No threads yet")),
+                  title: m(msg("No chats yet")),
                   detail: m(msg("Create a task to start a new coding session.")),
                 };
 
@@ -1880,7 +1880,7 @@ function ChatsContent() {
               }),
         }}
         search={{
-          placeholder: m(msg("Search threads")),
+          placeholder: m(msg("Search chats")),
           onChange: handleSearchChange,
           onActiveChange: setSearchOpen,
           field: searchField,
@@ -1893,7 +1893,7 @@ function ChatsContent() {
                 items: [
                   {
                     id: "select-threads",
-                    title: m(msg("Select threads")),
+                    title: m(msg("Select chats")),
                     icon: "checkmark.circle",
                     onPress: () => startMultiSelect(),
                   },

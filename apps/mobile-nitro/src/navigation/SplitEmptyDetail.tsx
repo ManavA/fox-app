@@ -43,9 +43,9 @@ function ChatsEmptyDetail() {
     <EmptyDetailFrame
       headerTitle={m(msg("Chats"))}
       icon="sidebar.left"
-      title={m(msg("Select a thread"))}
-      detail={m(msg("Choose a thread from the sidebar or start a new thread."))}
-      actionLabel={showAction ? m(msg("New thread")) : undefined}
+      title={m(msg("Select a chat"))}
+      detail={m(msg("Choose a chat from the sidebar or start a new chat."))}
+      actionLabel={showAction ? m(msg("New chat")) : undefined}
       onAction={
         showAction
           ? () => {

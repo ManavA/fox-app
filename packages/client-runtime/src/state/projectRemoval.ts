@@ -47,8 +47,8 @@ export function planProjectRemoval<
             msg`${plural(
               { count: threadCount },
               {
-                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
+                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chat?`,
+                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chats?`,
               },
             )}`,
           )
@@ -56,8 +56,8 @@ export function planProjectRemoval<
             msg`${plural(
               { count: threadCount },
               {
-                one: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
+                one: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chat?`,
+                other: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chats?`,
               },
             )}`,
           )
@@ -76,11 +76,11 @@ export function planProjectRemoval<
       ? [
           resolve(
             msg(
-              "Those threads and any archived threads are deleted from Fox. Provider sessions are kept.",
+              "Those chats and any archived chats are deleted from Fox. Provider sessions are kept.",
             ),
           ),
         ]
-      : [resolve(msg("Any archived threads are deleted from Fox. Provider sessions are kept."))]),
+      : [resolve(msg("Any archived chats are deleted from Fox. Provider sessions are kept."))]),
     isWholeGroup && !hasOtherMembers
       ? resolve(msg("This removes only the project entries, not the files on disk."))
       : resolve(msg("Other entries in this grouped project are unaffected.")),

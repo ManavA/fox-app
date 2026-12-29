@@ -119,7 +119,7 @@ test(
 
         release.resolve();
         await screen
-          .getByText("This device is paired with it and can use its threads.", { exact: true })
+          .getByText("This device is paired with it and can use its chats.", { exact: true })
           .waitFor();
 
         await app.screenshot("after-pairing-finishes");

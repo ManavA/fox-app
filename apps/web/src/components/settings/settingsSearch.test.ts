@@ -195,6 +195,14 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it("finds chat settings by the word thread, in the shown language too", () => {
+    const ids = (query: string, translate?: (message: string | Msg) => string) =>
+      searchSettings(query, undefined, translate).map((item) => item.id);
+    expect(ids("shared threads")[0]).toBe("shared-threads");
+    expect(ids("new thre")).toContain("new-threads");
+    expect(ids("スレッド", () => "チャット")).toContain("new-threads");
+  });
+
   it("finds the pages that moved or got another name by the old name", () => {
     for (const [oldName, id] of [
       ["Diffs & pull requests", "diff-layout"],
