@@ -14135,6 +14135,8 @@
   "0f50fb9f56cfb67d": "Skapa en länk på en dator: Inställningar → Delning och åtkomst → Klienter → Skapa länk, och klistra sedan in koden här.",
   "2dda864ac26b7a41": ["Skapa en länk på ", { "i": 1, "v": "v" }, ": Inställningar → Delning och åtkomst → Klienter → Skapa länk och klistra sedan in dess kod här."],
   "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
+  "9485822e461ac159": "Fox startade om och fortsatte.",
+  "f1de537c2e056822": "Fox startade om och stoppade bakgrundsarbete",
   "850ba6fd38377f70": "Kunde inte sluta dela",
   "5c77c39ac18de9b7": [["count", "plural", { "one": ["Försökte ändra ", ["count"], " fil"], "other": ["Försökte ändra ", ["count"], " filer"] }]],
   "8d57cc63381c466a": [["count", "plural", { "one": ["Försökte köra ", ["count"], " kommando"], "other": ["Försökte köra ", ["count"], " kommandon"] }]],

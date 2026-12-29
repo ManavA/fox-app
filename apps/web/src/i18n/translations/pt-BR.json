@@ -14355,6 +14355,8 @@
   "0f50fb9f56cfb67d": "Crie um link em uma máquina: Configurações → Compartilhamento e acesso → Clientes → Criar link e cole o código aqui.",
   "2dda864ac26b7a41": ["Crie um link em ", { "i": 1, "v": "v" }, ": Configurações → Compartilhamento → Clientes → Criar link e cole o código aqui."],
   "f8f6f073d678ce29": "Checkpoint ignorado: mais de 256 MB de dados novos em uma pasta do projeto. As alterações dela neste turno não podem ser exibidas como diff, e voltar a conversa pode não restaurá-la. Para voltar a salvar checkpoints, adicione pastas grandes de build ou cache ao .gitignore.",
+  "9485822e461ac159": "O Fox reiniciou e continuou.",
+  "f1de537c2e056822": "O Fox reiniciou e parou o trabalho em segundo plano",
   "850ba6fd38377f70": "Não foi possível parar de compartilhar",
   "5c77c39ac18de9b7": [["count", "plural", { "one": ["Tentou alterar ", ["count"], " arquivo"], "other": ["Tentou alterar ", ["count"], " arquivos"] }]],
   "8d57cc63381c466a": [["count", "plural", { "one": ["Tentou executar ", ["count"], " comando"], "other": ["Tentou executar ", ["count"], " comandos"] }]],

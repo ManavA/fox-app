@@ -6,6 +6,8 @@ import {
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
+  RESTART_CONTINUED_SUMMARY,
+  RESTART_STOPPED_WORK_SUMMARY,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -327,8 +329,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
                 input.cause === "provider_exit"
                   ? "The agent runtime exited and stopped background work"
                   : note.settled
-                    ? "Fox restarted and stopped background work"
-                    : "Fox restarted and resumed this turn",
+                    ? RESTART_STOPPED_WORK_SUMMARY
+                    : RESTART_CONTINUED_SUMMARY,
               detail: text,
             },
         attachments: [],

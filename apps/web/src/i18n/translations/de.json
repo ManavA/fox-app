@@ -14623,6 +14623,8 @@
   "0f50fb9f56cfb67d": "Erstelle auf einem Rechner einen Link: Einstellungen → Freigabe & Zugriff → Clients → Link erstellen, und füge dann seinen Code hier ein.",
   "2dda864ac26b7a41": ["Erstelle einen Link auf ", { "i": 1, "v": "v" }, ": Einstellungen → Freigabe & Zugriff → Clients → Link erstellen, und füge den Code dann hier ein."],
   "f8f6f073d678ce29": "Checkpoint übersprungen: über 256 MB neue Daten in einem Projektordner. Seine Änderungen aus diesem Turn können nicht als Diff angezeigt werden, und beim Zurückspulen wird er möglicherweise nicht wiederhergestellt. Füge große Build- oder Cache-Ordner zu .gitignore hinzu, damit wieder Checkpoints gespeichert werden.",
+  "9485822e461ac159": "Fox wurde neu gestartet und hat weitergemacht.",
+  "f1de537c2e056822": "Fox wurde neu gestartet und hat Hintergrundarbeit gestoppt",
   "850ba6fd38377f70": "Freigabe konnte nicht beendet werden",
   "5c77c39ac18de9b7": [["count", "plural", { "one": ["Versucht, ", ["count"], " Datei zu ändern"], "other": ["Versucht, ", ["count"], " Dateien zu ändern"] }]],
   "8d57cc63381c466a": [["count", "plural", { "one": ["Versucht, ", ["count"], " Befehl auszuführen"], "other": ["Versucht, ", ["count"], " Befehle auszuführen"] }]],

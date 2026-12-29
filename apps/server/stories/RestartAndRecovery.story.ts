@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { RESTART_CUT_NOTICE } from "@t3tools/contracts/orchestrationV2";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Server Restart Continuation & Recovery", () => {
@@ -262,7 +263,11 @@ describe("Spec: Provider Runtime Recovery", () => {
       Story.runningTurn(t1, "run migration"),
       Story.emit(Provider.approvalRequest(t1, { id: "approval-lost" })),
       Story.reconcile("startup"),
-      Story.projection(t1, (p) => assert.isTrue(p.runs[0]?.cutByRestart)),
+      Story.projection(t1, (p) => {
+        assert.isTrue(p.runs[0]?.cutByRestart);
+        const notice = p.turnItems.find((item) => item.type === "system_notice");
+        assert.equal(notice?.message, RESTART_CUT_NOTICE);
+      }),
 
       // Two devices show the button.
       Story.when(Thread.continue(t1), Thread.continue(t1)),

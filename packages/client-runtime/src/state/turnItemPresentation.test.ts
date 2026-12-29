@@ -7,7 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workspacePreparationRetryRunIds } from "./turnItemPresentation.ts";
+import { withOneLinePerRestart, workspacePreparationRetryRunIds } from "./turnItemPresentation.ts";
 
 function command(input: string): OrchestrationV2TurnItem {
   const now = DateTime.makeUnsafe("2026-08-03T00:00:00.000Z");
@@ -52,6 +52,54 @@ function preparationFailure(
     failure: { class: "validation_error", message: "fetch failed", code, retryable: false },
   };
 }
+
+describe("withOneLinePerRestart", () => {
+  const row = (runId: string, fields: Record<string, unknown>) => {
+    const {
+      input: _input,
+      output: _output,
+      exitCode: _exitCode,
+      ...base
+    } = command("") as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>;
+    const id = TurnItemId.make(`item-${runId}-${String(fields.type)}`);
+    return {
+      position: 0,
+      visibility: "local" as const,
+      sourceThreadId: base.threadId,
+      sourceItemId: id,
+      item: { ...base, id, runId: RunId.make(runId), ...fields } as OrchestrationV2TurnItem,
+    };
+  };
+  const notice = (message: string) => row("run-1", { type: "system_notice", message });
+  const went = (summary: string) =>
+    row("run-2", { type: "notification", source: { kind: "system" }, outcome: "updated", summary });
+  const next = row("run-2", { type: "user_message", text: "Go on" });
+  const lines = (...rows: ReturnType<typeof row>[]) =>
+    withOneLinePerRestart(rows).map(({ item }) =>
+      item.type === "system_notice"
+        ? item.message
+        : item.type === "notification"
+          ? item.summary
+          : item.type,
+    );
+  const old = "Cancelled because the server restarted before the provider work completed.";
+  const oldQuit = "Cancelled because the server shut down before the provider work completed.";
+  const cut = "Fox restarted while this was running.";
+
+  it("keeps only the line that says the chat went on", () => {
+    const continued = "Fox restarted and continued.";
+    expect(lines(notice(old), went("Fox restarted and resumed this turn"))).toEqual([continued]);
+    expect(lines(notice(oldQuit), went(continued))).toEqual([continued]);
+    expect(lines(notice(cut), went(continued))).toEqual([continued]);
+  });
+
+  it("leaves the last cut run to the offer below it and says it plainly afterwards", () => {
+    expect(lines(notice(cut))).toEqual([]);
+    expect(lines(notice(cut), next)).toEqual([cut, "user_message"]);
+    expect(lines(notice(old))).toEqual([cut]);
+    expect(withOneLinePerRestart([notice(old)])[0]?.item).toMatchObject({ level: "info" });
+  });
+});
 
 const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
