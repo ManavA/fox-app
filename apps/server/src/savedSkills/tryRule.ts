@@ -22,6 +22,7 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
   const state = yield* fs.makeTempDirectoryScoped({ prefix: "fox-learning-" });
   const codex = yield* makeCodexImprovement(state);
   const folder = path.resolve(input.folder);
+  yield* Console.error("Looking for tasks. This runs the project's tests and can take an hour.");
   const tasks = yield* codex.workTasks(folder, input.rule, undefined, input.source);
   yield* Console.error(`${tasks.length} tasks.`);
   if (tasks.length < MIN_TASKS) return yield* failure(`A test needs ${MIN_TASKS} tasks.`);

@@ -504,7 +504,10 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
                 Effect.gen(function* () {
                   for (let repetition = 0; repetition < 3; repetition++) {
                     const outcome = yield* runChecks(repository, after, checks, repetition === 0);
-                    if (outcome === "unavailable") return "cannot-run" as const;
+                    // Code that worked for its author and does not build here lacks older packages.
+                    if (outcome === "unavailable" || outcome === "broken") {
+                      return "cannot-run" as const;
+                    }
                     if (outcome !== "passed") {
                       return repetition === 0 ? ("fails-after" as const) : ("unstable" as const);
                     }

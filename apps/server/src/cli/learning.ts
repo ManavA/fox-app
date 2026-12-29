@@ -88,7 +88,7 @@ const workReasons: Record<WorkGap, string> = {
   "too-large": "changes too much for one task",
   "unknown-names": "its tests need too many new names",
   "no-command": "no known test command",
-  "cannot-run": "its tests cannot run in the sandbox",
+  "cannot-run": "its tests cannot run here, often because its packages are not installed",
   "passes-before": "its tests pass without the change",
   "fails-after": "its tests fail with the change",
   unstable: "its tests change their mind",
