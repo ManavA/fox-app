@@ -578,7 +578,9 @@ function SubagentTimelineLink(props: {
         ? gt`Needs input`
         : asksThere
           ? gt`Needs you`
-          : null;
+          : !props.event && remote?.unreachable === true
+            ? gt`Computer not reachable`
+            : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
   const result = (agent?.result ?? props.result)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);

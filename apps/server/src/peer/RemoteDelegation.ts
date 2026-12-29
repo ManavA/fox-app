@@ -35,6 +35,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as HandoffGit from "./handoff/HandoffGit.ts";
 import * as PeerBundleUpload from "./handoff/PeerBundleUpload.ts";
@@ -82,6 +83,8 @@ const PENDING_WAIT_MS = 15 * 1_000;
 /** A linked environment that stops answering is retried, backing off to this. */
 const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
+const APPROVAL_READ_TIMEOUT = "15 seconds";
+const UNREACHABLE_AFTER_READS = 3;
 const FOLLOW_MAX_DEFECTS = 3;
 /** How long one finished task's stop may hold up the others owed to the same environment. */
 const FINISHED_STOP_TIMEOUT = Duration.seconds(30);
@@ -1172,28 +1175,49 @@ const make = Effect.gen(function* () {
     taskId: NodeId,
     remote: OrchestrationV2RemoteTaskChild,
   ): Effect.Effect<never> => {
-    let known = remote.needsApprovalAt ?? null;
-    const look = Effect.gen(function* () {
-      const { thread } = yield* forwarding.readThread(scope, remote.environmentId, {
-        threadId: remote.threadId,
-        limit: 1,
-        runLimit: 1,
-        maxCharsPerItem: 1,
-      });
-      const request = thread.pendingRuntimeRequest;
-      const needsApprovalAt =
-        request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
-          ? null
-          : DateTime.formatIso(request.createdAt);
-      if (needsApprovalAt === known) return;
+    let known = {
+      needsApprovalAt: remote.needsApprovalAt ?? null,
+      unreachable: remote.unreachable === true,
+    };
+    let failedReads = 0;
+    const show = Effect.fn("RemoteDelegation.showApproval")(function* (now: typeof known) {
+      if (now.needsApprovalAt === known.needsApprovalAt && now.unreachable === known.unreachable)
+        return;
       yield* threads.dispatch({
         type: "delegated_task.remote.approval",
         commandId: CommandId.make(`command:remote-task-approval:${yield* random.uuidV4()}`),
         parentThreadId,
         taskId,
-        needsApprovalAt,
+        ...now,
       });
-      known = needsApprovalAt;
+      known = now;
+    });
+    const read = forwarding
+      .readThread(scope, remote.environmentId, {
+        threadId: remote.threadId,
+        limit: 1,
+        runLimit: 1,
+        maxCharsPerItem: 1,
+      })
+      .pipe(Effect.timeout(APPROVAL_READ_TIMEOUT), Effect.exit);
+    const look = Effect.gen(function* () {
+      const answer = yield* read;
+      if (Exit.isFailure(answer)) {
+        failedReads += 1;
+        // One lost answer is common, say while a laptop changes networks.
+        if (failedReads >= UNREACHABLE_AFTER_READS)
+          yield* show({ needsApprovalAt: null, unreachable: true });
+        return;
+      }
+      failedReads = 0;
+      const request = answer.value.thread.pendingRuntimeRequest;
+      yield* show({
+        needsApprovalAt:
+          request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
+            ? null
+            : DateTime.formatIso(request.createdAt),
+        unreachable: false,
+      });
     });
     return look.pipe(
       Effect.ignoreCause({ log: "Debug" }),

@@ -1257,6 +1257,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
   stopCount: Schema.optional(NonNegativeInt),
   /** Since when the thread there waits for the person to approve something. */
   needsApprovalAt: Schema.optional(IsoDateTime),
+  /** The computer there has not answered for a while, so what the thread waits for is not known. */
+  unreachable: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -4535,6 +4537,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentThreadId: ThreadId,
     taskId: NodeId,
     needsApprovalAt: Schema.NullOr(IsoDateTime),
+    unreachable: Schema.Boolean,
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its

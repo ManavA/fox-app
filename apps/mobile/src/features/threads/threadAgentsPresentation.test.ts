@@ -30,6 +30,11 @@ describe("resolveSubagentRowPresentation", () => {
       }).statusLabel;
     expect(label()).toBe("Working");
     expect(label("2026-06-20T00:00:05.000Z")).toBe("Needs you");
+    const unreachable = resolveSubagentRowPresentation({
+      ...base,
+      remoteChild: { ...remoteChild, unreachable: true },
+    });
+    expect(unreachable.statusLabel).toBe("Computer not reachable");
   });
 
   it("leads with the result once the agent has settled", () => {

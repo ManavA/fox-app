@@ -102,7 +102,20 @@ it("offers to open a subagent running in a linked environment", async () => {
   await expect.element(details).not.toBeInTheDocument();
 });
 
-it("offers the approval that a subagent on another computer waits for", async () => {
+it.each([
+  {
+    name: "offers the approval that a subagent on another computer waits for",
+    waits: true,
+    remote: { needsApprovalAt: "2026-11-09T00:00:00.000Z" },
+    shows: "Open approval",
+  },
+  {
+    name: "says that the other computer of a subagent is not reachable",
+    waits: false,
+    remote: { unreachable: true as const },
+    shows: "Computer not reachable",
+  },
+])("$name", async ({ waits, remote, shows }) => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
   await using screen = await render(
     <ThreadNow
@@ -117,9 +130,10 @@ it("offers the approval that a subagent on another computer waits for", async ()
             {
               taskId: "remote-task",
               itemId: remoteItemId,
+              nativeItemId: remoteItemId,
               kind: "subagent",
               description: "Implement Anzen",
-              needsUserAction: true,
+              ...(waits ? { needsUserAction: true } : {}),
             },
           ],
           turnItems: [
@@ -148,7 +162,7 @@ it("offers the approval that a subagent on another computer waits for", async ()
                 environmentId: EnvironmentId.make("boat"),
                 threadId: ThreadId.make("remote-child"),
                 label: "Boat",
-                needsApprovalAt: "2026-11-09T00:00:00.000Z",
+                ...remote,
               },
               prompt: "",
               result: null,
@@ -158,14 +172,18 @@ it("offers the approval that a subagent on another computer waits for", async ()
           stopping: false,
           onStop: async () => undefined,
           onOpenThread: () => undefined,
-        }).userAction
+        })[waits ? "userAction" : "background"]
       }
     />,
   );
+  if (!waits) {
+    await expect.element(screen.getByText(shows, { exact: false })).toBeVisible();
+    return;
+  }
   await expect.element(screen.getByText("Waiting on you", { exact: false })).toBeVisible();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("region", { name: "Background work" });
-  await expect.element(details.getByText("Open approval")).toBeVisible();
+  await expect.element(details.getByText(shows)).toBeVisible();
   await expect.element(details.getByText("Running")).not.toBeInTheDocument();
 });
 

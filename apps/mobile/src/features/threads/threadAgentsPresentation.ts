@@ -97,7 +97,9 @@ export function resolveSubagentRowPresentation(
     statusLabel:
       live && subagent.remoteChild?.needsApprovalAt !== undefined
         ? resolve(msg({ context: "agent status" })`Needs you`)
-        : rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
+        : live && subagent.remoteChild?.unreachable === true
+          ? resolve(msg`Computer not reachable`)
+          : rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:

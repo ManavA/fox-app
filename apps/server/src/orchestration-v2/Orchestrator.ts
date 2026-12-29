@@ -13496,7 +13496,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.stopCount ?? 0) !== (task.remoteChild.stopCount ?? 0)
     )
       return;
-    const { needsApprovalAt: _answered, ...endedChild } = task.remoteChild;
+    const { needsApprovalAt: _answered, unreachable: _reached, ...endedChild } = task.remoteChild;
     const remoteChild =
       command.stoppedThere === undefined ? endedChild : { ...endedChild, stoppedThere: true };
     // The first result stands; a repeated follower report records nothing, which
@@ -13727,11 +13727,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const task = subagents.find((candidate) => candidate.id === command.taskId);
     if (task?.remoteChild === undefined || task.result !== null) return;
-    const { needsApprovalAt: _before, ...child } = task.remoteChild;
-    const remoteChild =
-      command.needsApprovalAt === null
-        ? child
-        : { ...child, needsApprovalAt: command.needsApprovalAt };
+    const { needsApprovalAt: _before, unreachable: _wasUnreachable, ...child } = task.remoteChild;
+    const remoteChild = {
+      ...child,
+      ...(command.needsApprovalAt === null ? {} : { needsApprovalAt: command.needsApprovalAt }),
+      ...(command.unreachable ? { unreachable: true as const } : {}),
+    };
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     yield* emitEvent({
