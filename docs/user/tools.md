@@ -187,38 +187,51 @@ restarts.
 
 ## Recursive learning and self-improvement
 
-Turn on learning in **Settings → Providers → Fox in your agents**. Fox works on it while the host is
-idle and plugged in.
+Turn on learning in **Settings → Learning**. On a phone it is in **Settings → Providers**. Fox works on
+it while the host is idle and plugged in.
 
-**Rules.** When a check fails in a project, Fox can suggest a short rule under **What Fox learned**.
+**Rules.** When a check fails in a project, Fox can suggest a short rule under **Suggested rules**.
 
 - **Use it** gives the rule to new chats in that project when their first message names the check.
-  Until then no agent gets it. The row and the text for the agent say **Not tested**.
+  Until then no agent gets it. The row and the text for the agent say **Not tested**, which is normal.
+- **Forget** removes a suggestion, and Fox does not suggest it again.
 - **Contains a file name from the project** means that files in the project chose some of its words.
   Read the rule before you use it.
-- Fox leaves a rule out of about one in four of these chats to compare. It turns the rule off if the
+- Fox leaves a rule out of about one in four of these chats to compare. **Rules in use** shows how often
+  the check failed with the rule and without it, or **Too early to tell**. Fox turns the rule off if the
   check fails more often with it.
 - **Undo** removes the rule and its copy in FoxDB, and Fox does not suggest it again. Chats that already
-  read it still have it. **Forget** clears the row, so Fox can suggest the rule again.
+  read it still have it. The rule goes to **Advanced → Removed rules**, where **Clear** lets Fox suggest
+  it again.
 - A rule that fits no chat for 90 days goes away.
 
 **Skills.** Fox can suggest a small change to a skill that you saved for a project. This needs an
-OpenAI-compatible model on the host. **Test** checks the connection. To use a different port, set
+OpenAI-compatible model on the host. **Advanced** has everything about tests and this model. **Test**
+checks the connection. To use a different port, set
 `FOX_LEARNING_MODEL_URL` in the Fox server's environment, for example `http://127.0.0.1:9000/v1`.
 
-- **Test changes on past tasks** lets Codex try a change on past commits, with and without it. It uses
-  your Codex subscription: at most 40 runs a week, 5 minutes each. It is off until you turn it on.
+- **Use it** changes the skill, tested or not. **Leave** drops the suggestion. **Not tested** is normal.
+- **Test skill changes** lets Codex do tasks from your project with and without a change. It uses your
+  Codex subscription: at most 40 runs a week, 5 minutes each. It is off until you turn it on. Then a
+  suggestion also has **Try it**.
 - **Test with the local model** runs Codex with the model on the host in place of your subscription.
-- Checks use the Node.js that you use by default, also from nvm, fnm, Volta, mise or Homebrew. They use
-  the packages that the project has installed, if its lockfile is the same as in the past commit.
-  Without that, Fox leaves the commit out.
+- Tasks come from two places. Past work is a commit that changed code and its tests: Codex starts at
+  the commit before it, and the new tests stay hidden. A made-up fault is one small mistake that Fox
+  puts into code that your tests cover.
+- Fox proves each task three times without a model. The tests must fail without the solution and pass
+  with it. This needs the packages of the project to be installed, because the tests run without network.
+- It works with Vitest, Jest, `node --test`, pytest, `cargo test` and `go test`. `swift test` is there
+  too, but nobody has tried it yet.
+- A test needs 8 tasks from one place. Fox takes past work first. It never adds the two results, and a
+  result on made-up faults is no proof for real work.
+- **Passed** means at least four tasks worked only with the change, and it broke none that worked before.
+  Each task that worked only without it needs about four more. A change that breaks a working task twice
+  is **Refused**. Fox stops early when a gain is out of reach.
+- **Start tests without asking** never changes a skill by itself.
 - `.env` files, `.npmrc` and private keys are not in the copy that Codex works on.
-- `fox-app learning count` shows how many tasks from your past chats could be used for tests. It runs
-  the checks of your projects without network and starts no model.
-- A test needs 12 suitable commits. With fewer, Fox says **Not enough past tasks to tell**, uses no
-  runs and leaves the skill as it is.
-- A change that passes waits for **Keep**. **Automatic** starts the tests without asking, but it never
-  changes a skill by itself.
+- `fox-app learning tasks <folder>` finds tasks in a project and says why it left others out.
+  `fox-app learning count` does it for your past chats. Both start no model.
+- `fox-app learning try <folder> --rule "<text>"` tests one rule with Codex. It turns nothing on.
 - **Improve how Fox writes changes** compares two ways to write them. It is off, and it needs far more
   past tasks than most people have.
 

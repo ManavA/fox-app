@@ -2,7 +2,6 @@ import { backgroundActivityOverrideSettings } from "@t3tools/client-runtime/prov
 import { isProviderUpdateActive } from "@t3tools/client-runtime/provider-update";
 import { FoxAgentSettings } from "./FoxAgents";
 import { SavedSkills } from "./SavedSkills";
-import { SkillLearning } from "./SkillLearning";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
@@ -946,7 +945,19 @@ export function EnvironmentProviderSettings({
       <SettingsSection id="fox-agents" title={gt`Fox in your agents`}>
         <FoxAgentSettings environmentId={environmentId} readOnly={readOnly} />
         <SavedSkills environmentId={environmentId} readOnly={readOnly} />
-        <SkillLearning environmentId={environmentId} readOnly={readOnly} />
+        <SettingsRow
+          title={gt`Learning`}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={gt`Open Learning`}
+              render={<Link to="/settings/learning" />}
+            >
+              <T>Open</T>
+            </Button>
+          }
+        />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

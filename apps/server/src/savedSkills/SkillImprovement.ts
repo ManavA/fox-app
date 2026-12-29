@@ -19,10 +19,11 @@ import {
   mergeRules,
   selectFamilyParent,
 } from "./improvementFamily.ts";
+import { runTrial } from "./trialRun.ts";
 import { WriterPair, writerResult } from "./improvementWriter.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
+import { countPairs, MIN_TASKS, type RunOutcome, type TaskRecord } from "./trialDecision.ts";
 import {
-  improvementGate,
   lostTask,
   MIN_EXAM_TASKS,
   minimumWriterPairs,
@@ -31,24 +32,19 @@ import {
 } from "./improvementGate.ts";
 
 const outcome = Schema.Literals(["failed", "passed", "unavailable"]);
-const Pair = Schema.Struct({
-  baseline: outcome,
-  candidate: outcome,
-  lostCheck: Schema.optionalKey(Schema.Boolean),
-});
-const TrialTask = Schema.Struct({
-  ...Pair.fields,
+const Pair = Schema.Struct({ baseline: outcome, candidate: outcome });
+const TaskRuns = Schema.Struct({
+  id: Schema.String,
+  alone: Schema.optionalKey(outcome),
+  pair: Schema.optionalKey(Pair),
+  kept: Schema.optionalKey(outcome),
   repeat: Schema.optionalKey(Pair),
-  excluded: Schema.optionalKey(Schema.Boolean),
-  baselineMs: Schema.Number,
-  candidateMs: Schema.Number,
 });
 
 export interface ReplayCase {
   readonly id: string;
   readonly hidden: boolean;
-  readonly exam?: boolean;
-  readonly checks?: number;
+  readonly source: "past" | "made-up";
   readonly finishedAt?: number;
 }
 
@@ -67,7 +63,7 @@ const Version = Schema.Struct({
   seenEvidenceIds: Schema.optionalKey(Schema.Array(Schema.String)),
   automaticUndo: Schema.optionalKey(Schema.Boolean),
   keptAt: Schema.optionalKey(Schema.Number),
-  trial: Schema.optionalKey(Schema.Array(TrialTask)),
+  records: Schema.optionalKey(Schema.Array(TaskRuns)),
   wins: Schema.optionalKey(Schema.Array(Schema.String)),
   family: Schema.optionalKey(Schema.Boolean),
   source: Schema.optionalKey(Schema.String),
@@ -105,7 +101,8 @@ export const ImprovementState = Schema.Struct({
   launches: Schema.Array(Schema.Number),
   versions: Schema.Array(Version),
   writers: Schema.optionalKey(Schema.Array(WriterVersion)),
-  unassisted: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  /** How a task ended without any change: 1 solved, 0 not. */
+  alone: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   /** The person allowed tests, which use their subscription. */
   tests: Schema.optionalKey(Schema.Boolean),
   runsPerWeek: Schema.optionalKey(Schema.Number),
@@ -147,6 +144,7 @@ export interface SkillImprovementHost<E> {
   ) => Effect.Effect<ReadonlyArray<SkillImprovementEvidence>, E>;
   readonly cases: (
     project: ProjectId,
+    skill: string,
     pinned?: readonly string[],
   ) => Effect.Effect<ReadonlyArray<ReplayCase>, E>;
   readonly prepareTrial: (startsRound: boolean) => Effect.Effect<boolean, E>;
@@ -167,7 +165,6 @@ export interface SkillImprovementHost<E> {
     E
   >;
   readonly initialWriter?: SavedSkillText;
-  readonly unassisted?: (task: ReplayCase) => Effect.Effect<ImprovementChecks, E>;
   readonly screen?: (input: {
     readonly before: string;
     readonly after: string;
@@ -184,7 +181,6 @@ export interface SkillImprovementHost<E> {
 
 const RUNS_PER_WEEK = 40;
 export const MINUTES_PER_RUN = 5;
-const CASES_PER_TRIAL = 3;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const MAX_EDIT = 1_200;
 const MAX_USED_PERCENT = 80;
@@ -203,7 +199,7 @@ function entry({
   caseIds: _cases,
   automaticUndo: _undo,
   keptAt: _keptAt,
-  trial: _trial,
+  records: _records,
   wins: _wins,
   family: _family,
   source: _source,
@@ -403,21 +399,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       yield* finish(state, pending, true);
       return yield* load;
     }
-    if (
-      !state.versions.some(({ status, verdict }) => status === "ready" && verdict === undefined)
-    ) {
-      return state;
-    }
-    const migrated: ImprovementState = {
-      ...state,
-      versions: state.versions.map((version) =>
-        version.status === "ready" && version.verdict === undefined
-          ? { ...version, status: "dropped", verdict: "not-proven" }
-          : version,
-      ),
-    };
-    yield* host.store(migrated);
-    return migrated;
+    return state;
   });
 
   const transition = Effect.fn("SkillImprovement.transition")(function* (
@@ -468,7 +450,10 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
 
   const available = (project: ProjectId) =>
     load.pipe(
-      Effect.flatMap(({ localTests }) => host.readiness(project, localTests === true)),
+      // Without tests nothing uses the subscription.
+      Effect.flatMap(({ localTests, tests }) =>
+        host.readiness(project, localTests === true || !tests),
+      ),
       Effect.map(
         (state) =>
           state !== undefined &&
@@ -538,160 +523,110 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
           },
         }),
       );
-    const start = yield* host.now;
     const first = yield* replay(attempt === 1 ? version.before : version.after);
-    const middle = yield* host.now;
     if (first === undefined) return;
     const second = yield* replay(attempt === 1 ? version.after : version.before);
-    const end = yield* host.now;
     if (second === undefined) return;
-    return attempt === 1
-      ? { ...pairChecks(first, second), baselineMs: middle - start, candidateMs: end - middle }
-      : { ...pairChecks(second, first), baselineMs: end - middle, candidateMs: middle - start };
+    return attempt === 1 ? pairChecks(first, second) : pairChecks(second, first);
   });
 
+  /** One source for a whole test: past work if there is enough, otherwise made-up faults. */
   const selectCases = Effect.fn("SkillImprovement.selectCases")(function* (
     project: ProjectId,
-    excluded: ReadonlyArray<string> = [],
+    name: string,
     after?: number,
   ) {
-    const all = yield* host.cases(project);
-    const unique = [...new Map(all.map((task) => [task.id, task])).values()];
-    const exam = unique.filter(({ exam }) => exam);
-    const suitable = (task: ReplayCase) =>
-      !excluded.includes(task.id) &&
-      (after === undefined || (task.finishedAt !== undefined && task.finishedAt > after));
-    const tasks = (
-      exam.length >= MIN_EXAM_TASKS ? exam : unique.filter(({ exam }) => !exam)
-    ).filter(suitable);
-    const visible = tasks.filter(({ hidden }) => !hidden);
-    const cheap = visible.toSorted((a, b) => (a.checks ?? 1) - (b.checks ?? 1)).slice(0, 2);
-    const sampled = new Set(cheap.map(({ id }) => id));
-    const hidden = tasks.filter((task) => task.hidden);
-    return {
-      examSize: exam.filter(suitable).length,
-      tasks:
-        exam.length >= MIN_EXAM_TASKS
-          ? [...cheap, ...visible.filter(({ id }) => !sampled.has(id)), ...hidden]
-          : [...visible.slice(0, CASES_PER_TRIAL - 1), ...hidden.slice(0, 1)],
-    };
+    if (!(yield* load).tests) return [];
+    const all = yield* host.cases(project, name);
+    const unique = [...new Map(all.map((task) => [task.id, task])).values()].filter(
+      ({ finishedAt }) => after === undefined || (finishedAt !== undefined && finishedAt > after),
+    );
+    const from = (source: ReplayCase["source"]) =>
+      unique.filter((task) => task.source === source).slice(0, 40);
+    const past = from("past");
+    const madeUp = after === undefined ? from("made-up") : [];
+    return past.length >= MIN_TASKS || madeUp.length < MIN_TASKS ? past : madeUp;
   });
 
-  const canUseTask = Effect.fn("SkillImprovement.canUseTask")(function* (
-    project: ProjectId,
-    task: ReplayCase,
-  ) {
-    const run = host.unassisted;
-    if (!task.exam || !run) return true;
-    const key = `${project.length}:${project}${task.id}`;
-    let count = (yield* load).unassisted?.[key] ?? 0;
-    while (count >= 0 && count < 3) {
-      const checks = yield* launch(project, () => run(task));
-      if (!checks) return undefined;
-      const values = Object.values(checks);
-      count =
-        !values.length || values.includes("unavailable")
-          ? -2
-          : values.includes("failed")
-            ? -1
-            : count + 1;
-      const current = yield* load;
-      const attempts = Object.fromEntries(Object.entries(current.unassisted ?? {}).slice(-255));
-      yield* host.store({ ...current, unassisted: { ...attempts, [key]: count } });
-    }
-    return count === -1;
-  });
+  const outcomeOf = (checks: ImprovementChecks): RunOutcome => {
+    const outcomes = Object.values(checks);
+    return outcomes.length === 0 || outcomes.includes("unavailable")
+      ? "unavailable"
+      : outcomes.includes("failed")
+        ? "failed"
+        : "passed";
+  };
 
+  /** Runs one test to its end, or until the limit. The next call goes on where it stopped. */
   const assess = Effect.fn("SkillImprovement.assess")(function* (
     version: Version,
     tasks: ReadonlyArray<ReplayCase>,
   ) {
-    const trial = [...(version.trial ?? [])];
-    const scored = () => trial.filter(({ excluded }) => !excluded);
-    const limits = () => ({
-      candidate: version.gateNumber ?? Number(version.id),
-      examSize: (version.examSize ?? 0) - trial.filter(({ excluded }) => excluded).length,
-      baselineMs: trial.reduce((sum, pair) => sum + pair.baselineMs, 0),
-      candidateMs: trial.reduce((sum, pair) => sum + pair.candidateMs, 0),
+    const alone = (yield* load).alone ?? {};
+    const key = (id: string) => `${version.projectId.length}:${version.projectId}${id}`;
+    const started = tasks.map(({ id }): TaskRecord => {
+      const known = alone[key(id)];
+      return (
+        version.records?.find((record) => record.id === id) ?? {
+          id,
+          ...(known === undefined ? {} : { alone: known === 1 ? "passed" : "failed" }),
+        }
+      );
     });
-    const saveTrial = Effect.fn("SkillImprovement.saveTrial")(function* () {
-      yield* replaceVersion(yield* load, { ...version, trial: [...trial] });
+    let attempt = 0;
+    const result = yield* runTrial({
+      records: started,
+      run: Effect.fn("SkillImprovement.runTask")(function* (id, change) {
+        const task = tasks.find((item) => item.id === id)!;
+        const { name, description, instructions } = change ? version.after : version.before;
+        const checks = yield* launch(version.projectId, () =>
+          host.replay({
+            project: version.projectId,
+            task,
+            attempt: ++attempt,
+            speed: "standard",
+            skill: { name, description, instructions },
+          }),
+        );
+        return checks && outcomeOf(checks);
+      }),
+      save: Effect.fn("SkillImprovement.saveRuns")(function* (records) {
+        const current = yield* load;
+        const known = records.flatMap(({ id, alone }) =>
+          alone === "passed" || alone === "failed"
+            ? [[key(id), alone === "passed" ? 1 : 0] as const]
+            : [],
+        );
+        yield* replaceVersion(
+          {
+            ...current,
+            alone: Object.fromEntries(
+              [...Object.entries(current.alone ?? {}), ...known].slice(-255),
+            ),
+          },
+          { ...version, records },
+        );
+      }),
     });
-    for (const [index, task] of tasks.entries()) {
-      let pair = trial[index];
-      if (pair === undefined) {
-        const usable = yield* canUseTask(version.projectId, task);
-        if (usable === undefined) return;
-        pair = usable
-          ? yield* playPair(version, task, 1)
-          : {
-              excluded: true,
-              baseline: "unavailable",
-              candidate: "unavailable",
-              baselineMs: 0,
-              candidateMs: 0,
-            };
-        if (!pair) return;
-        trial[index] = pair;
-        yield* saveTrial();
-      }
-      if (pair.excluded && limits().examSize < MIN_EXAM_TASKS) {
-        const tooFew: Version = {
-          ...version,
-          examSize: limits().examSize,
-          trial: [],
-          status: "dropped",
-          verdict: "not-proven",
-        };
-        yield* replaceVersion(discardChild(yield* load, version), tooFew);
-        return entry(tooFew);
-      }
-      if (lostTask(pair) && pair.repeat === undefined) {
-        const repeat = yield* playPair(version, task, 2);
-        if (!repeat) return;
-        trial[index] = {
-          ...pair,
-          repeat,
-          baselineMs: pair.baselineMs + repeat.baselineMs,
-          candidateMs: pair.candidateMs + repeat.candidateMs,
-        };
-        yield* saveTrial();
-      }
-      if (improvementGate(scored(), limits()) === "refused") break;
-      if (
-        scored().length >= 2 &&
-        scored()
-          .slice(0, 2)
-          .every(
-            ({ baseline, candidate }) => baseline === "unavailable" || candidate === "unavailable",
-          )
-      )
-        break;
-    }
+    if (!result) return;
+    const { records } = result;
     if (turningOff() || (yield* stopped)) return;
-    const measured = improvementGate(scored(), limits());
-    const hiddenGain = trial.some(
-      ({ excluded, baseline, candidate }, index) =>
-        !excluded && baseline === "failed" && candidate === "passed" && tasks[index]?.hidden,
-    );
-    const verdict = measured === "kept" && !hiddenGain ? "not-proven" : measured;
-    const current = yield* load;
+    const verdict =
+      result.verdict === "helped" ? "kept" : result.verdict === "harmed" ? "refused" : "not-proven";
     const tested: Version = {
       ...version,
-      trial,
-      wins: trial.flatMap(({ candidate, excluded }, index) =>
-        candidate === "passed" && !excluded && tasks[index] && !tasks[index].hidden
-          ? [tasks[index].id]
-          : [],
+      ...countPairs(records),
+      records,
+      wins: records.flatMap(({ id, pair }) =>
+        pair?.candidate === "passed" && !tasks.find((task) => task.id === id)?.hidden ? [id] : [],
       ),
       verdict,
-      examSize: limits().examSize,
-      total: scored().length,
-      baseline: trial.filter(({ baseline }) => baseline === "passed").length,
-      candidate: trial.filter(({ candidate }) => candidate === "passed").length,
-      status: verdict !== "kept" ? "dropped" : version.writerId ? "tested" : "ready",
+      examSize: tasks.length,
+      ...(tasks[0] ? { testedOn: tasks[0].source } : {}),
+      // The result informs. The person decides, unless the change broke work.
+      status: version.writerId ? "tested" : verdict === "refused" ? "dropped" : "ready",
     };
-    const graded = gradeWriter(current, tested, verdict);
+    const graded = gradeWriter(yield* load, tested, verdict);
     yield* replaceVersion(graded, tested);
     return entry(tested);
   });
@@ -701,7 +636,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (turningOff() || state.mode === "off" || !(yield* available(project))) return;
     if (state.versions.some(({ status }) => status === "ready" || status === "waiting")) return;
     const now = yield* host.now;
-    if (!hasBudget(state, now, 3)) return;
+    if (!host.screen && !hasBudget(state, now, 3)) return;
     const before = yield* host.readSkill(project, name);
     if (!before) return;
     const experimental = state.improveWriter ? pendingWriter(state, project) : undefined;
@@ -716,7 +651,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       return;
     }
     const latest = currentWriter(state, project);
-    const pinned = context && (yield* host.cases(project, context.taskIds));
+    const pinned = context && (yield* host.cases(project, name, context.taskIds));
     const frozen =
       context && pinned
         ? context.taskIds.flatMap((id) => pinned.find((task) => task.id === id) ?? [])
@@ -726,13 +661,10 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       return;
     }
     const fresh =
-      experimental &&
-      (frozen
-        ? { tasks: frozen, examSize: frozen.length }
-        : yield* selectCases(project, [], experimental.createdAt));
-    const writer = fresh && fresh.examSize >= MIN_EXAM_TASKS ? experimental : undefined;
-    const { tasks, examSize } = writer && fresh ? fresh : yield* selectCases(project);
-    if (!tasks.length) return;
+      experimental && (frozen ? frozen : yield* selectCases(project, name, experimental.createdAt));
+    const writer = fresh && fresh.length >= MIN_EXAM_TASKS ? experimental : undefined;
+    const tasks = writer && fresh ? fresh : yield* selectCases(project, name);
+    const examSize = tasks.length;
     const evidence = context?.evidence ?? (yield* host.evidence(project, name)).slice(0, 12);
     const previous = state.versions.find(
       ({ projectId, name: target }) => projectId === project && target === name,
@@ -969,7 +901,8 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       before,
       after,
       caseIds: tasks.map(({ id }) => id),
-      examSize,
+      // Fox looks for tasks only when tests are allowed.
+      ...(state.tests ? { examSize } : {}),
       source: parent.instructions,
       ...(writer ? { writerId: writer.id, gateNumber: trialContext.gateNumber, challenger } : {}),
       ...(picked ? { parentId: picked.id, depth: (picked.depth ?? 0) + 1 } : { depth: 0 }),
@@ -978,10 +911,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       seenEvidenceIds: evidence.map(({ id }) => id),
       baseline: 0,
       candidate: 0,
-      // A run on too few tasks costs usage and cannot show a gain.
-      ...(examSize < MIN_EXAM_TASKS
-        ? { status: "dropped", verdict: "not-proven" }
-        : { status: "waiting" }),
+      status: "waiting",
     };
     yield* host.store({
       ...current,
@@ -998,7 +928,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
           }
         : {}),
     });
-    return current.mode === "automatic" && version.status === "waiting"
+    return current.mode === "automatic" && current.tests && tasks.length >= MIN_TASKS
       ? ((yield* assess(version, tasks)) ?? entry(version))
       : entry(version);
   }, withTrial);
@@ -1019,19 +949,25 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       yield* replaceVersion(discardChild(state, version), { ...version, status: "superseded" });
       return;
     }
-    const availableCases = yield* host.cases(version.projectId, version.caseIds);
-    const tasks = version.caseIds.map((caseId) =>
-      availableCases.find((task) => task.id === caseId),
+    const { name, projectId } = version;
+    const started =
+      version.records && version.caseIds.length > 0
+        ? yield* host.cases(projectId, name, version.caseIds)
+        : [];
+    const pinned = version.caseIds.flatMap(
+      (caseId) => started.find(({ id }) => id === caseId) ?? [],
     );
-    if (version.examSize === undefined || tasks.some((task) => task === undefined)) {
-      const unavailable = { ...version, status: "dropped", verdict: "not-proven" } as const;
-      yield* replaceVersion(discardChild(state, version), unavailable);
-      return entry(unavailable);
-    }
-    return yield* assess(
-      version,
-      tasks.filter((task) => task !== undefined),
-    );
+    const goesOn = pinned.length > 0 && pinned.length === version.caseIds.length;
+    const tasks = goesOn ? pinned : yield* selectCases(projectId, name);
+    const { records, ...rest } = version;
+    const next = {
+      ...rest,
+      ...(goesOn && records ? { records } : {}),
+      caseIds: tasks.map(({ id }) => id),
+      examSize: tasks.length,
+    };
+    yield* replaceVersion(yield* load, next);
+    return tasks.length < MIN_TASKS ? entry(next) : yield* assess(next, tasks);
   }, withTrial);
 
   const keep = Effect.fn("SkillImprovement.keep")(function* (id: string) {
@@ -1043,7 +979,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       yield* host.store(updateWriter(state, { ...writer, status: "kept" }));
       return true;
     }
-    if (version?.status !== "ready" || version.verdict !== "kept") return false;
+    if (version?.status !== "ready" && version?.status !== "waiting") return false;
     return yield* transition(state, version, "applying");
   }, withTrial);
 
@@ -1093,8 +1029,9 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (!sameSkill(yield* host.readSkill(project, name), version.after)) return false;
     const seen = [...version.caseIds, ...(version.monitoredCaseIds ?? [])];
     if (version.keptAt === undefined) return false;
-    const { tasks } = yield* selectCases(project, seen, version.keptAt);
-    const task = tasks[0];
+    const task = (yield* selectCases(project, name, version.keptAt)).find(
+      ({ id }) => !seen.includes(id),
+    );
     if (!task) return false;
     const pair = yield* playPair(version, task, 1);
     if (!pair || pair.baseline === "unavailable") return false;

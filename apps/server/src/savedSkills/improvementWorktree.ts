@@ -49,6 +49,10 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
   const temporaryDirectory = fs
     .makeTempDirectoryScoped({ directory: root, prefix: "trial-" })
     .pipe(Effect.flatMap(fs.realPath), Effect.mapError(filesError));
+  /** Stays until its owner removes it, or until the next start. */
+  const lastingDirectory = fs
+    .makeTempDirectory({ directory: root, prefix: "trial-" })
+    .pipe(Effect.flatMap(fs.realPath), Effect.mapError(filesError));
   const checkout = Effect.fn("SkillImprovement.checkout")(function* <A, E, R>(
     source: string,
     commit: string,
@@ -69,7 +73,7 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
             [...gitProcess, ...args],
           ),
           cwd: rootForTrial,
-          timeout: "25 seconds",
+          timeout: "2 minutes",
           maxOutputBytes: 16_384,
         })
         .pipe(Effect.mapError(filesError));
@@ -105,7 +109,7 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
     return yield* work(directory);
   }, Effect.scoped);
 
-  return { checkout, temporaryDirectory };
+  return { checkout, temporaryDirectory, lastingDirectory };
 });
 
 const gitProcess = [

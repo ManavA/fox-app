@@ -105,7 +105,7 @@ export interface LearningCandidate {
   };
 }
 
-function counts(samples: Lesson["samples"]) {
+export function counts(samples: Lesson["samples"]) {
   const given = samples.filter((sample) => sample.given);
   const held = samples.filter((sample) => !sample.given);
   return {

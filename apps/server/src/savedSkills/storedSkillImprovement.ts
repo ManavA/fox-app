@@ -21,7 +21,6 @@ export type SkillImprovementEvaluator<E> = Pick<
   | "propose"
   | "replay"
   | "screen"
-  | "unassisted"
   | "initialWriter"
 >;
 

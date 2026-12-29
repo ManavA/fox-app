@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Command from "effect/cli/Command";
+import * as Argument from "effect/cli/Argument";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 
@@ -14,17 +15,24 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { countTrialCases } from "../savedSkills/countTrialCases.ts";
+import { findWorkTasks } from "../savedSkills/findWorkTasks.ts";
 import type { CaseGap } from "../savedSkills/trialCases.ts";
+import { RUNS_PER_TRIAL } from "../savedSkills/trialDecision.ts";
+import { tryRule } from "../savedSkills/tryRule.ts";
+import type { WorkGap } from "../savedSkills/workTasks.ts";
 import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { jsonFlag, printJson } from "./thread.ts";
 
 const reasons: Record<CaseGap, string> = {
-  "other-chat": "not started by your own message",
+  "no-run": "imported, or never started in Fox",
+  continued: "fork, or continued after an import",
   message: "first message empty, too long or with a file",
   personal: "first message holds a key or a personal detail",
   "no-check": "no npm script or node --test check",
   "never-passed": "checks never passed",
-  "files-gone": "saved files gone, or project in a subfolder",
+  "not-saved": "files at the start were not saved",
+  "files-gone": "saved files are gone",
+  subfolder: "project is in a subfolder of its repository",
   "no-change": "no source change, or too many",
   packages: "installed packages do not match",
   "not-reproduced": "checks did not fail before and pass after",
@@ -75,7 +83,89 @@ const countCommand = Command.make("count", {
   ),
 );
 
+const workReasons: Record<WorkGap, string> = {
+  "no-tests": "changes no test",
+  "too-large": "changes too much for one task",
+  "unknown-names": "its tests need too many new names",
+  "no-command": "no known test command",
+  "cannot-run": "its tests cannot run here, often because its packages are not installed",
+  "passes-before": "its tests pass without the change",
+  "fails-after": "its tests fail with the change",
+  unstable: "its tests change their mind",
+  "no-fault": "tests notice no small fault",
+  "found-by-build": "the build finds the fault",
+};
+
+const tasksCommand = Command.make("tasks", {
+  folder: Argument.String("folder").pipe(Argument.withDescription("A Git project.")),
+  wanted: Flag.Int("wanted").pipe(
+    Flag.withDescription("Stop at this many tasks from each source."),
+    Flag.withDefault(12),
+  ),
+  source: Flag.Literals("source", ["past", "made-up", "both"]).pipe(Flag.withDefault("both")),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Find tasks to test learning with in a project's Git history, and make some with small faults. Runs the project's tests in a sandbox without network. No model runs, and the project stays as it is.",
+  ),
+  Command.withHandler(
+    Effect.fn("cli.learning.tasks")(function* ({ folder, wanted, source, json }) {
+      const counts = yield* findWorkTasks(folder, wanted, source).pipe(
+        Effect.provide(ProcessRunner.layer),
+      );
+      if (json) return yield* printJson(counts);
+      for (const [name, count] of [
+        ["Past work", counts.past],
+        ["Made-up faults", counts.madeUp],
+      ] as const) {
+        if (!count) continue;
+        yield* Console.log(`${name}: ${count.tasks.length} tasks, looked at ${count.looked}`);
+        for (const [gap, number] of Object.entries(count.gaps)) {
+          yield* Console.log(`  ${number}  ${workReasons[gap as WorkGap]}`);
+        }
+      }
+    }),
+  ),
+);
+
+const tryCommand = Command.make("try", {
+  folder: Argument.String("folder").pipe(Argument.withDescription("A Git project.")),
+  rule: Flag.String("rule").pipe(Flag.withDescription("The rule to test, as one sentence.")),
+  source: Flag.Literals("source", ["past", "made-up"]).pipe(Flag.withDefault("past")),
+  runs: Flag.Int("runs").pipe(
+    Flag.withDescription("The most Codex runs to use, up to 40."),
+    Flag.withDefault(RUNS_PER_TRIAL),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Test one rule: Codex does tasks of a project with and without it. This uses your Codex subscription. It turns nothing on.",
+  ),
+  Command.withHandler(
+    Effect.fn("cli.learning.try")(function* ({ folder, rule, source, runs, json }) {
+      const result = yield* tryRule({
+        folder,
+        rule,
+        source,
+        runs: Math.min(RUNS_PER_TRIAL, runs),
+      }).pipe(Effect.provide(ProcessRunner.layer));
+      if (json) return yield* printJson(result);
+      const place = source === "past" ? "past work" : "made-up faults";
+      yield* Console.log(
+        [
+          `Tested on ${place}: ${result.candidate} of ${result.total}`,
+          `Without the rule: ${result.baseline} of ${result.total}`,
+          { helped: "The rule helped.", harmed: "The rule broke work.", unclear: "No clear gain." }[
+            result.verdict
+          ],
+          `Codex runs: ${result.runs}`,
+        ].join("\n"),
+      );
+    }),
+  ),
+);
+
 export const learningCommand = Command.make("learning").pipe(
-  Command.withDescription("Count the past tasks that learning can test on. No model runs."),
-  Command.withSubcommands([countCommand]),
+  Command.withDescription("Find tasks that learning can test on, and test a rule on them."),
+  Command.withSubcommands([countCommand, tasksCommand, tryCommand]),
 );

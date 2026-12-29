@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as ProcessRunner from "../processRunner.ts";
 import { examGit } from "./improvementExam.ts";
 import type { TrialDependency, TrialTools } from "./improvementSandbox.ts";
+import type { TestRunner } from "./trialChecks.ts";
 
 const lockfiles = [
   "package-lock.json",
@@ -69,13 +70,13 @@ export const makeTrialTools = Effect.fn("SkillImprovement.trialTools")(function*
       .join(":");
   });
 
-  const ask = Effect.fnUntraced(function* (command: string, args: readonly string[]) {
+  const ask = Effect.fnUntraced(function* (command: string, args: readonly string[], cwd = home) {
     const result = yield* runner
       .run({
         command,
         args,
-        cwd: home,
-        env: { ...env, HOME: home, PATH: yield* searchPath },
+        cwd,
+        env: { ...env, HOME: home, PATH: yield* searchPath, RUSTUP_AUTO_INSTALL: "0" },
         timeout: "10 seconds",
         maxOutputBytes: 4_096,
       })
@@ -194,9 +195,10 @@ export const makeTrialTools = Effect.fn("SkillImprovement.trialTools")(function*
    * this commit, so a check there would prove nothing.
    */
   const dependencies = Effect.fn("SkillImprovement.dependencies")(
-    function* (root: string, checkout: string) {
-      if (!(yield* exists(path.join(root, "node_modules")))) return [];
-      if (!(yield* sameLockfile(root, checkout))) return;
+    function* (root: string, checkout: string, proved = false) {
+      // Checks that passed with these packages have already shown that they fit.
+      if (!proved && !(yield* exists(path.join(root, "node_modules")))) return [];
+      if (!proved && !(yield* sameLockfile(root, checkout))) return;
       const manifests = yield* examGit(runner, platform, checkout, [
         "ls-files",
         "-z",
@@ -212,7 +214,10 @@ export const makeTrialTools = Effect.fn("SkillImprovement.trialTools")(function*
         if (!source || path.basename(source) !== "node_modules") continue;
         const parent = path.join(checkout, path.dirname(manifest));
         // A tracked link could point the copy outside the checkout.
-        if ((yield* realPath(parent)) !== parent) return;
+        if ((yield* realPath(parent)) !== parent) {
+          if (proved) continue;
+          return;
+        }
         const target = path.join(checkout, folder);
         if (platform === "darwin") {
           // The clone shares its blocks with the project, but a write in it stays there.
@@ -238,8 +243,121 @@ export const makeTrialTools = Effect.fn("SkillImprovement.trialTools")(function*
     Effect.orElseSucceed((): TrialDependency[] | undefined => undefined),
   );
 
+  /** What a check needs besides the checkout. Build results go to `cache`, never to the project. */
+  const toolchain = Effect.fn("SkillImprovement.toolchain")(function* (
+    kind: TestRunner,
+    root: string,
+    dir: string,
+    cache: string,
+  ) {
+    const outside = (folders: readonly (string | undefined)[]) =>
+      Effect.filter(
+        folders.filter((folder) => folder !== undefined && !inSystem(folder)) as string[],
+        exists,
+      );
+    switch (kind) {
+      case "vitest":
+      case "jest":
+      case "node": {
+        const node = yield* cachedNode;
+        return node && ({ ...node, env: { NO_COLOR: "1" } } satisfies TrialTools);
+      }
+      case "cargo": {
+        const command = yield* locate("rustc");
+        const sysroot = command && (yield* ask(command, ["--print", "sysroot"], root));
+        if (!sysroot) return;
+        const cargo = env.CARGO_HOME ?? path.join(home, ".cargo");
+        return {
+          path: [path.join(sysroot, "bin")],
+          read: yield* outside([sysroot, path.join(cargo, "registry"), path.join(cargo, "git")]),
+          links: [],
+          writable: [cache],
+          env: {
+            CARGO_HOME: cargo,
+            CARGO_NET_OFFLINE: "true",
+            CARGO_TARGET_DIR: path.join(cache, "cargo"),
+            CARGO_PROFILE_DEV_DEBUG: "0",
+            CARGO_PROFILE_TEST_DEBUG: "0",
+            CARGO_TERM_COLOR: "never",
+          },
+        } satisfies TrialTools;
+      }
+      case "go": {
+        const command = yield* locate("go");
+        const goroot = command && (yield* ask(command, ["env", "GOROOT"], root));
+        if (!goroot) return;
+        const modules = yield* ask(command, ["env", "GOMODCACHE"], root);
+        return {
+          path: [path.join(goroot, "bin")],
+          read: yield* outside([goroot, modules]),
+          links: [],
+          writable: [cache],
+          env: {
+            ...(modules ? { GOMODCACHE: modules } : {}),
+            GOCACHE: path.join(cache, "go"),
+            GOPROXY: "off",
+            GOTOOLCHAIN: "local",
+          },
+        } satisfies TrialTools;
+      }
+      case "pytest": {
+        const venv = yield* firstExisting(
+          [dir, ""].flatMap((folder) =>
+            [".venv", "venv"].map((name) => path.join(root, folder, name, "pyvenv.cfg")),
+          ),
+        );
+        const shared = {
+          links: [],
+          // A project installed for editing points at its own folder, which a trial cannot see.
+          env: { PYTHONPATH: "src:.", PYTHONDONTWRITEBYTECODE: "1", NO_COLOR: "1" },
+        };
+        if (venv) {
+          const settings = yield* fs.readFileString(venv).pipe(Effect.orElseSucceed(() => ""));
+          const base = /^home\s*=\s*(.+)$/mu.exec(settings)?.[1]?.trim();
+          const python = base && (yield* realPath(path.join(base, "python3")));
+          const folder = path.dirname(venv);
+          return {
+            ...shared,
+            path: [path.join(folder, "bin")],
+            read: yield* outside([
+              folder,
+              base && path.dirname(base),
+              python ? path.dirname(path.dirname(python)) : undefined,
+            ]),
+          } satisfies TrialTools;
+        }
+        const command = yield* locate("python3");
+        const prefix =
+          command && (yield* ask(command, ["-I", "-c", "import sys;print(sys.prefix)"]));
+        return (
+          prefix &&
+          ({
+            ...shared,
+            path: [path.join(prefix, "bin")],
+            read: yield* outside([prefix]),
+          } satisfies TrialTools)
+        );
+      }
+      case "swift": {
+        const command = yield* locate("swift");
+        const swift = command && (yield* realPath(command));
+        if (!swift) return;
+        return {
+          path: [path.dirname(swift)],
+          read: yield* outside([path.dirname(path.dirname(swift))]),
+          links: [],
+          writable: [cache],
+          env: { SWIFTPM_BUILD_DIR: path.join(cache, "swift") },
+        } satisfies TrialTools;
+      }
+    }
+  });
+  const cachedNode = cached(findNode()).pipe(Effect.provideContext(services));
+
   return {
-    node: cached(findNode()).pipe(Effect.provideContext(services)),
+    toolchain: (...input: Parameters<typeof toolchain>) =>
+      toolchain(...input).pipe(Effect.provideContext(services)),
+    node: cachedNode,
     codex: cached(findCodex()).pipe(Effect.provideContext(services)),
     dependencies,
   };

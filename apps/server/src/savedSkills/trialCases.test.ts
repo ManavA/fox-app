@@ -59,6 +59,7 @@ const layer = Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer).pipe(
 type Files = Readonly<Record<string, string>>;
 interface Turn {
   readonly message: string;
+  readonly by?: "user" | "agent";
   readonly files?: Files;
   readonly exitCode?: number;
 }
@@ -133,10 +134,16 @@ const makeProject = Effect.gen(function* () {
     },
   });
 
-  const chat = Effect.fnUntraced(function* (name: string, turns: readonly Turn[]) {
+  const chat = Effect.fnUntraced(function* (
+    name: string,
+    turns: readonly Turn[],
+    overrides: Partial<ReturnType<typeof makeThread>> = {},
+  ) {
     const threadId = ThreadId.make(name);
     const scopeId = CheckpointScopeId.make(`scope-${name}`);
-    yield* store.apply(threadCreatedEvent(name, makeThread(threadId, NOW, { projectId })));
+    yield* store.apply(
+      threadCreatedEvent(name, makeThread(threadId, NOW, { projectId, ...overrides })),
+    );
     yield* store.apply(
       checkpointScopeCreatedEvent(
         `${name}-scope`,
@@ -156,14 +163,14 @@ const makeProject = Effect.gen(function* () {
     });
     // The same start gives every chat the same files.
     yield* checkpoint(0, {});
-    for (const [index, { message, files, exitCode }] of turns.entries()) {
+    for (const [index, { message, files, exitCode, by = "user" }] of turns.entries()) {
       const ordinal = index + 1;
       const run = makeRun(threadId, RunId.make(`${name}-run-${ordinal}`), NOW, {
         ordinal,
         checkpointId: CheckpointId.make(`checkpoint:${scopeId}:${ordinal}`),
       });
       yield* store.apply(runEvent(`${name}-run-${ordinal}`, "run.created", run));
-      const base = { runId: run.id, createdBy: "user", creationSource: "web" } as const;
+      const base = { runId: run.id, createdBy: by, creationSource: "web" } as const;
       yield* store.apply(
         turnItemUpdatedEvent(
           `${name}-message-${ordinal}`,
@@ -269,6 +276,34 @@ it.live.skipIf(noBubblewrap)("counts only past tasks that tell good work from no
     expect(yield* fs.exists(path.join(root, "seen"))).toBe(false);
     expect(yield* countTrialCases("/elsewhere")).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live.skipIf(noBubblewrap)(
+  "uses a chat that an agent started, and leaves out helpers and forks",
+  () =>
+    Effect.gen(function* () {
+      const { chat, root } = yield* makeProject;
+      const parentThreadId = ThreadId.make("started");
+      const child = { parentThreadId, rootThreadId: parentThreadId };
+      yield* chat("started", [{ ...fixedLater[0]!, by: "agent" }, fixedLater[1]!]);
+      yield* chat("helper", fixedLater, {
+        lineage: { ...child, relationshipToParent: "subagent" },
+      });
+      yield* chat("aside", fixedLater, {
+        lineage: { ...child, relationshipToParent: "fork", sideChat: true },
+      });
+      yield* chat("fork", fixedLater, { lineage: { ...child, relationshipToParent: "fork" } });
+      yield* chat("imported", []);
+      expect(yield* countTrialCases(root)).toEqual([
+        {
+          project: "App",
+          chats: 3,
+          failed: 1,
+          worked: 0,
+          gaps: { continued: 1, "no-run": 1 },
+        },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live.skipIf(noBubblewrap)("judges only the agent's source changes, in a second checkout", () =>

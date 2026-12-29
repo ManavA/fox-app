@@ -255,7 +255,7 @@ function makeSubcommandEntries(
     },
     {
       name: "learning",
-      description: "Count the past tasks that learning can test on. No model runs.",
+      description: "Find tasks that learning can test on, and test a rule on them.",
       load: () => import("./cli/learning.ts").then((m) => m.learningCommand),
     },
     {

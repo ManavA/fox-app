@@ -7,36 +7,35 @@ import type {
 } from "@t3tools/contracts/savedSkills";
 import { Link } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
-import {
-  skillLearningLabels,
-  skillLearningMode,
-  skillLearningModes,
-  skillLearningRows,
-  skillLearningSwitches,
-} from "@t3tools/client-runtime/state/saved-skills";
+import { skillLearningPage, type LearningGroup } from "@t3tools/client-runtime/state/saved-skills";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { skillLearningEnvironment } from "../../state/savedSkills";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { SettingsRow } from "./settingsLayout";
+import { Switch } from "../ui/switch";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { SettingsLoadingNotice, SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 
-export function SkillLearning({
-  environmentId,
-  readOnly,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly readOnly: boolean;
-}) {
+export function SkillLearning({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const view = useEnvironmentQuery(skillLearningEnvironment.view({ environmentId, input: {} }));
   const setMode = useAtomCommand(skillLearningEnvironment.setMode);
   const act = useAtomCommand(skillLearningEnvironment.act);
-  const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope) && !readOnly;
-  if (view.data === null) return null;
+  const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  if (view.data === null) {
+    return view.error === null ? (
+      <SettingsLoadingNotice />
+    ) : (
+      <p role="alert" className="text-sm text-muted-foreground">
+        <T>Fox could not load this page.</T>
+      </p>
+    );
+  }
 
   return (
-    <SkillLearningRows
+    <SkillLearningSections
       environmentId={environmentId}
       view={view.data}
       disabled={!canChange}
@@ -52,7 +51,7 @@ export function SkillLearning({
   );
 }
 
-export function SkillLearningRows({
+export function SkillLearningSections({
   environmentId,
   view,
   disabled = false,
@@ -66,124 +65,132 @@ export function SkillLearningRows({
   readonly onAction: (action: SkillImprovementAction) => void;
 }) {
   const m = useMessages();
-  const labels = skillLearningLabels(m, view);
-  const entries = skillLearningRows(view, m);
+  const setting = useSearchableSetting();
+  const { toggle, empty, groups, advanced, openChat } = skillLearningPage(view, m);
+  const { localModel } = advanced;
+  const rows = ({ rows }: LearningGroup) => (
+    <ul className="divide-y divide-border/50">
+      {rows.map(({ id, text, lines, acts, depth, threadId }) => (
+        <li
+          id={`skill-learning-${id}`}
+          key={id}
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3 sm:px-4"
+        >
+          <div
+            className="min-w-0 flex-1 basis-64 space-y-0.5"
+            style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
+          >
+            <p className="text-sm wrap-anywhere">{text}</p>
+            {lines.map((line) => (
+              <p
+                key={line}
+                className="text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground"
+              >
+                {line}
+              </p>
+            ))}
+            {threadId !== undefined && (
+              <Link
+                className="text-xs text-muted-foreground underline hover:text-foreground"
+                to="/$environmentId/$threadId"
+                params={{ environmentId, threadId }}
+              >
+                {openChat}
+              </Link>
+            )}
+          </div>
+          <div className="flex gap-1">
+            {acts.map(({ action, label, disabled: unavailable }, index) => (
+              <Button
+                key={action}
+                size="xs"
+                variant={index === 0 ? "outline" : "ghost"}
+                aria-label={`${label}: ${text}`}
+                disabled={disabled || unavailable}
+                onClick={() => onAction({ id, action })}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <>
-      <SettingsRow
-        title={labels.title}
-        {...(labels.description === undefined ? {} : { description: labels.description })}
-        control={
-          <select
-            aria-label={labels.title}
-            className="rounded-md border bg-background px-2 py-1 text-sm"
-            value={view.mode}
-            disabled={disabled}
-            onChange={(event) => {
-              const mode = skillLearningMode(event.currentTarget.value);
-              if (mode) onMode(mode);
-            }}
-          >
-            {skillLearningModes.map((mode) => (
-              <option key={mode} value={mode}>
-                {labels.modes[mode]}
-              </option>
-            ))}
-          </select>
-        }
-      />
-      {view.mode !== "off" && (
+      <SettingsSection title={toggle.title} hideTitle>
         <SettingsRow
-          title={labels.localModel}
-          description={view.localModel === null ? labels.noLocalModel : view.localModel}
+          {...setting("learning")}
           control={
-            <Button
-              size="xs"
-              variant="outline"
+            <Switch
+              aria-label={toggle.title}
+              checked={toggle.on}
               disabled={disabled}
-              onClick={() => onAction({ id: "0", action: "test-model" })}
-            >
-              {labels.testModel}
-            </Button>
+              onCheckedChange={() => onMode(toggle.input.mode)}
+            />
           }
         />
-      )}
-      {skillLearningSwitches(view, m).map(
-        ({ title, description, action, disabled: unavailable }) => (
-          <SettingsRow
-            key={title}
-            title={title}
-            description={description}
-            control={
-              <Button
-                size="xs"
-                variant="outline"
-                aria-label={`${title}: ${labels.actions[action]}`}
-                disabled={disabled || unavailable}
-                onClick={() => onAction({ id: "0", action })}
-              >
-                {labels.actions[action]}
-              </Button>
-            }
-          />
-        ),
-      )}
-      {(view.mode !== "off" || entries.length > 0) && (
-        <SettingsRow title={labels.learned}>
-          {entries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{labels.empty}</p>
-          ) : (
-            <ul className="divide-y">
-              {entries.map(({ id, change, proof, lines, acts, depth, threadId }) => (
-                <li
-                  id={`skill-learning-${id}`}
-                  key={id}
-                  style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2"
-                >
-                  <div>
-                    <p className="text-sm">{change}</p>
-                    {proof !== undefined && (
-                      <p className="text-xs text-muted-foreground">
-                        {proof}
-                        {threadId !== undefined && (
-                          <>
-                            {" · "}
-                            <Link
-                              className="underline"
-                              to="/$environmentId/$threadId"
-                              params={{ environmentId, threadId }}
-                            >
-                              <T>Open its chat</T>
-                            </Link>
-                          </>
-                        )}
-                      </p>
-                    )}
-                    {lines.map((line) => (
-                      <p key={line} className="text-xs whitespace-pre-wrap text-muted-foreground">
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-                  <div className="flex gap-1">
-                    {acts.map(({ action, disabled: unavailable, label }) => (
-                      <Button
-                        key={action}
-                        size="xs"
-                        variant={action === "dismiss" || label !== undefined ? "ghost" : "outline"}
-                        disabled={disabled || unavailable}
-                        onClick={() => onAction({ id, action })}
-                      >
-                        {label ?? labels.actions[action]}
-                      </Button>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SettingsRow>
+      </SettingsSection>
+      {empty !== undefined && <p className="px-3 text-sm text-muted-foreground sm:px-4">{empty}</p>}
+      {groups.map((group) => (
+        <SettingsSection key={group.id} title={group.title}>
+          {rows(group)}
+        </SettingsSection>
+      ))}
+      {advanced.shown && (
+        <SettingsSection title={advanced.title} hideTitle>
+          <AdvancedSettings targetIds={["learning-tests"]}>
+            {advanced.pastTasks !== undefined && (
+              <p className="px-3 py-3 text-sm sm:px-4">{advanced.pastTasks}</p>
+            )}
+            {advanced.toggles.map(
+              ({ title, description, on, disabled: unavailable, input }, index) => (
+                <SettingsRow
+                  key={title}
+                  {...(index === 0 ? { id: "learning-tests" } : {})}
+                  title={title}
+                  description={description}
+                  control={
+                    <Switch
+                      aria-label={title}
+                      checked={on}
+                      disabled={disabled || unavailable}
+                      onCheckedChange={() =>
+                        "mode" in input
+                          ? onMode(input.mode)
+                          : onAction({ id: "0", action: input.action })
+                      }
+                    />
+                  }
+                />
+              ),
+            )}
+            {localModel && (
+              <SettingsRow
+                title={localModel.title}
+                description={localModel.value}
+                control={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={`${localModel.test}: ${localModel.title}`}
+                    disabled={disabled}
+                    onClick={() => onAction({ id: "0", action: "test-model" })}
+                  >
+                    {localModel.test}
+                  </Button>
+                }
+              />
+            )}
+            {advanced.groups.map((group) => (
+              <div key={group.id} role="group" aria-label={group.title}>
+                <h3 className="px-3 pt-3 text-sm font-medium sm:px-4">{group.title}</h3>
+                {rows(group)}
+              </div>
+            ))}
+          </AdvancedSettings>
+        </SettingsSection>
       )}
     </>
   );

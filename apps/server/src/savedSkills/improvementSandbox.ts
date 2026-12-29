@@ -5,6 +5,9 @@ export interface TrialTools {
   readonly path: ReadonlyArray<string>;
   readonly read: ReadonlyArray<string>;
   readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
+  readonly env?: Readonly<Record<string, string>>;
+  /** Build caches of the trial itself. */
+  readonly writable?: ReadonlyArray<string>;
 }
 
 /** One `node_modules` of the project. On the Mac it is already a clone inside the checkout. */
@@ -72,7 +75,7 @@ const subpath = (directory: string) => `(subpath ${JSON.stringify(directory)})`;
 const literal = (file: string) => `(literal ${JSON.stringify(file)})`;
 const macTools = (tools: TrialTools | undefined) => {
   const files = [
-    ...(tools?.read ?? []).map(subpath),
+    ...[...(tools?.read ?? []), ...(tools?.writable ?? [])].map(subpath),
     ...(tools?.links ?? []).map(({ path }) => literal(path)),
   ];
   return files.length === 0 ? [] : [`(allow file-read* ${files.join(" ")})`];
@@ -84,6 +87,7 @@ const joinPath = (tools: TrialTools | undefined, rest: string) =>
 const linuxTools = (tools: TrialTools | undefined) => [
   ...(tools?.read ?? []).flatMap((file) => ["--ro-bind", file, file]),
   ...(tools?.links ?? []).flatMap(({ path, target }) => ["--symlink", target, path]),
+  ...(tools?.writable ?? []).flatMap((folder) => ["--bind", folder, folder]),
 ];
 
 const linuxDependencies = (
@@ -118,6 +122,7 @@ export function trialCommand(
             HOME: trial.temp,
             TMPDIR: trial.temp,
             ...(trial.kind === "agent" ? { CODEX_HOME: trial.temp } : judgeEnvironment),
+            ...trial.tools?.env,
           };
     const envArgs = [
       "-i",
@@ -158,7 +163,7 @@ export function trialCommand(
             ]
               .map(literal)
               .join(" ")})`,
-            `(allow file-write* ${(trial.writable ? [cwd, trial.temp] : [trial.temp]).map(subpath).join(" ")})`,
+            `(allow file-write* ${[...(trial.writable ? [cwd] : []), trial.temp, ...(trial.tools?.writable ?? [])].map(subpath).join(" ")})`,
           ]),
     ].join("\n");
     return { command: "/usr/bin/sandbox-exec", args: ["-p", profile, "/usr/bin/env", ...envArgs] };
@@ -189,6 +194,7 @@ export function trialCommand(
         PATH: joinPath(trial.tools, `/usr/local/bin:${linuxPath}`),
         HOME: trial.temp,
         CODEX_HOME: trial.temp,
+        ...trial.tools?.env,
       };
       break;
     case "judge":
@@ -208,6 +214,7 @@ export function trialCommand(
         PATH: joinPath(trial.tools, `/usr/local/bin:${linuxPath}`),
         HOME: "/tmp",
         ...judgeEnvironment,
+        ...trial.tools?.env,
       };
       break;
     case "git":

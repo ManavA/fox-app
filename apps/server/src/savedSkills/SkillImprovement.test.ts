@@ -16,7 +16,7 @@ const newSkill = { ...oldSkill, instructions: "Run the smoke and integration tes
 const cases: ReadonlyArray<ReplayCase> = Array.from({ length: 12 }, (_, index) => ({
   id: `work-${index + 1}`,
   hidden: index >= 8,
-  exam: true,
+  source: "past",
 }));
 
 const fixture = Effect.gen(function* () {
@@ -27,7 +27,7 @@ const fixture = Effect.gen(function* () {
     nextId: 1,
     launches: [],
     versions: [],
-    runsPerWeek: 18,
+    runsPerWeek: 8,
   };
   let idle = true;
   let now = 1_000;
@@ -41,7 +41,8 @@ const fixture = Effect.gen(function* () {
   let runReplay = Effect.void;
   let storeRollback = Effect.void;
   let signedIn = true;
-  let useExam = true;
+  let past = cases.length;
+  let more: ReadonlyArray<ReplayCase> = [];
   const preparation: boolean[] = [];
   const visits: string[] = [];
   const proposals: string[][] = [];
@@ -74,9 +75,8 @@ const fixture = Effect.gen(function* () {
       ]),
     cases: () =>
       Effect.sync(() =>
-        (useExam ? cases : cases.slice(0, 2)).map((task) => ({
+        [...cases.slice(0, past), ...more].map((task) => ({
           ...task,
-          exam: useExam,
           finishedAt: 1_001 + caseEpoch * (7 * 24 * 60 * 60 * 1000),
           id: caseEpoch === 0 ? task.id : `${task.id}:${caseEpoch}`,
         })),
@@ -124,7 +124,11 @@ const fixture = Effect.gen(function* () {
   return {
     loop,
     useRecorded: () => {
-      useExam = false;
+      past = 2;
+    },
+    addCases(added: ReadonlyArray<ReplayCase>, kept: number) {
+      more = added;
+      past = kept;
     },
     read: () => saved,
     duringReservation(effect: Effect.Effect<void>) {
@@ -182,7 +186,7 @@ it.effect(
       expect(yield* loop.tryProposal("1")).toBeUndefined();
       expect(yield* finishTrial()).toMatchObject({ status: "ready" });
       expect(preparation.filter(Boolean)).toHaveLength(4);
-      expect(visits).toHaveLength(24);
+      expect(visits).toHaveLength(12);
     }),
 );
 
@@ -195,17 +199,17 @@ it.effect(
       yield* loop.setMode("ask");
       expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
       expect(visits).toEqual([]);
-      expect(yield* loop.keep("1")).toBe(false);
       expect(yield* loop.tryProposal("1")).toBeUndefined();
       expect(yield* finishTrial()).toMatchObject({
         status: "ready",
         baseline: 0,
-        candidate: 12,
-        total: 12,
+        candidate: 4,
+        total: 4,
+        testedOn: "past",
       });
       expect(read()).toEqual(oldSkill);
       expect(proposals).toEqual([cases.slice(0, 8).map(({ id }) => id)]);
-      expect(new Set(visits).size).toBe(24);
+      expect(visits).toHaveLength(12);
       expect(yield* loop.keep("1")).toBe(true);
       expect(read()).toEqual(newSkill);
       expect(yield* loop.undo("1")).toBe(true);
@@ -228,7 +232,7 @@ it.effect("runs no test until the person allows tests, and stops when they are t
       improveWriter: false,
       local: false,
       minutesPerRun: 5,
-      runsPerWeek: 18,
+      runsPerWeek: 8,
       usedThisWeek: 0,
     });
     yield* loop.setTests(true);
@@ -238,19 +242,21 @@ it.effect("runs no test until the person allows tests, and stops when they are t
   }),
 );
 
-it.effect("drops an inconclusive round and never launches while the workspace is in use", () =>
-  Effect.gen(function* () {
-    const { loop, read, visits, gains, setIdle, finishTrial } = yield* fixture;
-    yield* loop.setMode("automatic");
-    setIdle(false);
-    expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
-    expect(visits).toEqual([]);
-    setIdle(true);
-    for (const { id } of cases) gains.set(id, false);
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
-    expect(yield* finishTrial()).toMatchObject({ status: "dropped", verdict: "not-proven" });
-    expect(read()).toEqual(oldSkill);
-  }),
+it.effect(
+  "leaves an inconclusive change to the person and never launches while the workspace is in use",
+  () =>
+    Effect.gen(function* () {
+      const { loop, read, visits, gains, setIdle, finishTrial } = yield* fixture;
+      yield* loop.setMode("automatic");
+      setIdle(false);
+      expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
+      expect(visits).toEqual([]);
+      setIdle(true);
+      for (const { id } of cases) gains.set(id, false);
+      expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
+      expect(yield* finishTrial()).toMatchObject({ status: "ready", verdict: "not-proven" });
+      expect(read()).toEqual(oldSkill);
+    }),
 );
 
 it.effect("asks before it keeps a change, then reverts it when later checks regress", () =>
@@ -278,7 +284,7 @@ it.effect("asks before it keeps a change, then reverts it when later checks regr
 
 it.effect("requires subscription headroom and reserves every launch against the weekly limit", () =>
   Effect.gen(function* () {
-    const { loop, setReadiness, visits, addEvidence, gains } = yield* fixture;
+    const { loop, setReadiness, visits, addEvidence } = yield* fixture;
     yield* loop.setMode("automatic");
     setReadiness({ billing: "api", usedPercent: [20] });
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
@@ -288,12 +294,11 @@ it.effect("requires subscription headroom and reserves every launch against the 
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
     expect(visits).toEqual([]);
     setReadiness({ billing: "subscription", usedPercent: [15, 30] });
-    gains.set("work-2", false);
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
     addEvidence();
     expect(yield* loop.round(projectId, oldSkill.name)).toBeUndefined();
     expect(yield* loop.tryProposal("1")).toBeUndefined();
-    expect(visits).toHaveLength(16);
+    expect(visits).toHaveLength(7);
   }),
 );
 
@@ -344,9 +349,9 @@ it.effect("uses the kept version as the baseline for the next round", () =>
     nextWeek();
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
     expect(yield* finishTrial("2")).toMatchObject({
-      status: "dropped",
-      baseline: 12,
-      candidate: 12,
+      status: "ready",
+      verdict: "not-proven",
+      total: 0,
     });
     expect(read()).toEqual(newSkill);
   }),
@@ -437,16 +442,38 @@ it.effect("turning off during rollback intent leaves the kept skill available fo
   }),
 );
 
-it.effect("spends no run on past tasks that are too few to tell", () =>
+it.effect("spends no run on too few tasks, and lets the person keep an untested change", () =>
   Effect.gen(function* () {
-    const { loop, read, visits, useRecorded } = yield* fixture;
+    const { loop, read, visits, useRecorded, finishTrial } = yield* fixture;
     useRecorded();
     yield* loop.setMode("automatic");
     expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
-      verdict: "not-proven",
-      examSize: 0,
+      status: "waiting",
+      examSize: 2,
     });
+    expect(yield* finishTrial()).toMatchObject({ status: "waiting" });
     expect(visits).toEqual([]);
     expect(read()).toEqual(oldSkill);
+    expect(yield* loop.keep("1")).toBe(true);
+    expect(read()).toEqual(newSkill);
+  }),
+);
+
+it.effect("tests on made-up faults only without enough past work, and says so", () =>
+  Effect.gen(function* () {
+    const { loop, finishTrial, visits, addCases } = yield* fixture;
+    addCases(
+      Array.from({ length: 9 }, (_, index) => ({
+        id: `fault-${index}`,
+        hidden: false,
+        source: "made-up" as const,
+      })),
+      3,
+    );
+    yield* loop.setMode("ask");
+    yield* loop.round(projectId, oldSkill.name);
+    yield* loop.tryProposal("1");
+    expect(yield* finishTrial()).toMatchObject({ testedOn: "made-up", candidate: 4 });
+    expect(visits.every((visit) => visit.startsWith("fault-"))).toBe(true);
   }),
 );

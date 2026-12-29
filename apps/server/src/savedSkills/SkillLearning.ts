@@ -43,7 +43,7 @@ import { createLessonWriter, defaultSkillWriter, lessonWriterSkill } from "./les
 import { noticeFinishedWork } from "./improvementEvidence.ts";
 import { makeCodexImprovement, type TrialModel } from "./improvementCodex.ts";
 import { trialCommand } from "./improvementSandbox.ts";
-import type { ExamTask } from "./improvementExam.ts";
+import type { WorkTask } from "./workTasks.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
 import { readSkillHistory } from "./improvementHistory.ts";
 import { readChatCases, type TrialCase } from "./trialCases.ts";
@@ -143,7 +143,7 @@ const make = Effect.gen(function* () {
 
   const history = (project: ProjectId) =>
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
-  let activeExam: readonly ExamTask[] = [];
+  let activeWork: readonly WorkTask[] = [];
   let activeCases: readonly TrialCase[] = [];
   let activeEvidence: readonly SkillImprovementEvidence[] = [];
 
@@ -232,11 +232,14 @@ const make = Effect.gen(function* () {
       if (status.reason) return;
       return { idle: true, billing: "subscription" as const, usedPercent: status.usedPercent };
     }),
-    cases: Effect.fn("SkillImprovement.cases")(function* (projectId, pinned) {
+    cases: Effect.fn("SkillImprovement.cases")(function* (projectId, name, pinned) {
       const project = yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none));
-      activeExam =
+      const skill = yield* skills
+        .readSnapshot(projectId, name)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      activeWork =
         codex && Option.isSome(project)
-          ? yield* codex.exam(project.value.workspaceRoot, pinned)
+          ? yield* codex.workTasks(project.value.workspaceRoot, skill?.instructions ?? "", pinned)
           : [];
       activeCases =
         codex && Option.isSome(project)
@@ -251,14 +254,18 @@ const make = Effect.gen(function* () {
         .filter(({ hidden }) => !hidden)
         .flatMap((task) => task.evidence);
       return [
-        ...activeExam.map((task) => ({
-          id: task.id,
-          finishedAt: task.finishedAt,
-          hidden: task.hidden,
-          exam: true,
-          checks: 1 + (task.protectedTests?.length ?? 0),
+        ...activeCases.map(({ id, hidden, finishedAt }) => ({
+          id,
+          hidden,
+          finishedAt,
+          source: "past" as const,
         })),
-        ...activeCases.map(({ id, hidden, finishedAt }) => ({ id, hidden, finishedAt })),
+        ...activeWork.map(({ id, hidden, finishedAt, source }) => ({
+          id,
+          hidden,
+          finishedAt,
+          source,
+        })),
       ];
     }),
     evidence: () => Effect.sync(() => activeEvidence),
@@ -272,20 +279,10 @@ const make = Effect.gen(function* () {
       ),
     screen: (input) => Effect.promise((signal) => localWriter.screen(input, signal)),
     replay: ({ task, skill }) => {
-      const examTask = activeExam.find(({ id }) => id === task.id);
-      if (codex && examTask) return codex.replayExam(examTask, skill, trialModel);
+      const work = activeWork.find(({ id }) => id === task.id);
+      if (codex && work) return codex.playWork(work, skill, trialModel);
       const recorded = activeCases.find(({ id }) => id === task.id);
       return codex && recorded ? codex.playCase(recorded, skill, trialModel) : Effect.succeed({});
-    },
-    unassisted: (task) => {
-      const examTask = activeExam.find(({ id }) => id === task.id);
-      return codex && examTask
-        ? codex.replayExam(
-            examTask,
-            { name: "baseline", description: "", instructions: "" },
-            trialModel,
-          )
-        : Effect.succeed({});
     },
   });
 
@@ -413,6 +410,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             if (job || modelTest) return;
             job = yield* learn().pipe(
+              Effect.ensuring(codex?.release ?? Effect.void),
               Effect.ensuring(
                 Effect.sync(() => {
                   job = undefined;
@@ -572,6 +570,7 @@ const make = Effect.gen(function* () {
               on: lesson.on,
               tested: lesson.tested === true,
               removing: lesson.removing,
+              uses: lesson.uses,
               ...(lesson.command.startsWith("node --test ")
                 ? { source: "repository" as const }
                 : {}),
@@ -583,6 +582,7 @@ const make = Effect.gen(function* () {
       );
       return {
         ...view,
+        tests: { ...view.tests, ...(codex ? yield* codex.countTasks : {}) },
         lessons: items.flatMap((item) => (item._tag === "Some" ? [item.value] : [])),
         ...(localModel === undefined ? {} : { localModel }),
         ...(unavailable === undefined ? {} : { unavailable }),
