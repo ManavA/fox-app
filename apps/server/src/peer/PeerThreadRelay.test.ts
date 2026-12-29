@@ -1,6 +1,4 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
   EventId,
@@ -18,7 +16,6 @@ import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
 } from "@t3tools/contracts/peerLink";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -40,7 +37,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   makeTurnItem,
   threadCreatedEvent,
@@ -48,20 +44,13 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerHttp from "../http.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
-import * as EventStore from "../orchestration-v2/EventStore.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { encodeThreadHistoryCursor } from "../orchestration-v2/threadHistoryPaging.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as LinkThreadHttp from "./linkThreadHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 import * as PeerThreadRelay from "./PeerThreadRelay.ts";
+import { makeServedThreads } from "./ServedThreads.testkit.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box", { linkThreadStream: true });
@@ -94,47 +83,14 @@ const serveBox = <E = never, R = never>(options?: {
   Effect.gen(function* () {
     const closed = yield* Deferred.make<void>();
     const endStream = yield* Deferred.make<void>();
-    const database = yield* SqlitePersistence.layerMemory.pipe(
-      Layer.provide(NodeServices.layer),
-      Layer.build,
-    );
-    const layerDatabase = Layer.succeedContext(database);
-    const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-    const layerStores = Layer.mergeAll(
-      layerDatabase,
-      EventStore.layer.pipe(Layer.provide(layerDatabase)),
-      ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
-      OrchestrationEventStore.layer.pipe(Layer.provide(layerDatabase)),
-    );
-    const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-      { name: "peer-thread-relay-box" },
-      ProviderAdapterRegistry.layerFromAdapters([]),
-      {
-        databaseLayer: layerDatabase,
-        runEffectWorker: false,
-        continuationRequests: Layer.succeed(
-          ProviderContinuationRequests.ProviderContinuationRequests,
-          { offer: () => Effect.void, take: Effect.never },
-        ),
-      },
-    ).pipe(Layer.provide(layerPlatform));
-    const coreContext = yield* ThreadManagement.layer.pipe(
-      Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-      Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
-      Layer.provideMerge(EventSink.layer.pipe(Layer.provide(layerStores))),
-      Layer.provideMerge(layerStores),
-      Layer.provide(layerPlatform),
-      Layer.build,
-    );
-    const eventSink = Context.get(coreContext, EventSink.EventSinkV2);
-    const realThreads = Context.get(coreContext, ThreadManagement.ThreadManagementService);
+    const { context: coreContext, threads: realThreads, write } = yield* makeServedThreads;
     const initialEvents: Array<OrchestrationV2DomainEvent> = [
       createdEvent,
       ...(options?.turnItems ?? []).map((item, index) =>
         turnItemUpdatedEvent(`event:turn-item-${index}`, item),
       ),
     ];
-    const seeded = yield* eventSink.write({ events: initialEvents });
+    const seeded = yield* write(initialEvents);
     const snapshotSequence = seeded[seeded.length - 1]!.sequence;
     const wrappedThreads = ThreadManagement.ThreadManagementService.of({
       ...realThreads,
@@ -161,7 +117,7 @@ const serveBox = <E = never, R = never>(options?: {
       ),
     );
     const publish = (event: OrchestrationV2DomainEvent) =>
-      eventSink.write({ events: [event] }).pipe(Effect.map((stored) => stored[0]!));
+      write([event]).pipe(Effect.map((stored) => stored[0]!));
     return { ...peer, publish, endStream, closed, snapshotSequence };
   });
 

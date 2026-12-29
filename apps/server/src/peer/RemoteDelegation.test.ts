@@ -54,6 +54,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { makeTurnItem, turnItemUpdatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -2820,10 +2821,33 @@ it.effect.each([{ gone: "one kind of call fails" }, { gone: "the computer is off
           expect(JSON.stringify(shell?.pendingBackgroundTasks ?? [])).not.toContain(
             "needsUserAction",
           );
+        const asksFor = Effect.map(
+          a.orchestrator.getThreadProjection(parentThreadId),
+          ({ subagents }) =>
+            subagents.find((task) => task.id === started)?.remoteChild?.needsApprovalFor,
+        );
+        yield* a.sink.write({
+          events: [
+            turnItemUpdatedEvent(
+              "event:approval-item",
+              makeTurnItem(remoteThreadId, TurnItemId.make("item:commit"), now, {
+                type: "approval_request",
+                nodeId: run.rootNodeId!,
+                status: "waiting",
+                completedAt: null,
+                requestId: RuntimeRequestId.make("request:commit"),
+                requestKind: "command",
+                command: { text: "git commit -m Done" },
+              }),
+            ),
+          ],
+        });
         yield* asks("pending");
         expect((yield* shellAfter("asks"))?.pendingBackgroundTasks).toMatchObject(waits);
+        expect(yield* asksFor).toBe("git commit -m Done");
         yield* asks("resolved");
         waitsNot(yield* shellAfter("asks", "quiet"));
+        expect(yield* asksFor).toBeUndefined();
         yield* asks("pending");
         yield* shellAfter("asks", "quiet", "asks");
         unavailable = true;

@@ -34,7 +34,7 @@ import ChatMarkdown from "../ChatMarkdown";
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
   cwd: string | undefined;
-  threadRef: ScopedThreadRef;
+  threadRef: ScopedThreadRef | undefined;
   disabled?: boolean;
   respondingRequestIds: RuntimeRequestId[];
   answers: Record<string, PendingUserInputDraftAnswer>;
@@ -92,7 +92,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
-  threadRef: ScopedThreadRef;
+  threadRef: ScopedThreadRef | undefined;
   disabled: boolean;
   isResponding: boolean;
   answers: Record<string, PendingUserInputDraftAnswer>;
@@ -421,7 +421,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                           </span>
                         ) : null}
                       </div>
-                      {!terminalSession && index < 9 ? (
+                      {!terminalSession && !backgroundThread && index < 9 ? (
                         <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
                           <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                         </span>

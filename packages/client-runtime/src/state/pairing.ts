@@ -73,6 +73,10 @@ export function createPairingEnvironmentAtoms<R, E>(
       label: "environment-data:pairing:set-sends-work",
       tag: WS_METHODS.pairingSetSendsWork,
     }),
+    setAnswersWork: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:set-answers-work",
+      tag: WS_METHODS.pairingSetAnswersWork,
+    }),
     remove: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pairing:remove",
       tag: WS_METHODS.pairingRemove,

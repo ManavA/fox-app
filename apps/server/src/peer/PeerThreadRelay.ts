@@ -6,7 +6,13 @@ import {
 import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
+  PEER_LINK_THREAD_REQUEST_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
+  PeerLinkAnswerError,
+  PeerLinkAnswerRefusal,
+  PeerLinkAnswerRequest,
+  PeerLinkAnswering,
+  type PeerLinkThreadAnswerInput,
   PeerLinkThreadReadError,
   type PeerLinkError,
   type PeerLinkSubscribeThreadInput,
@@ -14,10 +20,12 @@ import {
   type PeerLinkThreadInput,
   type PeerLinkThreadItemInput,
 } from "@t3tools/contracts/peerLink";
+import { isPairAddress } from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -59,6 +67,21 @@ export class PeerThreadRelay extends Context.Service<
     readonly item: (
       input: PeerLinkThreadItemInput,
     ) => Effect.Effect<OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError>;
+    /** Whether the person here may answer for that thread. */
+    readonly answering: (
+      input: PeerLinkThreadInput,
+    ) => Effect.Effect<
+      { readonly answering: PeerLinkAnswering; readonly label: string },
+      PeerLinkThreadReadError
+    >;
+    /**
+     * Passes on what the person here answered. Only a client session's own request may call it:
+     * no tool, rule or agent.
+     */
+    readonly answer: (
+      input: PeerLinkThreadAnswerInput,
+      client: string,
+    ) => Effect.Effect<void, PeerLinkAnswerError | PeerLinkThreadReadError>;
   }
 >()("t3/peer/PeerThreadRelay") {}
 
@@ -70,6 +93,10 @@ const decodeHistoryPage = Schema.decodeUnknownEffect(
 );
 const decodeItem = Schema.decodeUnknownEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
+
+const decodeAnswerRefusal = Schema.decodeUnknownOption(PeerLinkAnswerRefusal);
+const isAnswering = Schema.is(PeerLinkAnswering);
+const encodeAnswer = Schema.encodeEffect(Schema.fromJsonString(PeerLinkAnswerRequest));
 
 const unreachable = (label: string, cause?: unknown) =>
   new PeerLinkThreadReadError({
@@ -135,6 +162,8 @@ const make = Effect.gen(function* () {
     input: PeerLinkThreadInput,
     route: string,
     params: Record<string, string>,
+    /** Sent as it is; without one the route is only read. */
+    body?: string,
   ): Effect.fn.Return<
     {
       readonly label: string;
@@ -142,7 +171,7 @@ const make = Effect.gen(function* () {
       /** How long the peer may take over the rest of an answer that is not a stream. */
       readonly timeout: Duration.Duration;
     },
-    PeerLinkThreadReadError,
+    PeerLinkAnswerError | PeerLinkThreadReadError,
     Scope.Scope
   > {
     if (links.disabled !== undefined) {
@@ -177,13 +206,24 @@ const make = Effect.gen(function* () {
     if (resolved.capabilities.linkThreadStream !== true) {
       return yield* fromStatus(404, undefined, label);
     }
+    if (route === PEER_LINK_THREAD_REQUEST_ROUTE) {
+      if (!isPairAddress(resolved.url)) {
+        return yield* new PeerLinkAnswerError({ reason: "not_paired", label });
+      }
+      if (resolved.capabilities.linkAnswers !== true) {
+        return yield* new PeerLinkAnswerError({ reason: "older", label });
+      }
+    }
     const timeout = PeerLinks.probeTimeout(resolved.url);
     const query = new URLSearchParams({ thread: input.threadId, ...params });
     const response = yield* HttpClient.withScope(httpClient)
       .execute(
-        HttpClientRequest.get(`${resolved.url}${route}?${query}`).pipe(
-          HttpClientRequest.setHeaders({ authorization: `Bearer ${resolved.token}` }),
-        ),
+        (body === undefined
+          ? HttpClientRequest.get(`${resolved.url}${route}?${query}`)
+          : HttpClientRequest.post(`${resolved.url}${route}?${query}`).pipe(
+              HttpClientRequest.bodyText(body, "application/json"),
+            )
+        ).pipe(HttpClientRequest.setHeaders({ authorization: `Bearer ${resolved.token}` })),
       )
       .pipe(
         // Bounds the headers only: an open stream stays quiet for as long as the thread does.
@@ -198,7 +238,13 @@ const make = Effect.gen(function* () {
         Effect.map(decodeRefusal),
         Effect.orElseSucceed(() => Option.none()),
       );
-      const failure = fromStatus(response.status, Option.getOrUndefined(refusal)?.error, label);
+      const code = Option.getOrUndefined(refusal)?.error;
+      const answerRefusal = decodeAnswerRefusal(code);
+      if (route === PEER_LINK_THREAD_REQUEST_ROUTE && Option.isSome(answerRefusal)) {
+        yield* links.recordOutcome(input.environmentId, { error: null });
+        return yield* new PeerLinkAnswerError({ reason: answerRefusal.value, label });
+      }
+      const failure = fromStatus(response.status, code, label);
       // A refusal is still an answer: the link reached the peer, except where it was turned away.
       yield* links.recordOutcome(input.environmentId, {
         error: failure.reason === "thread_not_found" ? null : failure.message,
@@ -215,8 +261,12 @@ const make = Effect.gen(function* () {
     return { label, response, timeout };
   });
 
+  /** A route that is only read never refuses an answer. */
+  const read = (...input: Parameters<typeof open>) =>
+    open(...input).pipe(Effect.catchTags({ PeerLinkAnswerError: Effect.die }));
+
   const readJson = <A>(
-    opened: ReturnType<typeof open>,
+    opened: ReturnType<typeof read>,
     decode: (body: unknown) => Effect.Effect<A, Schema.SchemaError>,
   ) =>
     opened.pipe(
@@ -233,7 +283,7 @@ const make = Effect.gen(function* () {
 
   const subscribe: PeerThreadRelay["Service"]["subscribe"] = (input) =>
     Stream.unwrap(
-      open(input, PEER_LINK_THREAD_STREAM_ROUTE, {
+      read(input, PEER_LINK_THREAD_STREAM_ROUTE, {
         ...(input.ifSnapshotMatches ? { ifSnapshotMatches: input.ifSnapshotMatches } : {}),
         ...(input.acceptCompactTurnItems === true ? { compactTurnItems: "1" } : {}),
         ...(input.acceptDedupedBodies === true ? { dedupeBodies: "1" } : {}),
@@ -280,13 +330,44 @@ const make = Effect.gen(function* () {
     subscribe,
     historyPage: Effect.fn("PeerThreadRelay.historyPage")((input) =>
       readJson(
-        open(input, PEER_LINK_THREAD_HISTORY_ROUTE, { cursor: input.cursor, compactIds: "1" }),
+        read(input, PEER_LINK_THREAD_HISTORY_ROUTE, { cursor: input.cursor, compactIds: "1" }),
         decodeHistoryPage,
       ),
     ),
     item: Effect.fn("PeerThreadRelay.item")((input) =>
-      readJson(open(input, PEER_LINK_THREAD_ITEM_ROUTE, { item: input.itemId }), decodeItem),
+      readJson(read(input, PEER_LINK_THREAD_ITEM_ROUTE, { item: input.itemId }), decodeItem),
     ),
+    answering: Effect.fn("PeerThreadRelay.answering")((input) =>
+      open(input, PEER_LINK_THREAD_REQUEST_ROUTE, {}).pipe(
+        Effect.map(({ label }) => ({ answering: "allowed" as const, label })),
+        Effect.catchTags({
+          PeerLinkAnswerError: ({ reason, label }) =>
+            isAnswering(reason)
+              ? Effect.succeed({ answering: reason, label })
+              : Effect.fail(unreachable(label)),
+        }),
+        Effect.scoped,
+      ),
+    ),
+    answer: Effect.fn("PeerThreadRelay.answer")(function* (input, client) {
+      const { requestId, contentHash, answer, ...thread } = input;
+      const body = yield* encodeAnswer({ requestId, contentHash, answer, client }).pipe(
+        Effect.orDie,
+      );
+      yield* open(thread, PEER_LINK_THREAD_REQUEST_ROUTE, {}, body).pipe(
+        Effect.asVoid,
+        Effect.scoped,
+        Effect.onExit((exit) =>
+          Effect.logInfo("The person here answered a worker on a paired computer", {
+            ...thread,
+            requestId,
+            client,
+            answer: answer.type === "decision" ? answer.decision : "answers",
+            taken: Exit.isSuccess(exit),
+          }),
+        ),
+      );
+    }),
   });
 });
 

@@ -56,6 +56,14 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   stays its own when the access changes. _Memory only_ and _Remove_ revoke it, and
   [`endedWork`](../../apps/server/src/pairing/endedWork.ts) stops its runs. The greeting names the live
   session; a computer that holds another one, or gets a 401, signs in again.
+- **A person answers across a pair, once.** `/api/links/thread/request`
+  ([`linkAnswerHttp`](../../apps/server/src/peer/linkAnswerHttp.ts)) takes an answer for a thread whose
+  `linkOrigin` is the pair's own session and not adopted. It takes `accept`, `decline` or a question's
+  answers, never a lasting decision. Both computers hash what the card shows
+  ([`requestContent`](../../packages/shared/src/requestContent.ts)), and another hash is refused as changed.
+  The check and the dispatch run in `PairedWorkers.whileAnswering`, under the lock that access changes and
+  removal take. On the sending side only the `peerLinks.answerThread` RPC reaches it, and only for a session
+  that `EnvironmentAuth.isPersonsClient` accepts. No MCP tool and no command does.
 - **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
   one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
   its access drops below _Full access_, and they work only while it has that. Dropping it also stops the

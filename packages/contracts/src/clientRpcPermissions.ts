@@ -143,6 +143,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pairingCancel]: AuthAccessWriteScope,
   [WS_METHODS.pairingSetAccess]: AuthAccessWriteScope,
   [WS_METHODS.pairingSetSendsWork]: AuthAccessWriteScope,
+  [WS_METHODS.pairingSetAnswersWork]: AuthAccessWriteScope,
   [WS_METHODS.pairingRemove]: AuthAccessWriteScope,
   [WS_METHODS.pairingSetRelay]: AuthAccessWriteScope,
   [WS_METHODS.pairingMemorySubscribe]: AuthAccessWriteScope,

@@ -65,6 +65,18 @@ export class PairedWorkers extends Context.Service<
       environmentId: EnvironmentId,
       access: PairAccess,
     ) => Effect.Effect<void, PairKeys.PairStoreError>;
+    readonly setAnswersWork: (
+      environmentId: EnvironmentId,
+      answersWork: boolean,
+    ) => Effect.Effect<void, PairKeys.PairStoreError>;
+    /**
+     * Runs `answer` if the person at the computer with this session may answer here for its
+     * workers. That right cannot end halfway, and two answers never run together.
+     */
+    readonly whileAnswering: <A, E, R>(
+      sessionId: AuthSessionId,
+      answer: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<Option.Option<A>, E | PairKeys.PairStoreError, R>;
     /** Ends all that the pairs that `drops` names had here, then drops them with `change`. */
     readonly ending: <E>(
       drops: (row: PairKeys.PairRow) => boolean,
@@ -169,6 +181,22 @@ const make = Effect.gen(function* () {
     admitting.withPermits(1),
   );
 
+  const sessionOf: PairedWorkers["Service"]["sessionOf"] = Effect.fn("PairedWorkers.sessionOf")(
+    function* ({ sessionId }) {
+      return sessionId !== null && (yield* auth.pairedSession.isActive(sessionId))
+        ? sessionId
+        : null;
+    },
+  );
+
+  const whileAnswering: PairedWorkers["Service"]["whileAnswering"] = Effect.fn(
+    "PairedWorkers.whileAnswering",
+  )(function* <A, E, R>(sessionId: AuthSessionId, answer: Effect.Effect<A, E, R>) {
+    const row = (yield* keys.list).find((known) => known.sessionId === sessionId);
+    if (row?.answersWork !== true || (yield* sessionOf(row)) === null) return Option.none<A>();
+    return Option.some(yield* answer);
+  }, admitting.withPermits(1));
+
   const lockOf = (environmentId: EnvironmentId) => {
     const known = linking.get(environmentId);
     if (known !== undefined) return known;
@@ -263,12 +291,13 @@ const make = Effect.gen(function* () {
 
   return PairedWorkers.of({
     admit,
-    sessionOf: Effect.fn("PairedWorkers.sessionOf")(function* ({ sessionId }) {
-      return sessionId !== null && (yield* auth.pairedSession.isActive(sessionId))
-        ? sessionId
-        : null;
-    }),
+    sessionOf,
     setAccess,
+    setAnswersWork: Effect.fn("PairedWorkers.setAnswersWork")(
+      (environmentId, answersWork) => keys.setAnswersWork(environmentId, answersWork),
+      admitting.withPermits(1),
+    ),
+    whileAnswering,
     ending,
     ended: Stream.fromPubSub(endedWork),
     follow,

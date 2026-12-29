@@ -118,10 +118,11 @@ Pair two of your computers so they can share memory and start workers on each ot
 | **Memory and workers** | Agents on the other computer also start workers here and can read the chats here. Code and task text go between the two. |
 | **Full access**        | Agents on the other computer also act as you here.                                                                       |
 
-Under **Paired computers** you can change this later. Two settings are yours alone:
+Under **Paired computers** you can change this later. Three settings are yours alone:
 
 - **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
 - **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
+- **Let this computer answer for its workers** lets the person at the other computer answer what its own workers here ask for. It is on when you pair with workers, and off for computers that you paired before Fox had it. Turning it off, choosing **Memory only** or removing the computer ends it at once.
 
 **Remove** ends it on both and stops the work that the other computer started here. That includes its turns in your own chats, but the chats stay. Webhook URLs are not shown to a paired computer or its devices, and the schedules that it saved here get a new one. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
 
@@ -161,6 +162,16 @@ Fox syncs when the computers meet, within about a minute after an agent finishes
 - **Old fox-db**: Fox says so when fox-db on either computer cannot sync yet.
 - Only you can turn this on. Agents cannot, and fox-db refuses if an agent started Fox.
 
+### Answer for a worker on another computer
+
+When a worker on a paired computer needs you, the chat that started it says **Needs you**. Choose **Open approval**. The card shows the whole command, its folder and the computer.
+
+- **Approvals**: choose **Allow once** or **Deny**. Lasting permissions and other access can only be given on the computer where the worker runs.
+- **Questions**: choose an answer or write your own.
+- **Who can answer**: only you, in the Fox app, its web page or that page on a phone. Agents and scripts cannot. It works only for workers that this computer started and that nobody there took over.
+- **One answer**: if someone answered there first, or the request changed, Fox says so and sends nothing.
+- **The other computer decides**: its setting **Let this computer answer for its workers** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
+
 ## Link another environment
 
 Link two Fox machines so agents on one can launch, message, delegate to, and manage threads on the other.
@@ -174,7 +185,7 @@ Link two Fox machines so agents on one can launch, message, delegate to, and man
 
 ### Read a linked machine's threads
 
-Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
+Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. If you paired the two computers, you can also [answer what its worker asks](#answer-for-a-worker-on-another-computer) there. Otherwise click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
 ### Continue a thread on another machine
 
