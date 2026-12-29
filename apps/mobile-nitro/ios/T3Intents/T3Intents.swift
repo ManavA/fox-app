@@ -4,10 +4,10 @@ import Foundation
 // Intents that act on an environment open the app: only its JS runtime holds the connection.
 
 struct OpenThreadIntent: OpenIntent {
-  static let title: LocalizedStringResource = "Open Thread"
+  static let title: LocalizedStringResource = "Open Chat"
   static let openAppWhenRun = true
 
-  @Parameter(title: "Thread") var target: ThreadEntity
+  @Parameter(title: "Chat") var target: ThreadEntity
 
   func perform() async throws -> some IntentResult {
     _ = try await T3IntentDispatch.perform([
@@ -21,11 +21,11 @@ struct OpenThreadIntent: OpenIntent {
 
 struct SendMessageIntent: AppIntent {
   static let title: LocalizedStringResource = "Send Message to Agent"
-  static let description = IntentDescription("Send a message to an agent's thread in T3 Code.")
+  static let description = IntentDescription("Send a message to an agent's chat in T3 Code.")
   static let openAppWhenRun = true
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-  @Parameter(title: "Thread") var thread: ThreadEntity
+  @Parameter(title: "Chat") var thread: ThreadEntity
   @Parameter(title: "Message", inputOptions: String.IntentInputOptions(multiline: true))
   var message: String
 

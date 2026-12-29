@@ -91,9 +91,9 @@ test(
       });
       await t3.open();
       await screen.getByRole("button", "New chat in demo", { exact: true }).first().tap();
-      const details = screen.getByRole("button", "Toggle chat details panel", { exact: true });
+      const details = screen.getByRole("button", "Chat details", { exact: true });
       const repositories = screen.getByRole("button", "Other repositories...", { exact: true });
-      if ((await details.getAttribute("aria-pressed")) !== "true") await details.tap();
+      if ((await details.getAttribute("aria-expanded")) !== "true") await details.tap();
       await repositories.tap();
       await screen.getByRole("menuitem", "library", { exact: true }).tap();
       const row = screen.getByRole("group", { name: "Repository library", exact: true });

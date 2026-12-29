@@ -112,7 +112,7 @@ test(
     await screen.getByRole("button", "Chat actions for Main work").waitFor();
     const sideChats = browser.locator("[data-thread-side-chats-panel]");
     if (!(await sideChats.isVisible())) {
-      await screen.getByRole("button", "Toggle chat details panel", { exact: true }).tap();
+      await screen.getByRole("button", "Chat details", { exact: true }).tap();
     }
     await sideChats.waitFor();
     await app.screenshot("side-chats-after-retry");

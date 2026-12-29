@@ -4,7 +4,7 @@ import { expect } from "e2e";
 import { test, WEB } from "./t3.ts";
 
 test(
-  "Raising Appearance contrast strengthens the open thread details toggle",
+  "Raising Appearance contrast strengthens the open right panel toggle",
   WEB,
   async ({ t3, app, screen, browser }) => {
     const project = await t3.project("appearance-contrast");
@@ -14,17 +14,15 @@ test(
       messages: ["Hello"],
     });
     const readPressedBackground = async () => {
-      const toggle = screen.getByRole("button", "Toggle chat details panel", { exact: true });
+      const toggle = screen.getByRole("button", "Toggle right panel", { exact: true });
       await toggle.waitFor();
       if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.tap();
-      await screen
-        .getByRole("button", { name: "Toggle chat details panel", pressed: true })
-        .waitFor();
+      await screen.getByRole("button", { name: "Toggle right panel", pressed: true }).waitFor();
       return browser.evaluate(() => {
         const toggle = document.querySelector(
-          '[data-slot="toggle"][aria-label="Toggle chat details panel"][aria-pressed="true"]',
+          '[data-slot="toggle"][aria-label="Toggle right panel"][aria-pressed="true"]',
         );
-        if (!toggle) throw new Error("No open thread details toggle");
+        if (!toggle) throw new Error("No open right panel toggle");
         return getComputedStyle(toggle).backgroundColor;
       });
     };
