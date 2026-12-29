@@ -25,7 +25,7 @@ If a gate fails, report it and stop before committing or shipping.
 ## 3. Offer the choice
 
 1. **Merge locally** into the base. If the base had moved, run `fox tests diff --run --base <base before the merge>` (or the affected tests) once on the merged result. Then remove worktrees you created, by the rule below.
-2. **Push and open a PR**: `git fetch` first and check again only if the base moved. If the base or another checkout moved since `fox ready`, run `fox radar --mine`; on exit 3 stop and show the rows. Without radar, compare changed files with the other open branches. Push by name: `git push -u <remote> HEAD:refs/heads/<branch>`. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
+2. **Push and open a PR**: `git fetch` first and check again only if the base moved. If the base or another checkout moved since the verdict, run `fox radar --mine`; on exit 3 stop and show the rows. Without radar, compare changed files with the other open branches. Push by name: `git push -u <remote> HEAD:refs/heads/<branch>`. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
 3. **Keep the branch** and report its name and worktree path.
 
 Discarding work needs the user to confirm by name.
