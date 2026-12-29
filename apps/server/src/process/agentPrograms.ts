@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { AGENT_MCP_SERVER_ENV, AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { TERMINAL_ENV } from "../superAgent/AgentPrograms.ts";
+import { SCOPE_KEEPER_ENV } from "./agentScope.ts";
 import * as MacProcessEnvironment from "./macProcessEnvironment.ts";
 import * as MacProcessStart from "./macProcessStart.ts";
 
@@ -27,6 +28,8 @@ export interface ProcessRow {
   /** Milliseconds since 1970. */
   readonly since: number;
   readonly argv: ReadonlyArray<string>;
+  /** The file it runs, where the system tells. */
+  readonly executable: string | undefined;
   /** What it was launched with; undefined where the system hides it. A program can make it up. */
   readonly marks:
     | {
@@ -46,7 +49,12 @@ export interface ProcessGroup {
   readonly rows: ReadonlyArray<ProcessRow>;
   /** The name of the agent when the row is an agent itself, not what one started. */
   readonly agentOf: (row: ProcessRow) => string | undefined;
+  /** Fox keeps this sleeper in a scope of its own; see `HOLD_SCRIPT` in `agentScope.ts`. */
+  readonly keeper?: string | undefined;
 }
+
+/** Names one process for good. */
+export const keyOf = ({ pid, startedAt }: AgentProgramRef) => `${pid}:${startedAt}`;
 
 const MAX_NAME = 48;
 const MAX_COMMAND = 400;
@@ -71,9 +79,34 @@ export const programName = (argv: ReadonlyArray<string>) =>
     MAX_NAME,
   );
 
-/** Fox keeps this sleeper in a scope of its own; see `HOLD_SCRIPT` in `agentScope.ts`. */
-const isHolder = ({ argv }: ProcessRow) =>
-  argv.length === 2 && argv[0] === "sleep" && argv[1] === "2147483647";
+/**
+ * The first command that needs one of these starts it, and then everyone on the computer uses it,
+ * so an agent that did so does not own it.
+ */
+const SHARED_DAEMONS = new Set([
+  "adb",
+  "containerd",
+  "containerd-shim-runc-v2",
+  "dbus-broker",
+  "dbus-daemon",
+  "dirmngr",
+  "dockerd",
+  "gnome-keyring-daemon",
+  "gpg-agent",
+  "keyboxd",
+  "scdaemon",
+  "screen",
+  "ssh-agent",
+  "tmux",
+  "watchman",
+]);
+
+const fileName = (path: string) =>
+  path.replace(/ \(deleted\)$/, "").slice(path.lastIndexOf("/") + 1);
+
+/** These start one command in a sandbox and wait for it. */
+const SANDBOX_LAUNCHERS = new Set(["bwrap", "codex-linux-sandbox"]);
+const isLauncher = ({ argv }: ProcessRow) => SANDBOX_LAUNCHERS.has(fileName(argv[0] ?? ""));
 
 /** These mark every command they run, so a program without that mark is one of their helpers. */
 const MARKS_COMMANDS = /claude|codex|cursor/i;
@@ -83,6 +116,7 @@ export const selectPrograms = ({
   threadId,
   rows,
   agentOf,
+  keeper,
 }: ProcessGroup): ReadonlyArray<SessionProgram> => {
   const table = new Map(rows.map((row) => [row.pid, row]));
   const children = Map.groupBy(rows, ({ parent }) => parent);
@@ -93,7 +127,7 @@ export const selectPrograms = ({
         ? startedHelper(child)
         : child.marks.threadId !== undefined && !child.marks.command,
     );
-  return rows.flatMap((row) => {
+  const found = rows.flatMap((row) => {
     const chain: Array<ProcessRow> = [];
     let above: ProcessRow | undefined = row;
     while (above && agentOf(above) === undefined && !chain.includes(above)) {
@@ -101,7 +135,8 @@ export const selectPrograms = ({
       above = table.get(above.parent);
     }
     const agent = above && agentOf(above);
-    if (chain.length === 0 || isHolder(row)) return [];
+    if (chain.length === 0 || keyOf(row) === keeper) return [];
+    if (row.executable !== undefined && SHARED_DAEMONS.has(fileName(row.executable))) return [];
     // The topmost mark is the one an agent set; a program further down can write another one.
     const marked = [...chain, ...(above ? [above] : [])].findLast(
       ({ marks }) => marks?.threadId !== undefined || marks?.terminal,
@@ -116,7 +151,25 @@ export const selectPrograms = ({
           chain.every((step) =>
             step.marks === undefined ? startedHelper(step) : step.marks.threadId !== undefined,
           )));
-    if (isHelper) return [];
+    return isHelper ? [] : [{ row, owner }];
+  });
+  const listed = new Set(found.map(({ row }) => row));
+  /** The first command a launcher runs, through launchers of its own. */
+  const commandOf = (launcher: ProcessRow): ProcessRow | undefined => {
+    for (const child of children.get(launcher.pid) ?? []) {
+      const command = isLauncher(child) ? commandOf(child) : child;
+      if (command !== undefined && listed.has(command)) return command;
+    }
+    return undefined;
+  };
+  const launchers = Map.groupBy(
+    found.map(({ row }) => row).filter((row) => isLauncher(row) && commandOf(row) !== undefined),
+    commandOf,
+  );
+  const folded = new Set([...launchers.values()].flat());
+  return found.flatMap(({ row, owner }) => {
+    if (folded.has(row)) return [];
+    const own = launchers.get(row);
     return [
       {
         pid: row.pid,
@@ -125,6 +178,7 @@ export const selectPrograms = ({
         command: cut(readable(row.argv), MAX_COMMAND),
         since: DateTime.formatIso(DateTime.makeUnsafe(row.since)),
         threadId: owner,
+        ...(own && { launchers: own.map(({ pid, startedAt }) => ({ pid, startedAt })) }),
       },
     ];
   });
@@ -133,10 +187,13 @@ export const selectPrograms = ({
 /** Set by the agents on the commands they run, and not on their own helpers. */
 const COMMAND_MARKS = ["CODEX_TOOL_CALL_ID", "CLAUDECODE", "GEMINI_CLI", "CURSOR_AGENT"];
 
+const valueIn = (entries: ReadonlyArray<string>, name: string) =>
+  entries.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+
 const readMarks = (entries: ReadonlyArray<string>, own: NodeJS.ProcessEnv) => {
   // Fox can run in a terminal of an agent itself; what it inherited marks nothing.
   const valueOf = (name: string) => {
-    const value = entries.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+    const value = valueIn(entries, name);
     return value === "" || value === own[name] ? undefined : value;
   };
   return {
@@ -194,11 +251,18 @@ const parseStat = (text: string) => {
   };
 };
 
+/** The sleeper of an agent that ended before the first look: it started before all others. */
+const firstSleeper = (rows: ReadonlyArray<ProcessRow>) => {
+  const first = rows.toSorted((a, b) => a.since - b.since || a.pid - b.pid)[0];
+  return fileName(first?.executable ?? "") === "sleep" ? first : undefined;
+};
+
 /** Fails when Linux cannot be read, but not for a process that ended meanwhile. */
 const makeLinux = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const own = yield* HostProcess.Environment;
   const { agentProcesses } = yield* AgentScope;
+  const keepers = new Map<string, string>();
   const readFile = (pid: number, name: string) => fileSystem.readFileString(`/proc/${pid}/${name}`);
   const hidden = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.orElseSucceed(() => undefined));
@@ -231,7 +295,7 @@ const makeLinux = Effect.gen(function* () {
           if (stat === undefined) return [];
           const command = yield* hidden(readFile(pid, "cmdline"));
           const argv = (command ?? "").split("\0").filter(Boolean);
-          const environ = yield* hidden(readFile(pid, "environ"));
+          const environ = (yield* hidden(readFile(pid, "environ")))?.split("\0");
           return [
             {
               pid,
@@ -239,8 +303,10 @@ const makeLinux = Effect.gen(function* () {
               startedAt: stat.startedAt,
               since: bootedAt + (Number(stat.startedAt) / TICKS_PER_SECOND) * 1000,
               argv: argv.length === 0 ? [stat.name] : argv,
-              marks: environ === undefined ? undefined : readMarks(environ.split("\0"), own),
-            } satisfies ProcessRow,
+              executable: yield* hidden(fileSystem.readLink(`/proc/${pid}/exe`)),
+              marks: environ && readMarks(environ, own),
+              keeper: Number(environ && valueIn(environ, SCOPE_KEEPER_ENV)),
+            } satisfies ProcessRow & { readonly keeper: number },
           ];
         }),
         { concurrency: 16 },
@@ -267,18 +333,23 @@ const makeLinux = Effect.gen(function* () {
       }
       return false;
     });
-    const found = yield* Effect.forEach(listed, ({ agent, threadId, pids }) =>
+    const found = yield* Effect.forEach(listed, ({ agent, threadId, unit, pids }) =>
       Effect.gen(function* () {
         const rows = yield* readRows(pids);
         const inside = new Set(rows.map(({ pid }) => pid));
         const tops = rows.filter(({ parent }) => !inside.has(parent));
-        const agents = new Set<ProcessRow>(
-          yield* Effect.filter(tops, ({ parent }) => startedByFox(parent)),
-        );
+        const agents = new Set(yield* Effect.filter(tops, ({ parent }) => startedByFox(parent)));
+        const agentPids = new Set([...agents].map(({ pid }) => pid));
+        // Kept for when the agent has ended and its sleeper still waits.
+        const keeper =
+          rows.find(({ pid }) => [...agents].some((row) => row.keeper === pid)) ??
+          (agents.size > 0 || keepers.has(unit) ? undefined : firstSleeper(rows));
+        if (keeper !== undefined) keepers.set(unit, keyOf(keeper));
         return selectPrograms({
           threadId,
           rows,
-          agentOf: (row) => (agents.has(row) ? agent : undefined),
+          keeper: keepers.get(unit),
+          agentOf: ({ pid }) => (agentPids.has(pid) ? agent : undefined),
         });
       }),
     );
@@ -312,9 +383,9 @@ const makeMac = Effect.gen(function* () {
       const match = /^\s*(\d+)\s+(.*)$/.exec(line);
       return match === null ? [] : [{ pid: Number(match[1]), command: match[2]! }];
     });
-    const environments = yield* MacProcessEnvironment.readMacProcessEnvironments(
-      listed.map(({ pid }) => pid),
-    );
+    const pids = listed.map(({ pid }) => pid);
+    const environments = yield* MacProcessEnvironment.readMacProcessEnvironments(pids);
+    const launches = yield* MacProcessEnvironment.readMacProcessLaunches(pids, AGENT_THREAD_ENV);
     const rows = listed.flatMap(({ pid, command }): Array<ProcessRow> => {
       const start = readStart(pid);
       if (start === undefined) return [];
@@ -326,6 +397,7 @@ const makeMac = Effect.gen(function* () {
           startedAt: start.startedAt,
           since: Number(BigInt(start.startedAt) / 1000n),
           argv: command.split(" "),
+          executable: launches.get(pid)?.executable,
           marks: entries === undefined ? undefined : readMarks(entries, own),
         },
       ];

@@ -9,6 +9,7 @@ const row = (pid: number, parent: number, more: Partial<ProcessRow> = {}): Proce
   startedAt: "1",
   since: 0,
   argv: [`program${pid}`],
+  executable: undefined,
   marks: none,
   ...more,
 });
@@ -18,10 +19,15 @@ const command = { ...helper, command: true };
 /** Process 10 is the agent, started by Fox. */
 const pidsOf = (
   rows: ReadonlyArray<ProcessRow>,
-  { threadId, agent = "claude" }: { threadId?: string; agent?: string } = {},
+  {
+    threadId,
+    agent = "claude",
+    keeper,
+  }: { threadId?: string; agent?: string; keeper?: string } = {},
 ) =>
   selectPrograms({
     threadId,
+    keeper,
     rows: [row(10, 5, { marks: helper }), ...rows],
     agentOf: ({ pid }) => (pid === 10 ? agent : undefined),
   }).map(({ pid, threadId: chat }) => [pid, chat]);
@@ -48,8 +54,41 @@ describe("a scope of one chat", () => {
       row(20, 10, { marks: helper, argv: ["npx", "some-mcp"] }),
       row(21, 20, { marks: helper }),
       row(22, 1, { marks: helper, argv: ["sleep", "2147483647"] }),
+      row(23, 1, { marks: helper, argv: ["sleep", "2147483647"] }),
     ];
-    assert.deepEqual(pidsOf(rows, own), []);
+    assert.deepEqual(pidsOf(rows, { ...own, keeper: "22:1" }), [[23, "chat"]]);
+  });
+
+  it("leaves out daemons the whole computer shares, by the file they run", () => {
+    const rows = [
+      row(20, 1, { argv: ["anything"], executable: "/usr/bin/gpg-agent" }),
+      row(21, 1, { executable: "/usr/bin/ssh-agent (deleted)" }),
+      row(22, 1, { executable: "/usr/bin/tmux" }),
+      row(23, 22, { argv: ["gpg-agent"], executable: "/usr/bin/python3" }),
+    ];
+    assert.deepEqual(pidsOf(rows, own), [[23, "chat"]]);
+  });
+
+  it("shows one row for a command in a sandbox, with what holds the sandbox open", () => {
+    const launcher = { marks: command, argv: ["/x/codex-linux-sandbox", "--"] };
+    const [program, alone, ...more] = selectPrograms({
+      threadId: "chat",
+      rows: [
+        row(20, 1, launcher),
+        row(21, 20, { marks: command, argv: ["bwrap"] }),
+        row(22, 21, launcher),
+        row(23, 22, { marks: command }),
+        row(30, 1, launcher),
+      ],
+      agentOf: () => undefined,
+    });
+    assert.deepEqual(more, []);
+    assert.equal(program?.pid, 23);
+    assert.deepEqual(
+      program?.launchers?.map(({ pid }) => pid),
+      [20, 21, 22],
+    );
+    assert.equal(alone?.pid, 30);
   });
 
   it("takes every program of an agent that does not mark its commands", () => {

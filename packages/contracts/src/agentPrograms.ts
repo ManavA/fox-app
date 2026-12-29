@@ -16,6 +16,8 @@ export const AgentProgram = Schema.Struct({
   /** The title of the chat. */
   chat: Schema.String,
   since: Schema.String,
+  /** What only holds the sandbox of this program open, and has to end with it. */
+  launchers: Schema.optional(Schema.Array(AgentProgramRef)),
 });
 export type AgentProgram = typeof AgentProgram.Type;
 

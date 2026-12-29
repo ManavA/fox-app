@@ -93,7 +93,9 @@ const running = (pid: number, threadId = "shop"): AgentPrograms.SessionProgram =
   threadId,
 });
 const refsOf = (programs: ReadonlyArray<AgentProgram>) =>
-  programs.map(({ pid, startedAt }) => ({ pid, startedAt }));
+  programs
+    .flatMap((program) => [program, ...(program.launchers ?? [])])
+    .map(({ pid, startedAt }) => ({ pid, startedAt }));
 const pidsOf = (programs: ReadonlyArray<{ readonly pid: number }>) =>
   programs.map(({ pid }) => pid);
 
@@ -205,6 +207,18 @@ describe("FolderPrograms", () => {
     }).pipe(Effect.provide(layerBase)),
   );
 
+  it.live("ends the launchers of a command together with it", () =>
+    Effect.gen(function* () {
+      yield* addChats("/nowhere/shop", [{ id: "shop" }]);
+      const launchers = [{ pid: 2, startedAt: "1" }];
+      const { ended, programs } = fake({ list: [{ ...running(1), launchers }] });
+      const { prepare, running: look } = yield* programs;
+      const seen = yield* look(["/nowhere/shop"]);
+      yield* prepare(["/nowhere/shop"], { answer: { stop: refsOf(seen) } });
+      assert.deepEqual(ended, [1, 2]);
+    }).pipe(Effect.provide(layerBase)),
+  );
+
   it.effect("asks nothing where every agent had full access", () =>
     Effect.gen(function* () {
       yield* addChats("/nowhere/shop", [{ id: "shop" }]);
@@ -301,37 +315,43 @@ const hasScopes =
   isLinux &&
   NodeChildProcess.spawnSync("systemd-run", ["--user", "--scope", "--quiet", "true"]).status === 0;
 
+/** Starts an agent of a chat in a scope, with programs that each print a line. */
+const makeStart = Effect.gen(function* () {
+  const env = yield* HostProcess.Environment;
+  const scope = yield* AgentScope;
+  return Effect.fnUntraced(function* (
+    threadId: string,
+    cwd: string,
+    scripts: ReadonlyArray<string>,
+  ) {
+    const launch = yield* scope.wrap({
+      command: "sh",
+      args: ["-c", `${scripts.join("\n")}\nwait`],
+      name: "claude",
+      threadId,
+    });
+    yield* Effect.addFinalizer(() => scope.stop(launch.unit!));
+    return yield* startAgent(launch, cwd, { ...env, T3CODE_THREAD_ID: threadId }, scripts.length);
+  });
+});
+
 describe.skipIf(!hasScopes)("FolderPrograms with real scopes (needs systemd-run --user)", () => {
   it.live("ties what runs in a chat's scope to that chat, however it hides", () =>
     Effect.gen(function* () {
       const { repo, elsewhere } = yield* makeFolders;
-      const env = yield* HostProcess.Environment;
-      const scope = yield* AgentScope;
-      const start = Effect.fnUntraced(function* (
-        threadId: string,
-        cwd: string,
-        scripts: ReadonlyArray<string>,
-      ) {
-        const launch = yield* scope.wrap({
-          command: "sh",
-          args: ["-c", `${scripts.join("\n")}\nwait`],
-          name: "claude",
-          threadId,
-        });
-        yield* Effect.addFinalizer(() => scope.stop(launch.unit!));
-        return yield* startAgent(
-          launch,
-          cwd,
-          { ...env, T3CODE_THREAD_ID: threadId },
-          scripts.length,
-        );
-      });
-      yield* start("repo", repo, [
+      const start = yield* makeStart;
+      const agent = yield* start("repo", repo, [
         `env -i PATH=/usr/bin:/bin sh -c 'echo ready; ${LOOP}; : emptied' &`,
         `(exec 7<.; cd /; CLAUDECODE=1 exec sh -c 'echo ready; ${LOOP}; : moved') &`,
         `(cd /; setsid env -i PATH=/usr/bin:/bin sh -c 'echo ready; ${LOOP}; : detached' &)`,
         `sh -c 'echo ready; ${LOOP}; : helper' &`,
+        `env -i PATH=/usr/bin:/bin sh -c 'echo ready; exec sleep 2147483647' &`,
       ]);
+      // An agent may write in its own groups, so it can close one to every reader.
+      const group = /^0::(.*)$/m.exec(NodeFS.readFileSync(`/proc/${agent.pid}/cgroup`, "utf8"))![1];
+      NodeFS.mkdirSync(`/sys/fs/cgroup${group}/closed`, { mode: 0 });
+      NodeFS.mkdirSync(`/sys/fs/cgroup${group}/threads`);
+      NodeFS.writeFileSync(`/sys/fs/cgroup${group}/threads/cgroup.type`, "threaded");
       yield* start("elsewhere", elsewhere, [`CLAUDECODE=1 sh -c 'echo ready; ${LOOP}; : other' &`]);
 
       const { prepare, running } = yield* FolderPrograms.FolderPrograms;
@@ -340,10 +360,43 @@ describe.skipIf(!hasScopes)("FolderPrograms with real scopes (needs systemd-run 
       const found = yield* running([repo]);
       assert.deepEqual(kinds(found), ["detached", "emptied", "moved"]);
       assert.deepEqual(kinds(yield* running([elsewhere])), ["other"]);
+      // The program that copies Fox's own sleeper is listed, and the sleeper is not.
+      const sleepers = () =>
+        NodeChildProcess.spawnSync("pgrep", ["-fx", "sleep 2147483647"], { encoding: "utf8" })
+          .stdout.split("\n")
+          .filter((pid) => {
+            const file = `/proc/${pid}/cgroup`;
+            return NodeFS.existsSync(file) && NodeFS.readFileSync(file, "utf8").includes(group!);
+          });
+      assert.lengthOf(sleepers(), 2);
+      assert.lengthOf(
+        found.filter(({ command }) => command === "sleep 2147483647"),
+        1,
+      );
 
       yield* prepare([repo], { answer: { stop: refsOf(found) } });
       assert.deepEqual(yield* running([repo]), []);
+      assert.lengthOf(sleepers(), 1);
       assert.deepEqual(kinds(yield* running([elsewhere])), ["other"]);
+    }).pipe(Effect.scoped, Effect.provide(layerScoped)),
+  );
+
+  it.live("does not list Fox's own sleeper when the agent ended before the first look", () =>
+    Effect.gen(function* () {
+      const { repo } = yield* makeFolders;
+      const start = yield* makeStart;
+      const agent = yield* start("repo", repo, [`CLAUDECODE=1 sh -c 'echo ready; ${LOOP}' &`]);
+      const ended = new Promise((resolve) => agent.once("exit", resolve));
+      agent.kill("SIGKILL");
+      yield* Effect.promise(() => ended);
+
+      const { running } = yield* FolderPrograms.FolderPrograms;
+      const found = yield* running([repo]);
+      assert.isTrue(found.some(({ command }) => command.includes(LOOP)));
+      assert.notInclude(
+        found.map(({ command }) => command),
+        "sleep 2147483647",
+      );
     }).pipe(Effect.scoped, Effect.provide(layerScoped)),
   );
 });

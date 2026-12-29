@@ -75,7 +75,11 @@ export const FolderPrograms = Context.Reference<FolderProgramsShape>(
   },
 );
 
-const keyOf = ({ pid, startedAt }: AgentProgramRef) => `${pid}:${startedAt}`;
+/** A program with the launchers that end with it. */
+const withLaunchers = (program: AgentProgram): ReadonlyArray<AgentProgramRef> => [
+  program,
+  ...(program.launchers ?? []),
+];
 
 interface Chat {
   readonly threadId: string;
@@ -191,7 +195,7 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
         chats: working.map(({ title }) => title),
       });
     }
-    const agreed = new Set(answer && "stop" in answer ? answer.stop.map(keyOf) : []);
+    const agreed = new Set(answer && "stop" in answer ? answer.stop.map(AgentPrograms.keyOf) : []);
     const asked = new Set<string>();
     let empty = 0;
     for (let round = 0; ; round++) {
@@ -206,7 +210,9 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
         continue;
       }
       empty = 0;
-      const targets = found.filter((program) => agreed.has(keyOf(program)));
+      const targets = found
+        .flatMap(withLaunchers)
+        .filter((program) => agreed.has(AgentPrograms.keyOf(program)));
       // What a stopped program was waiting for often ends by itself; the rest needs a question.
       const lastRound = targets.length > 0 ? LAST_ROUND : asked.size > 0 ? GRACE_ROUNDS : round - 1;
       if (round > lastRound) return yield* new FolderProgramsRunningError({ programs: found });
@@ -217,8 +223,8 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
       }
       for (const target of targets) {
         if (round >= GRACE_ROUNDS) yield* reader.signal(target, "SIGKILL");
-        else if (!asked.has(keyOf(target))) yield* reader.signal(target, "SIGTERM");
-        asked.add(keyOf(target));
+        else if (!asked.has(AgentPrograms.keyOf(target))) yield* reader.signal(target, "SIGTERM");
+        asked.add(AgentPrograms.keyOf(target));
       }
       yield* Effect.sleep(CHECK_EVERY);
     }

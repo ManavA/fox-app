@@ -149,11 +149,14 @@ const withFakeSystemd = <A, E>(
             if (path === "/proc/meminfo") {
               return `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`;
             }
-            const target = path.replace("/sys/fs/cgroup", cgroupRoot);
+            const target = path.replace(/^\/sys\/fs\/cgroup|^\/proc(?=\/\d)/, cgroupRoot);
             return NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
           }),
         readDirectory: (path, options) =>
-          fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
+          fileSystem.readDirectory(
+            path.replace(/^\/sys\/fs\/cgroup|^\/proc$/, cgroupRoot),
+            options,
+          ),
         stat: (path) => fileSystem.stat(path.replace("/sys/fs/cgroup", cgroupRoot)),
         writeFileString: (path, data, options) =>
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
@@ -601,18 +604,22 @@ describe("AgentScope service", () => {
         const slice = "app-t3code-agents.slice";
         units.set(slice, { activeState: "active", result: "success", controlGroup: `/${slice}` });
         const groups = {
-          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope`]: "11\n12\n",
-          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope/job`]: "13\n",
-          "t3code-opencode-service-0a1b2c3d.scope": "14\n",
-          "t3code-terminal-0a1b2c3d.scope": "21\n",
-          "t3code-terminal-host-0a1b2c3d.scope": "22\n",
-          "t3code-preview-browser-0a1b2c3d.scope": "23\n",
-          "t3code-mcp-0a1b2c3d.scope": "24\n",
+          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope`]: [11, 12],
+          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope/job`]: [13],
+          "t3code-opencode-service-0a1b2c3d.scope": [14],
+          "t3code-terminal-0a1b2c3d.scope": [21],
+          "t3code-terminal-host-0a1b2c3d.scope": [22],
+          "t3code-preview-browser-0a1b2c3d.scope": [23],
+          "t3code-mcp-0a1b2c3d.scope": [24],
         };
-        for (const [group, processes] of Object.entries(groups)) {
-          const folder = NodePath.join(cgroupRoot, slice, group);
-          NodeFS.mkdirSync(folder, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(folder, "cgroup.procs"), processes);
+        for (const [group, pids] of Object.entries(groups)) {
+          for (const pid of pids) {
+            NodeFS.mkdirSync(NodePath.join(cgroupRoot, String(pid)), { recursive: true });
+            NodeFS.writeFileSync(
+              NodePath.join(cgroupRoot, String(pid), "cgroup"),
+              `0::/${slice}/${group}\n`,
+            );
+          }
         }
         const found = yield* scope.agentProcesses;
         if (!Array.isArray(found)) throw new Error("The scopes were not read.");

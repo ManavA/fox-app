@@ -6,6 +6,7 @@ import {
   type AgentProcess,
   AgentScope,
   agentScopeCommand,
+  type AgentScopeProcesses,
   type AgentScopeShape,
   type AgentSystemdScope,
 } from "@t3tools/shared/AgentScope";
@@ -18,7 +19,6 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import type * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
@@ -105,11 +105,14 @@ function parseCgroupCounter(text: string, key: string): number | undefined {
 // systemd's default 90 s stop timeout would outlast our leftover-agent wait.
 // Delegation lets rootless containers (Podman, kind) manage their own cgroups.
 const SCOPE_OPTIONS = ["--property=TimeoutStopSec=10s", "--property=Delegate=yes"];
+/** On the agent itself: the pid of the sleeper below, which is no program of the agent. */
+export const SCOPE_KEEPER_ENV = "FOX_SCOPE_KEEPER";
 // An emptied OOMPolicy=continue scope unloads as a success and takes memory.events with it.
 // This sleeper keeps it loaded until stop() has read the count. System directories come
 // first so a hung mount in the inherited PATH cannot stall the launch.
 const HOLD_SCRIPT = [
   "PATH=/usr/bin:/bin${PATH:+:$PATH} setsid sleep 2147483647 </dev/null >/dev/null 2>&1 &",
+  `export ${SCOPE_KEEPER_ENV}=$!`,
   'exec "$@"',
 ].join("\n");
 // SD_MESSAGE_UNIT_OOMD_KILL, which the user manager logs for a unit systemd-oomd killed.
@@ -890,32 +893,21 @@ export const make = Effect.gen(function* () {
 
   // `terminal`, `terminal-host` and `preview-browser` scopes are the person's, `mcp` is Fox's own.
   const AGENT_UNIT = /^t3code-(?!terminal-|preview-browser-|mcp-)(.+)-[0-9a-f]{8}\.scope$/;
-  const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
-  const readProcesses: (
-    folder: string,
-  ) => Effect.Effect<Array<number>, PlatformError.PlatformError> = Effect.fn(
-    "AgentScope.readProcesses",
-  )(
-    function* (folder) {
-      const listed = yield* fileSystem.readFileString(path.join(folder, "cgroup.procs"));
-      const inside = yield* fileSystem.readDirectory(folder);
-      // A container an agent started keeps groups of its own in the scope.
-      const nested = yield* Effect.forEach(inside, (name) =>
-        fileSystem
-          .stat(path.join(folder, name))
-          .pipe(
-            Effect.flatMap((info) =>
-              info.type === "Directory"
-                ? readProcesses(path.join(folder, name))
-                : Effect.succeed([]),
-            ),
-          ),
-      );
-      return [...listed.split("\n").filter(Boolean).map(Number), ...nested.flat()];
-    },
-    // The scope ended meanwhile.
-    Effect.catchIf(isMissing, () => Effect.succeed([])),
-  );
+  /**
+   * Read from each process: an agent can make the files of its own group unreadable, but not what
+   * the kernel says of a process. Undefined for one that ended or belongs to another user.
+   */
+  const controlGroupOf = (pid: string) =>
+    fileSystem.readFileString(`/proc/${pid}/cgroup`).pipe(
+      Effect.map((text) => /^0::(.*)$/m.exec(text)?.[1]),
+      Effect.catch((cause) =>
+        cause.reason._tag === "PermissionDenied"
+          ? Effect.undefined
+          : fileSystem
+              .exists(`/proc/${pid}`)
+              .pipe(Effect.flatMap((exists) => (exists ? Effect.fail(cause) : Effect.undefined))),
+      ),
+    );
   const agentProcesses: AgentScopeShape["agentProcesses"] = Effect.gen(function* () {
     const scope = yield* systemd;
     if (scope === undefined) return "unscoped" as const;
@@ -926,30 +918,35 @@ export const make = Effect.gen(function* () {
       "--property=ControlGroup",
     ]);
     if (shown._tag === "None" || shown.value.code !== 0) return undefined;
-    const group = parseKeyValues(shown.value.stdout).get("ControlGroup") ?? "";
+    const slice = parseKeyValues(shown.value.stdout).get("ControlGroup") ?? "";
     // No agent has started yet.
-    if (group === "") return [];
-    const slices = ["", ownedSlice].map((name) => path.join("/sys/fs/cgroup", group, name));
-    const found = yield* Effect.forEach(slices, (slice) =>
-      fileSystem.readDirectory(slice).pipe(
-        Effect.catchIf(isMissing, () => Effect.succeed([])),
-        Effect.flatMap((names) =>
-          Effect.forEach(
-            names.flatMap((unit) => {
-              const agent = AGENT_UNIT.exec(unit)?.[1];
-              return agent === undefined ? [] : [{ unit, agent }];
-            }),
-            ({ unit, agent }) =>
-              readProcesses(path.join(slice, unit)).pipe(
-                Effect.map((pids) => ({ agent, threadId: launchedFor.get(unit), pids })),
-              ),
-          ),
-        ),
-      ),
+    if (slice === "") return [];
+    const scopes = new Map<string, AgentScopeProcesses & { readonly pids: Array<number> }>();
+    const processes = (yield* fileSystem.readDirectory("/proc")).filter((name) =>
+      /^\d+$/.test(name),
     );
-    return found.flat();
+    yield* Effect.forEach(
+      processes,
+      Effect.fnUntraced(function* (pid) {
+        const group = yield* controlGroupOf(pid);
+        if (group === undefined || !group.startsWith(`${slice}/`)) return;
+        const [first = "", second = ""] = group.slice(slice.length + 1).split("/");
+        const unit = first === ownedSlice ? second : first;
+        const agent = AGENT_UNIT.exec(unit)?.[1];
+        if (agent === undefined) return;
+        const found = scopes.get(unit) ?? {
+          unit,
+          agent,
+          threadId: launchedFor.get(unit),
+          pids: [],
+        };
+        found.pids.push(Number(pid));
+        scopes.set(unit, found);
+      }),
+      { concurrency: 16, discard: true },
+    );
+    return [...scopes.values()];
   }).pipe(
-    // A group that ends during the read fails in more ways than one.
     Effect.retry({ times: 2 }),
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not list the processes of agents", { cause }).pipe(

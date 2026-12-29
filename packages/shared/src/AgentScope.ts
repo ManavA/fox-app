@@ -143,6 +143,7 @@ export interface AgentControlGroups {
 }
 
 export interface AgentScopeProcesses {
+  readonly unit: string;
   readonly agent: string;
   /** Undefined for a process several threads share. */
   readonly threadId: string | undefined;

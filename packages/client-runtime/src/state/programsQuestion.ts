@@ -20,7 +20,11 @@ export const setProgramsQuestion = (question: Ask) => {
 export const programsAnswerFor = (programs: ReadonlyArray<AgentProgram>): AgentProgramsAnswer =>
   programs.length === 0
     ? { withoutLook: true }
-    : { stop: programs.map(({ pid, startedAt }) => ({ pid, startedAt })) };
+    : {
+        stop: programs
+          .flatMap((program) => [program, ...(program.launchers ?? [])])
+          .map(({ pid, startedAt }) => ({ pid, startedAt })),
+      };
 
 /** Runs a Git request, and again each time the person agrees to stop the programs it names. */
 export const askingToStopPrograms = <
