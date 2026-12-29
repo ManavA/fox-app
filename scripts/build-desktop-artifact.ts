@@ -69,6 +69,7 @@ const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.t3tools.t3code";
 const FOX_APP_ID = "com.foxapp.desktop";
 const FOX_PACKAGE_NAME = "fox-desktop";
+const FOX_PUBLISH_CONFIG = { provider: "github", owner: "ManavA", repo: "fox-app" };
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -3129,6 +3130,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
               to: file,
             })),
             ...FOXDB_EXTRA_RESOURCES,
+            ...(platform === "mac"
+              ? [
+                  {
+                    from: path.join(repoRoot, "scripts/fox-mac/app-update.yml"),
+                    to: "app-update.yml",
+                  },
+                ]
+              : []),
           ]
         : []),
       ...(platform === "win" ? [] : COMPUTER_CONTROL_EXTRA_RESOURCES),
@@ -3142,7 +3151,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = fox ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
+    const publishConfig = !fox
+      ? yield* resolveGitHubPublishConfig(updateChannel)
+      : mockUpdates
+        ? undefined
+        : FOX_PUBLISH_CONFIG;
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {

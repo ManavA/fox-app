@@ -1,14 +1,15 @@
 import * as Context from "effect/Context";
 
-export const FOX_RELEASES_PAGE_URL = "https://github.com/ManavA/fox-app/releases";
+export const FOX_RELEASES_REPOSITORY = "ManavA/fox-app";
+export const FOX_RELEASES_PAGE_URL = `https://github.com/${FOX_RELEASES_REPOSITORY}/releases`;
 
 /** Read by clients. Everything that downloads asks `FoxReleasesPublished`, which tests can change. */
 export const FOX_RELEASES_PUBLISHED: boolean = false;
 
 /**
- * Off for the DMG-only beta. The CLI update addresses still point to upstream, so every
- * path that downloads a server or an app asks here first, also for a mirror: T3 Code's settings may
- * name one.
+ * Off while Fox publishes only its desktop app, which updates itself from `FOX_RELEASES_REPOSITORY`.
+ * The CLI update addresses still point to upstream, so every path that downloads a server asks here
+ * first, and so does an app that would update from a mirror: T3 Code's settings may name one.
  */
 export const FoxReleasesPublished = Context.Reference<boolean>(
   "@t3tools/shared/foxReleases/FoxReleasesPublished",

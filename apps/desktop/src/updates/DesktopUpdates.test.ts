@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Removes the temporary home that the real settings file uses.
+import * as NodeFSP from "node:fs/promises";
+
 import { assert, describe, expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
@@ -243,12 +246,9 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect.each([
-    ["on a metered network", { metered: true }],
-    ["on a machine that is not always on", { alwaysOn: false }],
-  ] as const)("offers but does not download in the background %s", ([, options]) => {
+  it.effect("offers but does not download in the background on a metered network", () => {
     const harness = makeHarness({
-      ...options,
+      metered: true,
       checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
       downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
     });
@@ -474,6 +474,111 @@ describe("DesktopUpdates", () => {
         const result = yield* updates.install;
         assert.isTrue(result.accepted);
         assert.isNull(result.state.message);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  const beta = "2.0.0-beta.4";
+  const updaterCheckFailure = (message: string, code?: string) =>
+    Effect.fail(
+      new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+        channel: "beta",
+        cause: Object.assign(new Error(message), code === undefined ? {} : { code }),
+      }),
+    );
+
+  it.effect("keeps a beta user on betas, also once a stable version is installed", () => {
+    const home = `/tmp/t3-desktop-updates-beta-${process.pid}`;
+    const feeds = (appVersion: string) => {
+      const harness = makeHarness({ appVersion, env: { T3CODE_HOME: home } });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          return { feed: harness.feed(), beta: (yield* updates.getState).beta };
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    };
+    return Effect.gen(function* () {
+      const stable = { feed: { channel: "latest", allowPrerelease: false }, beta: false };
+      const betas = { feed: { channel: "beta", allowPrerelease: true }, beta: true };
+      assert.deepEqual(yield* feeds("2.0.0"), stable);
+      assert.deepEqual(yield* feeds(beta), betas);
+      assert.deepEqual(yield* feeds("2.0.0"), betas);
+    }).pipe(
+      Effect.ensuring(Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true }))),
+    );
+  });
+
+  it.effect("stops following betas and drops the offered one when a person turns them off", () => {
+    const harness = makeHarness({ appVersion: beta });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "2.0.0-beta.5" });
+        const state = yield* updates.setPreferences({ beta: false });
+        assert.isFalse(state.beta);
+        assert.isNull(state.downloadedVersion);
+        assert.deepEqual(harness.feed(), { channel: "latest", allowPrerelease: false });
+        harness.emit("update-available", { version: "2.0.0-beta.5" });
+        assert.isNull((yield* updates.getState).availableVersion);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("checks only when asked while automatic updates are off", () => {
+    const harness = makeHarness({ appVersion: beta });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isFalse((yield* updates.setPreferences({ automatic: false })).automatic);
+        yield* TestClock.adjust("3 hours");
+        harness.emit("resume");
+        yield* TestClock.adjust("1 minute");
+        assert.equal(harness.checkCount(), 0);
+
+        assert.isTrue((yield* updates.check("web-ui")).checked);
+        assert.equal(harness.checkCount(), 1);
+
+        assert.isTrue((yield* updates.setPreferences({ automatic: true })).automatic);
+        yield* TestClock.adjust("1 hour");
+        assert.isAbove(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("says nothing about a background check without a network", () => {
+    const harness = makeHarness({
+      checkForUpdates: updaterCheckFailure("net::ERR_INTERNET_DISCONNECTED"),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("1 hour");
+        assert.isAbove(harness.checkCount(), 1);
+        const silent = yield* updates.getState;
+        assert.equal(silent.status, "idle");
+        assert.isNull(silent.message);
+
+        assert.equal((yield* updates.check("web-ui")).state.status, "error");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect.each([
+    ["has no file for this system", "404", "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND"],
+    ["does not exist yet", 'HttpError: 406 "GET"', "ERR_UPDATER_LATEST_VERSION_NOT_FOUND"],
+  ] as const)("is up to date when the newest release %s", ([, message, code]) => {
+    const harness = makeHarness({ checkForUpdates: updaterCheckFailure(message, code) });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.equal((yield* updates.check("web-ui")).state.status, "up-to-date");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1079,7 +1184,7 @@ describe("DesktopUpdates", () => {
   it.effect("keeps a track switch's older release offered through later polls", () => {
     const harness = makeHarness({
       appVersion: "1.2.4-nightly.20261027.1",
-      alwaysOn: false,
+      metered: true,
       beforeSetUpdateChannel: Effect.void,
       // The updater offers an older release only while downgrades are allowed.
       checkForUpdates: Effect.sync(() => {
@@ -1188,7 +1293,7 @@ describe("DesktopUpdates under a managed policy", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("never checks while Fox has no releases, not even an administrator's feed", () => {
+  it.effect("never reads an administrator's mirror while Fox publishes nothing to mirror", () => {
     const harness = makeHarness({
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
       published: false,

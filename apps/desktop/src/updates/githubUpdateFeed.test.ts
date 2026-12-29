@@ -5,10 +5,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 type ProviderArgs = ConstructorParameters<typeof GitHubProvider>;
 
-// electron-updater's own dependency, which apps/desktop does not declare.
-const semver = NodeModule.createRequire(
+// electron-updater's own dependencies, which apps/desktop does not declare.
+const updaterRequire = NodeModule.createRequire(
   NodeModule.createRequire(import.meta.url).resolve("electron-updater"),
-)("semver") as { parse: (version: string) => ProviderArgs[1]["currentVersion"] };
+);
+const { createHttpError } = updaterRequire("builder-util-runtime") as {
+  createHttpError: (response: never) => Error;
+};
+const semver = updaterRequire("semver") as {
+  parse: (version: string) => ProviderArgs[1]["currentVersion"];
+};
 
 const REPO = "/pingdotgg/t3code";
 const nightly = (build: number) => `v0.1.10-nightly.20261112.${build}`;
@@ -103,5 +109,50 @@ describe("GitHubProvider nightly lookup", () => {
     await expect(offeredRelease([nightly(4606)], undefined, undefined, timeout)).rejects.toBe(
       timeout,
     );
+  });
+});
+
+describe("GitHubProvider beta lookup", () => {
+  const offeredBeta = async (newest: string, files: ReadonlyArray<string>) => {
+    const request = async ({ path = "" }: { readonly path?: string | null }) => {
+      if (path?.endsWith("/releases.atom")) return atomFeed([newest, "v2.0.0-beta.2"]);
+      const file = /\/releases\/download\/v([^/]+)\/([^/]+)$/.exec(path ?? "");
+      if (file && files.includes(file[2]!)) {
+        const name = `Fox-${file[1]}-arm64.zip`;
+        return `version: ${file[1]}\nfiles:\n  - url: ${name}\n    sha512: abc\n    size: 1\n`;
+      }
+      throw createHttpError({ statusCode: 404, headers: {} } as never);
+    };
+    const provider = new GitHubProvider(
+      { provider: "github", owner: "ManavA", repo: "fox-app" },
+      {
+        allowPrerelease: true,
+        channel: "beta",
+        currentVersion: semver.parse("2.0.0-beta.4"),
+        fullChangelog: false,
+      } as ProviderArgs[1],
+      {
+        isUseMultipleRangeRequest: false,
+        platform: "darwin",
+        executor: { request },
+      } as ProviderArgs[2],
+    );
+    const info = await provider.getLatestVersion();
+    return { version: info.version, url: provider.resolveFiles(info)[0]!.url.href };
+  };
+  const download = (version: string) =>
+    `https://github.com/ManavA/fox-app/releases/download/v${version}/Fox-${version}-arm64.zip`;
+
+  it.each([
+    ["the next beta from its beta feed", "2.0.0-beta.5", "beta-mac.yml"],
+    ["a newer stable version from its stable feed", "2.0.0", "latest-mac.yml"],
+  ])("offers %s", async (_case, version, feed) => {
+    expect(await offeredBeta(`v${version}`, [feed])).toEqual({ version, url: download(version) });
+  });
+
+  it("reports a release without update files by a code of its own", async () => {
+    await expect(offeredBeta("v2.0.0-beta.5", [])).rejects.toMatchObject({
+      code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+    });
   });
 });

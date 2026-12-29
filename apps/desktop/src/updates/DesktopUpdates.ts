@@ -9,6 +9,7 @@ import {
   type DesktopUpdateActionResult,
   type DesktopUpdateChannel,
   type DesktopUpdateCheckResult,
+  type DesktopUpdatePreferences,
   type DesktopUpdateState,
 } from "@t3tools/contracts/ipc";
 import { errorTag } from "@t3tools/shared/observability";
@@ -17,7 +18,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
+import { FOX_RELEASES_REPOSITORY, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -36,7 +37,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { msg } from "gt-i18n";
 
-import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import type { IdleAttempt } from "../backend/DesktopServerWork.ts";
@@ -58,7 +58,7 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, isBetaVersion } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -250,6 +250,9 @@ export class DesktopUpdates extends Context.Service<
       channel: DesktopUpdateChannel,
       options?: { readonly minimumVersion?: string | undefined },
     ) => Effect.Effect<DesktopUpdateState, DesktopUpdateSetChannelError>;
+    readonly setPreferences: (
+      preferences: DesktopUpdatePreferences,
+    ) => Effect.Effect<DesktopUpdateState, DesktopAppSettings.DesktopSettingsWriteError>;
     /** `allowDowngrade` is for a guarded track switch, which checked that older release. */
     readonly check: (
       reason: string,
@@ -434,7 +437,7 @@ function getAutoUpdateDisabledReason(args: {
   hasUpdateFeedConfig: boolean;
   published: boolean;
 }): string | null {
-  if (!args.published) {
+  if (!args.published && args.policy.feedUrl !== undefined) {
     return m(
       msg("Fox does not update itself yet. To get a newer version, install a newer Fox build."),
     );
@@ -462,6 +465,19 @@ function getAutoUpdateDisabledReason(args: {
   return null;
 }
 
+// GitHub answers 404 or 406 for the newest stable release while there are only betas.
+function isMissingRelease(cause: unknown): boolean {
+  if (!(cause instanceof Error) || !("code" in cause)) return false;
+  return (
+    cause.code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ||
+    cause.code === "ERR_UPDATER_NO_PUBLISHED_VERSIONS" ||
+    (cause.code === "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" &&
+      /HttpError: 40[46]\b/.test(cause.message))
+  );
+}
+
+const isBackgroundCheck = (reason: string) => /^(?:startup|poll|resume)(?:-retry)?$/.test(reason);
+
 const trackLabel = (channel: DesktopUpdateChannel) =>
   channel === "nightly" ? "Nightly" : "Stable";
 
@@ -481,7 +497,6 @@ export const make = Effect.gen(function* () {
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
-  const alwaysOn = yield* DesktopAlwaysOn.DesktopAlwaysOn;
   const networkCost = yield* DesktopNetworkCost.DesktopNetworkCost;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -576,7 +591,8 @@ export const make = Effect.gen(function* () {
 
   const officialFeed = Option.exists(
     appUpdateYmlConfig,
-    (feed) => feed.provider === "github" && feed.owner === "pingdotgg" && feed.repo === "t3code",
+    (feed) =>
+      feed.provider === "github" && `${feed.owner}/${feed.repo}` === FOX_RELEASES_REPOSITORY,
   );
   // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
   const userId = yield* HostProcess.UserId;
@@ -605,7 +621,7 @@ export const make = Effect.gen(function* () {
         canInstallLinuxPackage,
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
-        published: published || mockUpdates,
+        published,
         hasUpdateFeedConfig:
           Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
       }),
@@ -625,6 +641,7 @@ export const make = Effect.gen(function* () {
     Ref.get(releaseFloorRef).pipe(
       Effect.map((floor) => {
         if (desktopUpdateChannelOf(version) !== state.channel) return false;
+        if (isBetaVersion(version) && state.beta !== true) return false;
         if (Option.isSome(floor) && compareSemverVersions(version, floor.value) < 0) return false;
         // Manual checks follow the saved track without a reinstall or a downgrade.
         if (manualInstall) return compareSemverVersions(version, environment.appVersion) > 0;
@@ -701,8 +718,13 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
-    const allowsPrerelease = channel === "nightly";
-    yield* electronUpdater.setChannel(channel);
+    // An administrator's mirror has one feed file, named after the track.
+    const followsBeta =
+      channel === "latest" &&
+      policy.feedUrl === undefined &&
+      (yield* desktopSettings.get).betaUpdates === true;
+    const allowsPrerelease = channel === "nightly" || followsBeta;
+    yield* electronUpdater.setChannel(followsBeta ? "beta" : channel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
     // An older build can lack migrations this one ran. Only checks for a track switch may offer
     // one.
@@ -771,13 +793,23 @@ export const make = Effect.gen(function* () {
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
             "desktop.updates.handleCheckForUpdatesFailure",
           )(function* (error) {
-            yield* Ref.set(lastCheckFailedRef, true);
             const failedAt = yield* currentIsoTimestamp;
+            if (isMissingRelease(error.cause)) {
+              yield* Ref.set(lastCheckFailedRef, false);
+              yield* logUpdaterInfo("the newest release has nothing for this system");
+              yield* updateState((current) =>
+                reduceDesktopUpdateStateOnNoUpdate(current, failedAt),
+              );
+              return true;
+            }
+            yield* Ref.set(lastCheckFailedRef, true);
             yield* updateState((current) =>
               // A failed check does not withdraw the offer an earlier check found.
               current.status === "available" || current.status === "manual"
                 ? { ...current, checkedAt: failedAt }
-                : reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+                : isBackgroundCheck(reason)
+                  ? state
+                  : reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -1103,9 +1135,11 @@ export const make = Effect.gen(function* () {
     );
 
   const baseUpdateState = (channel: DesktopUpdateChannel, disabledReason: Option.Option<string>) =>
-    Ref.get(notAppliedVersionRef).pipe(
-      Effect.map((notAppliedVersion) => ({
+    Effect.all([Ref.get(notAppliedVersionRef), desktopSettings.get]).pipe(
+      Effect.map(([notAppliedVersion, { automaticUpdates, betaUpdates }]) => ({
         ...createBaseUpdateState(channel, disabledReason, manualInstall, environment),
+        automatic: automaticUpdates,
+        beta: betaUpdates === true,
         // Callers fall back to the channel's reason only when nothing else turns updates off.
         ...(Option.isSome(disabledReason) &&
         disabledReason.value === Option.getOrUndefined(channelBlockedReason(channel))
@@ -1417,6 +1451,7 @@ export const make = Effect.gen(function* () {
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
   ) {
+    if (!(yield* desktopSettings.get).automaticUpdates) return;
     if (!(yield* checkForUpdates(poller))) return;
     if (yield* Ref.get(lastCheckFailedRef)) {
       yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
@@ -1427,12 +1462,6 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
-    if (!(yield* alwaysOn.isAlwaysOn())) {
-      yield* logUpdaterInfo("skipping background download on a machine that is not always on", {
-        version: state.availableVersion,
-      });
-      return;
-    }
     if (yield* networkCost.isMetered()) {
       yield* logUpdaterInfo("skipping background download on a metered network", {
         version: state.availableVersion,
@@ -1778,6 +1807,15 @@ export const make = Effect.gen(function* () {
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
 
+      // Whoever ran a beta stays on betas when a stable version comes out.
+      if (
+        isBetaVersion(environment.appVersion) &&
+        (yield* desktopSettings.get).betaUpdates === null
+      ) {
+        yield* desktopSettings
+          .setUpdatePreferences({ beta: true })
+          .pipe(Effect.catch((error) => logUpdaterWarning(error.message)));
+      }
       const settings = yield* desktopSettings.get;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
@@ -1913,6 +1951,24 @@ export const make = Effect.gen(function* () {
         );
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
+    }),
+    setPreferences: Effect.fn("desktop.updates.setPreferences")(function* (preferences) {
+      const before = yield* desktopSettings.get;
+      const { settings } = yield* desktopSettings.setUpdatePreferences(preferences);
+      const state = yield* updateState((current) => ({
+        ...current,
+        automatic: settings.automaticUpdates,
+        beta: settings.betaUpdates === true,
+      }));
+      if (!(yield* Ref.get(updaterConfiguredRef))) return state;
+      if (settings.betaUpdates !== before.betaUpdates) {
+        yield* applyAutoUpdaterChannel(state.channel);
+        const offered = state.downloadedVersion ?? state.availableVersion;
+        if (offered !== null && !(yield* offerable(offered, state))) {
+          yield* setState(yield* baseUpdateState(state.channel, Option.none()));
+        }
+      }
+      return yield* getState;
     }),
     check: Effect.fn("desktop.updates.check")(function* (
       reason: string,

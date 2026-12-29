@@ -22,7 +22,11 @@ import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import type {
+  DesktopUpdateChannel,
+  DesktopUpdatePreferences,
+  DesktopUpdateState,
+} from "@t3tools/contracts/ipc";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AgentFeedbackMode,
@@ -188,6 +192,48 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 };
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
+function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const messages = useMessages();
+  const change = (preferences: DesktopUpdatePreferences) =>
+    void window.desktopBridge?.setUpdatePreferences?.(preferences).catch((error: unknown) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Could not change the update settings`,
+          description: thrownErrorMessage(error, messages),
+        }),
+      );
+    });
+  return (
+    <>
+      <SettingsRow
+        {...setting("automatic-updates")}
+        description={gt`Download new versions in the background. You choose when to restart.`}
+        control={
+          <Switch
+            checked={state.automatic !== false}
+            onCheckedChange={(automatic) => change({ automatic })}
+            aria-label={gt`Automatic updates`}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("beta-versions")}
+        description={gt`Get new versions early. They can have more bugs.`}
+        control={
+          <Switch
+            checked={state.beta === true}
+            onCheckedChange={(beta) => change({ beta })}
+            aria-label={gt`Beta versions`}
+          />
+        }
+      />
+    </>
+  );
+}
+
 function AboutVersionSection() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -376,82 +422,87 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {updateState && updateState.status !== "disabled" ? (
+        <UpdatePreferences state={updateState} />
+      ) : null}
       {hasDesktopBridge ? (
-        <SettingsRow
-          {...setting("update-track")}
-          description={
-            nightlyDeniedBy !== undefined ? (
-              selectedUpdateChannel === "nightly" ? (
-                gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available; switch to Stable to keep getting updates.`
+        !FOX_RELEASES_PUBLISHED ? null : (
+          <SettingsRow
+            {...setting("update-track")}
+            description={
+              nightlyDeniedBy !== undefined ? (
+                selectedUpdateChannel === "nightly" ? (
+                  gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available; switch to Stable to keep getting updates.`
+                ) : (
+                  gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available.`
+                )
+              ) : unswitchedMachines > 0 ? (
+                <>
+                  {gt`${plural(
+                    { count: unswitchedMachines },
+                    {
+                      one: part`${{ count: unswitchedMachines }} machine still runs ${{
+                        track: channelSwitchLabel(
+                          selectedUpdateChannel === "nightly" ? "latest" : "nightly",
+                          messages,
+                        ),
+                      }}.`,
+                      other: part`${{ count: unswitchedMachines }} machines still run ${{
+                        track: channelSwitchLabel(
+                          selectedUpdateChannel === "nightly" ? "latest" : "nightly",
+                          messages,
+                        ),
+                      }}.`,
+                    },
+                  )}`}{" "}
+                  {/* The dialog moves what it can and says why it skips the rest. */}
+                  <Button
+                    size="xs"
+                    variant="link"
+                    disabled={updateRun !== null}
+                    onClick={() => setSwitchChannel(selectedUpdateChannel)}
+                  >
+                    <T>Review</T>
+                  </Button>
+                </>
               ) : (
-                gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available.`
+                gt`Switches this app and every connected machine whose database the target release supports.`
               )
-            ) : unswitchedMachines > 0 ? (
-              <>
-                {gt`${plural(
-                  { count: unswitchedMachines },
-                  {
-                    one: part`${{ count: unswitchedMachines }} machine still runs ${{
-                      track: channelSwitchLabel(
-                        selectedUpdateChannel === "nightly" ? "latest" : "nightly",
-                        messages,
-                      ),
-                    }}.`,
-                    other: part`${{ count: unswitchedMachines }} machines still run ${{
-                      track: channelSwitchLabel(
-                        selectedUpdateChannel === "nightly" ? "latest" : "nightly",
-                        messages,
-                      ),
-                    }}.`,
-                  },
-                )}`}{" "}
-                {/* The dialog moves what it can and says why it skips the rest. */}
-                <Button
-                  size="xs"
-                  variant="link"
-                  disabled={updateRun !== null}
-                  onClick={() => setSwitchChannel(selectedUpdateChannel)}
-                >
-                  <T>Review</T>
-                </Button>
-              </>
-            ) : (
-              gt`Switches this app and every connected machine whose database the target release supports.`
-            )
-          }
-          managed={updatesDenial}
-          control={
-            <Select
-              value={selectedUpdateChannel}
-              onValueChange={(value) => {
-                if (value !== selectedUpdateChannel) {
-                  setSwitchChannel(value as DesktopUpdateChannel);
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-40"
-                aria-label={gt`Update track`}
-                disabled={switchChannel !== null || updateRun !== null}
+            }
+            managed={updatesDenial}
+            control={
+              <Select
+                value={selectedUpdateChannel}
+                onValueChange={(value) => {
+                  if (value !== selectedUpdateChannel) {
+                    setSwitchChannel(value as DesktopUpdateChannel);
+                  }
+                }}
               >
-                <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem hideIndicator value="latest">
-                  <T>Stable</T>
-                </SelectItem>
-                <SelectItem
-                  hideIndicator
-                  value="nightly"
-                  disabled={nightlyDeniedBy !== undefined && selectedUpdateChannel !== "nightly"}
+                <SelectTrigger
+                  size="sm"
+                  className="w-full sm:w-40"
+                  aria-label={gt`Update track`}
+                  disabled={switchChannel !== null || updateRun !== null}
                 >
-                  <T>Nightly</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
+                  <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem hideIndicator value="latest">
+                    <T>Stable</T>
+                  </SelectItem>
+                  <SelectItem
+                    hideIndicator
+                    value="nightly"
+                    disabled={nightlyDeniedBy !== undefined && selectedUpdateChannel !== "nightly"}
+                  >
+                    <T>Nightly</T>
+                  </SelectItem>
+                </SelectPopup>
+              </Select>
+            }
+          />
+        )
       ) : selectedHostedAppChannel ? (
         <SettingsRow
           {...setting("update-track")}
@@ -2885,16 +2936,7 @@ export function AboutSettingsPanel() {
             }
           />
         ) : null}
-        {!FOX_RELEASES_PUBLISHED ? (
-          <>
-            <SettingsRow
-              id={setting("app-version").id}
-              title={<AboutVersionTitle />}
-              description={gt`Fox does not update itself yet. To get a newer version, install a newer Fox build.`}
-            />
-            {isElectron ? <CliCommandSettingsRow /> : null}
-          </>
-        ) : isElectron || HOSTED_APP_CHANNEL ? (
+        {isElectron || (FOX_RELEASES_PUBLISHED && HOSTED_APP_CHANNEL) ? (
           <AboutVersionSection />
         ) : (
           <>

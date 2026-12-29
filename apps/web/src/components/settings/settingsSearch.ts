@@ -1417,6 +1417,20 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
+    id: "automatic-updates",
+    title: msg("Automatic updates"),
+    to: "/settings/about",
+    searchTerms: [msg("auto update check download new version")],
+    desktopOnly: true,
+  },
+  {
+    id: "beta-versions",
+    title: msg("Beta versions"),
+    to: "/settings/about",
+    searchTerms: [msg("release channel beta prerelease stable")],
+    desktopOnly: true,
+  },
+  {
     id: "update-track",
     title: msg("Update track"),
     to: "/settings/about",
@@ -2304,7 +2318,15 @@ const SETTINGS_SUBSECTIONS = {
   },
   about: {
     title: msg("App"),
-    rows: ["app-version", "update-track", "cli-command", "mobile-app", "welcome-page"],
+    rows: [
+      "app-version",
+      "automatic-updates",
+      "beta-versions",
+      "update-track",
+      "cli-command",
+      "mobile-app",
+      "welcome-page",
+    ],
   },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
